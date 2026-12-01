@@ -18,6 +18,7 @@ from . import funplay
 from .const import BOARD_SLOTS, DOMAIN, ROLE_PARENT, SECTIONS, SKIN_MODES, SKINS
 from .family import MAX_UNLOCK, Family
 from .schema import vol
+from .spotify import BROWSE_KINDS, spotify
 from .validation import iso_date
 
 type Handler = Callable[[HomeAssistant, websocket_api.ActiveConnection, dict[str, Any], Family], Awaitable[None]]
@@ -534,6 +535,54 @@ async def ws_osky_wish(
     connection.send_result(msg["id"])
 
 
+# ------------------------------------------------------------------ Spotify (Musik › Udforsk)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "hverdagsro/spotify/accounts"})
+@websocket_api.async_response
+@_with_family
+async def ws_spotify_accounts(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """The Spotify accounts in Home Assistant (one Spotify integration entry each)."""
+    connection.send_result(msg["id"], {"accounts": await spotify(hass).accounts()})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/spotify/browse",
+        vol.Required("account"): cv.string,
+        vol.Required("kind"): vol.In(BROWSE_KINDS),
+        vol.Optional("item"): vol.All(cv.string, vol.Length(max=120)),
+        vol.Optional("offset", default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=10000)),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_spotify_browse(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """A page of the account's library, a playlist, an album, an artist or a podcast."""
+    result = await spotify(hass).browse(msg["account"], msg["kind"], msg.get("item"), msg["offset"])
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/spotify/search",
+        vol.Required("account"): cv.string,
+        vol.Required("query"): vol.All(cv.string, vol.Length(min=1, max=100)),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_spotify_search(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Search all of Spotify, and inside the account's own playlists and liked songs."""
+    connection.send_result(msg["id"], await spotify(hass).search(msg["account"], msg["query"]))
+
+
 @callback
 def async_register_websocket(hass: HomeAssistant) -> None:
     for command in (
@@ -558,5 +607,8 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_osky_logout,
         ws_osky_refresh,
         ws_osky_wish,
+        ws_spotify_accounts,
+        ws_spotify_browse,
+        ws_spotify_search,
     ):
         websocket_api.async_register_command(hass, command)

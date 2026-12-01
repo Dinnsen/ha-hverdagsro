@@ -12,6 +12,8 @@ import { activeDecor } from "./hv-decor.js";
 import * as Appl from "./hv-appliances.js";
 import { P, svg } from "./hv-icons.js";
 
+const EVP_PLATFORMS = new Set(["ev_household_planner", "ev_planner"]);
+
 let C = null;
 const t = (s, v) => (C ? C.t(s, v) : s);
 
@@ -367,7 +369,7 @@ function evCar(it) {
   const want = String(it.name || "").toLowerCase().replace(/[^a-z0-9æøå]+/g, "");
   if (!want) return null;
   for (const [id, e] of Object.entries(ents)) {
-    if (e.platform !== "ev_planner" || !/^sensor\..+_status$/.test(id) || id.startsWith("sensor.guest")) continue;
+    if (!EVP_PLATFORMS.has(e.platform) || !/^sensor\..+_status$/.test(id) || id.startsWith("sensor.guest")) continue;
     const s = C.st(id);
     const dev = e.device_id && C.hass.devices?.[e.device_id];
     const name = String(dev?.name_by_user || dev?.name || s?.attributes?.friendly_name || "").toLowerCase().replace(/\s*status$/, "").replace(/[^a-z0-9æøå]+/g, "");

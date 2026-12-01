@@ -6,6 +6,7 @@ import { svg } from "./hv-icons.js";
 import { occasions, activeDecor, dayNumber, wedName, WED, BIG } from "./hv-decor.js";
 import { carPreview, evBodies, evHouses, evInstalled, houseName, housePreview, loadEv, paintHouses } from "./hv-evhouse.js";
 import * as House from "./hv-house.js";
+import { sourceKey, sourceShown } from "./hv-music.js";
 
 /* ------------------------------------------------------------------ constants */
 const PALETTE = ["#EE5E52", "#3B6BF5", "#8B5CF6", "#1FA36A", "#E39A1C", "#E4568C", "#11A39A", "#6E4AFF", "#0EA5E9", "#C2703D"];
@@ -754,7 +755,23 @@ function musicSection(ctx) {
   const all = [...new Set([...allSpeakers(ctx), ...(ctx.data.settings.media || [])])];
   const shown = new Set(shownSpeakers(ctx));
   return `<section class="card" data-st="musik"><div class="card-head"><h2>${esc(ctx.t("Højttalere på Musik"))}</h2><span class="meta">${esc(ctx.t("{n} af {m}", { n: all.filter((id) => shown.has(id)).length, m: all.length }))}</span></div>
-    ${all.length ? `<div class="mu-pick">${all.map((id) => `<button data-act="set-spk" data-id="${esc(id)}" aria-pressed="${shown.has(id)}">${spkIcon(spkKind(ctx, id))}<span><b>${esc(nameOf(ctx, id))}</b><small>${esc(id)}</small></span></button>`).join("")}</div>` : `<p class="t-sub">${esc(ctx.t("Home Assistant har ingen højttalere endnu."))}</p>`}</section>`;
+    ${all.length ? `<div class="mu-pick">${all.map((id) => `<button data-act="set-spk" data-id="${esc(id)}" aria-pressed="${shown.has(id)}">${spkIcon(spkKind(ctx, id))}<span><b>${esc(nameOf(ctx, id))}</b><small>${esc(id)}</small></span></button>`).join("")}</div>` : `<p class="t-sub">${esc(ctx.t("Home Assistant har ingen højttalere endnu."))}</p>`}</section>
+    ${musicSourcesCard(ctx, [...shown])}`;
+}
+/* Musik › Udforsk: which sources are shown (cameras, pictures and the like are hidden until turned on here). */
+function musicSourcesCard(ctx, speakers) {
+  const lead = speakers.find((id) => ((ctx.hass.states[id]?.attributes?.supported_features || 0) & 131072) === 131072);
+  if (!lead) return "";
+  const key = `mu-br:${lead}:`;
+  const root = ctx.load(key, () => ctx.hass.callWS({ type: "media_player/browse_media", entity_id: lead }), 300000);
+  const kids = (root?.children || []).filter((c) => c.can_expand && !/favorit|favorite/i.test(`${c.title} ${c.media_content_type} ${c.media_content_id}`));
+  const spotify = (ctx.hass.config?.components || []).includes("spotify");
+  return `<section class="card" data-st="musik" style="margin-top:14px"><div class="card-head"><h2>${esc(ctx.t("Kilder i Udforsk"))}</h2><span class="meta">${esc(ctx.t("{n} af {m}", { n: kids.filter((c) => sourceShown(ctx, c)).length, m: kids.length }))}</span></div>
+    <p class="t-sub">${esc(ctx.t("Vælg hvilke kilder der vises under Musik › Udforsk. Kameraer, billeder og lignende er skjult fra start."))}</p>
+    ${!root ? `<p class="t-sub">${esc(ctx.t("Henter kilderne …"))}</p>` : `<div class="mods" style="grid-template-columns:minmax(0,1fr) 64px;margin-top:10px">${kids
+      .map((c) => `<span class="src-n">${c.thumbnail ? `<img src="${esc(c.thumbnail.startsWith("/") && ctx.hass.hassUrl ? ctx.hass.hassUrl(c.thumbnail) : c.thumbnail)}" alt="" loading="lazy">` : ""}${esc(c.title || c.media_content_id)}</span><button class="toggle" data-act="set-src" data-id="${esc(sourceKey(c))}" aria-pressed="${sourceShown(ctx, c)}" aria-label="${esc(c.title || "")}"></button>`)
+      .join("")}</div>`}
+    ${spotify ? `<p class="t-sub" style="margin-top:10px">${esc(ctx.t("Flere Spotify-konti: tilføj Spotify-integrationen én gang til for hver konto. Hver konto får sit eget bibliotek og sin egen søgning i Udforsk."))} <button class="lnk" data-act="set-sp-add">${esc(ctx.t("Tilføj Spotify-konto"))}</button></p>` : ""}</section>`;
 }
 
 /* Quick actions: the prototype's QA list and qaForm. */
@@ -1443,6 +1460,15 @@ const acts = {
     const all = [...new Set([...allSpeakers(ctx), ...(ctx.data.settings.media || [])])];
     setS(ctx, { media: all.filter((x) => shown.has(x)) });
   },
+  "set-src": (el, e, ctx) => {
+    const on = el.getAttribute("aria-pressed") !== "true";
+    el.setAttribute("aria-pressed", String(on));
+    setS(ctx, { music_sources: { ...(ctx.data.settings.music_sources || {}), [el.dataset.id]: on } });
+  },
+  "set-sp-add": () => {
+    history.pushState(null, "", "/config/integrations/dashboard/add?domain=spotify");
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  },
   "set-qa-new": (el, e, ctx) => qaForm(ctx, null),
   "set-qa-edit": (el, e, ctx) => qaForm(ctx, (ctx.data.quick || []).find((q) => q.id === el.dataset.id)),
   "set-qa-add": (el, e, ctx) => {
@@ -2008,6 +2034,11 @@ const en = {
   "Højttalere på Musik": "Speakers in Music",
   "{n} af {m}": "{n} of {m}",
   "Home Assistant har ingen højttalere endnu.": "Home Assistant has no speakers yet.",
+  "Kilder i Udforsk": "Sources in Browse",
+  "Vælg hvilke kilder der vises under Musik › Udforsk. Kameraer, billeder og lignende er skjult fra start.": "Choose which sources are shown under Music › Browse. Cameras, pictures and the like are hidden to begin with.",
+  "Henter kilderne …": "Loading the sources …",
+  "Flere Spotify-konti: tilføj Spotify-integrationen én gang til for hver konto. Hver konto får sit eget bibliotek og sin egen søgning i Udforsk.": "More Spotify accounts: add the Spotify integration once more for each account. Each account gets its own library and its own search in Browse.",
+  "Tilføj Spotify-konto": "Add Spotify account",
   "Når {e} er tændt": "When {e} is on",
   "kl. {from}–{to}": "{from}–{to}",
   "Altid": "Always",

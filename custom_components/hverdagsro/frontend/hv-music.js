@@ -16,7 +16,7 @@ import { svg } from "./hv-icons.js";
 const F = {
   PAUSE: 1, SEEK: 2, VOLUME_SET: 4, VOLUME_MUTE: 8, PREVIOUS: 16, NEXT: 32, TURN_ON: 128, TURN_OFF: 256,
   PLAY_MEDIA: 512, SELECT_SOURCE: 2048, STOP: 4096, PLAY: 16384, SHUFFLE: 32768, SOUND_MODE: 65536,
-  BROWSE: 131072, REPEAT: 262144, GROUPING: 524288,
+  BROWSE: 131072, REPEAT: 262144, GROUPING: 524288, ENQUEUE: 2097152,
 };
 const LS_ZONE = "hverdagsro-music-zone";
 const ACTIVE = new Set(["playing", "paused", "buffering"]);
@@ -206,11 +206,19 @@ function browseLoad(ctx, lead, at) {
 }
 const thumbUrl = (ctx, t) => (t.startsWith("/") && ctx.hass.hassUrl ? ctx.hass.hassUrl(t) : t);
 
+/* The sources that are not music (cameras, pictures, text-to-speech, door bells …) are hidden from Udforsk unless the
+   grown-ups turn them on under Familieindstillinger › Musik; any source can be hidden there. */
+const NOT_MUSIC = /^media-source:\/\/(camera|image|image_upload|ai_task|frigate|nest|tts|aegis_ajax|reolink|unifiprotect|google_photos|immich|ring|blink|onvif|ezviz|motioneye|synology_dsm|netatmo|middagsro|hverdagsro|ev_household_planner|ev_planner|go2rtc|doorbird|axis|amcrest|hikvision|foscam|tapo_control|eufy_security|arlo|wyze|xiaomi_miio|yale|abode|canary|logi_circle|uvc|zoneminder|agent_dvr|shinobi|scrypted|webrtc|local_file|generic|mjpeg|ffmpeg|homekit_controller|matter|telegram_bot|backup|recorder)\b/;
+export const sourceKey = (c) => c.media_content_id || c.title || "";
+export function sourceShown(ctx, c) {
+  const own = ctx.data?.settings?.music_sources?.[sourceKey(c)];
+  return own ?? !NOT_MUSIC.test(c.media_content_id || "");
+}
 function sources(ctx, lead) {
   const root = browseLoad(ctx, lead, null);
   if (!root) return null;
   // Favourites are the idle hero's quick picks; the tabs are the sources (accounts, radio, library).
-  const all = (root.children || []).filter((c) => c.can_expand);
+  const all = (root.children || []).filter((c) => c.can_expand && sourceShown(ctx, c));
   const plain = all.filter((c) => !/favorit|favorite/i.test(`${c.title} ${c.media_content_type} ${c.media_content_id}`));
   const kids = plain.length ? plain : all;
   return kids.length ? kids : [{ title: root.title || ctx.t("Bibliotek"), media_content_id: root.media_content_id, media_content_type: root.media_content_type, root: true }];
@@ -426,14 +434,23 @@ function browsePane(ctx, lead, group) {
   const src = srcs.find((s) => s.media_content_id === mAcc);
   const members = ctx.members();
   const who = (title) => members.find((m) => new RegExp(`(^|[^\\p{L}])${m.name}s?([^\\p{L}]|$)`, "iu").test(title || ""));
-  const seg = srcs.length > 1
-    ? `<div class="seg mu-acc">${srcs
+  const spAccs = spAccounts(ctx);
+  const canAdd = ctx.isParent && (ctx.hass.config?.components || []).includes("spotify");
+  const seg = srcs.length > 1 || canAdd
+    ? `<div class="seg mu-acc" role="tablist">${srcs
         .map((s, i) => {
           const m = who(s.title);
-          return `<button data-act="mu-acc" data-id="${i}" aria-pressed="${s === src}">${m ? ctx.avatar(m.id, "sm") : ""}${esc(m ? m.name : s.title)}</button>`;
+          const sp = spAccountOf(s);
+          return `<button role="tab" data-act="mu-acc" data-id="${i}" aria-pressed="${s === src}">${m ? ctx.avatar(m.id, "sm") : sp ? `<span class="sp-dot" aria-hidden="true"></span>` : ""}${esc(m ? m.name : s.title)}</button>`;
         })
-        .join("")}</div>`
+        .join("")}${canAdd ? `<button class="mu-acc-add" data-act="sp-add" aria-label="${esc(ctx.t("Tilføj en Spotify-konto"))}" title="${esc(ctx.t("Tilføj en Spotify-konto"))}">${svg("plus")}</button>` : ""}</div>`
     : "";
+  // A Spotify account: Hverdagsro's own browser of the whole account and all of Spotify.
+  const spAcc = spAccountOf(src);
+  if (spAcc && spAccs?.some((a) => a.id === spAcc)) {
+    const m = who(src.title);
+    return `${spPane(ctx, spAcc, m ? m.name : src.title, head, seg)}<p class="t-sub" style="margin-top:12px">${esc(ctx.t("Fra Spotify · spiller i {name}.", { name: zoneName(ctx, group) }))}</p>`;
+  }
   const at = browse.length ? browse[browse.length - 1] : src.root ? null : { id: src.media_content_id, type: src.media_content_type, title: src.title };
   const res = browseLoad(ctx, lead, at);
   const err = ctx.cache[browseKey(lead, at)]?.error;
@@ -474,6 +491,221 @@ function browseItem(ctx, i) {
   const at = browse.length ? browse[browse.length - 1] : !src || src.root ? null : { id: src.media_content_id, type: src.media_content_type };
   const res = ctx.cache[browseKey(l, at)]?.value;
   return { lead: l, item: res?.children?.[+i] };
+}
+
+// ------------------------------------------------------------------ Spotify, the whole of it
+// A Spotify account among the sources (Home Assistant's Spotify integration, one entry per account) opens Hverdagsro's
+// own Spotify browser: the library (playlists, liked songs, albums, artists, podcasts, recently played, most played),
+// whole playlists and albums, artists and podcasts, and a search in all of Spotify and inside the account's own
+// playlists. The backend asks Spotify's Web API with the integration's sign-in (hverdagsro/spotify/*).
+let spPath = []; // where we are inside the account: [{ kind, id, title }]
+let spQ = ""; // the text in the search field
+let spQT = null;
+let spMore = {}; // the extra pages asked for: base key → [offsets or cursors]
+let spItems = []; // what is drawn, for the buttons (data-i)
+let spWait = {}; // the searches that wait for the index of the playlists
+const SP_HOME = [
+  ["playlists", "Playlister", "#1DB954", "#0B6E33"],
+  ["liked", "Likede sange", "#5038F0", "#C4EFD9"],
+  ["albums", "Albums", "#F7971E", "#FFD200"],
+  ["artists", "Kunstnere", "#E96443", "#904E95"],
+  ["shows", "Podcasts", "#11998E", "#38EF7D"],
+  ["recent", "Senest spillet", "#3A1C71", "#FFAF7B"],
+  ["top_tracks", "Mest spillet", "#FC5C7D", "#6A82FB"],
+  ["top_artists", "Dine topkunstnere", "#0F2027", "#2C9FB0"],
+];
+const SP_KINDS = { playlists: "Playlister", liked: "Likede sange", albums: "Albums", artists: "Kunstnere", shows: "Podcasts", recent: "Senest spillet", top_tracks: "Mest spillet", top_artists: "Dine topkunstnere" };
+const spAccountOf = (src) => (/^spotify:\/\//.test(src?.media_content_id || "") ? src.media_content_id.slice(10).split("/")[0] : null);
+function spAccounts(ctx) {
+  const v = ctx.load("mu-sp-acc", () => ctx.hass.callWS({ type: "hverdagsro/spotify/accounts" }), 600000);
+  if (ctx.cache["mu-sp-acc"]?.error && !v) return [];
+  return v?.accounts || null;
+}
+const spKey = (acc, kind, id) => `mu-sp:${acc}:${kind}:${id || ""}`;
+/* ctx.load, and the page drawn as soon as the answer is there, also while the search field has the focus (the panel
+   otherwise waits with drawing until the field is left). */
+const spPending = new Set();
+function spLoad(ctx, key, fn, ttl) {
+  const v = ctx.load(key, fn, ttl);
+  if (ctx._loading?.has(key) && !spPending.has(key)) {
+    spPending.add(key);
+    const t = setInterval(() => {
+      if (ctx._loading.has(key)) return;
+      clearInterval(t);
+      spPending.delete(key);
+      if (ctx.view === "musik") ctx.render(true);
+    }, 100);
+  }
+  return v;
+}
+function spPage(ctx, acc, kind, id, offset) {
+  const key = `${spKey(acc, kind, id)}:${offset ?? 0}`;
+  const isCursor = typeof offset === "string";
+  return {
+    key,
+    value: spLoad(ctx, key, () => ctx.hass.callWS({ type: "hverdagsro/spotify/browse", account: acc, kind, ...(isCursor ? { item: offset } : id ? { item: id } : {}), ...(!isCursor && offset ? { offset } : {}) }), 600000),
+    error: ctx.cache[key]?.error,
+  };
+}
+/* A list with its extra pages: the first page and every "Vis flere" after it. */
+function spList(ctx, acc, kind, id) {
+  const base = spKey(acc, kind, id);
+  const first = spPage(ctx, acc, kind, id, 0);
+  if (!first.value) return { loading: !first.error, error: first.error };
+  const out = { ...first.value, items: [...(first.value.items || [])] };
+  let next = kind === "artists" ? first.value.cursor : first.value.next;
+  for (const off of spMore[base] || []) {
+    const p = spPage(ctx, acc, kind, kind === "artists" ? null : id, off);
+    if (!p.value) {
+      out.loadingMore = true;
+      next = null;
+      break;
+    }
+    out.items.push(...(p.value.items || []));
+    next = kind === "artists" ? p.value.cursor : p.value.next;
+  }
+  out.more = next ?? null;
+  return out;
+}
+const spMs = (ms) => (ms ? mmss(ms / 1000) : "");
+const spCover = (it, cls = "") => (it.image ? `<img class="cover${cls}" src="${esc(it.image)}" alt="" loading="lazy">` : cover(it.uri || it.name, !cls && (it.name || "").length < 14 ? it.name : "").replace('class="cover"', `class="cover${cls}"`));
+function spCard(ctx, it, i) {
+  const sub = it.kind === "playlist" ? it.sub : it.kind === "album" ? [it.sub, it.year].filter(Boolean).join(" · ") : it.kind === "artist" ? ctx.t("Kunstner") : it.kind === "show" ? it.sub || ctx.t("Podcast") : it.sub;
+  return `<button class="mu-item sp-card ${it.kind}" data-act="sp-open" data-i="${i}" data-title="${esc(`${it.name} ${it.sub || ""}`.toLowerCase())}" style="animation-delay:${Math.min(i % 30, 20) * 20}ms">${spCover(it)}<b>${esc(it.name)}</b><small>${esc(sub || "")}</small></button>`;
+}
+function spRow(ctx, it, i, n) {
+  const where = it.in?.length ? ctx.t("i {lists}", { lists: it.in.map((x) => x.name).join(", ") }) : it.album || "";
+  return `<div class="sp-row" data-title="${esc(`${it.name} ${it.sub} ${it.album || ""}`.toLowerCase())}"><button class="sp-main" data-act="sp-play" data-i="${i}" aria-label="${esc(ctx.t("Spil {title}", { title: it.name }))}">${n != null ? `<span class="sp-n num">${n}</span>` : ""}${spCover(it, " sm")}<span class="sp-t"><b>${esc(it.name)}</b><small>${esc([it.sub, where].filter(Boolean).join(" · "))}</small></span><span class="sp-d num">${spMs(it.ms)}</span></button><button class="iconbtn sp-more" data-act="sp-menu" data-i="${i}" aria-label="${esc(ctx.t("Mere"))}">${svg("more")}</button></div>`;
+}
+const spAdd = (it) => spItems.push(it) - 1;
+function spSection(ctx, title, items, rows = false, limit = 12) {
+  if (!items?.length) return "";
+  const body = rows ? `<div class="sp-rows">${items.slice(0, limit).map((it) => spRow(ctx, it, spAdd(it))).join("")}</div>` : `<div class="mu-grid sp-grid">${items.slice(0, limit).map((it) => spCard(ctx, it, spAdd(it))).join("")}</div>`;
+  return `<section class="sp-sec"><h3>${esc(title)}</h3>${body}</section>`;
+}
+const spSkel = (n = 6) => `<div class="mu-grid">${Array.from({ length: n }, () => `<div class="mu-item mu-skel"><span class="cover"></span><b></b></div>`).join("")}</div>`;
+
+function spPane(ctx, acc, accName, head, seg) {
+  spItems = [];
+  const here = spPath[spPath.length - 1] || null;
+  const crumbs = spPath.length
+    ? `<div class="mu-crumbs"><button class="iconbtn" data-act="sp-up" aria-label="${esc(ctx.t("Tilbage"))}">${svg("back")}</button>${[accName, ...spPath.map((b) => b.title)]
+        .map((t, i) => `<button class="mu-crumb" data-act="sp-crumb" data-id="${i}">${esc(t)}</button>`)
+        .join(`<span aria-hidden="true">›</span>`)}</div>`
+    : "";
+  const inList = !!here;
+  const ph = inList ? ctx.t("Søg i {name}", { name: here.title }) : ctx.t("Søg i hele Spotify");
+  const search = `<label class="mu-search sp-search">${svg("search")}<input id="sp-q" data-in="sp-query" value="${esc(spQ)}" placeholder="${esc(ph)}" autocomplete="off" enterkeyhint="search">${spQ ? `<button class="iconbtn sm" data-act="sp-clear" aria-label="${esc(ctx.t("Ryd"))}">${svg("x")}</button>` : ""}</label>`;
+  let body = "";
+  const q = spQ.trim();
+  if (!inList && q.length >= 2) body = spSearch(ctx, acc, q);
+  else if (!inList) {
+    // The account's front page: the library as tiles, and its playlists.
+    const pls = spList(ctx, acc, "playlists");
+    body = `<div class="sp-tiles">${SP_HOME.map(([k, l, a, b]) => `<button class="sp-tile" data-act="sp-go" data-id="${k}" style="--a:${a};--b:${b}"><span>${esc(ctx.t(l))}</span></button>`).join("")}</div>`;
+    if (pls.items?.length) body += spSection(ctx, ctx.t("Dine playlister"), pls.items, false, 18) + (pls.items.length > 18 ? `<button class="btn soft sp-all" data-act="sp-go" data-id="playlists">${esc(ctx.t("Alle playlister"))}</button>` : "");
+    else if (pls.loading) body += spSkel();
+    else if (pls.error) body += `<p class="t-sub">${esc(ctx.t("Spotify svarer ikke: {error}", { error: pls.error }))}</p>`;
+  } else {
+    const L = spList(ctx, acc, here.kind, here.id);
+    if (L.loading) body = spSkel();
+    else if (L.error) body = `<p class="t-sub">${esc(ctx.t("Spotify svarer ikke: {error}", { error: L.error }))}</p>`;
+    else {
+      const items = L.items || [];
+      // Searching inside a list: every page of it is fetched (up to 1000 items), and filtered here.
+      if (q && L.more != null && items.length < 1000) spAskMore(ctx, acc, here, L.more);
+      const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+      const shown = words.length ? items.filter((it) => words.every((w) => `${it.name} ${it.sub} ${it.album || ""}`.toLowerCase().includes(w))) : items;
+      let top = "";
+      if (L.play) {
+        const hi = { kind: here.kind, uri: L.play, name: L.title || here.title, image: L.image };
+        const i = spAdd(hi);
+        top = `<div class="sp-head">${L.image ? `<img class="cover" src="${esc(L.image)}" alt="">` : cover(L.play, "")}<div><span class="eyebrow">${esc(ctx.t({ playlist: "Playliste", album: "Album", artist: "Kunstner", show: "Podcast" }[here.kind] || ""))}</span><h3>${esc(L.title || here.title)}</h3>${L.sub ? `<small>${esc(L.sub)}</small>` : ""}${L.total ? `<small>${esc(ctx.t("{n} numre", { n: L.total }))}</small>` : ""}
+          <div class="sp-acts"><button class="btn" data-act="sp-play" data-i="${i}">${svg("play")}${esc(ctx.t("Afspil"))}</button><button class="btn soft" data-act="sp-shuffle" data-i="${i}">${svg("shuffle")}${esc(ctx.t("Bland"))}</button></div></div></div>`;
+      }
+      const rows = ["playlist", "album", "liked", "recent", "top_tracks", "show"].includes(here.kind);
+      const list = L.locked
+        ? `<p class="t-sub sp-locked">${esc(ctx.t("Spotify viser kun indholdet af jeres egne playlister. Den kan stadig afspilles."))}</p>`
+        : !shown.length
+          ? `<p class="t-sub">${esc(q ? ctx.t("Intet fundet.") : ctx.t("Her er ikke noget endnu."))}</p>`
+          : rows
+            ? `<div class="sp-rows">${shown.map((it, n) => spRow(ctx, it, spAdd(it), here.kind === "album" || here.kind === "playlist" ? n + 1 : null)).join("")}</div>`
+            : `<div class="mu-grid sp-grid">${shown.map((it) => spCard(ctx, it, spAdd(it))).join("")}</div>`;
+      const more = L.loadingMore ? `<p class="t-sub">${esc(ctx.t("Henter …"))}</p>` : L.more != null && !q ? `<button class="btn soft sp-all" data-act="sp-more" data-id="${esc(String(L.more))}">${esc(ctx.t("Vis flere"))}</button>` : "";
+      const whole = q ? `<button class="lnk sp-whole" data-act="sp-global">${esc(ctx.t("Søg efter “{q}” i hele Spotify", { q }))}</button>` : "";
+      body = `${top}${list}${more}${whole}`;
+    }
+  }
+  return `${head}${seg}${crumbs}${search}<div class="sp-body">${body}</div>`;
+}
+function spAskMore(ctx, acc, here, next) {
+  const base = spKey(acc, here.kind, here.id);
+  const list = (spMore[base] ||= []);
+  if (!list.includes(next)) {
+    list.push(next);
+    setTimeout(() => ctx.render(true), 0);
+  }
+}
+function spSearch(ctx, acc, q) {
+  const key = `mu-spq:${acc}:${q.toLowerCase()}`;
+  const R = spLoad(ctx, key, () => ctx.hass.callWS({ type: "hverdagsro/spotify/search", account: acc, query: q }), 300000);
+  const err = ctx.cache[key]?.error;
+  if (!R) return err ? `<p class="t-sub">${esc(ctx.t("Spotify svarer ikke: {error}", { error: err }))}</p>` : spSkel();
+  if (R.indexing && !spWait[key]) {
+    // The playlists are still being read: ask again in a moment.
+    spWait[key] = setTimeout(() => {
+      delete spWait[key];
+      ctx.drop(key);
+      if (spQ.trim().toLowerCase() === q.toLowerCase()) ctx.render(true);
+    }, 4000);
+  }
+  const lib = R.library || {};
+  const own = lib.playlists?.length || lib.tracks?.length;
+  let h = "";
+  if (own || R.indexing)
+    h += `<section class="sp-sec sp-lib"><h3>${svg("heart")}${esc(ctx.t("I jeres bibliotek"))}${R.indexing ? `<small>${esc(ctx.t("læser stadig jeres playlister …"))}</small>` : ""}</h3>${
+      lib.playlists?.length ? `<div class="mu-grid sp-grid">${lib.playlists.slice(0, 6).map((it) => spCard(ctx, it, spAdd(it))).join("")}</div>` : ""
+    }${lib.tracks?.length ? `<div class="sp-rows">${lib.tracks.slice(0, 12).map((it) => spRow(ctx, it, spAdd(it))).join("")}</div>` : ""}</section>`;
+  h += spSection(ctx, ctx.t("Numre"), R.tracks, true, 20);
+  h += spSection(ctx, ctx.t("Kunstnere"), R.artists);
+  h += spSection(ctx, ctx.t("Albums"), R.albums);
+  h += spSection(ctx, ctx.t("Playlister"), R.playlists);
+  h += spSection(ctx, ctx.t("Podcasts"), R.shows);
+  return h || `<p class="t-sub">${esc(ctx.t("Intet fundet."))}</p>`;
+}
+
+/* Plays a Spotify item in the zone: Spotify Connect takes the uri, Music Assistant its own kinds, and the rest (Sonos,
+   Google Cast …) the Spotify integration's media ids, as Home Assistant's own media browser gives them. */
+async function spPlay(ctx, l, acc, it, enqueue) {
+  const p = ctx.platform(l);
+  const data = { entity_id: l };
+  if (p === "spotify") Object.assign(data, { media_content_id: it.uri, media_content_type: it.kind === "show" ? "show" : it.kind });
+  else if (p === "music_assistant") Object.assign(data, { media_content_id: it.uri, media_content_type: { track: "track", album: "album", artist: "artist", playlist: "playlist", show: "podcast", episode: "podcast_episode" }[it.kind] || "music" });
+  else Object.assign(data, { media_content_id: `spotify://${acc}/${it.uri}`, media_content_type: `spotify://${it.kind}` });
+  if (enqueue) data.enqueue = enqueue;
+  const ok = await mp(ctx, "play_media", data);
+  if (ok) ctx.toast(enqueue === "next" ? ctx.t("{title} spiller som det næste", { title: it.name }) : enqueue === "add" ? ctx.t("{title} er lagt i køen", { title: it.name }) : ctx.t("Spiller {title} i {name}", { title: it.name, name: zoneName(ctx, groupOf(ctx, l)) }));
+  return ok;
+}
+const spCur = (ctx) => {
+  const l = lead(ctx);
+  const src = (sources(ctx, l) || []).find((s) => s.media_content_id === mAcc);
+  return { l, acc: spAccountOf(src) };
+};
+
+/* A new Spotify account: Home Assistant's own flow for the Spotify integration (one account each). */
+function spAddSheet(ctx) {
+  const s = ctx.sheet(`<h2>${esc(ctx.t("Tilføj en Spotify-konto"))}</h2>
+    <p class="t-sub">${esc(ctx.t("Hver Spotify-konto sættes op som sin egen Spotify-integration i Home Assistant. Når den er sat op, kommer den her under Udforsk med sit eget bibliotek og sin egen søgning."))}</p>
+    <ol class="sp-steps"><li>${esc(ctx.t("Log ud af Spotify i browseren først (eller brug et privat vindue), så I logger ind med den rigtige konto."))}</li><li>${esc(ctx.t("Bruger I jeres egen Spotify-app (Client ID), skal kontoen tilføjes under User Management i Spotifys udviklerside. Spotify kræver Premium."))}</li><li>${esc(ctx.t("Tryk på knappen, og log ind med den nye konto."))}</li></ol>
+    <div class="sheet-actions"><button class="btn soft" data-close>${esc(ctx.t("Luk"))}</button><button class="btn" data-add>${svg("plus")}${esc(ctx.t("Tilføj Spotify-konto"))}</button></div>`);
+  s.el.querySelector("[data-add]").addEventListener("click", () => {
+    s.close();
+    ctx.drop("mu-sp-acc");
+    ctx.drop("mu-br:");
+    history.pushState(null, "", "/config/integrations/dashboard/add?domain=spotify");
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  });
 }
 
 // ------------------------------------------------------------------ Klang: the speaker's own settings (bass, treble, loudness, night sound, speech …)
@@ -579,6 +811,7 @@ const acts = {
   "mu-zone": (el, e, ctx) => {
     setZone(el.dataset.id);
     browse = [];
+    spPath = [];
     focus = null;
     if (ctx.host.clientWidth < 900) tab = "spiller";
     ctx.render();
@@ -702,7 +935,86 @@ const acts = {
     const srcs = sources(ctx, lead(ctx)) || [];
     mAcc = srcs[+el.dataset.id]?.media_content_id ?? mAcc;
     browse = [];
+    spPath = [];
+    spQ = "";
     ctx.render();
+  },
+  "sp-add": (el, e, ctx) => spAddSheet(ctx),
+  "sp-go": (el, e, ctx) => {
+    spPath = [{ kind: el.dataset.id, id: null, title: ctx.t(SP_KINDS[el.dataset.id] || el.dataset.id) }];
+    spQ = "";
+    ctx.render(true);
+    ctx.q(".mu-pb")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  },
+  "sp-open": (el, e, ctx) => {
+    const it = spItems[+el.dataset.i];
+    if (!it) return;
+    if (!["playlist", "album", "artist", "show"].includes(it.kind) || !it.id) return spPlay(ctx, spCur(ctx).l, spCur(ctx).acc, it);
+    spPath.push({ kind: it.kind, id: it.id, title: it.name });
+    spQ = "";
+    ctx.render(true);
+    ctx.q(".mu-pb")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  },
+  "sp-play": async (el, e, ctx) => {
+    const it = spItems[+el.dataset.i], { l, acc } = spCur(ctx);
+    if (!it || !acc) return;
+    if (await spPlay(ctx, l, acc, it)) {
+      tab = "spiller";
+      ctx.render(true);
+    }
+  },
+  "sp-shuffle": async (el, e, ctx) => {
+    const it = spItems[+el.dataset.i], { l, acc } = spCur(ctx);
+    if (!it || !acc) return;
+    if (has(ctx.hass.states[l], F.SHUFFLE)) await mp(ctx, "shuffle_set", { entity_id: l, shuffle: true });
+    if (await spPlay(ctx, l, acc, it)) {
+      tab = "spiller";
+      ctx.render(true);
+    }
+  },
+  "sp-menu": (el, e, ctx) => {
+    const it = spItems[+el.dataset.i], { l, acc } = spCur(ctx);
+    if (!it || !acc) return;
+    const q = has(ctx.hass.states[l], F.ENQUEUE);
+    const web = `https://open.spotify.com/${it.uri.split(":").slice(1).join("/")}`;
+    const s = ctx.sheet(`<div class="sp-mhead">${spCover(it, " sm")}<div><b>${esc(it.name)}</b><small>${esc(it.sub || "")}</small></div></div>
+      <div class="mu-pickl"><button data-pick="now">${svg("play")}<span><b>${esc(ctx.t("Afspil nu"))}</b></span></button>${
+        q ? `<button data-pick="next">${svg("next")}<span><b>${esc(ctx.t("Spil som det næste"))}</b></span></button><button data-pick="add">${svg("queue")}<span><b>${esc(ctx.t("Læg i køen"))}</b></span></button>` : ""
+      }<a href="${esc(web)}" target="_blank" rel="noopener">${svg("link")}<span><b>${esc(ctx.t("Åbn i Spotify"))}</b></span></a></div>
+      <div class="sheet-actions"><button class="btn soft" data-close>${esc(ctx.t("Luk"))}</button></div>`);
+    s.el.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-pick]");
+      if (!b) return;
+      s.close();
+      spPlay(ctx, l, acc, it, b.dataset.pick === "now" ? null : b.dataset.pick);
+    });
+  },
+  "sp-up": (el, e, ctx) => {
+    spPath.pop();
+    spQ = "";
+    ctx.render(true);
+  },
+  "sp-crumb": (el, e, ctx) => {
+    spPath = spPath.slice(0, +el.dataset.id);
+    spQ = "";
+    ctx.render(true);
+  },
+  "sp-more": (el, e, ctx) => {
+    const here = spPath[spPath.length - 1], { acc } = spCur(ctx);
+    if (!here || !acc) return;
+    const v = el.dataset.id, off = /^\d+$/.test(v) ? +v : v;
+    const base = spKey(acc, here.kind, here.id);
+    (spMore[base] ||= []).push(off);
+    ctx.render(true);
+  },
+  "sp-clear": (el, e, ctx) => {
+    spQ = "";
+    ctx.render(true);
+    ctx.$("sp-q")?.focus();
+  },
+  "sp-global": (el, e, ctx) => {
+    spPath = [];
+    ctx.render(true);
   },
   "mu-item": async (el, e, ctx) => {
     const { lead: l, item } = browseItem(ctx, el.dataset.id);
@@ -713,7 +1025,7 @@ const acts = {
     }
     if (await playItem(ctx, l, item)) {
       tab = "spiller";
-      ctx.render();
+      ctx.render(true);
       ctx.host.scrollIntoView?.({ behavior: "smooth", block: "start" });
     }
   },
@@ -765,6 +1077,15 @@ const inputs = {
   "mu-sel": (el, e, ctx) => {
     if (e.type === "change") ctx.call("select", "select_option", { entity_id: el.dataset.id, option: el.value });
   },
+  "sp-query": (el, e, ctx) => {
+    clearTimeout(spQT);
+    const v = el.value;
+    spQT = setTimeout(() => {
+      if (spQ === v) return;
+      spQ = v;
+      ctx.render(true);
+    }, spPath.length ? 150 : 400);
+  },
   "mu-query": (el) => {
     const q = el.value.trim().toLowerCase();
     let n = 0;
@@ -795,6 +1116,57 @@ function init(ctx) {
 }
 
 const css = `
+/* Udforsk: the sources in one row that scrolls sideways, never wider than the card */
+.mu-pb { min-width: 0; }
+.mu-acc { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; max-width: 100%; }
+.mu-acc::-webkit-scrollbar { display: none; }
+.mu-acc button { flex: 0 0 auto; white-space: nowrap; padding: 8px 12px; scroll-snap-align: start; }
+.mu-acc .mu-acc-add { flex: none; width: 38px; padding: 0; display: grid; place-items: center; color: var(--muted); border-radius: 10px; }
+.mu-acc .mu-acc-add .ic { width: 18px; height: 18px; }
+.sp-dot { width: 12px; height: 12px; border-radius: 50%; background: #1DB954; box-shadow: inset 0 0 0 3px #fff; flex: none; }
+.sp-search { position: relative; }
+.sp-search .iconbtn.sm { width: 28px; height: 28px; margin: -4px -6px -4px 0; }
+.sp-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.sp-tile { position: relative; overflow: hidden; border: 0; border-radius: 14px; min-height: 58px; padding: 10px 12px; text-align: left; color: #fff; font-weight: 800; font-size: 14px; background: linear-gradient(135deg, var(--a), var(--b)); box-shadow: 0 6px 16px color-mix(in srgb, var(--a) 30%, transparent); transition: transform .15s; }
+.sp-tile::after { content: ""; position: absolute; right: -14px; bottom: -18px; width: 58px; height: 58px; border-radius: 12px; background: rgba(255,255,255,.18); transform: rotate(24deg); }
+.sp-tile:active { transform: scale(.97); }
+.sp-tile span { position: relative; z-index: 1; text-shadow: 0 1px 2px rgba(0,0,0,.25); }
+.sp-sec { margin: 6px 0 16px; }
+.sp-sec h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-family: var(--font-display); font-size: 16px; }
+.sp-sec h3 .ic { width: 18px; height: 18px; color: #1DB954; }
+.sp-sec h3 small { font: 600 12px var(--font); color: var(--muted); }
+.sp-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)) !important; }
+.sp-card.artist img.cover, .sp-card.artist svg.cover { border-radius: 50% !important; }
+.sp-rows { display: grid; gap: 2px; }
+.sp-row { display: flex; align-items: center; gap: 4px; border-radius: 12px; }
+.sp-row[hidden] { display: none; }
+.sp-row:hover { background: var(--surface-2); }
+.sp-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 6px 6px; text-align: left; color: var(--ink); border-radius: 12px; }
+.sp-main .cover.sm, .sp-mhead .cover.sm { width: 42px; height: 42px; border-radius: 8px; flex: none; object-fit: cover; }
+.sp-n { width: 22px; text-align: right; color: var(--muted); font-size: 12.5px; flex: none; }
+.sp-t { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.sp-t b, .sp-t small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-t b { font-size: 14px; }
+.sp-t small { color: var(--muted); font-size: 12px; }
+.sp-d { color: var(--muted); font-size: 12px; flex: none; }
+.sp-more { flex: none; width: 34px; height: 34px; }
+.sp-head { display: flex; gap: 14px; align-items: flex-end; margin: 4px 0 14px; }
+.sp-head .cover { width: 112px; height: 112px; border-radius: 14px; flex: none; object-fit: cover; box-shadow: 0 10px 24px rgba(0,0,0,.18); }
+.sp-head h3 { margin: 2px 0; font-family: var(--font-display); font-size: 22px; line-height: 1.15; }
+.sp-head small { display: block; color: var(--muted); font-size: 12.5px; }
+.sp-acts { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.sp-acts .btn .ic { width: 16px; height: 16px; }
+.sp-all { margin: 4px auto 8px; display: flex; }
+.sp-whole { display: block; margin: 10px auto 0; }
+.sp-locked { padding: 12px; border-radius: 12px; background: var(--surface-2); }
+.sp-mhead { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+.sp-mhead b, .sp-mhead small { display: block; }
+.sp-mhead small { color: var(--muted); }
+.mu-pickl a { text-decoration: none; color: inherit; }
+.src-n { display: flex; align-items: center; gap: 8px; font-weight: 700; min-width: 0; }
+.src-n img { width: 20px; height: 20px; object-fit: contain; border-radius: 4px; flex: none; }
+.sp-steps { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; }
+@media (max-width: 520px) { .sp-head .cover { width: 88px; height: 88px; } .sp-head h3 { font-size: 18px; } .sp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .mu-hero { isolation: isolate; }
 .mu-cover img.cover { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mu-z img.cover { width: 42px; height: 42px; border-radius: 12px; flex: none; object-fit: cover; }
@@ -942,6 +1314,43 @@ const en = {
   "Kun {name} spiller nu": "Only {name} is playing now",
   "{area} spiller sammen": "{area} is playing together",
   "Spiller {title} i {name}": "Playing {title} in {name}",
+  Playlister: "Playlists",
+  "Likede sange": "Liked songs",
+  Albums: "Albums",
+  Kunstnere: "Artists",
+  Podcasts: "Podcasts",
+  "Senest spillet": "Recently played",
+  "Mest spillet": "Most played",
+  "Dine topkunstnere": "Your top artists",
+  "i {lists}": "in {lists}",
+  "Spil {title}": "Play {title}",
+  Mere: "More",
+  "Søg i hele Spotify": "Search all of Spotify",
+  Ryd: "Clear",
+  "Dine playlister": "Your playlists",
+  "Alle playlister": "All playlists",
+  "Spotify svarer ikke: {error}": "Spotify isn't answering: {error}",
+  "{n} numre": "{n} songs",
+  "Spotify viser kun indholdet af jeres egne playlister. Den kan stadig afspilles.": "Spotify only shows what is inside your own playlists. It can still be played.",
+  "Her er ikke noget endnu.": "Nothing here yet.",
+  "Vis flere": "Show more",
+  "Søg efter “{q}” i hele Spotify": "Search all of Spotify for “{q}”",
+  "I jeres bibliotek": "In your library",
+  "læser stadig jeres playlister …": "still reading your playlists …",
+  Numre: "Songs",
+  "{title} spiller som det næste": "{title} plays next",
+  "{title} er lagt i køen": "{title} is in the queue",
+  "Tilføj en Spotify-konto": "Add a Spotify account",
+  "Hver Spotify-konto sættes op som sin egen Spotify-integration i Home Assistant. Når den er sat op, kommer den her under Udforsk med sit eget bibliotek og sin egen søgning.": "Each Spotify account is set up as its own Spotify integration in Home Assistant. Once it is set up, it appears here under Browse with its own library and its own search.",
+  "Log ud af Spotify i browseren først (eller brug et privat vindue), så I logger ind med den rigtige konto.": "Sign out of Spotify in the browser first (or use a private window), so you sign in with the right account.",
+  "Bruger I jeres egen Spotify-app (Client ID), skal kontoen tilføjes under User Management i Spotifys udviklerside. Spotify kræver Premium.": "If you use your own Spotify app (Client ID), add the account under User Management on Spotify's developer site. Spotify requires Premium.",
+  "Tryk på knappen, og log ind med den nye konto.": "Press the button and sign in with the new account.",
+  "Tilføj Spotify-konto": "Add Spotify account",
+  "Fra Spotify · spiller i {name}.": "From Spotify · playing in {name}.",
+  "Afspil nu": "Play now",
+  "Spil som det næste": "Play next",
+  "Læg i køen": "Add to the queue",
+  "Åbn i Spotify": "Open in Spotify",
 };
 
 export default {

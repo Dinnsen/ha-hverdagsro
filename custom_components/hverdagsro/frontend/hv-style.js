@@ -1707,7 +1707,11 @@ main { padding-block: 22px 40px; }
 .sx-zoomwrap { position: relative; }
 .sx-zoom { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 4px; z-index: 3; }
 .sx-zoom .iconbtn { background: var(--surface); box-shadow: var(--shadow); }
-.sx-zoomwrap .sec-plan { touch-action: none; cursor: grab; }
+.sx-zoomwrap .sec-plan { touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.sx-zoomwrap .sec-plan:active { cursor: grabbing; }
+/* On the security page the plan is moved inside its frame with one finger (not by scrolling a wider plan). */
+.sx-zoomwrap .sec-scroll { overflow: hidden; margin: 0; padding: 0; border-radius: 18px; }
+.sx-zoomwrap .sx-stage { width: auto; }
 .sec-room { fill: var(--surface); stroke: color-mix(in srgb, var(--ink) 30%, transparent); stroke-width: 4; cursor: pointer; transition: fill .4s; }
 .sec-room.lit { fill: color-mix(in srgb, #FFD98A 45%, var(--surface)); }
 .sec-outline { fill: none; stroke: var(--ink); stroke-width: 10; opacity: .8; stroke-linejoin: round; }
