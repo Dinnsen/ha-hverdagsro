@@ -287,7 +287,7 @@ SETTINGS = vol.Schema(
         vol.Optional("meals_calendar", default=None): optional_entity,
         vol.Optional("alarm", default=None): optional_entity,
         vol.Optional("media", default=[]): entity_list,
-        # Musik › Udforsk: the sources shown or hidden (by media_content_id), over the default that hides cameras, pictures …
+        # Musik > Udforsk: the sources shown or hidden (by media_content_id), over the default that hides cameras, pictures …
         vol.Optional("music_sources", default={}): vol.All({vol.All(cv.string, vol.Length(max=200)): cv.boolean}, vol.Length(max=60)),
         vol.Optional("cameras", default=[]): entity_list,
         # The scripts, scenes and buttons behind the + button.

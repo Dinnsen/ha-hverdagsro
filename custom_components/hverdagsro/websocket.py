@@ -535,7 +535,7 @@ async def ws_osky_wish(
     connection.send_result(msg["id"])
 
 
-# ------------------------------------------------------------------ Spotify (Musik › Udforsk)
+# ------------------------------------------------------------------ Spotify (Musik > Udforsk)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "hverdagsro/spotify/accounts"})

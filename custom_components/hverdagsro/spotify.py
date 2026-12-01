@@ -88,6 +88,10 @@ def _image(images: Any, small: bool = True) -> str | None:
     return str((fit[-1] if fit else good[0])["url"])
 
 
+def _d(x: Any) -> dict[str, Any]:
+    return x if isinstance(x, dict) else {}
+
+
 def _artists(obj: dict[str, Any]) -> str:
     return ", ".join(str(a.get("name") or "") for a in obj.get("artists") or [] if isinstance(a, dict))
 
@@ -96,8 +100,8 @@ def _track(t: Any, album_image: str | None = None) -> dict[str, Any] | None:
     if not isinstance(t, dict) or not t.get("uri") or t.get("is_local"):
         return None
     kind = "episode" if t.get("type") == "episode" else "track"
-    album = t.get("album") if isinstance(t.get("album"), dict) else {}
-    show = t.get("show") if isinstance(t.get("show"), dict) else {}
+    album = _d(t.get("album"))
+    show = _d(t.get("show"))
     sub = _artists(t) if kind == "track" else str(show.get("name") or t.get("release_date") or "")
     return {
         "kind": kind,
@@ -113,8 +117,8 @@ def _track(t: Any, album_image: str | None = None) -> dict[str, Any] | None:
 def _playlist(p: Any, me: str | None) -> dict[str, Any] | None:
     if not isinstance(p, dict) or not p.get("uri"):
         return None
-    owner = p.get("owner") if isinstance(p.get("owner"), dict) else {}
-    items = p.get("items") if isinstance(p.get("items"), dict) else p.get("tracks") if isinstance(p.get("tracks"), dict) else {}
+    owner = _d(p.get("owner"))
+    items = _d(p.get("items")) or _d(p.get("tracks"))
     return {
         "kind": "playlist",
         "uri": p["uri"],
@@ -369,11 +373,12 @@ class Spotify:
         # The index of the account's own playlists is built while Spotify is searched (at most a few seconds).
         build = self._ensure_index(entry)
         # Spotify allows at most 10 results a type in a search (since February 2026): the tracks twice.
-        first, more = await asyncio.gather(
+        found: list[dict[str, Any] | BaseException] = await asyncio.gather(
             self._get(entry, "/search", {"q": query, "type": SEARCH_TYPES, "limit": 10}),
             self._get(entry, "/search", {"q": query, "type": "track", "limit": 10, "offset": 10}),
             return_exceptions=True,
         )
+        first, more = found
         if isinstance(first, BaseException) and isinstance(more, BaseException):
             raise first
         res = first if isinstance(first, dict) else {}
