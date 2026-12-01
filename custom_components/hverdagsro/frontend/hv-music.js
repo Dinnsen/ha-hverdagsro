@@ -504,6 +504,7 @@ let spQT = null;
 let spMore = {}; // the extra pages asked for: base key → [offsets or cursors]
 let spItems = []; // what is drawn, for the buttons (data-i)
 let spWait = {}; // the searches that wait for the index of the playlists
+let spFilter = "all"; // the search filter: all | track | artist | album | playlist | show
 const SP_HOME = [
   ["playlists", "Playlister", "#1DB954", "#0B6E33"],
   ["liked", "Likede sange", "#5038F0", "#C4EFD9"],
@@ -661,17 +662,23 @@ function spSearch(ctx, acc, q) {
   }
   const lib = R.library || {};
   const own = lib.playlists?.length || lib.tracks?.length;
+  // The filter chips: only the kinds that have a hit, so empty kinds are not offered.
+  const counts = { track: (R.tracks || []).length, artist: (R.artists || []).length, album: (R.albums || []).length, playlist: (R.playlists || []).length, show: (R.shows || []).length };
+  const FILTERS = [["all", "Alt"], ["track", "Numre"], ["artist", "Kunstnere"], ["album", "Albums"], ["playlist", "Playlister"], ["show", "Podcasts"]];
+  if (spFilter !== "all" && !counts[spFilter]) spFilter = "all";
+  const chips = `<div class="sp-filters">${FILTERS.filter(([k]) => k === "all" || counts[k]).map(([k, l]) => `<button class="fchip" data-act="sp-filter" data-id="${k}" aria-pressed="${spFilter === k}">${esc(ctx.t(l))}</button>`).join("")}</div>`;
+  const show = (k) => spFilter === "all" || spFilter === k;
   let h = "";
-  if (own || R.indexing)
+  if ((own || R.indexing) && spFilter !== "artist")
     h += `<section class="sp-sec sp-lib"><h3>${svg("heart")}${esc(ctx.t("I jeres bibliotek"))}${R.indexing ? `<small>${esc(ctx.t("læser stadig jeres playlister …"))}</small>` : ""}</h3>${
-      lib.playlists?.length ? `<div class="mu-grid sp-grid">${lib.playlists.slice(0, 6).map((it) => spCard(ctx, it, spAdd(it))).join("")}</div>` : ""
-    }${lib.tracks?.length ? `<div class="sp-rows">${lib.tracks.slice(0, 12).map((it) => spRow(ctx, it, spAdd(it))).join("")}</div>` : ""}</section>`;
-  h += spSection(ctx, ctx.t("Numre"), R.tracks, true, 20);
-  h += spSection(ctx, ctx.t("Kunstnere"), R.artists);
-  h += spSection(ctx, ctx.t("Albums"), R.albums);
-  h += spSection(ctx, ctx.t("Playlister"), R.playlists);
-  h += spSection(ctx, ctx.t("Podcasts"), R.shows);
-  return h || `<p class="t-sub">${esc(ctx.t("Intet fundet."))}</p>`;
+      show("playlist") && lib.playlists?.length ? `<div class="mu-grid sp-grid">${lib.playlists.slice(0, 6).map((it) => spCard(ctx, it, spAdd(it))).join("")}</div>` : ""
+    }${show("track") && lib.tracks?.length ? `<div class="sp-rows">${lib.tracks.slice(0, 12).map((it) => spRow(ctx, it, spAdd(it))).join("")}</div>` : ""}</section>`;
+  if (show("track")) h += spSection(ctx, ctx.t("Numre"), R.tracks, true, spFilter === "track" ? 50 : 20);
+  if (show("artist")) h += spSection(ctx, ctx.t("Kunstnere"), R.artists, false, spFilter === "artist" ? 30 : 12);
+  if (show("album")) h += spSection(ctx, ctx.t("Albums"), R.albums, false, spFilter === "album" ? 30 : 12);
+  if (show("playlist")) h += spSection(ctx, ctx.t("Playlister"), R.playlists, false, spFilter === "playlist" ? 30 : 12);
+  if (show("show")) h += spSection(ctx, ctx.t("Podcasts"), R.shows, false, spFilter === "show" ? 30 : 12);
+  return `${chips}${h || `<p class="t-sub">${esc(ctx.t("Intet fundet."))}</p>`}`;
 }
 
 /* Plays a Spotify item in the zone: Spotify Connect takes the uri, Music Assistant its own kinds, and the rest (Sonos,
@@ -1007,8 +1014,13 @@ const acts = {
     (spMore[base] ||= []).push(off);
     ctx.render(true);
   },
+  "sp-filter": (el, e, ctx) => {
+    spFilter = el.dataset.id;
+    ctx.render(true);
+  },
   "sp-clear": (el, e, ctx) => {
     spQ = "";
+    spFilter = "all";
     ctx.render(true);
     ctx.$("sp-q")?.focus();
   },
@@ -1083,6 +1095,7 @@ const inputs = {
     spQT = setTimeout(() => {
       if (spQ === v) return;
       spQ = v;
+      spFilter = "all";
       ctx.render(true);
     }, spPath.length ? 150 : 400);
   },
@@ -1125,6 +1138,10 @@ const css = `
 .mu-acc .mu-acc-add .ic { width: 18px; height: 18px; }
 .sp-dot { width: 12px; height: 12px; border-radius: 50%; background: #1DB954; box-shadow: inset 0 0 0 3px #fff; flex: none; }
 .sp-search { position: relative; }
+.sp-filters { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; overflow-x: auto; scrollbar-width: none; }
+.sp-filters::-webkit-scrollbar { display: none; }
+.sp-filters .fchip { flex: 0 0 auto; border: 1.5px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 13px; font-weight: 700; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.sp-filters .fchip[aria-pressed="true"] { background: #1DB954; border-color: #1DB954; color: #fff; }
 .sp-search .iconbtn.sm { width: 28px; height: 28px; margin: -4px -6px -4px 0; }
 .sp-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 14px; }
 .sp-tile { position: relative; overflow: hidden; border: 0; border-radius: 14px; min-height: 58px; padding: 10px 12px; text-align: left; color: #fff; font-weight: 800; font-size: 14px; background: linear-gradient(135deg, var(--a), var(--b)); box-shadow: 0 6px 16px color-mix(in srgb, var(--a) 30%, transparent); transition: transform .15s; }
@@ -1338,6 +1355,7 @@ const en = {
   "I jeres bibliotek": "In your library",
   "læser stadig jeres playlister …": "still reading your playlists …",
   Numre: "Songs",
+  Alt: "All",
   "{title} spiller som det næste": "{title} plays next",
   "{title} er lagt i køen": "{title} is in the queue",
   "Tilføj en Spotify-konto": "Add a Spotify account",
