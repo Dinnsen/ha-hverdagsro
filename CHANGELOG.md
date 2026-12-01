@@ -2,6 +2,17 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.27.0] - 2026-12-01
+
+### Changed
+- **The car's card is rebuilt around its three buttons.** *Lad nu* is now **Ladning** and opens the charging controls (the modes Smart / Lad nu / Pause / Fra and the target slider) in place — the old separate Opladning card is gone. **Klima** shows the car seen from above, as in EV Planner, with the warm or cold air streaming while the climate runs; the temperature and start/stop are under it. **Klar kl.** is tidied up: the day, the time (a custom time hides behind *Andet* instead of a second, hard-to-read field), the target and the warm-up, one departure at a time.
+- **The target now follows EV Planner.** The card showed the car's base target (e.g. 50 %) even when the week plan charged to something else. It now shows and edits the target EV Planner actually uses, and when the week plan sets a different target for the next departure it says so with a link to the week.
+- **Swipe the top of the card down to close it.**
+
+### Added
+- **Warm-up per day in the week.** A day in *Ugen* can now be set to warm the car up for its departure (EV Planner's `day_climate`), not only its time and target.
+- **Filter the Spotify search.** When you search, chips above the results (Alt, Numre, Kunstnere, Albums, Playlister, Podcasts) show only the kind you pick; only the kinds with a hit are offered, and picking one shows more of that kind.
+
 ## [0.26.0] - 2026-12-01
 
 ### Added

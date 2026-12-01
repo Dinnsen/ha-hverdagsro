@@ -398,6 +398,7 @@ const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDa
 const dec1 = (ctx, v) => (Math.round(v * 10) / 10).toFixed(1).replace(".", ctx.lang() === "da" ? "," : ".");
 const hhmmOf = (ctx, t) => String(t || "").slice(0, 5).replace(":", ctx.lang() === "da" ? "." : ":");
 const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+const isNum = (x) => x != null && x !== "" && !Number.isNaN(Number(x));
 
 /* The car's climate as EV Planner reports it: on, the temperature it is set to, inside and outside, warming or cooling. */
 function climateOf(c) {
@@ -491,6 +492,9 @@ function dayEditor(ctx, c, x) {
   const fixedEvery = (s.day_fixed || []).includes(x.wd) && s.day_targets?.[x.wd] != null;
   const pct = Math.round(fixedEvery ? Number(s.day_targets[x.wd]) : Number(s.target_soc) || 80);
   const name = ctx.t(DAY_LONG[x.d.getDay()]);
+  const climOn = isNum(s.day_climate?.[x.wd]);
+  const climT = climOn ? Number(s.day_climate[x.wd]) : Number(s.climate_temperature) || 21;
+  const hasClim = !!c.raw?.climate;
   return `<div class="cw-ed" data-wd="${x.wd}" data-iso="${x.iso}">
     ${x.once ? `<p class="cw-note">${esc(ctx.t("Denne dag har sin egen afgang."))} <button class="lnk" data-cwe="once-off">${esc(ctx.t("Brug ugeplanen"))}</button></p>` : ""}
     <span class="lbl">${esc(ctx.t("Afgang hver {day}", { day: name }))}</span>
@@ -498,55 +502,82 @@ function dayEditor(ctx, c, x) {
     <span class="lbl">${esc(ctx.t("Mål"))}</span>
     <div class="cw-tg"><div class="seg">${[[false, x.steer ? "✦ Auto" : ctx.t("Bilens mål")], [true, ctx.t("Fast")]].map(([f, l]) => `<button data-cwe="fixed" data-v="${f}" aria-pressed="${fixedEvery === f}">${esc(l)}</button>`).join("")}</div>
       ${fixedEvery ? `<div class="cw-step"><button class="iconbtn" data-cwe="step" data-d="-5" aria-label="${esc(ctx.t("Mindre"))}">−</button><b class="num">${pct} %</b><button class="iconbtn" data-cwe="step" data-d="5" aria-label="${esc(ctx.t("Mere"))}">+</button></div>` : ""}</div>
+    ${hasClim && x.time ? `<button class="cq-sw cw-clim" data-cwe="clim" aria-pressed="${climOn}"><span>${svg("fan")}<b>${esc(ctx.t("Varm op til afgang"))}</b>${climOn ? `<small class="num">${dec1(ctx, climT)}°</small>` : ""}</span><i class="toggle" aria-hidden="true"></i></button>` : ""}
   </div>`;
 }
 
-/* EV Planner's quick menu on a car: Lad nu, Klima, Klar kl. */
-function quickHtml(ctx, c, Q) {
+/* The car seen from above (as EV Planner's climate), with warm or cold air streaming when the climate runs. */
+function climateCar(mode, on) {
+  const streams = [];
+  for (let i = 0; i < 6; i++) {
+    const x = 58 + i * 17, delay = (i % 3) * 0.5 + (i > 2 ? 0.25 : 0);
+    const bow = i % 2 ? 6 : -6;
+    streams.push(`<path d="M${x} 206 q${bow} -26 0 -52 q${-bow} -26 0 -52" style="--d:${(2.4 + (i % 3) * 0.4).toFixed(1)}s;animation-delay:${delay}s"/>`);
+  }
+  return `<svg class="cpc ${mode}${on ? " on" : ""}" viewBox="0 0 200 300" aria-hidden="true">
+    <defs><linearGradient id="cpc-body" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#dfe4ea"/><stop offset=".25" stop-color="#fbfcfd"/><stop offset=".7" stop-color="#eef1f5"/><stop offset="1" stop-color="#d4dae1"/></linearGradient></defs>
+    <ellipse class="cpc-cast" cx="104" cy="158" rx="80" ry="142"/>
+    <rect class="cpc-paint" x="26" y="16" width="148" height="268" rx="48"/>
+    <path class="cpc-crease" d="M36 90 Q100 80 164 90 M36 220 Q100 230 164 220"/>
+    <path class="cpc-glass" d="M44 96 Q100 80 156 96 L148 122 Q100 112 52 122 Z"/>
+    <rect class="cpc-roof" x="52" y="122" width="96" height="80" rx="12"/>
+    <path class="cpc-glass" d="M52 202 Q100 212 148 202 L156 226 Q100 236 44 226 Z"/>
+    <ellipse class="cpc-mirror" cx="24" cy="112" rx="9" ry="6"/><ellipse class="cpc-mirror" cx="176" cy="112" rx="9" ry="6"/>
+    <g class="cpc-air">${streams.join("")}</g>
+  </svg>`;
+}
+
+/* The car's quick menu, as EV Planner's: Ladning (modes + target), Klima (car from above) and Klar kl. */
+function quickHtml(ctx, c, Q, S) {
   const v = c.raw || {}, s = v.settings || {};
   const cl = climateOf(c);
-  const now = v.mode === "charge_now" || c.settings.mode === "charge_now";
   const soc = clampN(Number(c.soc) || 0, 0, 100);
-  const tile = (k, label, sub, active, icon) => `<button role="tab" data-cq="tab" data-v="${k}" aria-selected="${Q.tab === k}" class="cq-tile ${k}${Q.tab === k ? " sel" : ""}${active ? " active" : ""}">${icon}<b>${esc(label)}</b><small>${esc(sub)}</small></button>`;
+  const cap = Number(c.capacity) || 0;
+  const gain = () => Math.max(0, (cap * (S.target - soc)) / 100);
+  const modeName = { smart: "Smart", charge_now: "Lad nu", pause: "Pause", off: "Fra" }[S.mode] || "Smart";
   const trip = v.trip;
-  const readySub = c.deadline ? `${dayWord(ctx, new Date(c.deadline))} ${hm(ctx, new Date(c.deadline))}` : ctx.t("Ingen");
-  const tiles = `<div class="cq-tiles" role="tablist">${tile("now", ctx.t("Lad nu"), now ? ctx.t("Lader") : ctx.t("Fra"), now, svg("bolt"))}${tile(
+  const tile = (k, label, sub, active, icon) => `<button role="tab" data-cq="tab" data-v="${k}" aria-selected="${Q.tab === k}" class="cq-tile ${k}${Q.tab === k ? " sel" : ""}${active ? " active" : ""}">${icon}<b>${esc(label)}</b><small>${esc(sub)}</small></button>`;
+  const tiles = `<div class="cq-tiles" role="tablist">${tile("now", ctx.t("Ladning"), ctx.t(modeName), S.mode === "charge_now", svg("bolt"))}${tile(
     "climate",
     ctx.t("Klima"),
     cl ? (cl.on ? `${dec1(ctx, cl.temp)}°` : ctx.t("Fra")) : "–",
     cl?.on,
     `<span class="cq-fan${cl?.on ? " spin" : ""}">${svg("fan")}</span>`
-  )}${tile("ready", ctx.t("Klar kl."), readySub, !!trip, svg("timer"))}</div>`;
+  )}${tile("ready", ctx.t("Klar kl."), c.deadline ? `${dayWord(ctx, new Date(c.deadline))} ${hm(ctx, new Date(c.deadline))}` : ctx.t("Ingen"), !!trip, svg("timer"))}</div>`;
   let panel = "";
-  if (!c.vehicleId) panel = `<p class="t-sub">${esc(ctx.t("Opdatér EV Planner for at bruge lynmenuen her."))}</p>`;
-  else if (Q.tab === "now") {
-    const plan = Math.round(Number(v.day_target ?? c.target) || 80);
-    const to = clampN(Q.to ?? (now && s.now_target != null ? Number(s.now_target) : plan), 20, 100);
-    const cap = Number(c.capacity) || 0, power = Number(v.charge_power || v.power) || 11;
-    const need = Math.max(0, ((to - soc) / 100) * cap);
-    const done = new Date(Date.now() + (need / power) * 3600e3);
-    const presets = [[ctx.t("Plan {n} %", { n: plan }), plan], ["80 %", 80], ["100 %", 100]].filter(([, p], i, all) => all.findIndex(([, q]) => q === p) === i);
-    panel = `<div class="cq-now">
-      <div class="cq-row"><b>${esc(now ? ctx.t("Lader nu til {n} %", { n: Math.round(Number(s.now_target) || to) }) : ctx.t("Lad nu til {n} %", { n: to }))}</b><small>${esc(cap && need > 0.05 ? ctx.t("+{kwh} · klar ca. kl. {t}", { kwh: `${dec1(ctx, need)} kWh`, t: hm(ctx, done) }) : ctx.t("Bilen har nok"))}</small></div>
-      <div class="cq-bar" style="--soc:${soc}%;--to:${to}%"><i class="soc"></i><i class="add"></i><input type="range" min="20" max="100" step="1" value="${to}" data-cqin="to" aria-label="${esc(ctx.t("Lad nu til {n} %", { n: to }))}"></div>
-      <div class="cb-chips">${presets.map(([l, p]) => `<button data-cq="to" data-v="${p}" aria-pressed="${p === to}">${esc(l)}</button>`).join("")}</div>
-      <div class="cq-go">${now ? `<button class="btn soft" data-cq="stop">${esc(ctx.t("Stop · tilbage til planen"))}</button>` : ""}<button class="btn" data-cq="go">${svg("bolt")}${esc(ctx.t("Lad nu til {n} %", { n: to }))}</button></div>
+  if (Q.tab === "now") {
+    // Ladning: the modes and the target, straight to the charger (the old Opladning card).
+    const kwh = (val) => `${val.toFixed(1).replace(".", ",")} kWh`;
+    const steered = c.target != null && Number(c.target) !== S.target && S.mode !== "charge_now";
+    const bat = `<div class="cb-bat${S.mode === "off" || S.mode === "pause" ? " dim" : ""}"><div class="cb-cells" id="cb-cells"><i class="cb-now" style="width:${soc}%"></i><i class="cb-tgt" style="left:${soc}%;width:${Math.max(0, S.target - soc)}%"></i><i class="cb-flow${c.charging ? " on" : ""}" style="left:${soc}%;width:${Math.max(0, S.target - soc)}%"></i>
+      <span class="cb-ticks">${[20, 40, 60, 80].map((val) => `<i style="left:${val}%"></i>`).join("")}</span><i class="cb-min" style="left:${Math.round(c.settings.min_soc ?? c.min ?? 0)}%"></i>
+      <span class="cb-h now" style="left:${soc}%" data-l="${soc} %"></span><button class="cb-h tgt" role="slider" aria-label="${esc(ctx.t("Mål"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${S.target}" style="left:${S.target}%" data-l="${S.target} %"></button></div><span class="cb-nub"></span></div>`;
+    panel = `<div class="cq-charge">
+      <div class="cb-modes" role="radiogroup" aria-label="${esc(ctx.t("Tilstand"))}">${EV_MODES.map(([k, n, ic]) => `<button role="radio" data-cq="mode2" data-v="${k}" aria-checked="${S.mode === k}" class="m-${k}">${svg(ic)}<span>${esc(ctx.t(n))}</span></button>`).join("")}</div>
+      ${bat}
+      <div class="cb-leg"><span>${esc(ctx.t("Nu"))} <b>${soc} %</b></span><span class="cb-gain">${cap && gain() > 0 ? esc(ctx.t("+{kwh} i batteriet", { kwh: kwh(gain()) })) : ""}</span><span>${esc(S.mode === "charge_now" ? ctx.t("Lad til") : ctx.t("Mål"))} <b id="cb-tl">${S.target} %</b></span></div>
+      ${steered ? `<p class="cq-steer">${svg("cal")}${esc(ctx.t("Ugeplanen lader til {n} % ved næste afgang.", { n: Math.round(Number(c.target)) }))} <button class="lnk" data-cq="seeweek">${esc(ctx.t("Se ugen"))}</button></p>` : `<p class="cb-hint">${esc(ctx.t("Nu-niveauet kommer fra bilen. Træk i målet."))}</p>`}
     </div>`;
   } else if (Q.tab === "climate") {
     if (!cl) panel = `<p class="t-sub">${esc(ctx.t("Bilen har ingen klima i EV Planner. Vælg den under bilen i EV Planner."))}</p>`;
     else {
       const t = Q.temp ?? cl.temp;
+      const state = !cl.on ? ctx.t("Slukket") : cl.reached ? ctx.t("Klar · {t}°", { t: dec1(ctx, t) }) : cl.mode === "cool" ? ctx.t("Køler til {t}°", { t: dec1(ctx, t) }) : ctx.t("Varmer op til {t}°", { t: dec1(ctx, t) });
       panel = `<div class="cq-clim ${cl.mode}${cl.on ? " on" : ""}">
+        <div class="cq-cabin">${climateCar(cl.mode, cl.on)}<span class="cq-cstate">${esc(state)}</span></div>
         <div class="cq-temp"><button class="iconbtn cold" data-cq="temp" data-d="-0.5" aria-label="${esc(ctx.t("Koldere"))}">−</button><b class="num">${dec1(ctx, t)}°</b><button class="iconbtn warm" data-cq="temp" data-d="0.5" aria-label="${esc(ctx.t("Varmere"))}">+</button></div>
         <div class="cq-temps num">${cl.inside != null ? `<span><b>${dec1(ctx, cl.inside)}°</b> ${esc(ctx.t("inde"))}</span>` : ""}${cl.outside != null ? `<span><b>${dec1(ctx, cl.outside)}°</b> ${esc(ctx.t("ude"))}</span>` : ""}</div>
         <button class="btn${cl.on ? " soft" : ""}" data-cq="clim">${svg(cl.on ? "power" : "fan")}${esc(cl.on ? ctx.t("Stop klima") : ctx.t("Start klima nu"))}</button>
       </div>`;
     }
   } else {
+    // Klar kl.: one departure, cleaned up. The custom time is hidden behind "Andet" until chosen.
     const today = new Date();
     const day = Q.day || "tomorrow";
     const opts = day === "today" ? [1, 2, 3, 4].map((n) => (today.getHours() + n) % 24) : [6, 7, 8, 9];
-    const time = Q.time || `${pad(opts[1])}:00`;
+    const preset = opts.map((h) => `${pad(h)}:00`);
+    const time = Q.time || preset[1];
+    const custom = Q.custom || !preset.includes(time);
     const mode = Q.mode || "auto";
     const pct = Q.pct || 90;
     const deps = (EVP?.settings?.departures || []).filter((d) => d.id !== "holiday");
@@ -554,14 +585,15 @@ function quickHtml(ctx, c, Q) {
     const tripLine = trip
       ? `<div class="cq-trip">${svg("timer")}<span>${esc(trip.kind === "once" || !trip.kind ? ctx.t("Klar {when} (kun denne gang)", { when: c.deadline ? `${dayWord(ctx, new Date(c.deadline))} ${hm(ctx, new Date(c.deadline))}` : "" }) : ctx.t("Afgang: {name}", { name: depName(deps.find((d) => d.id === trip.kind) || { id: trip.kind }) }))}</span><button class="lnk" data-cq="week">${esc(ctx.t("Tilbage til ugeplanen"))}</button></div>`
       : "";
-    const own = opts.every((h) => `${pad(h)}:00` !== time);
     panel = `<div class="cq-ready">${tripLine}
-      <div class="seg">${[["today", ctx.t("I dag")], ["tomorrow", ctx.t("I morgen")]].map(([k, l]) => `<button data-cq="day" data-v="${k}" aria-pressed="${day === k}">${esc(l)}</button>`).join("")}</div>
-      <div class="cb-chips">${opts.map((h) => `<button data-cq="time" data-v="${pad(h)}:00" aria-pressed="${time === `${pad(h)}:00`}">${esc(hhmmOf(ctx, `${pad(h)}:00`))}</button>`).join("")}<label class="cb-time${own ? " on" : ""}"><input type="time" step="900" value="${esc(time)}" data-cqin="time" aria-label="${esc(ctx.t("Andet tidspunkt"))}"></label></div>
+      <div class="seg cq-day">${[["today", ctx.t("I dag")], ["tomorrow", ctx.t("I morgen")]].map(([k, l]) => `<button data-cq="day" data-v="${k}" aria-pressed="${day === k}">${esc(l)}</button>`).join("")}</div>
+      <span class="lbl">${esc(ctx.t("Klar kl."))}</span>
+      <div class="cb-chips cq-times">${preset.map((t) => `<button data-cq="time" data-v="${t}" aria-pressed="${!custom && time === t}">${esc(hhmmOf(ctx, t))}</button>`).join("")}${custom ? `<label class="cb-time on"><input type="time" step="900" value="${esc(time)}" data-cqin="time" aria-label="${esc(ctx.t("Andet tidspunkt"))}"></label>` : `<button data-cq="custom" class="cq-other">${esc(ctx.t("Andet"))}</button>`}</div>
+      <span class="lbl">${esc(ctx.t("Mål"))}</span>
       <div class="cw-tg"><div class="seg">${[["auto", c.week?.steer ? "✦ Auto" : ctx.t("Bilens mål")], ["fast", ctx.t("Fast")]].map(([k, l]) => `<button data-cq="mode" data-v="${k}" aria-pressed="${mode === k}">${esc(l)}</button>`).join("")}</div>${mode === "fast" ? `<div class="cw-step"><button class="iconbtn" data-cq="pct" data-d="-5" aria-label="${esc(ctx.t("Mindre"))}">−</button><b class="num">${pct} %</b><button class="iconbtn" data-cq="pct" data-d="5" aria-label="${esc(ctx.t("Mere"))}">+</button></div>` : ""}</div>
       ${cl ? `<button class="cq-sw" data-cq="rclim" aria-pressed="${!!Q.clim}"><span>${svg("fan")}<b>${esc(ctx.t("Varm bilen op til afgang"))}</b></span><i class="toggle" aria-hidden="true"></i></button>` : ""}
-      <button class="btn" data-cq="save">${svg("check")}${esc(ctx.t("Gem: klar {when}", { when: `${day === "today" ? ctx.t("i dag") : ctx.t("i morgen")} ${hhmmOf(ctx, time)}${mode === "fast" ? ` · ${pct} %` : ""}` }))}</button>
-      ${deps.length ? `<span class="lbl">${esc(ctx.t("Eller en af jeres afgange"))}</span><div class="cb-chips">${deps.map((d) => `<button data-cq="dep" data-v="${esc(d.id)}" aria-pressed="${trip?.kind === d.id}">${esc(depName(d))} · ${esc(hhmmOf(ctx, d.time))}</button>`).join("")}</div>` : ""}
+      <button class="btn cq-save" data-cq="save">${svg("check")}${esc(ctx.t("Gem: klar {when}", { when: `${day === "today" ? ctx.t("i dag") : ctx.t("i morgen")} ${hhmmOf(ctx, time)}${mode === "fast" ? ` · ${pct} %` : ""}` }))}</button>
+      ${deps.length ? `<span class="lbl">${esc(ctx.t("Eller en af jeres afgange"))}</span><div class="cb-chips cq-deps">${deps.map((d) => `<button data-cq="dep" data-v="${esc(d.id)}" aria-pressed="${trip?.kind === d.id}">${esc(depName(d))} · ${esc(hhmmOf(ctx, d.time))}</button>`).join("")}</div>` : ""}
     </div>`;
   }
   return `${tiles}<div class="cq-panel" data-tab="${Q.tab}">${panel}</div>`;
@@ -584,11 +616,12 @@ function carSheet(ctx, key) {
   let c = find();
   if (!c) return;
   const Q = { tab: "now" };
-  let openDay = null, car3d = null, c3dKey = "";
+  let openDay = null, car3d = null, c3dKey = "", dragging = false;
   const s = ctx.sheet(
     `<div class="cp" style="--cc:${c.color}">
-    <div class="evp-brand">${svg("bolt")}EV PLANNER</div>
-    <div class="evp-head"><div style="min-width:0"><h2>${esc(c.name)}</h2><div class="t-sub" id="cp-sub"></div></div><span class="batt" id="cp-soc"></span></div>
+    <div class="cp-dragzone"><span class="cp-grab" aria-hidden="true"></span>
+      <div class="evp-brand">${svg("bolt")}EV PLANNER</div>
+      <div class="evp-head"><div style="min-width:0"><h2>${esc(c.name)}</h2><div class="t-sub" id="cp-sub"></div></div><span class="batt" id="cp-soc"></span></div></div>
     <div class="cp-grid"><div class="cp-left">
       <div class="cp-stage" id="cp-stage"><div class="cp-car" id="cp-car"></div><div class="cp-info" id="cp-info"></div></div>
       <div class="cp-quick" id="cp-quick"></div>
@@ -597,7 +630,6 @@ function carSheet(ctx, key) {
         <div class="cp-next"><div class="dial-wrap"><svg class="dial" viewBox="0 0 400 400" role="img" aria-label="${esc(ctx.t("Prisur for det næste døgn"))}" id="cp-dial"></svg><div class="dial-center" id="cp-dc"></div></div>
         <div class="cp-facts" id="cp-facts"></div></div>
         <div class="status-pill" id="cb-status"><i></i><span></span></div></section>
-      <section class="cb cp-card" id="cb"></section>
       <section class="cp-card"><div class="cp-h"><h3>${svg("cal")}<span>${esc(ctx.t("Ugen"))}</span></h3><span class="meta" id="cp-wk-meta"></span></div><div class="cw" id="cp-week"></div></section>
     </div></div>
     <div class="sheet-actions"><button class="btn soft" data-close>${esc(ctx.t("Luk"))}</button><button class="btn" id="evp-open">${esc(ctx.t("Åbn i EV Planner ›"))}</button></div></div>`,
@@ -610,7 +642,7 @@ function carSheet(ctx, key) {
   };
   const ws = async (type, data, msg) => {
     try {
-      await ctx.hass.callWS({ type: `${evDomain(ctx)}/${type}`, ...data });
+      await ctx.hass.callWS({ type: `${evDomain(ctx) || "ev_household_planner"}/${type}`, ...data });
       if (msg) ctx.toast(`${c.name}: ${msg}`);
       return true;
     } catch (err) {
@@ -619,7 +651,12 @@ function carSheet(ctx, key) {
     }
   };
 
-  /* -- the car itself */
+  // The target the card shows and edits: the active target (now-target while "Lad nu", else the base).
+  const baseTarget = () => (S.mode === "charge_now" && isNum(c.settings?.now_target) ? Number(c.settings.now_target) : c.settings?.target_soc ?? c.target ?? 80);
+  const S = { soc: c.soc ?? 0, target: 80, mode: c.settings.mode || "smart", cap: c.capacity || 0 };
+  S.target = Math.round(baseTarget());
+
+  /* -- the car itself (EV Planner's 3D car) */
   const night = () => (ctx.hass.states["sun.sun"]?.state === "below_horizon" ? 1 : 0);
   const carState = () => {
     const cl = climateOf(c);
@@ -641,7 +678,6 @@ function carSheet(ctx, key) {
     if (!box) return;
     if (st3.body === "photo" && c.image) return picture();
     const Car = loadCar3d(ctx, mountCar);
-    if (Car === null) return picture();
     if (!Car) return picture();
     if (car3d) return;
     box.innerHTML = "";
@@ -672,7 +708,7 @@ function carSheet(ctx, key) {
     if (k === c3dKey) return;
     const was = c3dKey ? JSON.parse(c3dKey) : {};
     const next = { ...st };
-    if (was.clim === st.clim) delete next.clim; // the climate fades in only when it is turned on
+    if (was.clim === st.clim) delete next.clim;
     c3dKey = k;
     car3d.state(next);
   };
@@ -698,13 +734,13 @@ function carSheet(ctx, key) {
       [ctx.t("Pris"), n?.cost != null ? `${kr(n.cost)} kr` : "–"],
       [ctx.t("Klar til"), c.deadline ? `${dayWord(ctx, new Date(c.deadline))} ${hm(ctx, new Date(c.deadline))}${pl.end_soc != null ? ` · ${Math.round(pl.end_soc)} %` : ""}` : ctx.t("Ingen afgang")],
     ];
-    $("#cp-facts").innerHTML = facts.map(([k, v]) => `<div><small>${esc(k)}</small><b>${esc(v)}</b></div>`).join("");
+    $("#cp-facts").innerHTML = facts.map(([k, val]) => `<div><small>${esc(k)}</small><b>${esc(val)}</b></div>`).join("");
     const pill = $("#cb-status");
     pill.classList.toggle("on", !!(c.charging || c.status === "keeping_on"));
     if (!pill.classList.contains("replan")) pill.querySelector("span").textContent = longStatus(ctx, c);
   };
   const paintQuick = () => {
-    $("#cp-quick").innerHTML = quickHtml(ctx, c, Q);
+    $("#cp-quick").innerHTML = quickHtml(ctx, c, Q, S);
   };
   const paintWeek = () => {
     $("#cp-week").innerHTML = weekHtml(ctx, c, openDay);
@@ -712,12 +748,7 @@ function carSheet(ctx, key) {
     $("#cp-wk-meta").textContent = tot[0] > 0.05 ? `${dec1(ctx, tot[0])} kWh · ${kr(tot[1])} kr` : "";
   };
 
-  /* -- modes and the target (as before) */
-  const S = { soc: c.soc ?? 0, target: Math.round(c.settings.target_soc ?? c.target ?? 80), min: Math.round(c.settings.min_soc ?? c.min ?? 0), cap: c.capacity || 0, mode: c.settings.mode || "smart" };
-  const box = $("#cb");
-  const kwh = (v) => `${v.toFixed(1).replace(".", ",")} kWh`;
-  const gain = () => Math.max(0, (S.cap * (S.target - S.soc)) / 100);
-  let saveT, dragging = false;
+  let saveT;
   const saved = (msg) => {
     const st = $("#cb-status");
     st.classList.add("replan");
@@ -730,17 +761,6 @@ function carSheet(ctx, key) {
     ctx.toast(`${c.name}: ${msg}`);
   };
   const write = (settings, msg) => setCar(ctx, c, settings).then((ok) => ok && saved(msg));
-  const batParts = () => `<i class="cb-now" style="width:${S.soc}%"></i><i class="cb-tgt" style="left:${S.soc}%;width:${Math.max(0, S.target - S.soc)}%"></i><i class="cb-flow${c.charging ? " on" : ""}" style="left:${S.soc}%;width:${Math.max(0, S.target - S.soc)}%"></i>
-      <span class="cb-ticks">${[20, 40, 60, 80].map((v) => `<i style="left:${v}%"></i>`).join("")}</span><i class="cb-min" style="left:${S.min}%" title="${esc(ctx.t("Minimum {n} %", { n: S.min }))}"></i>
-      <span class="cb-h now" style="left:${S.soc}%" data-l="${S.soc} %"></span><button class="cb-h tgt" role="slider" aria-label="${esc(ctx.t("Mål"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${S.target}" style="left:${S.target}%" data-l="${S.target} %"></button>`;
-  const paintBox = () => {
-    if (dragging) return;
-    box.innerHTML = `<h3>${svg("bolt")}<span>${esc(ctx.t("Opladning"))}</span></h3>
-      <div class="cb-modes" role="radiogroup" aria-label="${esc(ctx.t("Tilstand"))}">${EV_MODES.map(([k, n, ic]) => `<button role="radio" data-mode="${k}" aria-checked="${S.mode === k}" class="m-${k}">${svg(ic)}<span>${esc(ctx.t(n))}</span></button>`).join("")}</div>
-      <div class="cb-bat${S.mode === "off" || S.mode === "pause" ? " dim" : ""}"><div class="cb-cells" id="cb-cells">${batParts()}</div><span class="cb-nub"></span></div>
-      <div class="cb-leg"><span>${esc(ctx.t("Nu"))} <b>${S.soc} %</b></span><span class="cb-gain">${S.cap && gain() > 0 ? esc(ctx.t("+{kwh} i batteriet", { kwh: kwh(gain()) })) : ""}</span><span>${esc(ctx.t("Mål"))} <b id="cb-tl">${S.target} %</b></span></div>
-      <p class="cb-hint">${esc(ctx.t("Nu-niveauet kommer fra bilen. Træk i målet."))}</p>`;
-  };
 
   const paintAll = () => {
     paintHead();
@@ -749,13 +769,12 @@ function carSheet(ctx, key) {
       paintQuick();
       paintWeek();
     }
-    paintBox();
     paintCar();
   };
   paintAll();
   mountCar();
 
-  // Live: EV Planner's state, and the time (the price clock's needle) while the card is open.
+  // Live: EV Planner's state, and the price clock's needle, while the card is open.
   const tick = setInterval(() => carLive?.(), 60000);
   carLive = () => {
     if (!s.bg.isConnected) {
@@ -771,32 +790,25 @@ function carSheet(ctx, key) {
     S.soc = c.soc ?? S.soc;
     if (!dragging) {
       S.mode = c.settings.mode || S.mode;
-      S.target = Math.round(c.settings.target_soc ?? c.target ?? S.target);
+      S.target = Math.round(baseTarget());
     }
     paintAll();
   };
 
   /* -- the quick menu */
   const quickClick = async (el) => {
-    const v = c.raw || {};
     const act = el.dataset.cq;
     if (act === "tab") {
       Q.tab = el.dataset.v;
       return paintQuick();
     }
-    if (act === "to") {
-      Q.to = +el.dataset.v;
-      return paintQuick();
+    if (act === "mode2") {
+      S.mode = el.dataset.v;
+      S.target = Math.round(baseTarget());
+      paintQuick();
+      return write({ mode: S.mode }, ctx.t(EV_MODES.find((x) => x[0] === S.mode)[1]));
     }
-    if (act === "go") {
-      const to = clampN(Q.to ?? Math.round(Number(v.day_target ?? c.target) || 80), 20, 100);
-      if (await ws("vehicle_set", { vehicle_id: c.vehicleId, settings: { mode: "charge_now", now_target: to } }, ctx.t("lader nu til {n} %", { n: to }))) S.mode = "charge_now";
-      return paintAll();
-    }
-    if (act === "stop") {
-      if (await ws("vehicle_set", { vehicle_id: c.vehicleId, settings: { mode: "smart" } }, ctx.t("tilbage til planen"))) S.mode = "smart";
-      return paintAll();
-    }
+    if (act === "seeweek") return $("#cp-week")?.closest(".cp-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
     if (act === "temp") {
       const cl = climateOf(c);
       if (!cl) return;
@@ -820,10 +832,17 @@ function carSheet(ctx, key) {
     if (act === "day") {
       Q.day = el.dataset.v;
       Q.time = null;
+      Q.custom = false;
       return paintQuick();
+    }
+    if (act === "custom") {
+      Q.custom = true;
+      paintQuick();
+      return $("#cp-quick").querySelector('[data-cqin="time"]')?.focus();
     }
     if (act === "time") {
       Q.time = el.dataset.v;
+      Q.custom = false;
       return paintQuick();
     }
     if (act === "mode") {
@@ -844,7 +863,7 @@ function carSheet(ctx, key) {
       const opts = (Q.day || "tomorrow") === "today" ? [1, 2, 3, 4].map((n) => (today.getHours() + n) % 24) : [6, 7, 8, 9];
       const time = Q.time || `${pad(opts[1])}:00`;
       const target = (Q.mode || "auto") === "fast" ? Q.pct || 90 : null;
-      const climate = Q.clim && climateOf(c) ? Number(v.settings?.climate_temperature) || 21 : null;
+      const climate = Q.clim && climateOf(c) ? Number(c.settings?.climate_temperature) || 21 : null;
       await ws("vehicle_trip", { vehicle_id: c.vehicleId, kind: "once", date: isoDay(base), time, target, climate }, ctx.t("klar {when}", { when: `${dayWord(ctx, base)} ${hhmmOf(ctx, time)}` }));
       return;
     }
@@ -872,7 +891,7 @@ function carSheet(ctx, key) {
     const dayName = ctx.t(EV_DAYS.find((x) => x[0] === wd)[2]);
     if (act === "none" || act === "default") {
       schedule[wd] = act;
-      await setCar(ctx, c, { use_ready_by: true, schedule }) && saved(`${dayName}: ${act === "none" ? ctx.t("ingen afgang") : ctx.t("standard")}`);
+      (await setCar(ctx, c, { use_ready_by: true, schedule })) && saved(`${dayName}: ${act === "none" ? ctx.t("ingen afgang") : ctx.t("standard")}`);
     } else if (act === "fixed") {
       if (el.dataset.v === "true") {
         targets[wd] = clampN(Math.round((Number(sv.target_soc) || Number(c.target) || 80) / 5) * 5, 10, 100);
@@ -881,15 +900,21 @@ function carSheet(ctx, key) {
         delete targets[wd];
         fixed.delete(wd);
       }
-      await setCar(ctx, c, { day_targets: targets, day_fixed: WD.filter((d) => fixed.has(d)) }) && saved(`${dayName}: ${el.dataset.v === "true" ? ctx.t("fast mål") : ctx.t("bilens mål")}`);
+      (await setCar(ctx, c, { day_targets: targets, day_fixed: WD.filter((d) => fixed.has(d)) })) && saved(`${dayName}: ${el.dataset.v === "true" ? ctx.t("fast mål") : ctx.t("bilens mål")}`);
     } else if (act === "step") {
       targets[wd] = clampN((Number(targets[wd]) || 80) + Number(el.dataset.d), 10, 100);
       fixed.add(wd);
-      await setCar(ctx, c, { day_targets: targets, day_fixed: WD.filter((d) => fixed.has(d)) }) && saved(`${dayName}: ${targets[wd]} %`);
+      (await setCar(ctx, c, { day_targets: targets, day_fixed: WD.filter((d) => fixed.has(d)) })) && saved(`${dayName}: ${targets[wd]} %`);
+    } else if (act === "clim") {
+      const dayClim = { ...(sv.day_climate || {}) };
+      const on = !isNum(dayClim[wd]);
+      if (on) dayClim[wd] = Number(sv.climate_temperature) || 21;
+      else delete dayClim[wd];
+      (await setCar(ctx, c, { day_climate: dayClim })) && saved(`${dayName}: ${on ? ctx.t("varmer op til afgang") : ctx.t("ingen opvarmning")}`);
     } else if (act === "once-off") {
       const once = { ...(sv.day_once || {}) };
       delete once[iso];
-      await setCar(ctx, c, { day_once: once }) && saved(ctx.t("tilbage til ugeplanen"));
+      (await setCar(ctx, c, { day_once: once })) && saved(ctx.t("tilbage til ugeplanen"));
     }
   };
 
@@ -897,26 +922,10 @@ function carSheet(ctx, key) {
     const q = e.target.closest("[data-cq]");
     if (q) return quickClick(q);
     const w = e.target.closest("[data-cwe], [data-cw]");
-    if (w && !(w.dataset.cwe === "time")) return weekClick(w);
-    const m = e.target.closest("[data-mode]");
-    if (m && box.contains(m)) {
-      S.mode = m.dataset.mode;
-      paintBox();
-      return write({ mode: S.mode }, ctx.t(EV_MODES.find((x) => x[0] === S.mode)[1]));
-    }
-  });
-  s.el.addEventListener("input", (e) => {
-    if (e.target.dataset.cqin === "to") {
-      Q.to = +e.target.value;
-      const bar = e.target.closest(".cq-bar");
-      bar.style.setProperty("--to", `${Q.to}%`);
-      const go = s.el.querySelector('[data-cq="go"]');
-      if (go) go.lastChild.textContent = ctx.t("Lad nu til {n} %", { n: Q.to });
-    }
+    if (w && w.dataset.cwe !== "time") return weekClick(w);
   });
   s.el.addEventListener("change", async (e) => {
     const t = e.target;
-    if (t.dataset.cqin === "to") return paintQuick();
     if (t.dataset.cqin === "time" && t.value) {
       Q.time = t.value;
       return paintQuick();
@@ -928,51 +937,84 @@ function carSheet(ctx, key) {
     }
   });
 
-  // Drag the target (mouse, finger and arrow keys).
+  // Drag the Ladning target (mouse, finger and arrow keys). The slider lives in the quick panel.
+  const kwh = (val) => `${val.toFixed(1).replace(".", ",")} kWh`;
+  const gain = () => Math.max(0, (S.cap * (S.target - (c.soc ?? 0))) / 100);
   const setT = (v, final) => {
     S.target = Math.max(10, Math.min(100, Math.round(v)));
-    const cells = box.querySelector("#cb-cells"), w = `${Math.max(0, S.target - S.soc)}%`;
+    const cells = $("#cb-cells");
+    if (!cells) return;
+    const w = `${Math.max(0, S.target - (c.soc ?? 0))}%`;
     cells.querySelector(".cb-tgt").style.width = w;
     cells.querySelector(".cb-flow").style.width = w;
     const h = cells.querySelector(".cb-h.tgt");
     h.style.left = `${S.target}%`;
     h.dataset.l = `${S.target} %`;
     h.setAttribute("aria-valuenow", S.target);
-    box.querySelector("#cb-tl").textContent = `${S.target} %`;
-    box.querySelector(".cb-gain").textContent = S.cap && gain() > 0 ? ctx.t("+{kwh} i batteriet", { kwh: kwh(gain()) }) : "";
-    if (final) write({ target_soc: S.target }, ctx.t("mål {n} %", { n: S.target }));
+    const tl = $("#cb-tl");
+    if (tl) tl.textContent = `${S.target} %`;
+    const g = $("#cp-quick .cb-gain");
+    if (g) g.textContent = S.cap && gain() > 0 ? ctx.t("+{kwh} i batteriet", { kwh: kwh(gain()) }) : "";
+    if (final) write(S.mode === "charge_now" ? { now_target: S.target } : { target_soc: S.target }, ctx.t("mål {n} %", { n: S.target }));
   };
   const fromX = (x) => {
-    const r = box.querySelector("#cb-cells").getBoundingClientRect();
+    const cells = $("#cb-cells");
+    const r = cells.getBoundingClientRect();
     return ((x - r.left) / r.width) * 100;
   };
-  box.addEventListener("pointerdown", (e) => {
+  s.el.addEventListener("pointerdown", (e) => {
     if (!e.target.closest("#cb-cells")) return;
     dragging = true;
     e.preventDefault();
-    box.querySelector("#cb-cells").setPointerCapture?.(e.pointerId);
-    box.classList.add("dragging");
+    try { $("#cb-cells").setPointerCapture(e.pointerId); } catch (err) { /* no pointer */ }
     setT(fromX(e.clientX));
   });
-  box.addEventListener("pointermove", (e) => dragging && setT(fromX(e.clientX)));
+  s.el.addEventListener("pointermove", (e) => dragging && setT(fromX(e.clientX)));
   const end = () => {
     if (!dragging) return;
     dragging = false;
-    box.classList.remove("dragging");
     setT(S.target, true);
   };
-  box.addEventListener("pointerup", end);
-  box.addEventListener("pointercancel", end);
-  box.addEventListener("keydown", (e) => {
+  s.el.addEventListener("pointerup", end);
+  s.el.addEventListener("pointercancel", end);
+  s.el.addEventListener("keydown", (e) => {
     if (!e.target.classList.contains("tgt")) return;
     const k = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key];
     if (!k) return;
     e.preventDefault();
     setT(S.target + k);
-    clearTimeout(box._kt);
-    box._kt = setTimeout(() => setT(S.target, true), 600);
-    box.querySelector(".cb-h.tgt").focus({ preventScroll: true });
+    clearTimeout(S._kt);
+    S._kt = setTimeout(() => setT(S.target, true), 600);
+    $("#cb-cells .cb-h.tgt")?.focus({ preventScroll: true });
   });
+
+  // Swipe the top of the sheet down to close it.
+  const zone = $(".cp-dragzone");
+  let drag = null;
+  zone.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button, a, input")) return;
+    drag = { y: e.clientY };
+    try { zone.setPointerCapture(e.pointerId); } catch (err) { /* no pointer */ }
+  });
+  zone.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const d = Math.max(0, e.clientY - drag.y);
+    s.el.style.transition = "none";
+    s.el.style.transform = `translateY(${d}px)`;
+    if (d > 4) s.el.style.opacity = `${Math.max(0.4, 1 - d / 600)}`;
+  });
+  const dragEnd = (e) => {
+    if (!drag) return;
+    const d = Math.max(0, e.clientY - drag.y);
+    drag = null;
+    s.el.style.transition = "";
+    s.el.style.transform = "";
+    s.el.style.opacity = "";
+    if (d > 110) s.close();
+  };
+  zone.addEventListener("pointerup", dragEnd);
+  zone.addEventListener("pointercancel", dragEnd);
+
   $("#evp-open").addEventListener("click", () => {
     s.close();
     const panels = ctx.hass.panels || {};
@@ -1123,6 +1165,45 @@ const css = `
 .cw-step b { min-width: 52px; text-align: center; font-family: var(--font-display); font-size: 17px; }
 @media (max-width: 420px) { .cw-axis, .cw-row { grid-template-columns: 44px 64px minmax(0, 1fr) 48px; gap: 6px; } }
 @media (prefers-reduced-motion: reduce) { .en-clim .ic, .cq-fan.spin .ic, .cp-stage.clim::before, .cp-chip.chg .ic { animation: none; } }
+
+/* Ladning panel: the modes + target slider inside the quick menu */
+.cq-charge { display: grid; gap: 12px; }
+.cq-charge .cb-modes { margin: 0; }
+.cq-charge .cb-bat { margin: 24px 0 2px; }
+.cq-steer { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.cq-steer .ic { width: 15px; height: 15px; color: var(--cc); }
+/* Klima: the car seen from above */
+.cq-cabin { position: relative; display: grid; place-items: center; padding: 4px 0 2px; }
+.cpc { width: min(62%, 190px); height: auto; }
+.cpc-cast { fill: rgba(0,0,0,.14); filter: blur(10px); }
+.cpc-paint { fill: url(#cpc-body); }
+.cpc-roof { fill: #e9edf2; }
+.cpc-glass { fill: #c9d2dc; }
+.cpc-mirror { fill: #e3e8ee; }
+.cpc-crease { fill: none; stroke: rgba(0,0,0,.06); stroke-width: 2; }
+.cpc.on.heat .cpc-roof { fill: color-mix(in srgb, #F0703A 16%, #e9edf2); }
+.cpc.on.cool .cpc-roof { fill: color-mix(in srgb, #3BA7F0 16%, #e9edf2); }
+.cpc-air path { fill: none; stroke-width: 5; stroke-linecap: round; opacity: 0; }
+.cpc.on.heat .cpc-air path { stroke: #F0703A; animation: cpc-rise var(--d, 2.6s) ease-in-out infinite; }
+.cpc.on.cool .cpc-air path { stroke: #3BA7F0; animation: cpc-fall var(--d, 2.6s) ease-in-out infinite; }
+@keyframes cpc-rise { 0% { opacity: 0; transform: translateY(14px); } 40% { opacity: .8; } 100% { opacity: 0; transform: translateY(-30px); } }
+@keyframes cpc-fall { 0% { opacity: 0; transform: translateY(-14px); } 40% { opacity: .8; } 100% { opacity: 0; transform: translateY(30px); } }
+.cq-cstate { position: absolute; bottom: 2px; font-weight: 800; font-size: 13px; padding: 4px 12px; border-radius: 999px; background: color-mix(in srgb, var(--surface) 86%, transparent); box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+.cq-clim.on.heat .cq-cstate { color: #F0703A; } .cq-clim.on.cool .cq-cstate { color: #3BA7F0; }
+.cq-clim { display: grid; gap: 10px; }
+/* Klar kl. tidy */
+.cq-day { max-width: 100%; }
+.cq-times { gap: 6px; }
+.cq-other { color: var(--muted); }
+.cq-save .ic { width: 18px; height: 18px; }
+.cw-clim { margin-top: 2px; }
+.cw-clim small { color: var(--muted); margin-left: 6px; }
+/* Swipe-down-to-close */
+.cp-dragzone { touch-action: none; cursor: grab; margin: -4px 0 0; }
+.cp-dragzone:active { cursor: grabbing; }
+.cp-grab { display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 2px auto 10px; }
+.cp-sheet { transition: transform .25s cubic-bezier(.2,.9,.3,1), opacity .25s; }
+@media (prefers-reduced-motion: reduce) { .cpc-air path { animation: none !important; } }
 
 .st.car .ring { width: 46px; height: 46px; flex: none; }
 .st.car .ring text { font: 800 11px var(--font-display); fill: var(--ink); }
@@ -1284,6 +1365,14 @@ const en = {
   "ingen afgang": "no departure",
   "fast mål": "fixed target",
   "bilens mål": "the car's target",
+  Ladning: "Charging",
+  Slukket: "Off",
+  "Ugeplanen lader til {n} % ved næste afgang.": "The week plan charges to {n} % for the next departure.",
+  "Se ugen": "See the week",
+  "Lad til": "Charge to",
+  "Varm op til afgang": "Warm up for departure",
+  "varmer op til afgang": "warms up for departure",
+  "ingen opvarmning": "no warm-up",
 };
 
 export default { id: "energy", views: {}, acts, inputs: {}, css, en };
