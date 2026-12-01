@@ -114,6 +114,15 @@
     },
     "no_task": {
       "message": "Opgaven er væk."
+    },
+    "spotify_missing": {
+      "message": "Den Spotify-konto er ikke sat op i Home Assistant."
+    },
+    "spotify_busy": {
+      "message": "Spotify har travlt. Prøv igen om lidt."
+    },
+    "spotify_error": {
+      "message": "Spotify svarede ikke ({status})."
     }
   },
   "services": {

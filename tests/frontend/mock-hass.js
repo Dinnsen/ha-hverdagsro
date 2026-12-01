@@ -105,15 +105,45 @@ export function demoRegistry(states) {
     dev_tumbler: { id: "dev_tumbler", name: "Tørretumbler" },
   };
   const put = (id, device_id, platform) => entities[id] && Object.assign(entities[id], { device_id, platform });
-  put("sensor.tesla_model_3_status", "dev_tesla", "ev_planner");
-  put("sensor.tesla_model_3_summary", "dev_tesla", "ev_planner");
-  put("sensor.mercedes_eqb_status", "dev_eqb", "ev_planner");
-  put("sensor.mercedes_eqb_summary", "dev_eqb", "ev_planner");
+  put("sensor.tesla_model_3_status", "dev_tesla", "ev_household_planner");
+  put("sensor.tesla_model_3_summary", "dev_tesla", "ev_household_planner");
+  put("sensor.mercedes_eqb_status", "dev_eqb", "ev_household_planner");
+  put("sensor.mercedes_eqb_summary", "dev_eqb", "ev_household_planner");
   put("device_tracker.anna_telefon", "dev_anna", "mobile_app");
   put("sensor.anna_telefon_battery_level", "dev_anna", "mobile_app");
   put("sensor.kaffemaskine_operation_state", "dev_kaffe", "home_connect");
   put("switch.torretumbler_power", "dev_tumbler", "home_connect");
   return { areas, entities, devices };
+}
+
+
+/* EV Planner's state (ev_household_planner/subscribe): two cars, the Tesla's climate on, a week of charges. */
+export function evpState() {
+  const at = (d, h, m = 0) => iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + d, h, m));
+  const car = (id, name, extra) => ({
+    id, name, image: null, status: "planned", mode: "smart", soc: 40, target: 80, capacity: 60, power: 11, charge_power: 11,
+    connected: true, home: true, elsewhere: false, charging: false, charger: { id: "c1", name: "Carport" },
+    deadline: at(1, 7), trip: null, day_target: 80,
+    climate: { entity: "climate." + id, on: false, inside: 14.5, outside: 6, started_at: null },
+    settings: { mode: "smart", target_soc: 80, min_soc: 20, ready_by: "07:00", use_ready_by: true, schedule: { sat: "none", sun: "10:00" }, day_targets: { wed: 100 }, day_fixed: ["wed"], day_once: {}, day_off: [], climate_temperature: 21, body: "sedan", paint: "white" },
+    plan: { segments: [{ start: at(0, 23), end: at(1, 3) }], start: at(0, 23), end: at(1, 3), cost: 31.5, energy: 24, end_soc: 80 },
+    month: { energy: 120 },
+    ...extra,
+  });
+  const tesla = car("tesla", "Tesla Model 3", { soc: 68, climate: { entity: "climate.tesla", on: true, inside: 17.5, outside: 6, started_at: iso(now) } });
+  const eqb = car("eqb", "Mercedes EQB", { soc: 34, charging: true, status: "charging", settings: { ...car("x", "x").settings, body: "suv", paint: "black" } });
+  return {
+    vehicles: [tesla, eqb],
+    prices: Array.from({ length: 36 }, (_, i) => ({ start: iso(new Date(+day(0, now.getHours()) + i * 3600e3)), price: 1.2 + Math.sin(i / 4) * 0.6 })),
+    settings: { departures: [{ id: "morning", day: "next", time: "07:00" }, { id: "evening", day: "next", time: "17:00" }] },
+    week: {
+      at: iso(now),
+      cars: {
+        tesla: { steer: true, charges: [{ start: at(0, 23), end: at(1, 3), kwh: 24, cost: 31.5, run: 1 }, { start: at(3, 1), end: at(3, 4), kwh: 18, cost: 20, run: 2, guess: true }] },
+        eqb: { steer: true, charges: [{ start: at(0, 20), end: at(0, 22), kwh: 14, cost: 22, run: 1 }] },
+      },
+    },
+  };
 }
 
 export function demoData(setupDone = true) {
@@ -513,7 +543,22 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
     }
     if (t === "todo/item/list") return { items: todoItems[msg.entity_id] || [] };
     if (t === "config/area_registry/list") return Object.values(reg.areas);
-    if (t === "media_player/browse_media") return { title: "Bibliotek", children: [{ title: "Favoritter", media_content_id: "fav", media_content_type: "favorites", can_expand: true, thumbnail: null }] };
+    if (t === "media_player/browse_media") {
+      if (msg.media_content_id === "media-source://radio_browser") return { title: "Radio Browser", children: [{ title: "DR P3", media_content_id: "p3", media_content_type: "music", can_play: true, can_expand: false, media_class: "channel" }] };
+      if (msg.media_content_id) return { title: "Mappe", children: [] };
+      const src = (title, id, type = "app") => ({ title, media_content_id: id, media_content_type: type, can_expand: true, can_play: false, media_class: "app", thumbnail: null });
+      return { title: "Sonos", children: [{ title: "Favoritter", media_content_id: "", media_content_type: "favorites", can_expand: true, thumbnail: null }, src("Anna Hansen", "spotify://acc_anna", "spotify://library"), src("Mads", "spotify://acc_mads", "spotify://library"), src("AI generated images", "media-source://ai_task"), src("Ajax Security Photos", "media-source://aegis_ajax"), src("Camera", "media-source://camera"), src("Frigate", "media-source://frigate"), src("Image", "media-source://image"), src("My media", "media-source://media_source"), src("Radio Browser", "media-source://radio_browser"), src("Text-to-speech", "media-source://tts")] };
+    }
+    if (t === "hverdagsro/spotify/accounts") return { accounts: [{ id: "acc_anna", title: "Anna Hansen", name: "Anna", image: null }, { id: "acc_mads", title: "Mads", name: "Mads", image: null }] };
+    if (t === "hverdagsro/spotify/browse") {
+      const tr = (i) => ({ kind: "track", uri: `spotify:track:t${i}`, name: ["Solskin", "Regnvejr", "Godnat", "Sommerfugl", "Havet"][i % 5] + " " + i, sub: "Familiebåndet", album: "Hverdag", image: null, ms: 180000 + i * 1000 });
+      const pl = (i) => ({ kind: "playlist", uri: `spotify:playlist:p${i}`, id: `p${i}`, name: ["Morgen", "Bil", "Fest", "Godnat", "Fredag"][i % 5] + " " + i, sub: "Anna", image: null, own: i % 2 === 0 });
+      if (msg.kind === "playlists") return { kind: "playlists", items: Array.from({ length: 24 }, (_, i) => pl(i)), next: null };
+      if (msg.kind === "playlist") return { kind: "playlist", title: "Morgen " + msg.item, sub: "Anna", play: `spotify:playlist:${msg.item}`, total: 30, items: Array.from({ length: 30 }, (_, i) => tr(i)), next: null };
+      if (msg.kind === "artists" || msg.kind === "top_artists") return { kind: msg.kind, items: [{ kind: "artist", uri: "spotify:artist:a1", id: "a1", name: "Familiebåndet", image: null }], next: null };
+      return { kind: msg.kind, items: Array.from({ length: 12 }, (_, i) => tr(i)), next: null };
+    }
+    if (t === "hverdagsro/spotify/search") return { query: msg.query, tracks: [{ kind: "track", uri: "spotify:track:s1", name: msg.query + " (sang)", sub: "Kunstner", album: "Album", image: null, ms: 200000 }], artists: [{ kind: "artist", uri: "spotify:artist:a1", id: "a1", name: msg.query, image: null }], albums: [], playlists: [], shows: [], library: { playlists: [], tracks: [{ kind: "track", uri: "spotify:track:t1", name: "Solskin 1", sub: "Familiebåndet", in: [{ id: "p0", name: "Morgen 0" }], ms: 181000 }] }, indexing: false };
     if (t === "logbook/get_events") return [];
     if (t === "history/history_during_period") return {};
     if (t === "image/list") return [];
@@ -534,6 +579,7 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
     selectedTheme: null,
     panelUrl: "hverdagsro",
     panels: { hverdagsro: { url_path: "hverdagsro" }, "ev-planner": { url_path: "ev-planner" } },
+    config: { components: ["hverdagsro", "ev_household_planner", "spotify", "media_player"], time_zone: "Europe/Copenhagen" },
     hassUrl: (p = "") => p,
     formatEntityState: (s) => s?.state,
     formatEntityAttributeValue: (s, a) => s?.attributes?.[a],
@@ -611,6 +657,10 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
           playListeners.add(cb);
           setTimeout(() => cb({ players: [oskar] }), 30);
           return () => playListeners.delete(cb);
+        }
+        if (msg.type === "ev_household_planner/subscribe") {
+          setTimeout(() => cb(evpState()), 40);
+          return () => {};
         }
         if (msg.type === "weather/subscribe_forecast") {
           const f =

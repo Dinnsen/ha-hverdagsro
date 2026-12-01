@@ -2,6 +2,20 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.26.0] - 2026-12-01
+
+### Added
+- **All of Spotify under Musik › Udforsk.** A Spotify account among the sources opens Hverdagsro's own Spotify browser: the library as tiles (playlists, liked songs, albums, artists, podcasts, recently played, most played, top artists), your playlists, whole playlists and albums with *Afspil* and *Bland*, artists with their albums, and podcasts with their episodes. Each song has a menu with *Afspil nu*, *Spil som det næste*, *Læg i køen* and *Åbn i Spotify*. Hverdagsro borrows the Spotify integration's sign-in and asks Spotify's Web API itself (`hverdagsro/spotify/*`), so nothing new has to be set up.
+- **Search in all of Spotify and inside your own playlists.** On the account's front page the search field searches all of Spotify (songs, artists, albums, playlists, podcasts) and, at the top, *I jeres bibliotek*: your own playlists by name, and the songs inside your own playlists and your liked songs, with the playlists they are in. Inside a playlist, an album or the library the field searches what is in it (all of it, not only what is on the screen). The names and songs of your own playlists are kept in a small index in `.storage`, fetched again only when Spotify says a playlist changed. Spotify shows the songs of a playlist only to its owner and collaborators (since February 2026); other playlists are still shown and played whole.
+- **Several Spotify accounts.** Each Spotify account is its own Spotify integration in Home Assistant and gets its own tab, library and search in Udforsk. The **+** after the sources (and Familieindstillinger › Musik) starts Home Assistant's flow to add one, with what to know first (sign out of Spotify in the browser, and an own Spotify app needs the account under User Management and Premium).
+- **The car's own card** (tap a car on Hjem): EV Planner's 3D car with its climate (warming or cooling), its cable and its lights by night; EV Planner's quick menu – *Lad nu* to a level, *Klima* (start/stop, warmer/colder, inside and outside) and *Klar kl.* (today or tomorrow at a time, the car's target or a fixed one, warm up for the departure, or one of the household's departures, and back to the week plan); the next charge on the price clock with when, energy, price and *klar til*; the modes and the target; and **the week**: each of the next seven days with its departure, its target and the charges EV Planner has laid out on a 24-hour bar. A day opens to set its departure every week (none, the usual time or its own) and its target (EV Planner's or a fixed level). The car on Hjem shows a turning fan while its climate runs.
+- **Familieindstillinger › Musik › Kilder i Udforsk:** show or hide each source.
+
+### Fixed
+- **The cars are back on Hjem.** EV Planner's integration is called `ev_household_planner` now; Hverdagsro looked for `ev_planner`, found no cars and showed none. Both are read, and EV Planner's websocket is followed again (and subscribed again when EV Planner reloads).
+- **Udforsk no longer shows cameras, pictures, text-to-speech and the like** as music sources (they can be turned on under Familieindstillinger › Musik), and the row of sources scrolls sideways instead of running out of the window.
+- **The house on Sikkerhed can be moved with one finger on a phone.** One finger drags the plan (it only did when zoomed in, and the wider plan could not be scrolled), two fingers pinch, and a drag does not open the room under the finger. The zoom and position are kept when the page is drawn again with new states (they were reset at every update).
+
 ## [0.25.0] - 2026-11-20
 
 ### Added

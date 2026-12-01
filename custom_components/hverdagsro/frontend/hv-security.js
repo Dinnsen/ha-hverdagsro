@@ -479,7 +479,7 @@ function render(ctx) {
     const hasK = houseData(ctx).items.some((i) => i.type === "temp");
     plan = `<section class="card sx-plan" data-pane="huset"><div class="card-head"><h2>${esc(t("Huset"))}</h2></div>
       <div class="sx-layers" role="group" aria-label="${esc(t("Vis på planen"))}">${[...LAYERS, ...(hasK ? [["klima", "Klima", "heat"]] : [])].map(([k, l, ic]) => `<button data-act="sec-layer" data-id="${k}" aria-pressed="${layers.has(k)}" title="${esc(t(l))}"><i>${svg(ic || "sliders")}</i><span>${esc(t(l))}</span></button>`).join("")}</div>
-      <div class="sx-zoomwrap">${inner}<div class="sx-zoom"><button class="iconbtn" data-act="sec-zoom" data-id="in" aria-label="${esc(t("Zoom ind"))}">${svg("zin")}</button><button class="iconbtn" data-act="sec-zoom" data-id="out" aria-label="${esc(t("Zoom ud"))}">${svg("zout")}</button><button class="iconbtn" data-act="sec-zoom" data-id="fit" aria-label="${esc(t("Vis hele huset"))}">${svg("fit")}</button></div></div><p class="sx-swipe">${esc(t("Knib eller rul for at zoome, træk for at flytte."))}</p>${ctlRow}
+      <div class="sx-zoomwrap">${inner}<div class="sx-zoom"><button class="iconbtn" data-act="sec-zoom" data-id="in" aria-label="${esc(t("Zoom ind"))}">${svg("zin")}</button><button class="iconbtn" data-act="sec-zoom" data-id="out" aria-label="${esc(t("Zoom ud"))}">${svg("zout")}</button><button class="iconbtn" data-act="sec-zoom" data-id="fit" aria-label="${esc(t("Vis hele huset"))}">${svg("fit")}</button></div></div><p class="sx-swipe">${esc(t("Træk med én finger for at flytte, knib med to for at zoome."))}</p>${ctlRow}
       <div class="sec-legend"><span class="t-sub">${esc(t("Tryk på et rum for at åbne det, eller på en dør, et vindue eller en markør."))}</span></div></section>`;
   } else {
     const rows = st.filter((s) => s.kind !== "lock" && !(s.kind === "port" && s.ent.startsWith("cover.")));
@@ -512,13 +512,31 @@ function render(ctx) {
     <div class="sx-grid">${plan}<div class="sx-side">${camCard}${evCard}</div></div></div>`;
 }
 
-/* Fresh camera pictures every 10 seconds, without drawing the page again. */
-/* Zoom and pan on the plan: the mouse wheel, two fingers (pinch) and dragging. The viewBox of the svg changes. */
+/* Zoom and pan on the plan: one finger (or the mouse) drags it, two fingers pinch, the wheel zooms. The viewBox of
+   the svg changes, and the view is kept while the page is drawn again with new states (it was reset at every update,
+   and on a phone one finger only scrolled when zoomed in, so the plan could not be moved). A drag does not open the
+   room or the door under the finger. */
+let planVB = null; // [x, y, w, h] while the page is open; null: the whole house
 function planZoom(svgEl) {
-  if (svgEl._zoom) return svgEl._zoom;
-  const base = svgEl.getAttribute("viewBox").split(/[\s,]+/).map(Number);
-  let vb = base.slice();
-  const apply = () => svgEl.setAttribute("viewBox", vb.map((n) => n.toFixed(1)).join(" "));
+  if (svgEl._zoom) {
+    svgEl._zoom.restore();
+    return svgEl._zoom;
+  }
+  let base = svgEl.getAttribute("viewBox").split(/[\s,]+/).map(Number);
+  let vb = planVB && planVB[2] <= base[2] * 1.6 ? planVB.slice() : base.slice();
+  const f1 = (n) => n.toFixed(1);
+  const clampVb = () => {
+    // Keep at least a part of the house in view.
+    const [bx, by, bw, bh] = base;
+    vb[0] = Math.max(bx - vb[2] * 0.6, Math.min(bx + bw - vb[2] * 0.4, vb[0]));
+    vb[1] = Math.max(by - vb[3] * 0.6, Math.min(by + bh - vb[3] * 0.4, vb[1]));
+  };
+  const apply = () => {
+    clampVb();
+    const at = vb.map(f1).join(" ");
+    if (svgEl.getAttribute("viewBox") !== at) svgEl.setAttribute("viewBox", at);
+    planVB = vb.every((n, i) => Math.abs(n - base[i]) < 0.5) ? null : vb.slice();
+  };
   const pt = (cx, cy) => {
     const r = svgEl.getBoundingClientRect();
     return [vb[0] + ((cx - r.left) / r.width) * vb[2], vb[1] + ((cy - r.top) / r.height) * vb[3]];
@@ -529,22 +547,43 @@ function planZoom(svgEl) {
     vb = [x - ((x - vb[0]) * w) / vb[2], y - ((y - vb[1]) * h) / vb[3], w, h];
     apply();
   };
-  const api = { zoom: (f) => zoomAt(f), fit: () => { vb = base.slice(); apply(); } };
+  const api = {
+    zoom: (f) => zoomAt(f),
+    fit: () => {
+      vb = base.slice();
+      apply();
+    },
+    // After the page was drawn again: the drawing came back with the whole house; put the view back.
+    restore: () => {
+      const now = svgEl.getAttribute("viewBox").split(/[\s,]+/).map(Number);
+      const same = (a, b) => a.every((n, i) => Math.abs(n - b[i]) < 0.5);
+      if (!same(now, base) && !same(now, vb)) {
+        base = now; // another house (or rooms added): start from its whole view
+        vb = now.slice();
+        planVB = null;
+        return;
+      }
+      if (!same(now, vb)) apply();
+    },
+  };
   svgEl._zoom = api;
+  apply();
   const ptrs = new Map();
-  let pinch = null, pan = null;
+  let pinch = null, pan = null, dragged = 0;
   svgEl.addEventListener("wheel", (e) => {
     if (!e.ctrlKey && Math.abs(e.deltaY) < 1) return;
     e.preventDefault();
     zoomAt(e.deltaY > 0 ? 1.12 : 1 / 1.12, e.clientX, e.clientY);
   }, { passive: false });
   svgEl.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     ptrs.set(e.pointerId, [e.clientX, e.clientY]);
     if (ptrs.size === 2) {
       const [a, b] = [...ptrs.values()];
       pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), vb: vb.slice(), mid: pt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) };
       pan = null;
-    } else if (ptrs.size === 1 && vb[2] < base[2] * 0.98) pan = { x: e.clientX, y: e.clientY, vb: vb.slice(), moved: false };
+      dragged = Date.now();
+    } else if (ptrs.size === 1) pan = { x: e.clientX, y: e.clientY, vb: vb.slice(), moved: false, id: e.pointerId };
   });
   svgEl.addEventListener("pointermove", (e) => {
     if (!ptrs.has(e.pointerId)) return;
@@ -559,22 +598,45 @@ function planZoom(svgEl) {
       apply();
       e.preventDefault();
     } else if (pan && ptrs.size === 1) {
-      const dx = ((e.clientX - pan.x) / r.width) * vb[2], dy = ((e.clientY - pan.y) / r.height) * vb[3];
-      if (Math.hypot(e.clientX - pan.x, e.clientY - pan.y) > 6) pan.moved = true;
+      if (!pan.moved && Math.hypot(e.clientX - pan.x, e.clientY - pan.y) > 6) {
+        pan.moved = true;
+        // From here the finger moves the plan, also outside it; the tap under it does not count.
+        try {
+          svgEl.setPointerCapture(e.pointerId);
+        } catch (err) {
+          /* the pointer is gone */
+        }
+      }
+      if (!pan.moved) return;
+      const dx = ((e.clientX - pan.x) / r.width) * pan.vb[2], dy = ((e.clientY - pan.y) / r.height) * pan.vb[3];
       vb = [pan.vb[0] - dx, pan.vb[1] - dy, vb[2], vb[3]];
       apply();
+      e.preventDefault();
     }
   });
   const up = (e) => {
+    if (pan?.moved) dragged = Date.now();
     ptrs.delete(e.pointerId);
     if (ptrs.size < 2) pinch = null;
-    if (!ptrs.size) pan = null;
+    if (ptrs.size === 1) {
+      // One finger left after a pinch: it pans on from where it is.
+      const [id, [x, y]] = [...ptrs.entries()][0];
+      pan = { x, y, vb: vb.slice(), moved: true, id };
+    } else if (!ptrs.size) pan = null;
   };
   svgEl.addEventListener("pointerup", up);
   svgEl.addEventListener("pointercancel", up);
+  // A drag or a pinch is not a tap on what lies under it.
+  svgEl.addEventListener("click", (e) => {
+    if (Date.now() - dragged < 350) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }, true);
   svgEl.style.touchAction = "none";
   return api;
 }
+/* Fresh camera pictures every 10 seconds, without drawing the page again. */
 function after(ctx) {
   const plan = ctx.root.querySelector(".sx-zoomwrap .sec-plan");
   if (plan) planZoom(plan);
@@ -744,7 +806,7 @@ const en = {
   "{n} sensor svarer ikke": "{n} sensor isn't responding", "{n} sensorer svarer ikke": "{n} sensors aren't responding",
   "ingen alarm valgt": "no alarm chosen", "Ingen alarm valgt": "No alarm chosen", Tilkobl: "Arm", "Vælg alarm": "Choose alarm",
   "tryk for at låse": "tap to lock", "tryk for at låse op": "tap to unlock", "tryk for at lukke": "tap to close", "tryk for at åbne": "tap to open",
-  "Planen kunne ikke tegnes": "The plan could not be drawn", Huset: "House", "Redigér huset": "Edit the house", "Vis på planen": "Show on the plan", "Zoom ind": "Zoom in", "Zoom ud": "Zoom out", "Vis hele huset": "Show the whole house", "Knib eller rul for at zoome, træk for at flytte.": "Pinch or scroll to zoom, drag to move.", "Stryg til siden for at se hele huset.": "Swipe sideways to see the whole house.",
+  "Planen kunne ikke tegnes": "The plan could not be drawn", Huset: "House", "Redigér huset": "Edit the house", "Vis på planen": "Show on the plan", "Zoom ind": "Zoom in", "Zoom ud": "Zoom out", "Vis hele huset": "Show the whole house", "Træk med én finger for at flytte, knib med to for at zoome.": "Drag with one finger to move, pinch with two to zoom.", "Stryg til siden for at se hele huset.": "Swipe sideways to see the whole house.",
   "Tryk på et rum for at åbne det, eller på en dør, et vindue eller en markør.": "Tap a room to open it, or a door, a window or a marker.", "Døre, vinduer og følere": "Doors, windows and sensors",
   "Tegn jeres hus": "Draw your house", "Tegn rum, døre og vinduer, og sæt jeres enheder ind. Så kan I se hele huset levende her: hvad der er åbent, låst og tændt.": "Draw rooms, doors and windows, and place your devices. Then you can see the whole house come alive here: what is open, locked and on.",
   "Åbn Husbyggeren": "Open the House builder", "Døre, vinduer og låse": "Doors, windows and locks", "Der er ikke fundet døre, vinduer, låse eller røgalarmer i Home Assistant.": "No doors, windows, locks or smoke alarms were found in Home Assistant.",

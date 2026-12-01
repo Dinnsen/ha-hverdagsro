@@ -114,6 +114,15 @@
     },
     "no_task": {
       "message": "The task is gone."
+    },
+    "spotify_missing": {
+      "message": "That Spotify account is not set up in Home Assistant."
+    },
+    "spotify_busy": {
+      "message": "Spotify is busy. Try again in a moment."
+    },
+    "spotify_error": {
+      "message": "Spotify did not answer ({status})."
     }
   },
   "services": {
