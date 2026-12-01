@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
 import re
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntryState
@@ -16,6 +17,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker, AiohttpClientMockResponse
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
+from custom_components.hverdagsro.const import DOMAIN
 from custom_components.hverdagsro.spotify import Spotify, SpotifyError, _fold, _playlist, _track, spotify
 from custom_components.hverdagsro.validation import validate_section
 
@@ -28,15 +30,48 @@ def test_fold_keeps_danish_letters() -> None:
 
 
 def test_track_from_old_and_new_playlist_items() -> None:
-    track = {"uri": "spotify:track:1", "name": "Solskin", "artists": [{"name": "A"}, {"name": "B"}], "album": {"name": "X", "images": [{"url": "big", "width": 640}, {"url": "mid", "width": 300}, {"url": "small", "width": 64}]}, "duration_ms": 1000}
-    assert _track(track) == {"kind": "track", "uri": "spotify:track:1", "name": "Solskin", "sub": "A, B", "album": "X", "image": "mid", "ms": 1000}
+    track = {
+        "uri": "spotify:track:1",
+        "name": "Solskin",
+        "artists": [{"name": "A"}, {"name": "B"}],
+        "album": {
+            "name": "X",
+            "images": [{"url": "big", "width": 640}, {"url": "mid", "width": 300}, {"url": "small", "width": 64}],
+        },
+        "duration_ms": 1000,
+    }
+    assert _track(track) == {
+        "kind": "track",
+        "uri": "spotify:track:1",
+        "name": "Solskin",
+        "sub": "A, B",
+        "album": "X",
+        "image": "mid",
+        "ms": 1000,
+    }
     assert _track({"uri": "spotify:local:x", "is_local": True}) is None
     assert _track(None) is None
 
 
 def test_playlist_owner_and_count() -> None:
-    p = {"uri": "spotify:playlist:p", "id": "p", "name": "Bil", "owner": {"id": "me", "display_name": "Anna"}, "items": {"total": 12}, "images": []}
-    assert _playlist(p, "me") == {"kind": "playlist", "uri": "spotify:playlist:p", "id": "p", "name": "Bil", "sub": "Anna", "image": None, "count": 12, "own": True}
+    p = {
+        "uri": "spotify:playlist:p",
+        "id": "p",
+        "name": "Bil",
+        "owner": {"id": "me", "display_name": "Anna"},
+        "items": {"total": 12},
+        "images": [],
+    }
+    assert _playlist(p, "me") == {
+        "kind": "playlist",
+        "uri": "spotify:playlist:p",
+        "id": "p",
+        "name": "Bil",
+        "sub": "Anna",
+        "image": None,
+        "count": 12,
+        "own": True,
+    }
     # Before February 2026 the count was under "tracks".
     assert _playlist({**p, "items": None, "tracks": {"total": 3}, "owner": {"id": "other"}}, "me")["count"] == 3
 
@@ -45,7 +80,13 @@ def test_search_inside_own_playlists() -> None:
     sp = Spotify(MagicMock())
     sp._index["acc"] = {
         "playlists": {
-            "p1": {"n": "Morgen", "t": [["Solskin", "Familiebåndet", "spotify:track:1", "Hverdag", None, 1000], ["Regn", "Nogen", "spotify:track:2", "", None, 0]]},
+            "p1": {
+                "n": "Morgen",
+                "t": [
+                    ["Solskin", "Familiebåndet", "spotify:track:1", "Hverdag", None, 1000],
+                    ["Regn", "Nogen", "spotify:track:2", "", None, 0],
+                ],
+            },
             "p2": {"n": "Bil til Århus", "t": [["Solskin", "Familiebåndet", "spotify:track:1", "Hverdag", None, 1000]]},
         },
         "liked": {"t": [["Godnat", "Familiebåndet", "spotify:track:3", "", None, 0]]},
@@ -60,19 +101,56 @@ def test_search_inside_own_playlists() -> None:
 
 def test_music_sources_setting() -> None:
     assert validate_section("settings", {})["music_sources"] == {}
-    assert validate_section("settings", {"music_sources": {"media-source://camera": True}})["music_sources"] == {"media-source://camera": True}
+    assert validate_section("settings", {"music_sources": {"media-source://camera": True}})["music_sources"] == {
+        "media-source://camera": True
+    }
 
 
 # ------------------------------------------------------------------ against a fake Spotify Web API
 
-TRACK = {"uri": "spotify:track:t1", "name": "Solskin", "artists": [{"name": "Familiebåndet"}], "album": {"name": "Hverdag", "images": []}, "duration_ms": 1000}
+TRACK = {
+    "uri": "spotify:track:t1",
+    "name": "Solskin",
+    "artists": [{"name": "Familiebåndet"}],
+    "album": {"name": "Hverdag", "images": []},
+    "duration_ms": 1000,
+}
 TRACK2 = {**TRACK, "uri": "spotify:track:t2", "name": "Regnvejr"}
-MINE = {"uri": "spotify:playlist:p1", "id": "p1", "name": "Morgen", "snapshot_id": "s1", "owner": {"id": "anna", "display_name": "Anna"}, "items": {"total": 2}, "images": []}
-THEIRS = {"uri": "spotify:playlist:p2", "id": "p2", "name": "Hits", "snapshot_id": "x", "owner": {"id": "spotify"}, "items": {"total": 50}, "images": []}
-ALBUM = {"uri": "spotify:album:a1", "id": "a1", "name": "Hverdag", "artists": [{"name": "Familiebåndet"}], "images": [{"url": "img", "width": 300}], "release_date": "2024-05-01"}
+MINE = {
+    "uri": "spotify:playlist:p1",
+    "id": "p1",
+    "name": "Morgen",
+    "snapshot_id": "s1",
+    "owner": {"id": "anna", "display_name": "Anna"},
+    "items": {"total": 2},
+    "images": [],
+}
+THEIRS = {
+    "uri": "spotify:playlist:p2",
+    "id": "p2",
+    "name": "Hits",
+    "snapshot_id": "x",
+    "owner": {"id": "spotify"},
+    "items": {"total": 50},
+    "images": [],
+}
+ALBUM = {
+    "uri": "spotify:album:a1",
+    "id": "a1",
+    "name": "Hverdag",
+    "artists": [{"name": "Familiebåndet"}],
+    "images": [{"url": "img", "width": 300}],
+    "release_date": "2024-05-01",
+}
 ARTIST = {"uri": "spotify:artist:r1", "id": "r1", "name": "Familiebåndet", "images": []}
 SHOW = {"uri": "spotify:show:h1", "id": "h1", "name": "Godnathistorier", "publisher": "DR", "images": []}
-EPISODE = {"uri": "spotify:episode:e1", "name": "Afsnit 1", "release_date": "2026-11-01", "duration_ms": 600000, "images": []}
+EPISODE = {
+    "uri": "spotify:episode:e1",
+    "name": "Afsnit 1",
+    "release_date": "2026-11-01",
+    "duration_ms": 600000,
+    "images": [],
+}
 
 
 def _api(path: str) -> re.Pattern[str]:
@@ -80,16 +158,33 @@ def _api(path: str) -> re.Pattern[str]:
 
 
 @pytest.fixture
-def spotify_entry(hass: HomeAssistant) -> MockConfigEntry:
+def spotify_entry() -> Generator[SimpleNamespace]:
     """A Spotify account in Home Assistant, with the integration's own OAuth session."""
-    entry = MockConfigEntry(domain="spotify", title="Anna Hansen", entry_id="sp_anna", unique_id="anna")
-    entry.add_to_hass(hass)
-    entry.mock_state(hass, ConfigEntryState.LOADED)
     session = MagicMock(spec=config_entry_oauth2_flow.OAuth2Session)
     session.token = {"access_token": "token"}
     session.async_ensure_token_valid = AsyncMock()
-    entry.runtime_data = SimpleNamespace(session=session)
-    return entry
+    entry = SimpleNamespace(
+        entry_id="sp_anna",
+        title="Anna Hansen",
+        domain="spotify",
+        state=ConfigEntryState.LOADED,
+        runtime_data=SimpleNamespace(session=session),
+    )
+
+    def get(self: Spotify, account: str) -> SimpleNamespace:
+        if account != entry.entry_id:
+            raise SpotifyError(translation_domain=DOMAIN, translation_key="spotify_missing")
+        return entry
+
+    with patch.object(Spotify, "entries", lambda self: [entry]), patch.object(Spotify, "_entry", get):
+        yield entry
+
+
+async def test_no_spotify(hass: HomeAssistant) -> None:
+    sp = Spotify(hass)
+    assert sp.entries() == []
+    with pytest.raises(SpotifyError):
+        sp._entry("sp_anna")
 
 
 @pytest.fixture
@@ -100,23 +195,38 @@ def spotify_api(aioclient_mock: AiohttpClientMocker) -> AiohttpClientMocker:
     m.get(_api("/me/tracks"), json={"items": [{"track": TRACK2}], "next": None, "total": 1})
     m.get(_api("/me/albums"), json={"items": [{"album": ALBUM}], "next": "more", "total": 60})
     m.get(_api("/me/shows"), json={"items": [{"show": SHOW}], "next": None, "total": 1})
-    m.get(_api("/me/following"), json={"artists": {"items": [ARTIST], "next": "more", "cursors": {"after": "r1"}, "total": 9}})
+    m.get(
+        _api("/me/following"),
+        json={"artists": {"items": [ARTIST], "next": "more", "cursors": {"after": "r1"}, "total": 9}},
+    )
     m.get(_api("/me/player/recently-played"), json={"items": [{"track": TRACK}, {"track": TRACK}, {"track": TRACK2}]})
     m.get(_api("/me/top/tracks"), json={"items": [TRACK], "next": None})
     m.get(_api("/me/top/artists"), json={"items": [ARTIST], "next": None})
-    m.get(_api("/playlists/p1/items"), json={"items": [{"item": TRACK}, {"track": TRACK2}, {"item": None}], "next": None, "total": 2})
+    m.get(
+        _api("/playlists/p1/items"),
+        json={"items": [{"item": TRACK}, {"track": TRACK2}, {"item": None}], "next": None, "total": 2},
+    )
     m.get(_api("/playlists/p1"), json=MINE)
     m.get(_api("/playlists/p2/items"), status=403)
     m.get(_api("/playlists/p2/tracks"), status=403)
     m.get(_api("/playlists/p2"), json=THEIRS)
-    m.get(_api("/albums/a1/tracks"), json={"items": [{k: v for k, v in TRACK.items() if k != "album"}], "next": None, "total": 1})
+    m.get(
+        _api("/albums/a1/tracks"),
+        json={"items": [{k: v for k, v in TRACK.items() if k != "album"}], "next": None, "total": 1},
+    )
     m.get(_api("/albums/a1"), json=ALBUM)
     m.get(_api("/artists/r1/albums"), json={"items": [ALBUM], "next": None, "total": 1})
     m.get(_api("/artists/r1"), json=ARTIST)
     m.get(_api("/shows/h1/episodes"), json={"items": [EPISODE], "next": None, "total": 1})
     m.get(
         _api("/search"),
-        json={"tracks": {"items": [TRACK, None]}, "artists": {"items": [ARTIST]}, "albums": {"items": [ALBUM]}, "playlists": {"items": [THEIRS, None]}, "shows": {"items": [SHOW]}},
+        json={
+            "tracks": {"items": [TRACK, None]},
+            "artists": {"items": [ARTIST]},
+            "albums": {"items": [ALBUM]},
+            "playlists": {"items": [THEIRS, None]},
+            "shows": {"items": [SHOW]},
+        },
     )
     return m
 
@@ -124,7 +234,7 @@ def spotify_api(aioclient_mock: AiohttpClientMocker) -> AiohttpClientMocker:
 async def test_accounts_browse_and_search(
     hass: HomeAssistant,
     init_integration: MockConfigEntry,
-    spotify_entry: MockConfigEntry,
+    spotify_entry: SimpleNamespace,
     spotify_api: AiohttpClientMocker,
     hass_ws_client: WebSocketGenerator,
     hass_storage: dict[str, Any],
@@ -188,7 +298,7 @@ async def test_accounts_browse_and_search(
 async def test_errors(
     hass: HomeAssistant,
     init_integration: MockConfigEntry,
-    spotify_entry: MockConfigEntry,
+    spotify_entry: SimpleNamespace,
     aioclient_mock: AiohttpClientMocker,
     hass_ws_client: WebSocketGenerator,
 ) -> None:
@@ -203,7 +313,9 @@ async def test_errors(
     assert msg["error"]["code"] == "spotify_error"
 
 
-async def test_busy_and_small_pages(hass: HomeAssistant, spotify_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+async def test_busy_and_small_pages(
+    hass: HomeAssistant, spotify_entry: SimpleNamespace, aioclient_mock: AiohttpClientMocker
+) -> None:
     sp = Spotify(hass)
     calls = {"n": 0}
 

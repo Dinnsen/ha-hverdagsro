@@ -148,13 +148,27 @@ def _album(a: Any) -> dict[str, Any] | None:
 def _artist(a: Any) -> dict[str, Any] | None:
     if not isinstance(a, dict) or not a.get("uri"):
         return None
-    return {"kind": "artist", "uri": a["uri"], "id": a.get("id"), "name": a.get("name") or "", "sub": "", "image": _image(a.get("images"))}
+    return {
+        "kind": "artist",
+        "uri": a["uri"],
+        "id": a.get("id"),
+        "name": a.get("name") or "",
+        "sub": "",
+        "image": _image(a.get("images")),
+    }
 
 
 def _show(s: Any) -> dict[str, Any] | None:
     if not isinstance(s, dict) or not s.get("uri"):
         return None
-    return {"kind": "show", "uri": s["uri"], "id": s.get("id"), "name": s.get("name") or "", "sub": s.get("publisher") or "", "image": _image(s.get("images"))}
+    return {
+        "kind": "show",
+        "uri": s["uri"],
+        "id": s.get("id"),
+        "name": s.get("name") or "",
+        "sub": s.get("publisher") or "",
+        "image": _image(s.get("images")),
+    }
 
 
 def _clean(items: list[dict[str, Any] | None]) -> list[dict[str, Any]]:
@@ -229,7 +243,9 @@ class Spotify:
                         return data if isinstance(data, dict) else {}
                 except (TimeoutError, aiohttp.ClientError) as err:
                     raise SpotifyError(
-                        translation_domain=DOMAIN, translation_key="spotify_error", translation_placeholders={"status": type(err).__name__}
+                        translation_domain=DOMAIN,
+                        translation_key="spotify_error",
+                        translation_placeholders={"status": type(err).__name__},
                     ) from err
         raise SpotifyError(translation_domain=DOMAIN, translation_key="spotify_busy")
 
@@ -328,38 +344,63 @@ class Spotify:
             out["items"] = _clean([_artist(a) for a in page.get("items") or []])
         elif kind == "playlist" and item_id:
             if offset == 0:
-                head = await self._get(entry, f"/playlists/{item_id}", {"fields": "name,uri,id,images,owner,collaborative,description"})
+                head = await self._get(
+                    entry, f"/playlists/{item_id}", {"fields": "name,uri,id,images,owner,collaborative,description"}
+                )
                 info = _playlist(head, me) or {}
-                out.update(title=info.get("name", ""), sub=info.get("sub", ""), image=_image(head.get("images"), small=False), play=info.get("uri"), own=info.get("own"))
+                out.update(
+                    title=info.get("name", ""),
+                    sub=info.get("sub", ""),
+                    image=_image(head.get("images"), small=False),
+                    play=info.get("uri"),
+                    own=info.get("own"),
+                )
             try:
                 page = await self._playlist_page(entry, item_id, offset)
             except SpotifyError:
                 # Spotify shares a playlist's items only with its owner: the playlist can still be played whole.
                 out["locked"] = True
                 return out
-            out["items"] = _clean([_track((i or {}).get("item") or (i or {}).get("track")) for i in page.get("items") or []])
+            out["items"] = _clean(
+                [_track((i or {}).get("item") or (i or {}).get("track")) for i in page.get("items") or []]
+            )
         elif kind == "album" and item_id:
             head = await self._get(entry, f"/albums/{item_id}") if offset == 0 else {}
             img = _image(head.get("images")) if head else None
             if head:
-                out.update(title=head.get("name") or "", sub=_artists(head), image=_image(head.get("images"), small=False), play=head.get("uri"))
+                out.update(
+                    title=head.get("name") or "",
+                    sub=_artists(head),
+                    image=_image(head.get("images"), small=False),
+                    play=head.get("uri"),
+                )
             page = await self._items(entry, f"/albums/{item_id}/tracks", {"offset": offset})
             out["items"] = _clean([_track(t, img) for t in page.get("items") or []])
         elif kind == "artist" and item_id:
             if offset == 0:
                 try:
                     head = await self._get(entry, f"/artists/{item_id}")
-                    out.update(title=head.get("name") or "", image=_image(head.get("images"), small=False), play=head.get("uri"))
+                    out.update(
+                        title=head.get("name") or "",
+                        image=_image(head.get("images"), small=False),
+                        play=head.get("uri"),
+                    )
                 except SpotifyError:
                     out["play"] = f"spotify:artist:{item_id}"
-            page = await self._items(entry, f"/artists/{item_id}/albums", {"offset": offset, "include_groups": "album,single,compilation"})
+            page = await self._items(
+                entry, f"/artists/{item_id}/albums", {"offset": offset, "include_groups": "album,single,compilation"}
+            )
             out["items"] = _clean([_album(a) for a in page.get("items") or []])
         elif kind == "show" and item_id:
             page = await self._items(entry, f"/shows/{item_id}/episodes", {"offset": offset})
-            out["items"] = _clean([_track({**e, "type": "episode"}) for e in page.get("items") or [] if isinstance(e, dict)])
+            out["items"] = _clean(
+                [_track({**e, "type": "episode"}) for e in page.get("items") or [] if isinstance(e, dict)]
+            )
             out["play"] = f"spotify:show:{item_id}"
         else:
-            raise SpotifyError(translation_domain=DOMAIN, translation_key="spotify_error", translation_placeholders={"status": kind})
+            raise SpotifyError(
+                translation_domain=DOMAIN, translation_key="spotify_error", translation_placeholders={"status": kind}
+            )
         out["total"] = page.get("total")
         out["next"] = self._next(page, offset, len(page.get("items") or []))
         return out
@@ -373,7 +414,7 @@ class Spotify:
         # The index of the account's own playlists is built while Spotify is searched (at most a few seconds).
         build = self._ensure_index(entry)
         # Spotify allows at most 10 results a type in a search (since February 2026): the tracks twice.
-        found: list[dict[str, Any] | BaseException] = await asyncio.gather(
+        found: tuple[dict[str, Any] | BaseException, dict[str, Any] | BaseException] = await asyncio.gather(
             self._get(entry, "/search", {"q": query, "type": SEARCH_TYPES, "limit": 10}),
             self._get(entry, "/search", {"q": query, "type": "track", "limit": 10, "offset": 10}),
             return_exceptions=True,
@@ -410,17 +451,38 @@ class Spotify:
             return {"playlists": [], "tracks": []}
         lists: list[dict[str, Any]] = []
         tracks: dict[str, dict[str, Any]] = {}
-        sources = [(pid, p.get("n") or "", p.get("t") or [], p.get("i")) for pid, p in (idx.get("playlists") or {}).items()]
+        sources = [
+            (pid, p.get("n") or "", p.get("t") or [], p.get("i")) for pid, p in (idx.get("playlists") or {}).items()
+        ]
         sources.append(("liked", "Likede sange", (idx.get("liked") or {}).get("t") or [], None))
         for pid, name, items, img in sources:
             if pid != "liked" and all(w in _fold(name) for w in words):
-                lists.append({"kind": "playlist", "uri": f"spotify:playlist:{pid}", "id": pid, "name": name, "sub": "", "image": img, "own": True})
+                lists.append(
+                    {
+                        "kind": "playlist",
+                        "uri": f"spotify:playlist:{pid}",
+                        "id": pid,
+                        "name": name,
+                        "sub": "",
+                        "image": img,
+                        "own": True,
+                    }
+                )
             for t in items:
                 hay = _fold(f"{t[0]} {t[1]} {t[3] if len(t) > 3 else ''}")
                 if all(w in hay for w in words):
                     hit = tracks.get(t[2])
                     if hit is None:
-                        hit = tracks[t[2]] = {"kind": "track", "uri": t[2], "name": t[0], "sub": t[1], "album": t[3] if len(t) > 3 else "", "image": t[4] if len(t) > 4 else None, "ms": t[5] if len(t) > 5 else 0, "in": []}
+                        hit = tracks[t[2]] = {
+                            "kind": "track",
+                            "uri": t[2],
+                            "name": t[0],
+                            "sub": t[1],
+                            "album": t[3] if len(t) > 3 else "",
+                            "image": t[4] if len(t) > 4 else None,
+                            "ms": t[5] if len(t) > 5 else 0,
+                            "in": [],
+                        }
                     if len(hit["in"]) < 3:
                         hit["in"].append({"id": pid, "name": name})
             if len(tracks) >= 60:
