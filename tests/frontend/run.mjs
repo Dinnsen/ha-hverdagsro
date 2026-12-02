@@ -27,8 +27,12 @@ const TYPES = { ".js": "text/javascript", ".mjs": "text/javascript", ".html": "t
 const server = http.createServer((req, res) => {
   // The art pack, as Home Assistant serves it (www/hverdagsro-art → /local/hverdagsro-art).
   const url = new URL(req.url, "http://x"), rel = decodeURIComponent(url.pathname).replace(/^\/local\/hverdagsro-art\//, "/art/");
-  const p = path.join(ROOT, rel);
-  if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) {
+  // Middagsro's panel code: a small stand-in, or the real one with MIDDAGSRO_STATIC=<its frontend folder>
+  // (and its state with MIDDAGSRO_STATE=<a middagsro/state answer as JSON>).
+  const mr = rel.match(/^\/middagsro_static\/(.+)$/);
+  const base = mr ? path.resolve(process.env.MIDDAGSRO_STATIC || path.join(ROOT, "tests/frontend/fake-middagsro")) : ROOT;
+  const p = rel === "/middagsro_state.json" && process.env.MIDDAGSRO_STATE ? path.resolve(process.env.MIDDAGSRO_STATE) : mr ? path.join(base, mr[1]) : path.join(ROOT, rel);
+  if (!(p.startsWith(base) || p === path.resolve(process.env.MIDDAGSRO_STATE || "-")) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) {
     res.writeHead(404);
     return res.end();
   }

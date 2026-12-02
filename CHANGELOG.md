@@ -2,6 +2,14 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.28.0] - 2026-12-02
+
+### Changed
+- **Madplan looks and works like Middagsro.** With Middagsro installed, the page is Middagsro's own: the street with the shop, the greeting and tonight's dinner, the week's food budget (ring, days, +100/+250/+500, *Se økonomi*) and the meal plan's day cards (drag to move a dish, thumbs, heart, the … menu, *I aften* and *Skrevet selv*). It is drawn by Middagsro's code, so the two apps always look and behave the same; a link to another Middagsro page opens Middagsro.
+- **One field to book an amount or add an item.** The budget's field is Middagsro's quick field: type an amount to book it on the week, or a word to find the item and put it on the shopping list.
+- **The shopping list is Middagsro's.** Under *Lister*, Middagsro's shopping list is Middagsro's *Indkøb* page, with the shop's list first (*REMA-appens liste*, *Fjern købte varer*, the estimated price), then the meal plan's basket and the offers.
+- Without Middagsro (or with a version too old for this), both pages are as before.
+
 ## [0.27.0] - 2026-12-01
 
 ### Changed

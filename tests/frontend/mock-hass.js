@@ -232,6 +232,24 @@ export function demoData(setupDone = true) {
 }
 
 /* A simple bungalow: 1 m = 60 units. Rooms are polygons; walls are segments; items sit on walls or in rooms. */
+/* Middagsro's state: a real answer when the test server has one (MIDDAGSRO_STATE), otherwise a small week. */
+let mrState = null;
+async function middagsroState() {
+  if (!mrState) {
+    mrState = await fetch("/middagsro_state.json")
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    mrState ||= {
+      entry_id: "mr1",
+      budget: { week: { week: 49, budget: 1200, spent: 640 } },
+      latest_plan: { id: "p1", week: 49, days: ["Lasagne", "Fiskefrikadeller", "Kylling i karry"].map((dish, i) => ({ dish, total_minutes: 30 + i * 10 })), shopping: [] },
+      rema_list: { name: "Indkøb", items: [{ name: "Mælk", amount: 1, bought: false }, { name: "Bananer", amount: 6, bought: false }] },
+      settings: {},
+    };
+  }
+  return mrState;
+}
+
 export function demoHouse() {
   const R = (id, name, rtype, pts, extra = {}) => ({ id, name, rtype, area: extra.area ?? id, light: extra.light || "", pts, ...extra });
   const W = (a, b, k = "int") => ({ id: `w${a.join("_")}_${b.join("_")}`, a, b, k });
@@ -292,9 +310,11 @@ const USERS = {
   admin: { id: "u-admin", name: "Administrator", is_admin: true },
 };
 
-export function createMockHass({ user = "anna", setup = true, lang = "da", dark = false, seed = null, xp = 0 } = {}) {
+export function createMockHass({ user = "anna", setup = true, lang = "da", dark = false, seed = null, xp = 0, middagsro = false } = {}) {
   let states = seed?.states || demoStates();
   const reg = seed?.registry || demoRegistry(states);
+  // Middagsro (mock=middagsro): the meal plan and the shopping list are Middagsro's, and its panel is there.
+  if (middagsro) for (const id of ["calendar.madplan", "todo.indkob"]) if (reg.entities[id]) reg.entities[id].platform = "middagsro";
   const store = seed?.store || demoData(setup);
   // a child far enough on to enter every town (xp=… in the address of the harness)
   if (xp && store.game?.ida) store.game.ida.xp = xp;
@@ -337,6 +357,9 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
     calls.push(msg);
     const t = msg.type;
     if (t === "hverdagsro/state") return panelState();
+    if (t === "middagsro/state") return middagsroState();
+    if (t === "middagsro/baskets/compare") throw { code: "not_found", message: "Ingen sammenligning i testen" };
+    if (t.startsWith("middagsro/")) return t === "middagsro/search" ? [{ name: "Letmælk 1 l", price: 11.95 }] : {};
     if (t === "hverdagsro/save") {
       if (!canManage()) throw { code: "not_allowed", message: "Ikke tilladt" };
       store[msg.section] = msg.section === "modules" ? { ...store.modules, ...msg.value } : msg.value;
@@ -578,7 +601,11 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
     themes: { darkMode: dark },
     selectedTheme: null,
     panelUrl: "hverdagsro",
-    panels: { hverdagsro: { url_path: "hverdagsro" }, "ev-planner": { url_path: "ev-planner" } },
+    panels: {
+      hverdagsro: { url_path: "hverdagsro" },
+      "ev-planner": { url_path: "ev-planner" },
+      ...(middagsro ? { middagsro: { url_path: "middagsro", config: { static_url: "/middagsro_static", version: "test", _panel_custom: { name: "middagsro-panel", module_url: "/middagsro_static/middagsro-panel.js" } } } } : {}),
+    },
     config: { components: ["hverdagsro", "ev_household_planner", "spotify", "media_player"], time_zone: "Europe/Copenhagen" },
     hassUrl: (p = "") => p,
     formatEntityState: (s) => s?.state,
@@ -658,6 +685,7 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
           setTimeout(() => cb({ players: [oskar] }), 30);
           return () => playListeners.delete(cb);
         }
+        if (msg.type === "middagsro/subscribe") return () => {};
         if (msg.type === "ev_household_planner/subscribe") {
           setTimeout(() => cb(evpState()), 40);
           return () => {};
