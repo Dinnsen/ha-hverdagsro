@@ -60,19 +60,30 @@ function openMiddagsro(path) {
   window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
 }
 
-// What Hverdagsro changes in Middagsro's look: no toolbar, tabs, profile or "+" button; a rounded street.
+// What Hverdagsro changes in Middagsro's look: no toolbar, tabs, profile or "+" button; the street runs the full width
+// of the page, right under Hverdagsro's tabs; the meal plan is only shown (it is changed in Middagsro).
 const EXTRA = `
-:host { min-height: 0 !important; background: none !important; display: block; }
+:host { min-height: 0 !important; background: none !important; display: block; overflow: visible !important; }
+:host main { overflow-x: clip; }
 :host .toolbar, :host .tabs, :host .more-scrim, :host .more-sheet, :host .credit, :host .prof-host, :host #top { display: none !important; }
 :host(:not([head])) .hdr-host { display: none !important; }
-:host .hdr-host { border-radius: 28px; overflow: hidden; margin: 0 0 4px; }
-:host .v3 .hdr.big { min-height: clamp(360px, 40vw, 460px); }
+:host .hdr-host { border-radius: 0; overflow: hidden; margin: var(--hv-bleed-t, 0px) var(--hv-bleed-r, 0px) 10px var(--hv-bleed-l, 0px); }
+:host .v3 .hdr.big { min-height: clamp(280px, 28vw, 360px); }
+:host .v3 .hero-copy { display: none !important; }
 :host #v3-fab:not(.open) { display: none !important; }
 :host main { padding-left: 0; padding-right: 0; max-width: none; }
+:host .plan-head .pill, :host .plan-head .help-q, :host .plan-head .help-text, :host .ph-grid > div:first-child, :host .plan-head > .banner,
+:host .dnd-hint, :host .plan-checks, :host .vplan-actions, :host .cat-line, :host .pr-drag, :host .prow .more-b { display: none !important; }
+:host .ph-grid { justify-content: end; }
+:host .plan-head > .row.between:not(:has(.seg)) { display: none !important; }
+@media (max-width: 700px) { :host .v3 .hdr.big .budget-glass { margin-top: calc(100vw - 5px) !important; } }
 :host .hb-book .hv-qk { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 16px; border: 1px solid rgba(255,255,255,.28); border-radius: 999px; background: rgba(255,255,255,.14); color: rgba(255,255,255,.86); font: inherit; font-size: 15px; text-align: left; cursor: text; }
 :host .hb-book .hv-qk svg { flex: none; opacity: .9; }
 :host .hb-book .hv-qk span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 `;
+
+// What changes the meal plan: not from Hverdagsro.
+const EDITS = /^(day-menu|day-menu-skipped|send|open-day|plan-help|mealie-sync|v3-gen|gen-|generate|surprise|swap|move|skip)/;
 
 const SEARCH = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`;
 
@@ -97,10 +108,30 @@ function define(mod) {
       this._embed = { view: this._hvView };
       super.connectedCallback();
       this._hvWatch();
+      // The street runs from edge to edge of Hverdagsro's page, whatever its width.
+      const host = this.getRootNode()?.host;
+      if (host && window.ResizeObserver && !this._hvRO) {
+        this._hvRO = new ResizeObserver(() => this._hvBleed());
+        this._hvRO.observe(host);
+        this._hvRO.observe(this);
+      }
+    }
+
+    _hvBleed() {
+      const host = this.getRootNode()?.host;
+      if (!host || !this.hasAttribute("head")) return;
+      const hr = host.getBoundingClientRect(), r = this.getBoundingClientRect();
+      const left = Math.max(0, r.left - hr.left), right = Math.max(0, hr.left + host.clientWidth - r.right);
+      const top = parseFloat(getComputedStyle(this.closest("main") || this).paddingTop) || 0;
+      this.style.setProperty("--hv-bleed-l", `${-left}px`);
+      this.style.setProperty("--hv-bleed-r", `${-right}px`);
+      this.style.setProperty("--hv-bleed-t", `${-top}px`);
     }
 
     disconnectedCallback() {
       super.disconnectedCallback();
+      this._hvRO?.disconnect();
+      this._hvRO = null;
       clearTimeout(this._hvT);
       const unsub = this._hvUnsub;
       this._hvUnsub = null;
@@ -130,10 +161,15 @@ function define(mod) {
     // Another Middagsro page (a recipe, the economy page …) opens Middagsro itself.
     _onClick(ev) {
       const el = ev.target.closest?.("[data-action]");
-      if (el?.dataset.action === "tab") {
+      const action = el?.dataset.action;
+      if (action === "tab") {
         if (el.dataset.arg && el.dataset.arg !== this._hvView) openMiddagsro(el.dataset.arg);
         return;
       }
+      // A day opens its recipe in Middagsro; the plan itself is changed there, not here.
+      if (action === "hv-recipe") return openMiddagsro(`recipes/${String(el.dataset.arg || "").split("|").pop()}`);
+      if (action === "hv-open") return openMiddagsro(el.dataset.arg || "plan");
+      if (action === "hv-none" || (this._hvView === "plan" && EDITS.test(action || ""))) return;
       super._onClick(ev);
     }
 
@@ -152,6 +188,8 @@ function define(mod) {
         const first = content.querySelector("#status")?.nextElementSibling;
         if (list && first && list !== first) content.insertBefore(list, first);
       }
+      this._hvBleed();
+      requestAnimationFrame(() => this._hvBleed());
       if (root && !root.querySelector("style[data-hv]")) {
         const style = document.createElement("style");
         style.dataset.hv = "";
@@ -192,6 +230,34 @@ function define(mod) {
     _v3QkClose() {
       super._v3QkClose();
       this.removeAttribute("qk");
+    }
+
+    // The street without the date, the greeting and tonight's dinner: only the week's budget.
+    _v3HeaderBody() {
+      if (this._tab !== "home" || !this._state) return super._v3HeaderBody();
+      return `<div class="glass budget-glass">${this._v3HeroBudget()}</div>`;
+    }
+
+    // The meal plan as it is: no new plan, no freezer plan, no drag handles, no day menu.
+    _planView() {
+      if (!this._plan) return `<div class="card"><h2>Ingen madplan endnu</h2><p class="sub">Madplanen laves i Middagsro.</p><button class="btn" data-action="hv-open" data-arg="plan">Åbn Middagsro ›</button></div>`;
+      return super._planView();
+    }
+
+    _v3GenCard() {
+      return "";
+    }
+
+    _freezerCard() {
+      return "";
+    }
+
+    _v3Prow(e, i) {
+      return super
+        ._v3Prow(e, i, false)
+        .replace(/data-action="day-menu-skipped"/g, 'data-action="hv-none"')
+        .replace(/data-action="day-menu"/g, 'data-action="hv-recipe"')
+        .replace(/<span class="pr-meta">Tryk for at ændre<\/span>/, "");
     }
 
     // The amount field is Middagsro's quick field: an amount is booked, a word finds the item for the list.

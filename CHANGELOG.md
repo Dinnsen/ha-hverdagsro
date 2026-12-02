@@ -2,6 +2,15 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.29.1] - 2026-12-02
+
+### Changed
+- **Madplan: the street is part of the page.** It runs the full width right under the tabs, without the date, the greeting and tonight's dinner – only the shop and the week's budget with the quick field.
+- **Madplan is only shown in Hverdagsro.** The plan's heading (status, title, summary), the drag handles, the … menus, *Krav-tjekliste*, the send/shopping/cooking buttons, the *Ny madplan* and freezer cards and the line about the shop's leaflet are gone. Tapping a day opens its recipe in Middagsro, where the plan is changed.
+
+### Fixed
+- **The quick menu no longer scrolls sideways.** *Ofte købt* wraps (six items).
+
 ## [0.29.0] - 2026-12-02
 
 ### Changed

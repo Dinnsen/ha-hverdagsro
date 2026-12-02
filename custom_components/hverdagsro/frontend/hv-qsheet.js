@@ -46,7 +46,7 @@ async function mrLoad(ctx, repaint, force = false) {
   try {
     S.mr = await ctx.hass.callWS({ type: "middagsro/state" });
     S.mrAt = Date.now();
-    const items = (S.mr?.receipts?.items || []).filter((i) => i.frequent).slice(0, 10);
+    const items = (S.mr?.receipts?.items || []).filter((i) => i.frequent).slice(0, 6);
     if (!S.often && items.length && S.mr?.shop?.rema !== false) {
       S.often = items.map((i) => ({ name: i.name, label: clean(i.name, 2), product: undefined }));
       ctx.hass
@@ -433,7 +433,7 @@ export const qsCss = `
 .qs-title h2 { margin: 2px 0 0; font: 900 24px var(--font-display, inherit); color: #fff; }
 .qs-x { width: 44px; height: 44px; border-radius: 22px; border: 0; background: rgba(255,255,255,.08); color: #fff; display: grid; place-items: center; cursor: pointer; flex: none; }
 .qs-x .ic { width: 18px; height: 18px; }
-.qs-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 16px; padding: 4px 2px 12px; scrollbar-width: none; }
+.qs-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 16px; padding: 4px 2px 12px; scrollbar-width: none; }
 .qs-body::-webkit-scrollbar { display: none; }
 .qs-body > :first-child { margin-top: auto; }
 .qs-sec { display: flex; flex-direction: column; gap: 8px; animation: qsup .4s cubic-bezier(.2,.9,.3,1.1) both; }
@@ -466,9 +466,8 @@ export const qsCss = `
 .qs-pill.list { background: rgba(124,242,200,.13); } .qs-pill.list .ic { width: 16px; height: 16px; color: #7CF2C8; }
 .qs-pill.wait { color: rgba(255,255,255,.6); cursor: default; }
 .qs-hint { margin: 0; font-size: 11.5px; color: rgba(255,255,255,.7); }
-.qs-oftens { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 0 14px; scroll-padding: 14px; }
-.qs-oftens::-webkit-scrollbar { display: none; }
-.qs-often { height: 38px; padding: 0 6px 0 6px; border-radius: 19px; border: 0; background: rgba(255,255,255,.08); color: #fff; display: flex; align-items: center; gap: 6px; font: 700 12.5px var(--font, inherit); cursor: pointer; flex: none; white-space: nowrap; transition: background .2s, color .2s, transform .15s; }
+.qs-oftens { display: flex; gap: 8px; flex-wrap: wrap; }
+.qs-often { height: 38px; padding: 0 6px 0 6px; border-radius: 19px; border: 0; background: rgba(255,255,255,.08); color: #fff; display: flex; align-items: center; gap: 6px; font: 700 12.5px var(--font, inherit); cursor: pointer; flex: 0 1 auto; min-width: 0; max-width: 100%; white-space: nowrap; transition: background .2s, color .2s, transform .15s; }
 .qs-often img { width: 26px; height: 26px; border-radius: 13px; object-fit: contain; background: #fff; }
 .qs-often span { padding-left: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qs-often em { width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; background: rgba(255,255,255,.12); font-style: normal; }
