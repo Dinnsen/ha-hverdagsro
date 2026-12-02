@@ -96,7 +96,7 @@ export const evDomain = (ctx) => {
   return ["ev_household_planner", "ev_planner"].find((d) => comps.includes(d)) || null;
 };
 let evpUnsub = null;
-async function subscribeEvp(ctx) {
+export async function subscribeEvp(ctx) {
   if (evpTried) return;
   evpTried = true;
   const dom = evDomain(ctx);
@@ -344,7 +344,7 @@ function clockCenter(ctx, c) {
 }
 
 /* Writes a change to EV Planner: its websocket, or the car's entities. */
-async function setCar(ctx, c, settings) {
+export async function setCar(ctx, c, settings) {
   if (c.vehicleId) {
     try {
       await ctx.hass.callWS({ type: `${evDomain(ctx) || "ev_household_planner"}/vehicle_set`, vehicle_id: c.vehicleId, settings });
@@ -401,7 +401,7 @@ const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 const isNum = (x) => x != null && x !== "" && !Number.isNaN(Number(x));
 
 /* The car's climate as EV Planner reports it: on, the temperature it is set to, inside and outside, warming or cooling. */
-function climateOf(c) {
+export function climateOf(c) {
   const v = c.raw || {}, cl = v.climate;
   if (!cl) return null;
   const num = (x) => (x == null || x === "" || Number.isNaN(Number(x)) ? null : Number(x));
@@ -611,11 +611,11 @@ function stageInfo(ctx, c) {
   return `<div class="cp-chips">${bits.join("")}</div>${temps}`;
 }
 
-function carSheet(ctx, key) {
+export function carSheet(ctx, key, tab = "now") {
   const find = () => evCars(ctx).find((x) => x.key === key || x.statusEntity === key);
   let c = find();
   if (!c) return;
-  const Q = { tab: "now" };
+  const Q = { tab };
   let openDay = null, car3d = null, c3dKey = "", dragging = false;
   const s = ctx.sheet(
     `<div class="cp" style="--cc:${c.color}">

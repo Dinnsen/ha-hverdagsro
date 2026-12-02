@@ -2,6 +2,16 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.29.0] - 2026-12-02
+
+### Changed
+- **The quick menu is rethought, and it starts from the bottom.** The + button opens a sheet with one field at the very bottom and the rest stacked above it, so what you use most is next to your thumb (pull the top down, tap outside or press Esc to close):
+  - **One field for everything.** Type an amount (*250*) to book it on the week in Middagsro, an item (*mælk*, *2 æg*) to find it and put it on the shopping list (or as free text on the meal plan's list), or a word to find a routine or a car. Enter does the first row.
+  - **Hverdagsro** right above the field: the alarm and your own routines, as before only those that can be used now; *Tilpas* opens your menu settings.
+  - **Middagsro**: the week's budget (left or over) and how many items are on the list, both opening their page, and *Ofte købt*, where one tap puts the item on the list.
+  - **The cars** from EV Planner at the top: battery, status, and three buttons each – *Ladning* (charge now / smart again), *Klima* (start/stop at the car's temperature) and *Klar kl.* (opens the car's card on its departure).
+  - Cars and Middagsro are for the parents; children get their routines.
+
 ## [0.28.0] - 2026-12-02
 
 ### Changed

@@ -4,6 +4,7 @@
    and without those they hid (quick_hide). The alarm is the first button when the family uses it. */
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
+import { qsAct, qsCars, qsClosed, qsCss, qsDrag, qsEn, qsGo, qsInput, qsMiddagsro, qsOpened, qsPaint, qsShell } from "./hv-qsheet.js";
 
 const pad = (n) => String(n).padStart(2, "0");
 export const ALARM_STATES = {
@@ -66,41 +67,58 @@ function badgeOf(ctx, q) {
   return 0;
 }
 
-export function buildFab(ctx, el, hour) {
-  if (!el) return;
+/* The routines on the sheet: the alarm first (when the family uses it), then the member's own buttons that can be
+   used now (routines outside their time or condition are left out). */
+function routinesFor(ctx, hour) {
   const me = ctx.me;
-  const hide = !ctx.data || ["guide", "husbygger", "ikke-klar", "hvem"].includes(ctx.view) || !me;
-  const mine = hide ? [] : quickFor(ctx, me);
-  const shown = mine.filter((q) => qaVisible(ctx, q, hour)), later = mine.filter((q) => !qaVisible(ctx, q, hour));
-  const al = !hide && showAlarm(ctx, me) ? alarmState(ctx) : null;
-  const items = [];
+  const out = [];
+  const al = showAlarm(ctx, me) ? alarmState(ctx) : null;
   if (al) {
     const [label, color] = alarmLabel(ctx, al);
     const arming = al.state === "arming" || al.state === "pending";
-    items.push(`<button class="fi" data-fab-run="alarm" style="--qc:${color}"><span class="fl"><b>${esc(ctx.t("Alarm"))}</b><small>${esc(arming ? ctx.t("tilkobler …") : label.replace(ctx.t("Tilkoblet · "), ""))}</small></span><span class="qa-ic${al.state !== "disarmed" ? " armed" : ""}">${svg("shieldf")}</span></button>`);
+    out.push({ id: "alarm", label: ctx.t("Alarm"), sub: arming ? ctx.t("tilkobler …") : label.replace(ctx.t("Tilkoblet · "), ""), color, icon: al.state === "disarmed" ? "unlock" : "shield", armed: al.state !== "disarmed" });
   }
-  shown.forEach((q) => {
-    const badge = badgeOf(ctx, q);
+  for (const q of quickFor(ctx, me).filter((x) => qaVisible(ctx, x, hour))) {
     const sub = q.countdown ? ctx.t("Om {n} min", { n: Math.max(1, Math.round(q.countdown / 60)) }) : (q.cond?.kind || "always") === "always" ? ctx.t("Kør") : ctx.t("til kl. {t}", { t: pad(q.cond.to) });
-    items.push(`<button class="fi" data-fab-run="${esc(q.id)}" style="--qc:${esc(q.color)}"><span class="fl"><b>${esc(q.label)}</b><small>${esc(sub)}</small></span><span class="qa-ic">${svg(q.icon)}${badge ? `<span class="qa-badge">${badge}</span>` : ""}</span></button>`);
-  });
-  // Only what can be used now: routines outside their time or condition are left out, and so is Tilpas
-  // (that lives under Mine indstillinger).
-  const sig = items.join("") + fabOpen + ctx.lang();
-  if (sig === fabSig) return;
-  fabSig = sig;
-  el.hidden = !items.length;
-  if (!items.length) {
+    out.push({ id: q.id, label: q.label, sub, color: q.color, icon: q.icon, badge: badgeOf(ctx, q) });
+  }
+  return out;
+}
+
+export function buildFab(ctx, el, hour) {
+  if (!el) return;
+  el._hour = hour;
+  const me = ctx.me;
+  const hide = !ctx.data || ["guide", "husbygger", "ikke-klar", "hvem"].includes(ctx.view) || !me;
+  const routines = hide ? [] : routinesFor(ctx, hour);
+  const any = !hide && (routines.length || qsCars(ctx).length || qsMiddagsro(ctx));
+  el.hidden = !any;
+  if (!any) {
+    if (fabOpen) closeSheet(el);
     fabOpen = false;
+    fabSig = "";
     return;
   }
+  const al = showAlarm(ctx, me) ? alarmState(ctx) : null;
   const armed = al && al.state !== "disarmed";
-  el.classList.toggle("open", fabOpen);
-  const n = items.length;
-  el.innerHTML = `<div class="fab-scrim" data-fab-close></div><div class="fab-list" role="menu">${items
-    .map((it, i) => (it.includes(' style="') ? it.replace(' style="', ` style="--d:${(n - 1 - i) * 40}ms;`) : it.replace(/^<(button|span) /, `<$1 style="--d:${(n - 1 - i) * 40}ms" `)))
-    .join("")}</div>
-    <button class="fab-btn" data-fab aria-expanded="${fabOpen}" aria-label="${esc(ctx.t("Quick actions"))}">${svg("plus")}${armed ? `<span class="fab-dot" style="background:${alarmLabel(ctx, al)[1]}"></span>` : ""}</button>`;
+  const btn = `<button class="fab-btn" data-fab aria-expanded="${fabOpen}" aria-label="${esc(ctx.t("Quick actions"))}">${svg("plus")}${armed ? `<span class="fab-dot" style="background:${alarmLabel(ctx, al)[1]}"></span>` : ""}</button>`;
+  const sig = btn + fabOpen + ctx.lang();
+  if (sig !== fabSig) {
+    fabSig = sig;
+    el.classList.toggle("open", fabOpen);
+    const btnEl = el.querySelector(".fab-btn");
+    if (fabOpen && !el.querySelector(".qs")) el.innerHTML = qsShell(ctx) + btn;
+    else if (!fabOpen && el.querySelector(".qs")) el.innerHTML = btn;
+    else if (btnEl) btnEl.outerHTML = btn;
+    else el.innerHTML = (fabOpen ? qsShell(ctx) : "") + btn;
+  }
+  if (fabOpen) qsPaint(ctx, el, routines);
+}
+
+function closeSheet(el) {
+  qsClosed(el);
+  el.querySelector(".qs")?.remove();
+  el.querySelector(".qs-scrim")?.remove();
 }
 
 export function bindFab(ctx, el, hourOf) {
@@ -108,31 +126,40 @@ export function bindFab(ctx, el, hourOf) {
     fabSig = "";
     buildFab(ctx, el, hourOf());
   };
-  el.addEventListener("click", (e) => {
-    if (e.target.closest("[data-fab]")) {
-      fabOpen = !fabOpen;
-      return rebuild();
-    }
-    if (e.target.closest("[data-fab-close]")) {
-      fabOpen = false;
-      return rebuild();
-    }
-    const edit = e.target.closest("[data-fab-edit]");
-    const run = e.target.closest("[data-fab-run]");
-    if (!edit && !run) return;
-    fabOpen = false;
+  const repaint = () => fabOpen && qsPaint(ctx, el, routinesFor(ctx, hourOf()));
+  const setOpen = (open) => {
+    if (open === fabOpen) return;
+    fabOpen = open;
+    if (!open) closeSheet(el);
+    else qsOpened(ctx, el, repaint);
     rebuild();
-    if (edit) return ctx.go("mig");
-    const id = run.dataset.fabRun;
+  };
+  const runRoutine = (id) => {
     if (id === "alarm") return ctx.acts.alarm?.(null, null, ctx);
     const q = (ctx.data.quick || []).find((x) => x.id === id);
     if (q) runQA(ctx, q, el);
-  });
-  ctx.root.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && fabOpen) {
-      fabOpen = false;
-      rebuild();
+  };
+  const api = { close: () => setOpen(false), repaint, runRoutine };
+  el.addEventListener("click", (e) => {
+    if (e.target.closest("[data-fab]")) return setOpen(!fabOpen);
+    if (e.target.closest("[data-fab-close]")) return setOpen(false);
+    if (e.target.closest("[data-fab-edit]")) {
+      setOpen(false);
+      return ctx.go("mig");
     }
+    const b = e.target.closest("[data-qs]");
+    if (b && !b.disabled) qsAct(ctx, b, el, api);
+  });
+  el.addEventListener("input", (e) => {
+    if (e.target.id === "qs-q") qsInput(ctx, el, e.target.value, repaint);
+  });
+  el.addEventListener("submit", (e) => {
+    e.preventDefault();
+    qsGo(ctx, el, api);
+  });
+  qsDrag(el, () => setOpen(false));
+  ctx.root.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && fabOpen) setOpen(false);
   });
   return rebuild;
 }
@@ -332,4 +359,4 @@ const en = {
   "Vælg en højttaler til oplæsning under Børn i familieindstillingerne": "Choose a speaker for reading aloud under Children in the family settings",
 };
 
-export default { id: "quick", views: {}, acts, inputs: {}, en };
+export default { id: "quick", views: {}, acts, inputs: {}, en: { ...en, ...qsEn }, css: qsCss };
