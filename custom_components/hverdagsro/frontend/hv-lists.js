@@ -5,6 +5,7 @@ import { addDays, esc, startOfDay } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { weatherKind } from "./hv-sky.js";
 import * as KIDS from "./hv-kids.js";
+import { mrAttach, mrPage, mrStatus } from "./hv-middagsro.js";
 
 const CAL_CREATE = 1;
 const CHECK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>`;
@@ -315,8 +316,12 @@ function pMeals(ctx) {
   const id = ctx.data.settings.meals_calendar;
   if (!id || !ctx.hass.states[id])
     return `<section class="card hv-empty">${svg("food", "ic big")}<h2>${esc(ctx.t("Ingen madplan endnu"))}</h2><p class="t-sub">${esc(ctx.t("Vælg den kalender, der har aftensmaden, fx Middagsros madplan."))}</p>${ctx.isParent ? `<button class="btn" data-go="indstillinger:hjemmet">${svg("gear")}${esc(ctx.t("Vælg kalender"))}</button>` : ""}</section>`;
-  const meals = loadEvents(ctx, [id], startOfDay(new Date()), addDays(startOfDay(new Date()), 7));
   const mid = isMiddagsro(ctx, id);
+  // Middagsro's own page: the street with the week's budget and the quick field, and the meal plan's day cards.
+  const mr = mid ? mrStatus(ctx) : "none";
+  if (mr === "ready") return `${mrPage("plan", true)}${kidsVotes(ctx)}`;
+  if (mr === "loading") return `<div class="mr-wait"><div class="ls-skel"><i></i><i></i><i></i></div></div>`;
+  const meals = loadEvents(ctx, [id], startOfDay(new Date()), addDays(startOfDay(new Date()), 7));
   const b = budget(ctx);
   const t0 = startOfDay(new Date());
   const days = Array.from({ length: 7 }, (_, i) => addDays(t0, i));
@@ -539,6 +544,9 @@ function pLists(ctx) {
   if (!L) return chips + `<section class="card"><h2>${esc(ctx.t("Ingen lister"))}</h2><p class="t-sub">${esc(ctx.isParent ? ctx.t("Opret den første liste med knappen ovenfor.") : ctx.t("Bed far eller mor om at lave en liste."))}</p></section>`;
   listId = L.id;
   const mid = LS.some((l) => l.locked);
+  // The shopping list from Middagsro is Middagsro's own Indkøb page (the shop's list, the meal plan's basket).
+  const mr = L.locked && ctx.isParent ? mrStatus(ctx) : "none";
+  if (mr !== "none") return chips + (mr === "ready" ? mrPage("shopping") : `<div class="ls-skel"><i></i><i></i><i></i></div>`);
   return chips + listCard(ctx, L) + `<p class="foot">${esc(mid ? ctx.t("Indkøbslisten bygges af Middagsros madplan. Alle andre lister er hver en to-do-liste i Home Assistant. Ønskesedler hentes fra Ønskeskyen. Kun forældre kan oprette og slette lister.") : ctx.t("Hver liste er en to-do-liste i Home Assistant. Ønskesedler hentes fra Ønskeskyen. Kun forældre kan oprette og slette lister."))}</p>`;
 }
 
@@ -751,6 +759,7 @@ const acts = {
 
 /* ---------------------------------------------------------------- forms */
 function after(ctx) {
+  mrAttach(ctx);
   // The page is patched in place on updates, so a form can still have its listener from last time.
   const add = ctx.$("ls-add");
   if (add && !add._hv && (add._hv = 1))
@@ -794,6 +803,12 @@ function after(ctx) {
 }
 
 const css = `
+/* Middagsro's own pages: no page animation (it would hold Middagsro's sheets and quick field inside the page). */
+.view:has(hv-middagsro) { animation: none !important; }
+hv-middagsro { display: block; }
+.hv-app:has(hv-middagsro[qk]) #fab { display: none !important; }
+.mr-wait { min-height: 60vh; }
+
 .lx-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; }
 .lx-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 16px; padding: 8px 12px 8px 8px; font: 800 17px var(--font-display); cursor: pointer; box-shadow: var(--shadow); text-align: left; }
 .lx-pick .dot, .lx-opt .dot { width: 32px; height: 32px; border-radius: 11px; display: grid; place-items: center; color: #fff; flex: none; }
@@ -965,7 +980,7 @@ export default {
   id: "lists",
   views: {
     kalender: { module: "calendar", parentOnly: true, title: (ctx) => ctx.t("Kalender"), render: pCal },
-    madplan: { module: "meals", parentOnly: true, title: (ctx) => ctx.t("Madplan"), render: pMeals },
+    madplan: { module: "meals", parentOnly: true, title: (ctx) => ctx.t("Madplan"), render: pMeals, after: mrAttach },
     lister: { module: "lists", title: (ctx) => ctx.t("Lister"), render: pLists, after },
   },
   acts,
