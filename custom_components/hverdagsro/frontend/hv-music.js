@@ -1371,6 +1371,24 @@ const en = {
   "Åbn i Spotify": "Open in Spotify",
 };
 
+/* For the quick sheet's field: the speakers (one per zone, no TVs, no cloud players), the chosen one, and playing a
+   Spotify item on a speaker the way Udforsk does. */
+export function quickSpeakers(ctx) {
+  const list = players(ctx).filter((id) => !["tv", "cloud"].includes(kindOf(ctx, id)) && !ctx.unavailable(id));
+  return zones(ctx, list).map((z) => {
+    const s = ctx.hass.states[z.id];
+    return { id: z.id, name: zoneName(ctx, z.members), area: ctx.area(z.id), state: s?.state, title: s?.attributes?.media_title || "" };
+  });
+}
+export function quickZone(ctx) {
+  const list = quickSpeakers(ctx).map((z) => z.id);
+  return pickZone(ctx, list);
+}
+export function quickPick(id) {
+  setZone(id);
+}
+export const quickPlay = (ctx, l, acc, it) => spPlay(ctx, l, acc, it);
+
 export default {
   id: "music",
   views: {

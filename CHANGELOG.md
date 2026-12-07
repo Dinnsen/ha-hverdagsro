@@ -2,6 +2,20 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.30.0] - 2026-12-07
+
+### Changed
+- **The quick menu, rebuilt as the approved prototype.** It still starts from the bottom, with the field at the very bottom:
+  - **The cars** are small cards: EV Planner's battery ring with the battery as a liquid that waves (faster while it charges), a mark at the target, the percent as a small badge in the ring's corner, *Klar kl.* and the three buttons *Lad nu*, *Klima* and *Klar kl.*
+  - **Middagsro** is the week as a receipt: the budget, this week's purchases, how much is left (and per day), tonight's dinner and how many items are on the list. An amount booked in the field turns up on the receipt at once. No items in the menu itself.
+  - **Hverdagsro's shortcuts** are animated tiles: the alarm pulses, the stars twinkle at night, the coffee steams, the sun rises.
+- **A field that understands what you write.** Examples fade in and out in the empty field; what you write greys out the rest of the most likely sentence (Tab or → takes it); "Forstået" shows what it understood. Tapping the field shows what you usually do at this time of day, or what fits right now.
+  - Light: a room or a lamp by name, on, off or to a level, with a slider and Fortryd ("dæmp stuen til 30 %", "sluk alt lys").
+  - Garage doors, the house's and the cars' locks, the alarm, the appliances and fans (the hood), the vacuum and the coffee machine.
+  - Music: Spotify (your own playlists first) on a speaker from Musik, pause, next, louder and softer ("spil jul i køkkenet").
+  - The cars (charge now, climate), the routines, and Middagsro (an amount is booked, an item goes on the list).
+  - Only what is set up in Hverdagsro is used: the rooms and lamps of the house drawing (and areas with lights), Apparater, Musik's speakers, EV Planner's cars. Opening a door or a lock and switching everything off ask for a second tap. Children get their routines, and their own room's light and music when the grown-ups allow it.
+
 ## [0.29.1] - 2026-12-02
 
 ### Changed
