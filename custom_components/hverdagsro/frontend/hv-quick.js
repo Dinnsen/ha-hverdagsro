@@ -4,7 +4,7 @@
    and without those they hid (quick_hide). The alarm is the first button when the family uses it. */
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
-import { qsAct, qsCars, qsClosed, qsCss, qsDrag, qsEn, qsGo, qsInput, qsMiddagsro, qsOpened, qsPaint, qsShell } from "./hv-qsheet.js";
+import { qsAct, qsBind, qsCars, qsClosed, qsCss, qsDrag, qsEn, qsGo, qsInput, qsMiddagsro, qsOpened, qsPaint, qsShell } from "./hv-qsheet.js";
 
 const pad = (n) => String(n).padStart(2, "0");
 export const ALARM_STATES = {
@@ -126,18 +126,18 @@ export function bindFab(ctx, el, hourOf) {
     fabSig = "";
     buildFab(ctx, el, hourOf());
   };
-  const repaint = () => fabOpen && qsPaint(ctx, el, routinesFor(ctx, hourOf()));
-  const setOpen = (open) => {
-    if (open === fabOpen) return;
-    fabOpen = open;
-    if (!open) closeSheet(el);
-    else qsOpened(ctx, el, repaint);
-    rebuild();
-  };
+  const repaint = (force = false) => fabOpen && qsPaint(ctx, el, routinesFor(ctx, hourOf()), force);
   const runRoutine = (id) => {
     if (id === "alarm") return ctx.acts.alarm?.(null, null, ctx);
     const q = (ctx.data.quick || []).find((x) => x.id === id);
     if (q) runQA(ctx, q, el);
+  };
+  const setOpen = (open) => {
+    if (open === fabOpen) return;
+    fabOpen = open;
+    if (!open) closeSheet(el);
+    else qsOpened(ctx, el, repaint, runRoutine);
+    rebuild();
   };
   const api = { close: () => setOpen(false), repaint, runRoutine };
   el.addEventListener("click", (e) => {
@@ -158,6 +158,7 @@ export function bindFab(ctx, el, hourOf) {
     qsGo(ctx, el, api);
   });
   qsDrag(el, () => setOpen(false));
+  qsBind(ctx, el, api);
   ctx.root.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && fabOpen) setOpen(false);
   });
