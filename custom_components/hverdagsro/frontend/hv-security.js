@@ -424,14 +424,16 @@ function render(ctx) {
     : allOk
       ? t("Alt er lukket og låst")
       : [n ? t("{n} ting står åben", { n }) : "", unlD ? t("{n} dør ulåst", { n: unlD }) : "", unl ? t("bil ulåst") : "", smokeBad ? t("Alarm fra en føler!") : ""].filter(Boolean).join(" · ");
+  // Each chip opens what it counts ("1 dør åben": which one, since when, show it on the drawing).
+  const chip = (k, bad, ic, txt) => `<button class="sx-chip${bad === "warn" ? " warnc" : bad ? " bad" : ""}" data-act="sec-which" data-k="${k}">${svg(ic)}${esc(txt)}</button>`;
   const chips = [
-    `<span class="${openD ? "bad" : ""}">${svg("door")}${esc(openD ? t("{n} dør åben", { n: openD }) : t("Døre lukket"))}</span>`,
-    `<span class="${openW ? "bad" : ""}">${svg("window")}${esc(openW ? t("{n} vindue åbent", { n: openW }) : t("Vinduer lukket"))}</span>`,
-    of("port").length ? `<span class="${openC ? "bad" : ""}">${svg("garage")}${esc(openC ? t("Port åben") : t("Porte lukket"))}</span>` : "",
-    lockDoors.length || looseLocks.length ? `<span class="${unlD ? "bad" : ""}">${svg("lock")}${esc(unlD ? t("{n} dør ulåst", { n: unlD }) : t("Døre låst"))}</span>` : "",
-    CL.length ? `<span class="${unl ? "bad" : ""}">${svg("car")}${esc(unl ? t("Bil ulåst") : t("Biler låst"))}</span>` : "",
-    off ? `<span class="warnc">${svg("window")}${esc(t(off === 1 ? "{n} sensor svarer ikke" : "{n} sensorer svarer ikke", { n: off }))}</span>` : "",
-    of("smoke").length || !st.length ? `<span class="${smokeBad ? "bad" : ""}">${svg("smoke")}${esc(smokeBad ? t("Røg!") : t("Røgalarmer OK"))}</span>` : "",
+    chip("door", openD, "door", openD ? t(openD === 1 ? "{n} dør åben" : "{n} døre åbne", { n: openD }) : t("Døre lukket")),
+    chip("window", openW, "window", openW ? t(openW === 1 ? "{n} vindue åbent" : "{n} vinduer åbne", { n: openW }) : t("Vinduer lukket")),
+    of("port").length ? chip("port", openC, "garage", openC ? t("Port åben") : t("Porte lukket")) : "",
+    lockDoors.length || looseLocks.length ? chip("lock", unlD, "lock", unlD ? t("{n} dør ulåst", { n: unlD }) : t("Døre låst")) : "",
+    CL.length ? chip("car", unl, "car", unl ? t("Bil ulåst") : t("Biler låst")) : "",
+    off ? chip("off", "warn", "window", t(off === 1 ? "{n} sensor svarer ikke" : "{n} sensorer svarer ikke", { n: off })) : "",
+    of("smoke").length || !st.length ? chip("smoke", smokeBad, "smoke", smokeBad ? t("Røg!") : t("Røgalarmer OK")) : "",
   ].join("");
 
   const status = `<section class="sx-status${allOk ? " ok" : " warn"}" style="--ac:${ac}">
@@ -626,6 +628,33 @@ function planZoom(svgEl) {
   };
   svgEl.addEventListener("pointerup", up);
   svgEl.addEventListener("pointercancel", up);
+  // A double tap zooms in on the spot (2.2×) and a double tap when close in shows the whole house again; animated.
+  let lastTap = 0, lastXY = [0, 0], anim = 0;
+  const glide = (to) => {
+    cancelAnimationFrame(anim);
+    const from = vb.slice(), t0 = performance.now();
+    const step = (tm) => {
+      const q = Math.min(1, (tm - t0) / 320), e = 1 - Math.pow(1 - q, 3);
+      vb = from.map((v, i) => v + (to[i] - v) * e);
+      apply();
+      if (q < 1) anim = requestAnimationFrame(step);
+    };
+    anim = requestAnimationFrame(step);
+  };
+  svgEl.addEventListener("pointerup", (e) => {
+    if (pan?.moved || ptrs.size || Date.now() - dragged < 350) return;
+    const now = Date.now(), near = Math.hypot(e.clientX - lastXY[0], e.clientY - lastXY[1]) < 30;
+    if (now - lastTap < 320 && near) {
+      lastTap = 0;
+      dragged = Date.now(); // the second tap is not a tap on what lies under it
+      if (vb[2] < base[2] * 0.7) return glide(base.slice());
+      const [x, y] = pt(e.clientX, e.clientY), w = Math.max(base[2] / 6, vb[2] / 2.2), h = (w / vb[2]) * vb[3];
+      const r = svgEl.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+      return glide([x - fx * w, y - fy * h, w, h]);
+    }
+    lastTap = now;
+    lastXY = [e.clientX, e.clientY];
+  });
   // A drag or a pinch is not a tap on what lies under it.
   svgEl.addEventListener("click", (e) => {
     if (Date.now() - dragged < 350) {
@@ -655,8 +684,74 @@ function after(ctx) {
   }, 10000);
 }
 
+/* "1 dør åben" → which: the doors (or windows, ports, locks …) with the open ones first, since when, and a tap
+   shows it on the drawing (or Home Assistant's own dialog). Ports and locks can be closed and locked right here. */
+function whichSheet(ctx, k) {
+  const { t, esc, svg } = ctx;
+  const st = sensors(ctx).map((x) => ({ ...x, ...sState(ctx, x) }));
+  let rows = [];
+  let title = "";
+  if (k === "car") {
+    title = t("Bilerne");
+    rows = carLocks(ctx).map((l) => {
+      const v = ctx.hass.states[l.id]?.state;
+      return { ent: l.id, name: l.name || ctx.name(l.id), kind: "lock", txt: v === "locked" ? t("Låst") : t("Ulåst"), bad: v !== "locked", cls: v === "locked" ? "ok" : "bad" };
+    });
+  } else if (k === "lock") {
+    title = t("Låse");
+    const H = houseData(ctx).items || [];
+    const doorLocks = H.filter((i) => i.lock && ctx.hass.states[i.lock]).map((i) => ({ ent: i.lock, name: i.name || ctx.name(i.lock), kind: "lock", ...sState(ctx, { ent: i.lock, kind: "lock" }) }));
+    rows = doorLocks.length ? doorLocks : st.filter((x) => x.kind === "lock");
+  } else if (k === "off") {
+    title = t("Svarer ikke");
+    rows = st.filter((x) => x.off);
+  } else {
+    title = { door: t("Døre"), window: t("Vinduer"), port: t("Porte"), smoke: t("Røgalarmer") }[k] || "";
+    rows = st.filter((x) => x.kind === k || (k === "smoke" && x.kind === "leak"));
+  }
+  rows.sort((a, b) => (b.bad ? 1 : 0) - (a.bad ? 1 : 0) || (b.off ? 1 : 0) - (a.off ? 1 : 0) || a.name.localeCompare(b.name, ctx.locale()));
+  const icon = { door: "door", window: "window", port: "garage", lock: "lock", car: "car", smoke: "smoke", off: "wifi" }[k] || "shield";
+  const nBad = rows.filter((r) => r.bad).length;
+  const list = rows.map((r, i) => {
+    const ctl = r.kind === "port" && r.ent.startsWith("cover.")
+      ? `<button class="btn soft sm" data-act="sec-ctl" data-kind="port" data-id="${esc(r.ent)}" data-name="${esc(r.name)}" data-close>${esc(r.bad ? t("Luk") : t("Åbn"))}</button>`
+      : r.kind === "lock" ? `<button class="btn soft sm" data-act="sec-ctl" data-kind="lock" data-id="${esc(r.ent)}" data-name="${esc(r.name)}" data-close>${esc(r.bad ? t("Lås") : t("Lås op"))}</button>` : "";
+    return `<div class="sxw-row ${esc(r.cls || "")}" style="--d:${i * 40}ms"><button class="sxw-main" data-act="sec-ev" data-id="${esc(r.ent)}" data-close><span class="sxw-ic">${svg(r.kind === "port" ? "garage" : r.kind === "smoke" ? "smoke" : r.kind === "leak" ? "drop" : r.kind === "lock" ? (r.bad ? "unlock" : "lock") : r.kind)}</span><span class="sxw-t"><b>${esc(r.name)}</b><small>${esc(r.txt)}${since(ctx, r.ent) ? ` · ${esc(since(ctx, r.ent))}` : ""}</small></span>${svg("go", "ic sxw-go")}</button>${ctl}</div>`;
+  }).join("");
+  const s = ctx.sheet(`<div class="sxw"><div class="cp-dragzone"><span class="cp-grab" aria-hidden="true"></span></div>
+    <div class="sxw-head${nBad ? " bad" : ""}"><span class="sxw-big">${svg(icon)}</span><div><span class="eyebrow">${esc(title)}</span><h2>${esc(nBad ? t("{n} af {total} kræver opmærksomhed", { n: nBad, total: rows.length }) : rows.length ? t("Alt i orden") : t("Ingen at vise"))}</h2></div></div>
+    <div class="sxw-list">${list || `<p class="t-sub">${esc(t("Der er ingen her endnu."))}</p>`}</div>
+    <div class="sheet-actions"><button class="btn" data-close>${esc(t("Luk"))}</button></div></div>`);
+  swipeDown(s, s.el.querySelector(".cp-dragzone"));
+}
+function swipeDown(s, zone) {
+  if (!zone) return;
+  let y0 = null;
+  zone.addEventListener("pointerdown", (e) => {
+    y0 = e.clientY;
+    try { zone.setPointerCapture(e.pointerId); } catch (err) { /* no pointer */ }
+  });
+  zone.addEventListener("pointermove", (e) => {
+    if (y0 == null) return;
+    const d = Math.max(0, e.clientY - y0);
+    s.el.style.transition = "none";
+    s.el.style.transform = `translateY(${d}px)`;
+  });
+  const end = (e) => {
+    if (y0 == null) return;
+    const d = Math.max(0, e.clientY - y0);
+    y0 = null;
+    s.el.style.transition = "";
+    s.el.style.transform = "";
+    if (d > 100) s.close();
+  };
+  zone.addEventListener("pointerup", end);
+  zone.addEventListener("pointercancel", end);
+}
+
 const acts = {
   alarm: (el, ev, ctx) => alarmSheet(ctx, el?.dataset?.mode || null),
+  "sec-which": (el, ev, ctx) => whichSheet(ctx, el.dataset.k),
   "sec-tab": (el, ev, ctx) => {
     tab = el.dataset.id;
     ctx.render(true);
@@ -718,6 +813,26 @@ const css = `
 .sxl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin-top: 14px; }
 .sxl { --c: var(--good); position: relative; display: grid; grid-template-columns: 52px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 10px; align-items: center; text-align: left; border: 0; border-radius: 20px; padding: 12px; background: linear-gradient(150deg, color-mix(in srgb, var(--c) 14%, var(--surface)), var(--surface)); box-shadow: var(--shadow), inset 0 0 0 1.5px color-mix(in srgb, var(--c) 30%, transparent); color: var(--ink); cursor: pointer; font: inherit; overflow: hidden; transition: transform .2s; animation: pop .45s both; }
 .sxl:active { transform: scale(.96); }
+.sec-chips .sx-chip { border: 0; font: inherit; cursor: pointer; transition: transform .15s, filter .15s; }
+.sec-chips .sx-chip:active { transform: scale(.95); }
+.sec-chips .sx-chip:hover { filter: brightness(.97); }
+.sxw { display: flex; flex-direction: column; gap: 12px; }
+.sxw-head { display: flex; align-items: center; gap: 12px; }
+.sxw-big { width: 52px; height: 52px; border-radius: 18px; display: grid; place-items: center; background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); flex: none; }
+.sxw-head.bad .sxw-big { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); animation: sxlping 2s ease-out infinite; }
+.sxw-big .ic { width: 26px; height: 26px; }
+.sxw-head h2 { margin: 2px 0 0; }
+.sxw-list { display: flex; flex-direction: column; gap: 8px; }
+.sxw-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 6px; border-radius: 16px; background: color-mix(in srgb, var(--ink) 4%, transparent); animation: pop .4s both; animation-delay: var(--d); }
+.sxw-row.bad { background: color-mix(in srgb, var(--bad) 10%, transparent); }
+.sxw-row.warn { background: color-mix(in srgb, var(--warn, #F0A03C) 12%, transparent); }
+.sxw-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; padding: 4px; }
+.sxw-ic { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: var(--surface); color: var(--good); flex: none; }
+.sxw-row.bad .sxw-ic { color: var(--bad); } .sxw-row.warn .sxw-ic { color: var(--warn, #F0A03C); }
+.sxw-t { display: flex; flex-direction: column; min-width: 0; }
+.sxw-t b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sxw-t small { font-size: 12px; color: var(--muted); }
+.sxw-go { margin-left: auto; opacity: .5; }
 .sxl.bad, .sxl.unlocked, .sxl.open { --c: var(--bad); }
 .sxl.away { --c: var(--muted); cursor: default; }
 .sxl[disabled] { opacity: .5; }

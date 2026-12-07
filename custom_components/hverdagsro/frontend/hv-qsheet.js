@@ -734,7 +734,7 @@ function gauge(c) {
     <line x1="${f1(29 + 21.5 * Math.cos(ga))}" y1="${f1(29 + 21.5 * Math.sin(ga))}" x2="${f1(29 + 28.5 * Math.cos(ga))}" y2="${f1(29 + 28.5 * Math.sin(ga))}" class="goal"/>
     <circle cx="29" cy="29" r="19" class="cup"/>
     <g clip-path="url(#${id})">${target > soc + 0.5 ? `<rect x="0" y="${f1(ty)}" width="58" height="58" class="ghost"/>` : ""}<g class="wb"><path d="${wv(lvl - 1, A * 0.8, 8)} V60 H${-W + 8} Z" class="back"/></g><g class="wf${live ? " live" : ""}"><path d="${wv(lvl, A, 0)} V60 H${-W} Z" class="body"/><path d="${wv(lvl, A, 0)}" class="line"/></g></g>
-  </svg><b class="qs-pct">${Math.round(soc)}%</b></span>`;
+  </svg><b class="qs-pct${soc >= 99.5 ? " full" : ""}">${Math.round(soc)}</b></span>`;
 }
 function carCard(ctx, c) {
   const cl = climateOf(c), now = c.settings?.mode === "charge_now";
@@ -1178,8 +1178,8 @@ export const qsCss = `
 .qs-g .line { fill: none; stroke: #fff; stroke-opacity: .7; stroke-width: 1.3; }
 .qs-g .wf { animation: qswv 3.2s linear infinite; } .qs-g .wf.live { animation-duration: 1.3s; } .qs-g .wb { animation: qswv 4.6s linear infinite reverse; }
 @keyframes qswv { to { transform: translateX(-24px); } }
-.qs-pct { position: absolute; top: -5px; right: -12px; min-width: 26px; padding: 3px 5px; box-sizing: border-box; border-radius: 9px; background: #1A1C3A; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--cc) 70%, transparent); font: 800 10.5px/1 var(--font-display, inherit); letter-spacing: -.01em; text-align: center; color: #fff; white-space: nowrap; }
-.qs-carhead { padding-right: 4px; } .qs-carhead .qs-g { margin-right: 6px; }
+.qs-pct { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 800 16px/1 var(--font-display, inherit); letter-spacing: -.03em; color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,.55); font-variant-numeric: tabular-nums; }
+.qs-pct.full { font-size: 14.5px; letter-spacing: -.05em; }
 .qs-g.none { display: grid; place-items: center; border-radius: 50%; background: rgba(255,255,255,.08); font-weight: 800; }
 .qs-ct { display: flex; flex-direction: column; min-width: 0; gap: 1px; line-height: 1.25; }
 .qs-ct > b { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

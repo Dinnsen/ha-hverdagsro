@@ -2,6 +2,17 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.31.0] - 2026-12-07
+
+### Added
+- **Elpriser as a popup.** Tapping the price chart on the front page opens the day's prices: the price now counted up with a level (Billig, Almindelig, Dyr) and how far it is from the day's average, a meter whose needle swings into place, every hour from midnight to the end of the forecast as growing bars (the past dimmed, the forecast striped, the cheapest three hours marked; drag a finger along it to read each hour), the cheapest and dearest hour, the best three hours and tomorrow, what a dishwasher, a wash, the dryer and 40 kWh in the car cost now against the cheapest hour, and when the cars charge. Swipe it down to close.
+- **Sikkerhed: the chips tell you which.** "1 dør åben", "Port åben", "1 dør ulåst" and the rest are buttons: they open the doors (or windows, ports, locks, cars, smoke alarms, sensors that don't answer) with the ones that need attention first and since when. A tap shows it on the drawing; ports close and locks lock right there.
+- **Double tap on the house** zooms in on the spot, and a double tap when close in shows the whole house again, both animated. Pinch and dragging work as before.
+- **A room opened from the house closes with a swipe**: to the right, or down from the top of the page.
+
+### Changed
+- **Quick menu:** the battery percent sits in the middle of the ring, without the % sign, with room for 100.
+
 ## [0.30.0] - 2026-12-07
 
 ### Changed

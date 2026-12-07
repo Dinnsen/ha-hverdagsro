@@ -908,7 +908,7 @@ function roomPage(ctx, id) {
   const placing = place.room === room.id && real.find((l) => l.id === place.lamp);
   const placer = placing ? `<div class="ra-placer" data-act="room-place-at" data-id="${esc(room.id)}"><span>${esc(t("Tryk der, hvor {name} skal sidde", { name: placing.name }))}</span><button class="btn soft sm" data-act="room-place-stop">${esc(t("Færdig"))}</button></div>` : "";
   const head = cfg.show.pic
-    ? `<div class="ra-hero${placing ? " placing" : ""}">${sc.svg}${placer}${tools}<div class="ra-cap"><div><span>${esc(eyebrow)}</span><h2>${esc(room.name)}</h2></div><em>${esc(count)}</em></div></div>`
+    ? `<div class="ra-hero${placing ? " placing" : ""}"><span class="ra-grab" aria-hidden="true"></span>${sc.svg}${placer}${tools}<div class="ra-cap"><div><span>${esc(eyebrow)}</span><h2>${esc(room.name)}</h2></div><em>${esc(count)}</em></div></div>`
     : `<div class="ra-flat">${tools}<div class="ra-cap"><div><span>${esc(eyebrow)}</span><h2>${esc(room.name)}</h2></div><em>${esc(count)}</em></div></div>`;
   // The moods: favourites first, then Hverdagsro's own, then the room's scenes in Home Assistant.
   const haScenes = room.area ? Object.keys(ctx.hass.states).filter((x) => (x.startsWith("scene.") || x.startsWith("script.")) && ctx.area(x) === room.area) : [];
@@ -1233,9 +1233,58 @@ const inputs = {
   },
 };
 
+/* A room opened from the house: swipe it away – to the right, or down from the top – and you are back where you came
+   from. Sliders, the lamps in the picture and the mood chips keep their own gestures. */
+function swipeBack(ctx) {
+  const page = ctx.root.querySelector(".ra");
+  if (!page || page._sw) return;
+  page._sw = true;
+  const host = ctx.root.host;
+  const back = () => ctx.go(ctx.isParent && ctx.on("security") ? "sikkerhed" : "hjem");
+  let g = null;
+  page.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1 || e.target.closest("input, select, textarea, .ra-chips, [data-act=\"room-lamp\"], .ra-placer, .rp-plan")) return (g = null);
+    const t = e.touches[0];
+    g = { x: t.clientX, y: t.clientY, top: (host?.scrollTop || 0) <= 2, mode: null, dx: 0, dy: 0 };
+  }, { passive: true });
+  page.addEventListener("touchmove", (e) => {
+    if (!g) return;
+    const t = e.touches[0];
+    g.dx = t.clientX - g.x;
+    g.dy = t.clientY - g.y;
+    if (!g.mode) {
+      if (g.dx > 16 && Math.abs(g.dy) < g.dx * 0.6) g.mode = "x";
+      else if (g.dy > 16 && g.top && Math.abs(g.dx) < g.dy * 0.6) g.mode = "y";
+      else if (Math.abs(g.dx) > 16 || Math.abs(g.dy) > 16) return (g = null);
+      else return;
+      page.style.transition = "none";
+    }
+    if (g.mode === "x") page.style.transform = `translateX(${Math.max(0, g.dx)}px)`;
+    else page.style.transform = `translateY(${Math.max(0, g.dy) * 0.55}px)`;
+    page.style.opacity = String(1 - Math.min(0.45, Math.max(g.dx, g.dy, 0) / 700));
+  }, { passive: true });
+  const end = () => {
+    if (!g?.mode) return (g = null);
+    const go = (g.mode === "x" && g.dx > 90) || (g.mode === "y" && g.dy > 120);
+    page.style.transition = "transform .25s ease, opacity .25s ease";
+    if (go) {
+      page.style.transform = g.mode === "x" ? "translateX(100%)" : "translateY(40%)";
+      page.style.opacity = "0";
+      setTimeout(back, 200);
+    } else {
+      page.style.transform = "";
+      page.style.opacity = "";
+    }
+    g = null;
+  };
+  page.addEventListener("touchend", end);
+  page.addEventListener("touchcancel", end);
+}
+
 const views = {
   rum: {
     render: (ctx) => roomPage(ctx, ctx.arg),
+    after: swipeBack,
     title: (ctx) => findRoom(ctx, ctx.arg)?.name || ctx.t("Rum"),
   },
   // The lights and their moods in the child's real room (opened from Mit værelse).
@@ -1257,6 +1306,10 @@ const views = {
 };
 
 const css = `
+.ra { will-change: transform; }
+.ra-grab { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: 40px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.7); box-shadow: 0 1px 4px rgba(0,0,0,.25); z-index: 3; pointer-events: none; }
+@media (min-width: 900px) { .ra-grab { display: none; } }
+
 .rp-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .rp-row { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; justify-items: center; text-align: center; padding: 12px 8px 10px; gap: 6px; border-radius: 18px; }
 .rp-row > div { min-width: 0; width: 100%; } .rp-row small { white-space: normal; }
