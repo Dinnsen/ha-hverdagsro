@@ -314,6 +314,8 @@ SETTINGS = vol.Schema(
         },
         vol.Optional("anniversaries", default={}): {vol.In(("together", "wedding")): iso_date},
         vol.Optional("mission_reset", default="00:00"): hhmm,
+        # Kør billigst: the appliances started at the cheapest time are done by then (Elpriser, StartBilligst).
+        vol.Optional("cheap_until", default="06:00"): hhmm,
         vol.Optional("language", default="auto"): vol.In(("auto", "da", "en")),
         vol.Optional("home_name", default=""): text(40),
         vol.Optional("alarm_rights", default={}): {
@@ -344,29 +346,57 @@ SETTINGS = vol.Schema(
     }
 )
 
+# Mirrored in KINDS in frontend/hv-appliances.js.
+APPLIANCE_KINDS = (
+    "washer",
+    "dryer",
+    "dish",
+    "oven",
+    "hob",
+    "coffee",
+    "fridge",
+    "freezer",
+    "vacuum",
+    "mower",
+    "vent",
+    "hood",
+    "heatpump",
+    "other",
+)
+# How Hverdagsro may start an appliance at the cheapest time: by itself (Home Connect or the family's own button),
+# by switching its plug on, by a reminder to the planner, or not at all.
+APPLIANCE_START = ("auto", "plug", "remind", "off")
+
+# A programme's length and energy, as the family knows them (the panel shows estimates until then).
+PROGRAM = vol.Schema(
+    {
+        vol.Required("min"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1440)),
+        vol.Optional("kwh"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=20))),
+    }
+)
+
+
+def _appliance_room(value: Any) -> str | None:
+    """The room an appliance stands in, or None (empty) to follow its area."""
+    if value in (None, ""):
+        return None
+    result: str = text(60)(value)
+    return result or None
+
+
 APPLIANCE = vol.Schema(
     {
         vol.Required("id"): ident,
         vol.Required("entity"): cv.entity_id,
         vol.Optional("name", default=""): text(40),
-        vol.Optional("kind", default="other"): vol.In(
-            (
-                "washer",
-                "dryer",
-                "dish",
-                "oven",
-                "hob",
-                "coffee",
-                "fridge",
-                "freezer",
-                "vacuum",
-                "mower",
-                "vent",
-                "other",
-            )
-        ),
+        vol.Optional("kind", default="other"): vol.In(APPLIANCE_KINDS),
         vol.Optional("controls", default=[]): entity_list,
         vol.Optional("hidden", default=False): cv.boolean,
+        # The room it stands in (a Husbyggeren room id or "area:<area_id>"); None follows its area in Home Assistant.
+        vol.Optional("room", default=None): _appliance_room,
+        # Programme key → { min, kwh }.
+        vol.Optional("progs", default=dict): vol.All({text(80, 1): PROGRAM}, vol.Length(max=30)),
+        vol.Optional("start", default="auto"): vol.In(APPLIANCE_START),
     }
 )
 

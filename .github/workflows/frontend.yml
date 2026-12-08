@@ -28,6 +28,9 @@ jobs:
       - name: Syntax
         run: for f in custom_components/hverdagsro/frontend/*.js; do node --input-type=module --check < "$f" || exit 1; done
 
+      - name: Unit tests (prices, cheapest window, starting appliances, room kit)
+        run: node tests/frontend/unit.mjs
+
       - name: Open every page with a fake Home Assistant
         run: node tests/frontend/smoke.mjs
 

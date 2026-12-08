@@ -8,6 +8,8 @@ import { ART, ART_IDS, drawArt } from "./hv-roomart.js";
 
 /* ------------------------------------------------------------------ room types (fallback if hv-house.js lacks them) */
 import { roomTiles } from "./hv-appliances.js";
+import { roomPicker } from "./hv-hjemrum.js";
+import { allRooms } from "./hv-roomkit.js";
 const RTYPES_L = [["kid", "Børneværelse"], ["bed", "Soveværelse"], ["guest", "Gæsteværelse"], ["office", "Kontor"], ["living", "Stue"], ["kitchen", "Køkken"], ["bath", "Badeværelse"], ["smallbath", "Lille bad"], ["toilet", "Toilet"], ["utility", "Bryggers"], ["hall", "Entré og gang"], ["walkin", "Walk-in"], ["garage", "Garage"], ["other", "Andet rum"]];
 const AGES_L = [["baby", "Baby", "0–1 år"], ["toddler", "Tumling", "1–3 år"], ["child", "Barn", "4–7 år"], ["bigchild", "Stort barn", "8–10 år"], ["preteen", "Preteen", "11–12 år"], ["teen", "Teenager", "13–16 år"], ["young", "Ung", "17+ år"]];
 const GSTYLES_L = [["neutral", "Neutral"], ["pige", "Pige"], ["dreng", "Dreng"]];
@@ -49,7 +51,7 @@ function areaByName(ctx, name) {
   return f ? f.area_id : "";
 }
 const kidByName = (ctx, name) => (ctx.children ? ctx.children() : []).find((c) => c.name && new RegExp(`(^|[^a-zæøå])${c.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i").test(name || ""));
-function meta(ctx, r) {
+export function meta(ctx, r) {
   const m = { ...r };
   if (m.kid == null) {
     const k = kidByName(ctx, m.name);
@@ -503,7 +505,7 @@ function lightModel(ctx, id, extra = {}) {
 const noEntity = (it) => ({ id: "i-" + it.id, ent: "", name: it.name || "", type: it.rgb ? "color" : "ct", on: false, bri: 80, col: WARM, lk: it.lk || "", off: true, noent: true });
 /* Like the prototype's genRoom: the light sources placed in the room in Husbyggeren. Without any, the room's own
    light (as "Loftlampe"), or the lights in the room's area in Home Assistant. */
-function roomLights(ctx, r, all = false) {
+export function roomLights(ctx, r, all = false) {
   const placed = typeof House.roomLightItems === "function" ? House.roomLightItems(ctx, r.id) : [];
   const seen = new Set();
   const isGroup = (id) => Array.isArray(ctx.hass.states[id]?.attributes?.entity_id);
@@ -547,7 +549,7 @@ function roomLights(ctx, r, all = false) {
   lights.forEach((l, i) => (l.w = w || (l.lk === "strip" || l.lk === "rgb" ? 0.3 : i === 0 ? 0.7 : Math.max(0.15, 0.45 - i * 0.04))));
   return lights;
 }
-function areaEntities(ctx, r) {
+export function areaEntities(ctx, r) {
   if (!r.area) return [];
   const skip = new Set(["light", "sun", "person", "zone", "update", "button", "event", "number", "select", "text", "image", "device_tracker", "automation", "tts", "stt", "conversation", "wake_word", "assist_satellite", "siren"]);
   return Object.keys(ctx.hass?.states || {}).filter((id) => {
@@ -648,7 +650,7 @@ function lookCss(k, lights, W, E, sceneStars) {
 const hasArt = (r) => !r.img && ART_IDS.includes(r.art);
 const ARTH = () => ({ P3, sc3, pt3, poly3, ln3, qLeft, qRight, box3, shell3, window3, beam3, panthella3, ceilingDisc3, lampAttrs, halo3 });
 const keyOf = (prefix, id) => `rm${prefix}-${slug(id).replace(/_/g, "-")}`;
-function scene(ctx, room, lights, prefix = "") {
+export function scene(ctx, room, lights, prefix = "") {
   const k = keyOf(prefix, room.id);
   const W = {};
   const art = hasArt(room) ? drawArt(ARTH(), room.art, k, W, lights, room.lamps || {}) : null;
@@ -685,7 +687,7 @@ function repaint(ctx, room) {
 }
 
 /* Hverdagsro's own scenes for every room: [id, name, per light [on, bri, colour], stars] */
-function PRESETS(room, lights, slots) {
+export function PRESETS(room, lights, slots) {
   const all = (on, bri, col) => lights.map(() => (on ? [1, bri, col] : [0]));
   const list = [
     ["klar", "Klar", all(1, 100, NEUTRAL)],
@@ -696,7 +698,7 @@ function PRESETS(room, lights, slots) {
   else list.push(["film", "Film", lights.map((l) => (l.lk === "strip" || l.type === "color" ? [1, 40, "#6366F1"] : [1, 8, WARM]))]);
   return list;
 }
-function lightCall(ctx, l, on, bri, col) {
+export function lightCall(ctx, l, on, bri, col) {
   if (!l.ent) return;
   if (l.dom && l.dom !== "light") return ctx.call("homeassistant", on ? "turn_on" : "turn_off", { entity_id: l.ent });
   if (!on) return ctx.call("light", "turn_off", { entity_id: l.ent });
@@ -848,7 +850,7 @@ const sel = {}; // room id → the lamp in the drawer
 const allOpen = {}; // room id → the list of all lamps is open
 const famCfg = (r) => (r && r.page && typeof r.page === "object" ? r.page : {});
 const myCfg = (ctx, r) => (r && ctx.me?.room_prefs && typeof ctx.me.room_prefs === "object" ? ctx.me.room_prefs[r.id] || {} : {});
-function roomCfg(ctx, r, scope = "") {
+export function roomCfg(ctx, r, scope = "") {
   const f = famCfg(r), m = scope === "family" ? {} : myCfg(ctx, r);
   const pick = (k, d) => (Array.isArray(m[k]) || typeof m[k] === "boolean" ? m[k] : Array.isArray(f[k]) || typeof f[k] === "boolean" ? f[k] : d);
   return {
@@ -863,7 +865,7 @@ function roomCfg(ctx, r, scope = "") {
 }
 const hasMine = (ctx, r) => Object.keys(myCfg(ctx, r)).length > 0;
 /* What else is in the room, sorted into the page's groups. */
-function roomEntities(ctx, room, cfg = null) {
+export function roomEntities(ctx, room, cfg = null) {
   const ids = new Set(areaEntities(ctx, room));
   if (typeof House.roomItemEntities === "function") for (const id of House.roomItemEntities(ctx, room.id)) if (ctx.hass.states[id] && !id.startsWith("light.")) ids.add(id);
   for (const id of cfg?.add || []) if (ctx.hass.states[id]) ids.add(id);
@@ -889,7 +891,7 @@ function lampSheet(ctx, room, l, k) {
 }
 function roomPage(ctx, id) {
   const { t, esc, svg } = ctx;
-  const raw = (houseOf(ctx).rooms || []).find((x) => x.id === id);
+  const raw = findRoom(ctx, id);
   const back = ctx.isParent && ctx.on("security") ? "sikkerhed" : "hjem";
   if (!raw) return `<section class="card"><h2>${esc(t("Rummet findes ikke længere"))}</h2><button class="btn soft" data-go="${back}">${esc(t("Til Huset"))}</button></section>`;
   const room = meta(ctx, raw);
@@ -1029,7 +1031,14 @@ export function pinnedRooms(ctx) {
   return `<section class="card s12 ra-pins"><div class="card-head"><h2>${ctx.esc(ctx.t("Rum"))}</h2></div><div class="ra-pin-grid">${rooms.map((r) => roomCard(ctx, r)).join("")}</div></section>`;
 }
 
-const findRoom = (ctx, id) => (houseOf(ctx).rooms || []).find((x) => x.id === id);
+/* A room of the house by id, or – for "area:<area_id>" – the Home Assistant area as a room of its own (a household that
+   has not drawn its house in Husbyggeren). */
+export function areaRoom(ctx, id) {
+  const m = /^area:(.+)$/.exec(String(id || ""));
+  const a = m && ctx.hass?.areas?.[m[1]];
+  return a ? { id: "area:" + a.area_id, name: a.name || a.area_id, area: a.area_id, rtype: guessType(a.name || a.area_id), pseudo: true } : null;
+}
+export const findRoom = (ctx, id) => (houseOf(ctx).rooms || []).find((x) => x.id === id) || areaRoom(ctx, id);
 
 const acts = {
   "room-lamp": (el, ev, ctx) => {
@@ -1281,9 +1290,21 @@ function swipeBack(ctx) {
   page.addEventListener("touchcancel", end);
 }
 
+/* The "Rum" tab (the rum view without a room): the room picker, and until it is built the rooms as living cards –
+   the house's rooms, or the areas in Home Assistant when nothing is drawn. */
+function roomList(ctx) {
+  const { t, esc, svg } = ctx;
+  const picker = roomPicker(ctx);
+  if (picker) return picker;
+  const rooms = allRooms(ctx);
+  if (!rooms.length)
+    return `<section class="card hv-empty rm-none"><span class="rm-none-ic">${svg("room", "ic big")}</span><h2>${esc(t("Ingen rum endnu"))}</h2><p class="t-sub">${esc(t("Tegn huset i Husbyggeren, eller giv områderne i Home Assistant navne."))}</p>${ctx.isParent ? `<button class="btn soft" data-go="husbygger">${esc(t("Åbn Husbyggeren"))}</button>` : ""}</section>`;
+  return `<section class="card s12 ra-pins"><div class="card-head"><h2>${esc(t("Rum"))}</h2></div><div class="ra-pin-grid">${rooms.map((r) => roomCard(ctx, r)).join("")}</div></section>`;
+}
+
 const views = {
   rum: {
-    render: (ctx) => roomPage(ctx, ctx.arg),
+    render: (ctx) => (ctx.arg ? roomPage(ctx, ctx.arg) : roomList(ctx)),
     after: swipeBack,
     title: (ctx) => findRoom(ctx, ctx.arg)?.name || ctx.t("Rum"),
   },
@@ -1423,6 +1444,7 @@ const css = `
 `;
 
 const en = {
+  "Ingen rum endnu": "No rooms yet", "Tegn huset i Husbyggeren, eller giv områderne i Home Assistant navne.": "Draw the house in the House builder, or give the areas in Home Assistant names.", "Åbn Husbyggeren": "Open the House builder",
   "Ting på siden": "Things on the page", "Sæt flueben ved det, der skal være på siden. Søg for at hente mere fra Home Assistant.": "Tick what should be on the page. Search to add more from Home Assistant.", "Søg efter en ting i Home Assistant …": "Search for a thing in Home Assistant …", "Placér i billedet": "Place in the picture", "Tryk der, hvor {name} skal sidde": "Tap where {name} should go", Apparater: "Appliances",
   "Værelset er håndtegnet.": "The room is hand-drawn.",
   Loftlampe: "Ceiling light", "Scenerne er Hverdagsros egne, og lyskilderne er dem, der står i rummet i Husbyggeren.": "The scenes are Hverdagsro's own, and the light sources are the ones placed in the room in the House builder.",

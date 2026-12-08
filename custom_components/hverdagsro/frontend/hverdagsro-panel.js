@@ -21,12 +21,31 @@ import energy, { evTimeline, hasStatus, priceColor, statusHtml } from "./hv-ener
 import quick, { alarmLabel, alarmState, bindFab, buildFab } from "./hv-quick.js";
 import kids from "./hv-kids.js";
 import play from "./hv-play.js";
+// 0.32.0: Rum v5, Apparater, Elpriser and the room picker. Registered once here; the modules fill themselves in.
+import roomkit from "./hv-roomkit.js";
+import cheap from "./hv-cheap.js";
+import room5 from "./hv-room5.js";
+import r5nu from "./hv-r5-nu.js";
+import r5lys from "./hv-r5-lys.js";
+import r5lyd from "./hv-r5-lyd.js";
+import r5tryg from "./hv-r5-tryg.js";
+import r5ting from "./hv-r5-ting.js";
+import r5rest from "./hv-r5-rest.js";
+import r5dag from "./hv-r5-dag.js";
+import hjemrum from "./hv-hjemrum.js";
+import r5luft from "./hv-r5-luft.js";
+import klima from "./hv-klima.js";
+import elpris from "./hv-elpris.js";
+import r5app from "./hv-r5-app.js";
+import appboard from "./hv-appboard.js";
+import apphouse from "./hv-apphouse.js";
 
-const MODULES = [home, lists, music, appliances, security, house, rooms, settings, energy, quick, kids, play];
+const MODULES = [home, lists, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, r5luft, klima, elpris, r5app, appboard, apphouse];
 
 /* The tabs, in order. [view, label, icon, module flag (or null), who] */
 const PARENT_TABS = [
   ["hjem", "Hjem", "home", null],
+  ["rum", "Rum", "room", "house"],
   ["kalender", "Kalender", "cal", "calendar"],
   ["opgaver", "Opgaver", "tasks", "missions"],
   ["madplan", "Madplan", "food", "meals"],
@@ -337,6 +356,14 @@ class HverdagsroPanel extends HTMLElement {
     }
     ctx._watch = new Set();
     const view = ctx.views[ctx.view] || { render: () => `<section class="card hv-empty">${svg("more", "ic big")}<h2>${esc(ctx.t("Siden findes ikke"))}</h2></section>` };
+    // A full-bleed page (views.x.bleed): the page's own top runs from edge to edge, under the logo, menu and profile.
+    let bleed = false;
+    try {
+      bleed = !!view.bleed?.(ctx);
+    } catch (err) {
+      console.error("Hverdagsro:", err);
+    }
+    ctx.$("app").classList.toggle("bleed", bleed);
     // A page that draws itself (Husbyggeren) is left alone while it is open.
     if (view.keep && this._shown === `${ctx.view}:${ctx.arg}` && ctx.$("main").firstElementChild && !this._forceKeep) {
       this._buildTabs();
@@ -418,7 +445,7 @@ class HverdagsroPanel extends HTMLElement {
         ...(ctx.feature(m, "wish") ? [["onsker", "Ønsker", "gift"]] : []),
       ];
     } else {
-      list = PARENT_TABS.filter(([v]) => (v !== "madplan" || ctx.on("meals")) && (v !== "musik" || ctx.on("music")) && (v !== "apparater" || ctx.on("appliances")) && (v !== "sikkerhed" || ctx.on("security")) && (v !== "lister" || ctx.on("lists")) && (v !== "kalender" || ctx.on("calendar")) && (v !== "vaerelse" || (!!ctx.me && ctx.on("house"))));
+      list = PARENT_TABS.filter(([v]) => (v !== "rum" || ctx.on("house")) && (v !== "madplan" || ctx.on("meals")) && (v !== "musik" || ctx.on("music")) && (v !== "apparater" || ctx.on("appliances")) && (v !== "sikkerhed" || ctx.on("security")) && (v !== "lister" || ctx.on("lists")) && (v !== "kalender" || ctx.on("calendar")) && (v !== "vaerelse" || (!!ctx.me && ctx.on("house"))));
     }
     return list.filter(([v]) => ctx.views[v]).map(([v, label, icon]) => [v, ctx.t(label), icon]);
   }
@@ -431,7 +458,9 @@ class HverdagsroPanel extends HTMLElement {
     if (!ctx.views[v]) return this._homeView();
     if (v === "person") return ctx.isKid ? "dag" : v;
     if (["indstillinger", "rutiner", "husbygger", "guide"].includes(v)) return ctx.isKid || !ctx.isParent ? this._homeView() : v;
-    if (v === "mig" || v === "rum") return v;
+    if (v === "mig") return v;
+    // A room (rum:<id>) opens for everyone who may see it; the room picker (rum without a room) is the "Rum" tab.
+    if (v === "rum") return ctx.arg || (!ctx.isKid && ctx.on("house")) ? v : this._homeView();
     if (v === "mitlys") return ctx.isKid && ctx.feature(ctx.me, "room") ? v : this._homeView();
     // The grown-ups may play too (from Mere), with their own avatar and room.
     if (v === "vaerelse" && ctx.me && !ctx.isKid && ctx.views.vaerelse) return v;
@@ -569,7 +598,7 @@ class HverdagsroPanel extends HTMLElement {
     const ctx = this.ctx;
     const titles = { husbygger: "Husbygger", musik: "Musik", apparater: "Apparater", sikkerhed: "Sikkerhed", vaerelse: "Mit værelse", mig: "Mine indstillinger", rutiner: "Faste rutiner", tavle: "Rutine", indstillinger: "Familieindstillinger", kalender: "Kalender", opgaver: "Opgaver", madplan: "Madplan", lister: "Lister", shop: "Shop", skema: "Skema", onsker: "Ønsker", guide: "Kom i gang" };
     if (ctx.view === "person") return ctx.member(ctx.arg)?.name || "";
-    if (ctx.view === "rum") return (ctx.data.house?.rooms || []).find((r) => r.id === ctx.arg)?.name || ctx.t("Rum");
+    if (ctx.view === "rum") return (ctx.arg && ctx.views.rum?.title?.(ctx)) || ctx.t("Rum");
     return titles[ctx.view] ? ctx.t(titles[ctx.view]) : ctx.views[ctx.view]?.title?.(ctx) || "";
   }
 

@@ -103,7 +103,22 @@ export const P = {
   up: '<path d="m6 15 6-6 6 6"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
   house: '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/>',
-  transfer: '<path d="M4 8h14l-3-3M20 16H6l3 3"/>',
+  transfer: '<path d="M4 8h14l-3-3M20 16H6l3 3"/>',  // 0.32.0: the room layers, appliances and the room picker
+  wave: '<path d="M3 12c1.5-3 3-3 4.5 0s3 3 4.5 0 3-3 4.5 0 3 3 4.5 0"/><path d="M5.5 7.5c1-1.6 2-1.6 3 0M15.5 16.5c1 1.6 2 1.6 3 0"/>',
+  air: '<path d="M3 8.5h11a2.5 2.5 0 1 0-2.5-2.5"/><path d="M3 12.5h15a3 3 0 1 1-3 3"/><path d="M3 16.5h7"/>',
+  washer: '<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M4 7.5h16"/><circle cx="7.2" cy="5.3" r=".6"/><circle cx="12" cy="14" r="4.5"/><path d="M9.2 14.6c1-.9 1.9-.9 2.8 0s1.9.9 2.8 0"/>',
+  dryer: '<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M4 7.5h16"/><circle cx="7.2" cy="5.3" r=".6"/><circle cx="12" cy="14" r="4.5"/><path d="M10.5 12.2v3.6M13.5 12.2v3.6"/>',
+  fridge: '<rect x="5.5" y="2.5" width="13" height="19" rx="2.5"/><path d="M5.5 9.5h13M8.5 5v2M8.5 12.5v3"/>',
+  freezer: '<rect x="5.5" y="2.5" width="13" height="19" rx="2.5"/><path d="M8.5 6v2"/><path d="M12 11.5v6M9.4 13l5.2 3M9.4 16l5.2-3"/>',
+  oven: '<rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M3.5 8h17"/><rect x="7" y="11" width="10" height="6.5" rx="1.2"/><path d="M7 5.8h1M11 5.8h1M15 5.8h2"/>',
+  hob: '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="10" r="2.6"/><circle cx="15.5" cy="10" r="2"/><circle cx="8.5" cy="15.5" r="1.6"/><circle cx="15.5" cy="15.5" r="2.2"/>',
+  heatpump: '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><circle cx="9.5" cy="12" r="3.8"/><path d="M9.5 8.2v7.6M5.7 12h7.6"/><path d="M16 9.5h2.5M16 12h2.5M16 14.5h2.5"/><path d="M6 18.5v2M18 18.5v2"/>',
+  tablet: '<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M10.5 18h3"/>',
+  motion: '<circle cx="13.5" cy="4.5" r="1.8"/><path d="M11 21l2-6-2.5-2.5 1.5-4.5 3 3h3"/><path d="M8.5 8.5 6 12M13 15l3 6"/><path d="M3 6.5c.8-.8.8-2.2 0-3M5.2 8c1.6-1.6 1.6-4.4 0-6"/>',
+  habit: '<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v3.5h3.5"/><path d="M12 8v4l2.8 1.8"/>',
+  record: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r=".6" fill="currentColor"/><path d="M12 5.8a6.2 6.2 0 0 1 6 4.7"/>',
+  knob: '<circle cx="12" cy="13" r="6.5"/><path d="M12 13V8.5"/><path d="M4.2 7.5 3 6.3M19.8 7.5 21 6.3M12 3.5V2"/>',
+  care: '<path d="M14.5 4.5a4 4 0 0 0-5 5L3.8 15.2a2 2 0 0 0 2.8 2.8l5.7-5.7a4 4 0 0 0 5-5l-2.6 2.6-2.3-.5-.5-2.3z"/><path d="M17 15.5l1.3 2.5 2.7.4-2 1.9.5 2.7-2.5-1.3-2.4 1.3.5-2.7-2-1.9 2.7-.4z"/>',
 };
 
 export const svg = (k, cls = "ic") =>

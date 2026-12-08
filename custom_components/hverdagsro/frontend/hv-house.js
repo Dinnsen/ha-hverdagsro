@@ -1087,7 +1087,23 @@ export function roomLightItems(ctx, roomId) {
 export function roomItemEntities(ctx, roomId) {
   const H = houseModel(ctx), r = roomOfId(H, roomId);
   if (!r || !r.pts) return [];
-  return H.items.filter((i) => i.type !== "light" && i.type !== "lamp" && roomAt(H, i.x, i.y) === r).flatMap((i) => [i.ent, i.lock]).filter((x) => typeof x === "string" && x);
+  const apps = ctx?.data?.appliances || [];
+  const applEnt = (i) => (i.appl && apps.find((a) => a.id === i.appl)?.entity) || "";
+  return [...new Set(H.items.filter((i) => i.type !== "light" && i.type !== "lamp" && roomAt(H, i.x, i.y) === r).flatMap((i) => [i.ent, i.lock, applEnt(i)]).filter((x) => typeof x === "string" && x))];
+}
+/* Where the family's appliances are drawn: { appliance id: room id } for the things in Husbyggeren linked to one. */
+const applRoomsMemo = new WeakMap(); // the stored house → its answer (a new house from Home Assistant is a new object)
+export function applianceRooms(ctx) {
+  const raw = ctx?.data?.house;
+  if (raw && typeof raw === "object" && applRoomsMemo.has(raw)) return { ...applRoomsMemo.get(raw) };
+  const H = houseModel(ctx), out = {};
+  for (const i of H.items) {
+    if (!i.appl || out[i.appl]) continue;
+    const r = roomAt(H, i.x, i.y);
+    if (r) out[i.appl] = r.id;
+  }
+  if (raw && typeof raw === "object") applRoomsMemo.set(raw, out);
+  return { ...out };
 }
 /* The little drawing of the room ("På tegningen") and how many pieces of furniture are in it. */
 export function roomPlan(ctx, roomId) {

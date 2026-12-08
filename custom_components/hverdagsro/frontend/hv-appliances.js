@@ -6,9 +6,12 @@
 import { esc, slug, spinSvg } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { dayAhead } from "./hv-energy.js";
+import * as House from "./hv-house.js";
+import * as Rooms from "./hv-rooms.js";
 
-export const KINDS = ["washer", "dryer", "dish", "oven", "hob", "coffee", "fridge", "freezer", "vacuum", "mower", "vent", "other"];
-const KIND_NAME = { washer: "Vaskemaskine", dryer: "Tørretumbler", dish: "Opvasker", oven: "Ovn", hob: "Kogeplade", coffee: "Kaffemaskine", fridge: "Køleskab", freezer: "Fryser", vacuum: "Robotstøvsuger", mower: "Plæneklipper", vent: "Ventilation", other: "Andet apparat" };
+// Mirrors APPLIANCE["kind"] in validation.py.
+export const KINDS = ["washer", "dryer", "dish", "oven", "hob", "coffee", "fridge", "freezer", "vacuum", "mower", "vent", "hood", "heatpump", "other"];
+const KIND_NAME = { washer: "Vaskemaskine", dryer: "Tørretumbler", dish: "Opvasker", oven: "Ovn", hob: "Kogeplade", coffee: "Kaffemaskine", fridge: "Køleskab", freezer: "Fryser", vacuum: "Robotstøvsuger", mower: "Plæneklipper", vent: "Ventilation", hood: "Emhætte", heatpump: "Varmepumpe", other: "Andet apparat" };
 const MAIN_DOMAINS = /^(sensor|binary_sensor|switch|vacuum|lawn_mower|fan|climate|water_heater|select|humidifier|input_boolean|button)\./;
 
 let editing = false;
@@ -104,6 +107,48 @@ function fmtState(ctx, s) {
   return ctx.hass.formatEntityState ? ctx.hass.formatEntityState(s) : `${s.state}${u ? " " + u : ""}`;
 }
 
+/* The room an appliance stands in: the room chosen for it (a.room), where it is drawn in Husbyggeren, the house room
+   whose area is the appliance's (or its device's) area, else that area as "area:<area_id>"; null when nothing says. */
+export function applianceRoom(ctx, a) {
+  if (!a) return null;
+  if (a.room) return a.room;
+  let placed = null;
+  try {
+    placed = House.applianceRooms(ctx)[a.id] || null;
+  } catch (e) {
+    placed = null;
+  }
+  if (placed) return placed;
+  const area = a.entity ? ctx.area(a.entity) : null;
+  if (!area) return null;
+  const room = roomOfArea(ctx)[area];
+  return room || (ctx.hass?.areas?.[area] ? "area:" + area : null);
+}
+/* area id → the first house room in that area (kept while the house and the areas are the same objects). */
+const areaMemo = new WeakMap();
+function roomOfArea(ctx) {
+  const raw = ctx.data?.house, areas = ctx.hass?.areas;
+  const hit = raw && typeof raw === "object" ? areaMemo.get(raw) : null;
+  if (hit && hit.areas === areas) return hit.map;
+  const map = {};
+  try {
+    for (const r of House.houseModel(ctx).rooms || []) {
+      const m = Rooms.meta(ctx, r);
+      if (m.area && !map[m.area]) map[m.area] = m.id;
+    }
+  } catch (e) {
+    /* no house */
+  }
+  if (raw && typeof raw === "object") areaMemo.set(raw, { areas, map });
+  return map;
+}
+/* The family's appliances (not the hidden ones) in a room (a room object or its id). */
+export function appliancesInRoom(ctx, room) {
+  const id = room && typeof room === "object" ? room.id : room;
+  if (!id) return [];
+  return (ctx.data?.appliances || []).filter((a) => !a.hidden && applianceRoom(ctx, a) === id);
+}
+
 export function details(ctx, a) {
   const out = { facts: [], buttons: [], left: null, finish: null, temp: null, door: null, battery: null, progress: null, filter: false, stop: null, start: null };
   const main = ctx.st(a.entity);
@@ -164,7 +209,7 @@ const leftText = (ctx, m) => {
 };
 
 // ------------------------------------------------------------------ drawings
-function apArt(kind, x = {}) {
+export function apArt(kind, x = {}) {
   const run = !!x.run, temp = x.temp != null && !Number.isNaN(x.temp) ? Math.round(x.temp) : null;
   const R = run ? " run" : "";
   switch (kind) {

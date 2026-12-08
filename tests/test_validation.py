@@ -91,6 +91,58 @@ def test_appliances_and_modules() -> None:
         validate_section("appliances", [{"id": "a", "entity": "sensor.x"}, {"id": "a", "entity": "sensor.y"}])
 
 
+def test_appliance_rooms_programs_and_start() -> None:
+    """0.32.0: an appliance's room, its programmes' length and energy, how it may be started, and the new kinds."""
+    [old] = validate_section("appliances", [{"id": "dish", "entity": "sensor.dish", "kind": "dish", "controls": []}])
+    assert old["room"] is None
+    assert old["progs"] == {}
+    assert old["start"] == "auto"
+    [appliance] = validate_section(
+        "appliances",
+        [
+            {
+                "id": "dish",
+                "entity": "sensor.dish",
+                "kind": "dish",
+                "room": " kokken ",
+                "progs": {"dishcare_dishwasher_program_eco_50": {"min": "215", "kwh": 0.9}, "quick_45": {"min": 45}},
+                "start": "plug",
+            }
+        ],
+    )
+    assert appliance["room"] == "kokken"
+    assert appliance["progs"]["dishcare_dishwasher_program_eco_50"] == {"min": 215, "kwh": 0.9}
+    assert appliance["progs"]["quick_45"] == {"min": 45}
+    assert appliance["start"] == "plug"
+    assert validate_section("appliances", [{"id": "a", "entity": "sensor.a", "room": ""}])[0]["room"] is None
+    assert (
+        validate_section("appliances", [{"id": "a", "entity": "sensor.a", "room": "area:bryggers"}])[0]["room"]
+        == "area:bryggers"
+    )
+    for kind in ("hood", "heatpump"):
+        assert validate_section("appliances", [{"id": "a", "entity": "climate.a", "kind": kind}])[0]["kind"] == kind
+    for bad in (
+        {"kind": "spaceship"},
+        {"start": "now"},
+        {"room": "x" * 61},
+        {"progs": {"eco": {"min": 0}}},
+        {"progs": {"eco": {"min": 1441}}},
+        {"progs": {"eco": {"min": 60, "kwh": 21}}},
+        {"progs": {"eco": {"min": 60, "kwh": -1}}},
+        {"progs": {"x" * 81: {"min": 60}}},
+        {"progs": {f"p{i}": {"min": 60} for i in range(31)}},
+    ):
+        with pytest.raises(vol.Invalid):
+            validate_section("appliances", [{"id": "a", "entity": "sensor.a", **bad}])
+
+
+def test_cheap_until() -> None:
+    assert validate_section("settings", {})["cheap_until"] == "06:00"
+    assert validate_section("settings", {"cheap_until": "07.15"})["cheap_until"] == "07:15"
+    with pytest.raises(vol.Invalid):
+        validate_section("settings", {"cheap_until": "25:00"})
+
+
 def test_custody() -> None:
     member = {"id": "ida", "name": "Ida", "role": "child"}
     plan = {"enabled": True, "start": "2026-10-26", "cycle": [1, 1, 0, 0, 1, 1, 1], "except": {"2026-12-24": 1}}

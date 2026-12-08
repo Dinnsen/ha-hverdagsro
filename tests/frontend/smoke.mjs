@@ -1,8 +1,10 @@
 /* Opens every page of the panel as different family members with a fake Home Assistant and fails on any
-   console error. Run: node tests/frontend/smoke.mjs  (needs Playwright with Chromium). */
+   console error. Run: node tests/frontend/smoke.mjs [--only core,rum,appl,price,hjem]  (needs Playwright with Chromium).
+   The runs below are "core"; each part of 0.32.0 has its own list in smoke-<part>.mjs (export const runs = [...]). */
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /* Tap the first thing in the room that opens (a fridge, a cupboard) and check that it did: it is drawn open (lit). */
@@ -33,7 +35,6 @@ const WORLD_FIGURES = "(async () => { const root = window.__panel.shadowRoot || 
 const MIDDAGSRO_PLAN = "(async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const root = window.__panel.shadowRoot; let el; for (let i = 0; i < 40 && !(el = root.querySelector('hv-middagsro'))?.shadowRoot?.querySelector('#content > :not(#status)'); i++) await wait(100); if (!el) throw new Error('no Middagsro page'); const sr = el.shadowRoot; if (getComputedStyle(sr.querySelector('.toolbar')).display !== 'none') throw new Error('Middagsro toolbar shown'); const qk = sr.querySelector('.hv-qk'); if (!qk) throw new Error('no quick field in the street'); qk.click(); await wait(300); if (!sr.querySelector('#v3-fab.open')) throw new Error('the quick field did not open'); const link = sr.querySelector('[data-action=tab][data-arg=budget]'); link.click(); await wait(100); if (location.pathname !== '/middagsro/budget') throw new Error('did not open Middagsro: ' + location.pathname); return 'middagsro plan ok'; })()";
 const MIDDAGSRO_LIST = "(async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const root = window.__panel.shadowRoot; let el; for (let i = 0; i < 40 && !(el = root.querySelector('hv-middagsro[view=shopping]'))?.shadowRoot?.querySelector('#content > :not(#status)'); i++) await wait(100); if (!el) throw new Error('no Middagsro list'); if (el.hasAttribute('head') || getComputedStyle(el.shadowRoot.querySelector('.hdr-host')).display !== 'none') throw new Error('street on the list'); return 'middagsro list ok'; })()";
 /* The quick sheet: starts from the bottom (the field last), cars, Middagsro and routines; book an amount, add an item, charge a car. */
-const PRICE = "(async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const root = window.__panel.shadowRoot; const b = root.querySelector('[data-act=en-price]'); if (!b) throw new Error('no price button'); b.click(); await wait(900); const bars = root.querySelectorAll('.sheet .pz-bar, .sheet .pz-chart rect').length; if (!bars) throw new Error('no price chart'); return 'price popup, ' + bars + ' bars'; })()";
 const WHICH = "(async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const root = window.__panel.shadowRoot; const c = root.querySelector('.sx-chip[data-k=door]'); if (!c) throw new Error('no door chip'); c.click(); await wait(600); const rows = root.querySelectorAll('.sxw-row').length; if (!rows) throw new Error('no doors listed'); return rows + ' doors'; })()";
 const QUICK = "(async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const root = window.__panel.shadowRoot; const calls = () => window.__panel.hass.__calls; const type = async (v, ms = 300) => { const i = root.querySelector('#qs-q'); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(ms); }; root.querySelector('.fab-btn').click(); await wait(700); const qs = root.querySelector('.qs'); if (!qs) throw new Error('no quick sheet'); const kids = [...qs.children].map((e) => e.className); if (!/qs-bar/.test(kids[kids.length - 1])) throw new Error('the field is not at the bottom: ' + kids.join(',')); if (root.querySelectorAll('.qs-car').length !== 2) throw new Error('cars: ' + root.querySelectorAll('.qs-car').length); if (!root.querySelector('.qs-car .qs-g .qs-pct')) throw new Error('no battery ring'); if (!root.querySelector('.qs-rcpt .tot')) throw new Error('no Middagsro receipt'); if (root.querySelector('.qs-often, .qs-oftens')) throw new Error('items in the menu'); await type('250'); if (!/250/.test(root.querySelector('.qs-r.sel')?.textContent || '')) throw new Error('no booking row'); root.querySelector('#qs-bar').requestSubmit(); await wait(400); if (!calls().some((c) => c.type === 'middagsro/purchases/add' && c.amount === 250)) throw new Error('not booked'); await type('2 mælk', 900); const item = [...root.querySelectorAll('.qs-r [data-qs=row]')].find((b) => /Letmælk/.test(b.textContent)); if (!item) throw new Error('no item'); item.click(); await wait(400); if (!calls().some((c) => c.type === 'middagsro/list/add' && c.amount === 2)) throw new Error('item not added'); await type('dæmp køkkenet til 30'); if (!/Dæmp køkkenet til 30/.test(root.querySelector('.qs-r.sel')?.textContent || '')) throw new Error('no dim row: ' + root.querySelector('.qs-rows')?.textContent); await type('sluk lyset i'); if (!root.querySelector('.qs-ghost .rest').textContent) throw new Error('no greyed rest of the sentence'); await type(''); root.querySelector('.qs-car [data-qs=charge]').click(); await wait(400); if (!calls().some((c) => /vehicle_set$/.test(c.type) && c.settings?.mode)) throw new Error('charge not sent'); root.querySelector('.qs-x').click(); await wait(200); if (root.querySelector('.qs')) throw new Error('did not close'); return 'quick sheet ok'; })()";
 /* The car's own card from Hjem: the quick menu (Lad nu, Klima, Klar kl.) and the week with a day opened. */
@@ -42,7 +43,7 @@ const CAR_CARD = "(async () => { const root = window.__panel.shadowRoot || docum
 const PLAN_PAN = "(async () => { const root = window.__panel.shadowRoot; const svg = root.querySelector(\".sx-zoomwrap .sec-plan\"); if (!svg) throw new Error(\"no plan\"); const vb0 = svg.getAttribute(\"viewBox\"); const r = svg.getBoundingClientRect(); const o = (x, y) => ({ bubbles: true, composed: true, clientX: x, clientY: y, pointerId: 7, isPrimary: true, button: 0, pointerType: \"touch\" }); const cx = r.x + r.width / 2, cy = r.y + r.height / 2; svg.dispatchEvent(new PointerEvent(\"pointerdown\", o(cx, cy))); for (let i = 1; i <= 10; i++) svg.dispatchEvent(new PointerEvent(\"pointermove\", o(cx - i * 8, cy - i * 3))); svg.dispatchEvent(new PointerEvent(\"pointerup\", o(cx - 80, cy - 30))); const vb1 = svg.getAttribute(\"viewBox\"); window.__panel.ctx.render(true); await new Promise((r) => setTimeout(r, 300)); const vb2 = root.querySelector(\".sx-zoomwrap .sec-plan\").getAttribute(\"viewBox\"); if (vb0 === vb1) throw new Error(\"one finger did not move the plan\"); if (vb1 !== vb2) throw new Error(\"the view was lost: \" + vb2); return \"plan moved and kept\"; })()";
 /* Musik › Udforsk with a Spotify account: no cameras among the sources, the library, a search, a playlist searched inside. */
 const SPOTIFY = "(async () => { const root = window.__panel.shadowRoot; const wait = (ms) => new Promise((r) => setTimeout(r, ms)); for (let i = 0; i < 30 && !root.querySelector(\".sp-tiles\"); i++) await wait(100); const tabs = [...root.querySelectorAll(\".mu-acc [data-act=mu-acc]\")].map((b) => b.textContent.trim()); if (tabs.some((t) => /Camera|Frigate|Text-to-speech|AI generated/.test(t))) throw new Error(\"hidden sources shown: \" + tabs.join(\",\")); if (!root.querySelector(\".sp-tiles\")) throw new Error(\"no Spotify library\"); const q = root.querySelector(\"#sp-q\"); q.focus(); q.value = \"sol\"; q.dispatchEvent(new Event(\"input\", { bubbles: true })); await wait(900); if (!root.querySelector(\".sp-lib\") || !root.querySelectorAll(\".sp-sec\").length) throw new Error(\"no search results\"); const art = root.querySelector('[data-act=\"sp-filter\"][data-id=\"artist\"]'); if (!art) throw new Error(\"no filter chips\"); art.click(); await wait(300); if ([...root.querySelectorAll(\".sp-sec h3\")].some((h) => /Numre|Songs/.test(h.textContent))) throw new Error(\"filter did not narrow\"); root.querySelector(\"[data-act=sp-clear]\").click(); await wait(300); root.querySelector(\".sp-card.playlist\").click(); await wait(600); const all = root.querySelectorAll(\".sp-row\").length; const q2 = root.querySelector(\"#sp-q\"); q2.focus(); q2.value = \"godnat\"; q2.dispatchEvent(new Event(\"input\", { bubbles: true })); await wait(500); const some = root.querySelectorAll(\".sp-row\").length; if (!(some > 0 && some < all)) throw new Error(\"search inside the playlist: \" + all + \" -> \" + some); root.querySelector(\".sp-row [data-act=sp-play]\").click(); await wait(300); const sent = window.__panel.hass.__calls.find((c) => c.service === \"play_media\"); if (!sent || !/^spotify:\\/\\/acc_anna\\//.test(sent.data.media_content_id)) throw new Error(\"not played: \" + JSON.stringify(sent)); return \"spotify ok, \" + all + \" -> \" + some; })()";
-const runs = [
+const core = [
   ["--view", "hjem"],
   ["--view", "hjem", "--narrow", "--width", "390"],
   ["--view", "hjem", "--dark", "--lang", "en"],
@@ -63,13 +64,9 @@ const runs = [
   ["--view", "hjem", "--eval", CAR_CARD],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", CAR_CARD],
   ["--view", "sikkerhed", "--narrow", "--width", "390", "--eval", PLAN_PAN],
-  ["--view", "apparater"],
   ["--view", "sikkerhed"],
   ["--view", "sikkerhed", "--narrow", "--width", "390", "--eval", WHICH],
-  ["--view", "hjem", "--narrow", "--width", "390", "--wait", "1500", "--eval", PRICE],
   ["--view", "husbygger"],
-  ["--view", "rum:ida"],
-  ["--view", "rum:stue"],
   ["--view", "person:ida"],
   ["--view", "mig"],
   ["--view", "indstillinger:familie"],
@@ -96,7 +93,6 @@ const runs = [
   // 0.16: locks in Husbygger, zoom on the Huset plan, the room page's things and lamp placing.
   ["--user", "anna", "--view", "husbygger", "--click", "[data-hz=\"lockgrp\"][data-id=\"tegn\"]", "--click", "[data-hz=\"lockgrp\"][data-id=\"alt\"][data-on=\"0\"]"],
   ["--user", "anna", "--view", "sikkerhed", "--click", "[data-act=\"sec-zoom\"][data-id=\"in\"]", "--click", "[data-act=\"sec-layer\"][data-id=\"lys\"]"],
-  ["--user", "anna", "--view", "rum:kokken", "--click", "[data-act=\"room-tune\"]", "--click", "[data-in=\"room-ent\"]", "--click", "[data-act=\"room-place\"]", "--click", "[data-act=\"room-place-stop\"]"],
   // 0.11: the wall posters (big), hiding the bubbles, the pet, doors between rooms, the arrow keys.
   ["--user", "ida", "--view", "vaerelse", "--click", ".sheet [data-close]", "--click", ".wl-poster[data-pl=\"wall-rutine\"]", "--click", "[data-act=\"wall-card\"]:not([disabled])"],
   ["--user", "ida", "--view", "vaerelse", "--lang", "en", "--click", ".sheet [data-close]", "--click", ".wl-poster[data-pl=\"wall-skema\"]"],
@@ -152,6 +148,13 @@ const runs = [
   ["--user", "tablet", "--as", "oskar", "--view", "dag"],
   ["--user", "anna", "--as", "ida", "--view", "dag", "--lang", "en"],
 ];
+const argv = process.argv.slice(2);
+const onlyAt = argv.indexOf("--only");
+const only = onlyAt >= 0 ? String(argv[onlyAt + 1] || "").split(",").filter(Boolean) : null;
+const parts = { core };
+for (const f of fs.readdirSync(here).filter((x) => /^smoke-[a-z0-9]+\.mjs$/.test(x)).sort()) parts[f.slice(6, -4)] = (await import(pathToFileURL(path.join(here, f)).href)).runs || [];
+if (only) for (const p of only) if (!parts[p]) throw new Error(`no part ${p} (there are: ${Object.keys(parts).join(", ")})`);
+const runs = Object.entries(parts).flatMap(([p, list]) => (!only || only.includes(p) ? list : []));
 let failed = 0;
 for (const args of runs) {
   const r = spawnSync(process.execPath, [path.join(here, "run.mjs"), ...args, "--wait", "700"], { encoding: "utf8" });
