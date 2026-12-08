@@ -123,6 +123,12 @@
     },
     "spotify_error": {
       "message": "Spotify svarede ikke ({status})."
+    },
+    "appliance_not_found": {
+      "message": "Det apparat findes ikke i Hverdagsro."
+    },
+    "invalid_plan": {
+      "message": "En plan skal slutte efter den starter og ligge inden for de næste 36 timer."
     }
   },
   "services": {

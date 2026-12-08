@@ -9,10 +9,14 @@
    cost(avg, kwh)                             → kr (2 decimals) or null
    peakTomorrow(slots, minutes, "17:00", now) → { start, end, avg, known } or null when there are no prices for it
    progDefaults(kind, key)                    → { min, kwh, est: true } ("ca." until the family edits them)
-   progInfo(a, key)                           → the family's own { min, kwh, est: false } from a.progs, else progDefaults
+   progInfo(a, key, ctx?)                     → the family's own { min, kwh, est: false } from a.progs, else the length
+                                                learned from the machine (data.appl_learn), else progDefaults
    startCapability(ctx, a)                    → how Hverdagsro can start appliance a (see below)
    planStart(ctx, a, {program, start, minutes}) / cancelPlan(ctx, a) → Promise<{ ok, mode, reason? }>
-   planOf(ctx, a)                             → the stored plan (data.plans[a.id]) or null
+   planOf(ctx, a)                             → the stored plan (data.plans[a.id]) while it has not ended, or null
+   machineState(ctx, a, cap?)                 → { run, later, finish, progress } from the machine's own entities
+   hourly(slots, from, hours)                 → [{ at, end, p, kind, n }] hourly averages (p null when unknown)
+   priceSource(ctx) / priceUnit(ctx) / levelOf(p, list) → "Strømligning" / { unit, cur } / "cheap" | "mid" | "dear"
 
    Times are Dates (or ms); windows start on quarter-hour boundaries and step by absolute time, so a 23- or 25-hour
    day (summer time) needs no special case. */
@@ -134,6 +138,54 @@ export function priceSlots(ctx, opts = {}) {
     .map((x) => ({ at: new Date(x.at), end: new Date(x.at + Q), p: x.p, kind: x.kind }));
 }
 
+/* Hourly averages of the quarters from `from` (floored to the hour) for `hours` hours: [{ at, end, p, kind, n }].
+   p is null for an hour without any price; kind is "fc" when any of its quarters is a forecast. Steps by absolute
+   time, so a summer-time night simply has one hour less or more. */
+export function hourly(slots, from, hours = 24) {
+  const ix = index(slots);
+  const a = new Date(from);
+  a.setMinutes(0, 0, 0);
+  const out = [];
+  for (let i = 0; i < hours; i++) {
+    const at = +a + i * HOUR;
+    let sum = 0, n = 0, fc = false;
+    for (let q = at; q < at + HOUR; q += Q) {
+      const s = ix.get(q);
+      if (!s) continue;
+      sum += s.p;
+      n++;
+      if (s.kind !== "day") fc = true;
+    }
+    out.push({ at: new Date(at), end: new Date(at + HOUR), p: n ? sum / n : null, kind: fc ? "fc" : "day", n });
+  }
+  return out;
+}
+/* Where the prices come from, in words: the integration's name (Strømligning, Energi Data Service, Nord Pool, Tibber),
+   else the sensor's own name. */
+const SOURCES = { stromligning: "Strømligning", energidataservice: "Energi Data Service", nordpool: "Nord Pool", nordpool_planner: "Nord Pool", tibber: "Tibber", eloverblik: "Eloverblik", carnot: "Carnot", ev_household_planner: "EV Planner", ev_planner: "EV Planner" };
+export function priceSource(ctx) {
+  const id = ctx?.data?.settings?.price;
+  if (!id) return "";
+  const plat = platformOf(ctx, id);
+  if (plat && SOURCES[plat]) return SOURCES[plat];
+  const name = ctx.hass?.states?.[id]?.attributes?.friendly_name || "";
+  const hit = Object.entries({ stromligning: /str(ø|o)mligning/i, energidataservice: /energi ?data ?service/i, nordpool: /nord ?pool/i, tibber: /tibber/i }).find(([, re]) => re.test(name + " " + id));
+  return hit ? SOURCES[hit[0]] : name || id;
+}
+/* The unit of the price sensor ("kr/kWh"), and the currency alone ("kr"). */
+export function priceUnit(ctx) {
+  const id = ctx?.data?.settings?.price;
+  const u = String(ctx?.hass?.states?.[id]?.attributes?.unit_of_measurement || "kr/kWh").replace(/^DKK/i, "kr").replace(/^SEK|^NOK/i, "kr");
+  return { unit: u, cur: u.split("/")[0].trim() || "kr" };
+}
+/* Cheap, ordinary or dear: where p lies among the prices of the coming day (thirds). */
+export function levelOf(p, list) {
+  const vals = (list || []).filter((v) => v != null && Number.isFinite(v));
+  if (p == null || vals.length < 2) return "mid";
+  const rank = vals.filter((v) => v < p).length / (vals.length - 1);
+  return rank < 1 / 3 ? "cheap" : rank < 2 / 3 ? "mid" : "dear";
+}
+
 /* ------------------------------------------------------------------ deadlines */
 export const cheapUntil = (ctx) => {
   const v = String(ctx?.data?.settings?.cheap_until || "").replace(".", ":");
@@ -236,11 +288,15 @@ export function progDefaults(kind, key = "") {
   if (m && +m[1] >= 10 && +m[1] <= 240) min = +m[1];
   return { min, kwh: hit[2], est: true };
 }
-/* The family's own length and energy for a programme (a.progs), else the estimate. */
-export function progInfo(a, key = "") {
+/* The family's own length and energy for a programme (a.progs), else what Hverdagsro learned from the machine's own
+   runs (ctx.data.appl_learn, minutes only), else the estimate. learned: true when the length was learned. */
+export function progInfo(a, key = "", ctx = null) {
   const own = a?.progs && key && a.progs[key];
   if (own && own.min > 0) return { min: +own.min, kwh: own.kwh != null ? +own.kwh : progDefaults(a.kind, key).kwh, est: own.kwh == null };
-  return progDefaults(a?.kind, key);
+  const def = progDefaults(a?.kind, key);
+  const got = key && ctx?.data?.appl_learn?.[a?.id]?.[key];
+  if (got && got.min > 0) return { min: +got.min, kwh: def.kwh, est: true, learned: true };
+  return def;
 }
 /* A programme key in words: dishcare_dishwasher_program_eco_50 → "Eco 50". */
 export function progLabel(ctx, key, selectId = null) {
@@ -249,12 +305,16 @@ export function progLabel(ctx, key, selectId = null) {
   if (st && typeof ctx.hass.formatEntityState === "function") {
     try {
       const s = ctx.hass.formatEntityState(st, key);
-      if (s && s !== key) return s;
+      // Without a translation Home Assistant gives the key back (or, in old versions, the current state).
+      if (s && s !== key && s !== st.state && !/^[a-z0-9_.]+$/.test(s)) return s;
     } catch (e) {
       /* older Home Assistant */
     }
   }
-  const tail = String(key).split(/_program_/).pop().replace(/^(dishcare|laundry_care|cooking|consumer_products)_\w+?_/, "");
+  let tail = String(key).split(/_program_/).pop().replace(/^(dishcare|laundry_care|cooking|consumer_products)_\w+?_/, "");
+  // Home Connect's group words: beverage_espresso → Espresso, dishcare_dishwasher_eco_50 → Eco 50.
+  const GROUP = /^(beverage|dishcare|dishwasher|laundry|care|washer|dryer|washer_dryer|cooking|oven|heating|mode|common|coffee_maker|consumer_products)_/;
+  while (GROUP.test(tail) && tail.replace(GROUP, "")) tail = tail.replace(GROUP, "");
   const words = tail.replace(/_/g, " ").trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : String(key);
 }
@@ -271,7 +331,7 @@ export function progLabel(ctx, key, selectId = null) {
    fallback. a.start: "auto" (default) | "plug" | "remind" | "off". */
 const TK = {
   remote: [["remote_start", "remote_start_allowance", "remote_start_allowed", "remote_control_start_allowed"], /_remote_start(_allow(ed|ance))?(_state)?$/],
-  power: [["power"], /_power$/],
+  power: [["power", "power_state"], /_power(_state)?$/],
   startIn: [["start_in_relative", "start_in"], /_start_in(_relative)?$/],
   finishIn: [["finish_in_relative", "finish_in"], /_finish_in(_relative)?$/],
   selected: [["selected_program"], /_selected_program$/],
@@ -341,7 +401,9 @@ export function startCapability(ctx, a) {
   }
   const own = ownStart(ctx, a);
   if (own) e.own = own;
-  const plug = /^switch\./.test(a.entity) ? a.entity : e.power || list.find((x) => x.entity_id.startsWith("switch."))?.entity_id || null;
+  // Only a real power switch or outlet: never just the device's first switch (a hob's child lock, a fridge's super mode).
+  const outlet = list.find((x) => x.entity_id.startsWith("switch.") && ctx.hass.states[x.entity_id]?.attributes?.device_class === "outlet")?.entity_id;
+  const plug = /^switch\./.test(a.entity) ? a.entity : e.power || outlet || null;
   if (plug) e.plug = plug;
   if (want === "off") cap.mode = "none";
   else if (want === "plug") cap.mode = plug ? "plug" : "none";
@@ -350,7 +412,24 @@ export function startCapability(ctx, a) {
   return cap;
 }
 
-export const planOf = (ctx, a) => (a && ctx?.data?.plans?.[a.id]) || null;
+/* The stored plan of a, while it has not ended. */
+export const planOf = (ctx, a, now = Date.now()) => {
+  const p = a && ctx?.data?.plans?.[a.id];
+  return p && Date.parse(p.end) > +new Date(now) ? p : null;
+};
+/* What the machine is doing, from its own entities: { run (running or paused), later (a delayed start is set),
+   finish (Date or null), progress (0–100 or null) }. */
+const RUN_STATES = new Set(["run", "running", "pause", "paused", "actionrequired", "action_required"]);
+export function machineState(ctx, a, cap = startCapability(ctx, a)) {
+  const S = ctx?.hass?.states || {};
+  const op = String(cap.state ?? S[a?.entity]?.state ?? "").toLowerCase().replace(/\s+/g, "_");
+  const run = RUN_STATES.has(op) || (a?.entity?.startsWith("sensor.") && /^(run|running|kører|washing|drying|wash|dry|rinse|spin)$/.test(op));
+  const later = op === "delayedstart" || op === "delayed_start";
+  const f = cap.ents?.finish && S[cap.ents.finish]?.state;
+  const t = f && !["unknown", "unavailable", ""].includes(f) ? Date.parse(f) : NaN;
+  const pr = num(cap.ents?.progress && S[cap.ents.progress]?.state);
+  return { run, later, finish: Number.isFinite(t) ? new Date(t) : null, progress: Number.isFinite(pr) ? pr : null };
+}
 
 /* ------------------------------------------------------------------ starting (Agent 3 builds the UI on these) */
 async function svc(ctx, domain, service, data) {
@@ -361,9 +440,11 @@ async function svc(ctx, domain, service, data) {
     return { ok: false, err: err?.message || String(err) };
   }
 }
-async function remember(ctx, a, start, end, program, mode) {
+async function remember(ctx, a, start, end, program, mode, label = "") {
   try {
-    await ctx.hass.callWS({ type: "hverdagsro/appliance/plan", appliance: a.id, start: new Date(start).toISOString(), end: new Date(end).toISOString(), program: program || "", mode });
+    await ctx.hass.callWS({ type: "hverdagsro/appliance/plan", appliance: a.id, start: new Date(start).toISOString(), end: new Date(end).toISOString(), program: program || "", label: String(label || "").slice(0, 80), mode });
+    // Shown at once; the backend's next state says the same.
+    if (ctx.data) ctx.data.plans = { ...(ctx.data.plans || {}), [a.id]: { start: new Date(start).toISOString(), end: new Date(end).toISOString(), program: program || "", label: String(label || ""), mode, by: ctx.me?.id || null, created: new Date().toISOString() } };
     return true;
   } catch (err) {
     return false;
@@ -371,11 +452,11 @@ async function remember(ctx, a, start, end, program, mode) {
 }
 /* Start a at `start` (Date/ms; now or earlier = start now) with `program` for about `minutes`.
    → { ok, mode, reason?: "remote" | "program" | "none" | "failed", err?, sent?: the Home Connect data } */
-export async function planStart(ctx, a, { program = null, start = Date.now(), minutes = null } = {}) {
+export async function planStart(ctx, a, { program = null, start = Date.now(), minutes = null, label = "" } = {}) {
   const cap = startCapability(ctx, a);
   const now = Date.now();
   const prog = program || cap.selected || cap.active || null;
-  const min = minutes || progInfo(a, prog || "").min;
+  const min = minutes || progInfo(a, prog || "", ctx).min;
   const at = Math.max(now, +new Date(start));
   const end = at + min * 60e3;
   if (cap.mode === "none") return { ok: false, mode: cap.mode, reason: "none" };
@@ -413,7 +494,7 @@ export async function planStart(ctx, a, { program = null, start = Date.now(), mi
       }
     }
     if (!r.ok) return { ok: false, mode: "hc", reason: "failed", err: r.err, sent: data };
-    await remember(ctx, a, at, end, prog, "hc");
+    await remember(ctx, a, at, end, prog, "hc", label || progLabel(ctx, prog));
     return { ok: true, mode: "hc", sent: data, start: new Date(at), end: new Date(end) };
   }
   if (cap.mode === "own") {
@@ -422,7 +503,7 @@ export async function planStart(ctx, a, { program = null, start = Date.now(), mi
     return r.ok ? { ok: true, mode: "own" } : { ok: false, mode: "own", reason: "failed", err: r.err };
   }
   // plug / remind: the backend switches on or sends the message at the start.
-  const ok = await remember(ctx, a, at, end, prog, cap.mode);
+  const ok = await remember(ctx, a, at, end, prog, cap.mode, label || (prog ? progLabel(ctx, prog) : ""));
   return ok ? { ok: true, mode: cap.mode, start: new Date(at), end: new Date(end) } : { ok: false, mode: cap.mode, reason: "failed" };
 }
 /* Cancel a planned start: Home Connect's Stop button, and the stored plan. */
@@ -438,6 +519,10 @@ export async function cancelPlan(ctx, a) {
     await ctx.hass.callWS({ type: "hverdagsro/appliance/plan_cancel", appliance: a.id });
   } catch (e) {
     /* nothing stored (or an older backend) */
+  }
+  if (ctx.data?.plans?.[a.id]) {
+    const { [a.id]: _gone, ...rest } = ctx.data.plans;
+    ctx.data.plans = rest;
   }
   return ok ? { ok: true, mode: cap.mode } : { ok: false, mode: cap.mode, reason: "failed", err };
 }

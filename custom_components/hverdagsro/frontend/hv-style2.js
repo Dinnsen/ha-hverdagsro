@@ -41,7 +41,7 @@ export default `
 .hv-app.bleed > .hero { align-self: start; z-index: 25; height: 82px; background: transparent; overflow: visible; pointer-events: none; transition: none; }
 .hv-app.bleed > .hero .hero-top > * { pointer-events: auto; }
 .hv-app.bleed > .hero::after, .hv-app.bleed #sky, .hv-app.bleed #clay-top, .hv-app.bleed #waste-hit, .hv-app.bleed .greet, .hv-app.bleed .spacer, .hv-app.bleed .tl-wrap, .hv-app.bleed #status-sec, .hv-app.bleed .mini-title { display: none !important; }
-.hv-app.bleed > main { padding: 0 0 40px; max-width: none; min-width: 0; }
+.hv-app.bleed > main { padding: 0 0 40px; max-width: none; min-width: 0; margin: 0; width: 100%; }
 .hv-app.bleed > main > .view { min-width: 0; }
 @media (max-width: 640px) { .hv-app.bleed > main { padding: 0 0 calc(96px + env(safe-area-inset-bottom, 0px)); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }

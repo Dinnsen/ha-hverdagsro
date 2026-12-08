@@ -6,7 +6,7 @@ import pytest
 
 from custom_components.hverdagsro.const import MAX_HOUSE_BYTES
 from custom_components.hverdagsro.schema import vol
-from custom_components.hverdagsro.validation import hhmm, ident, validate_section
+from custom_components.hverdagsro.validation import hhmm, ident, validate_learned, validate_plans, validate_section
 
 
 def test_member_defaults() -> None:
@@ -202,3 +202,32 @@ def test_playroom() -> None:
         validate_section("family", [{**member, "room_prefs": {"stue": "nope"}}])
     with pytest.raises(vol.Invalid):
         validate_section("family", [{**member, "room_prefs": {f"r{i}": {"n": "x" * 300} for i in range(80)}}])
+
+
+def test_plans() -> None:
+    """0.32.0: the stored planned starts; broken ones are dropped, the rest kept."""
+    good = {"start": "2026-12-08T22:45:00+01:00", "end": "2026-12-09T02:25:00+01:00", "mode": "hc", "program": "eco"}
+    plans = validate_plans({"opvask": good, "Vask": {**good, "mode": "plug", "extra": 1}})
+    assert plans["opvask"]["start"] == "2026-12-08T21:45:00+00:00"
+    assert plans["opvask"]["by"] is None
+    assert plans["opvask"]["done"] is False
+    assert plans["vask"]["mode"] == "plug"
+    assert "extra" not in plans["vask"]
+    for bad in (
+        {**good, "mode": "now"},
+        {**good, "start": "2026-12-08T22:45:00"},
+        {**good, "end": "2026-12-08T20:00:00+01:00"},
+        {**good, "start": "tomorrow"},
+        "nonsense",
+    ):
+        assert validate_plans({"a": bad}) == {}
+    assert validate_plans(None) == {}
+    assert validate_plans({"not ok!": good}) == {}
+
+
+def test_learned_program_lengths() -> None:
+    learned = validate_learned(
+        {"opvask": {"eco_50": {"min": "214", "n": 3}, "bad": {"min": 0}, "x": "y"}, "Not ok!": {}}
+    )
+    assert learned == {"opvask": {"eco_50": {"min": 214, "n": 3}}}
+    assert validate_learned([]) == {}

@@ -25,5 +25,10 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Hverdag
         "requests": len(family.requests),
         "house": {key: len(data["house"].get(key, [])) for key in ("rooms", "walls", "areas", "items")},
         "appliances": len(data["appliances"]),
+        "plans": {
+            "count": len(data.get("plans", {})),
+            "modes": sorted({plan.get("mode", "") for plan in data.get("plans", {}).values()}),
+        },
+        "learned_programs": sum(len(programs) for programs in data.get("appl_learn", {}).values()),
         "days_with_completions": len(data["completions"]),
     }

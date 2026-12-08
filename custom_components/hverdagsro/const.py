@@ -71,7 +71,7 @@ BOARD_SLOTS: Final = ("morgen", "eftermiddag", "aften")
 # After a + button routine: what the alarm does.
 QUICK_THEN: Final = ("", "disarm", "armed_home", "armed_away", "armed_night", "armed_vacation", "armed_custom_bypass")
 # Messages a parent or child can turn off (Beskeder til mig).
-MESSAGES_PARENT: Final = ("shop", "mission", "goal", "calendar", "pickup", "waste")
+MESSAGES_PARENT: Final = ("shop", "mission", "goal", "calendar", "pickup", "waste", "appliance")
 MESSAGES_KID: Final = ("points", "next", "school", "pin")
 
 # Limits that keep the stored file small.

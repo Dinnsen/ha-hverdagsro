@@ -223,6 +223,55 @@ test("progDefaults and progInfo: estimates until the family knows better", () =>
   assert.equal(C.progLabel({ hass: {} }, "dishcare_dishwasher_program_eco_50"), "Eco 50");
 });
 
+test("progInfo: a length learned from the machine beats the estimate, the family's own beats both", () => {
+  const ctx = { data: { appl_learn: { d: { eco: { min: 205, n: 3 } } } } };
+  assert.deepEqual(C.progInfo({ id: "d", kind: "dish" }, "eco", ctx), { min: 205, kwh: 0.85, est: true, learned: true });
+  assert.equal(C.progInfo({ id: "d", kind: "dish", progs: { eco: { min: 190 } } }, "eco", ctx).min, 190);
+  assert.equal(C.progInfo({ id: "x", kind: "dish" }, "eco", ctx).min, 220);
+});
+
+/* ------------------------------------------------------------------ the Elpriser helpers */
+test("hourly: averages of the quarters, null where nothing is known, forecast marked", () => {
+  const day = L(2026, 12, 8);
+  const slots = C.priceSlots(ctxWith({ prices: quarterly(day, (d) => d.getMinutes() / 15), forecast: hourly(L(2026, 12, 9), () => 7) }), { now: day, evp: null });
+  const h = C.hourly(slots, L(2026, 12, 8, 22, 40), 30);
+  assert.equal(h.length, 30);
+  assert.equal(hm(h[0].at), "22:00");
+  assert.equal(h[0].p, 1.5);
+  assert.equal(h[0].kind, "day");
+  assert.equal(h[2].kind, "fc");
+  assert.equal(h[2].p, 7);
+  assert.equal(h[29].p, null);
+  // A summer-time night has one hour less from 00 to 06.
+  const sp = C.hourly(C.priceSlots(ctxWith({ today: Array.from({ length: 23 }, (_, i) => i) }), { now: L(2026, 3, 29), evp: null }), L(2026, 3, 29), 6);
+  assert.deepEqual(sp.map((x) => x.at.getHours()), [0, 1, 3, 4, 5, 6]);
+});
+test("priceSource, priceUnit and levelOf", () => {
+  const ctx = ctxWith({}, { entities: { "sensor.p": { platform: "stromligning" } } });
+  assert.equal(C.priceSource(ctx), "Strømligning");
+  assert.equal(C.priceSource({ data: { settings: { price: "sensor.nordpool_kwh_dk2" } }, hass: { states: { "sensor.nordpool_kwh_dk2": { attributes: { friendly_name: "Elpris" } } } } }), "Nord Pool");
+  assert.equal(C.priceSource({ data: { settings: { price: "sensor.x" } }, hass: { states: { "sensor.x": { attributes: { friendly_name: "Min pris" } } } } }), "Min pris");
+  assert.deepEqual(C.priceUnit(ctxWith({ unit_of_measurement: "DKK/kWh" })), { unit: "kr/kWh", cur: "kr" });
+  assert.deepEqual(C.priceUnit(ctxWith({ unit_of_measurement: "EUR/kWh" })), { unit: "EUR/kWh", cur: "EUR" });
+  assert.equal(C.levelOf(1, [1, 2, 3, 4]), "cheap");
+  assert.equal(C.levelOf(4, [1, 2, 3, 4]), "dear");
+  assert.equal(C.levelOf(4, [1, 2, 3, 4, 5, 6, 7]), "mid");
+  assert.equal(C.levelOf(null, [1, 2]), "mid");
+});
+test("planOf ends with the plan; machineState reads the machine", () => {
+  const now = L(2026, 12, 8, 20);
+  const ctx = { data: { plans: { a: { start: L(2026, 12, 8, 22).toISOString(), end: L(2026, 12, 9, 1).toISOString(), mode: "hc" } } } };
+  assert.equal(C.planOf(ctx, { id: "a" }, now).mode, "hc");
+  assert.equal(C.planOf(ctx, { id: "a" }, L(2026, 12, 9, 2)), null);
+  const st = { "sensor.m": { state: "run" }, "sensor.f": { state: L(2026, 12, 8, 21, 5).toISOString() }, "sensor.p": { state: "42" } };
+  const ms = C.machineState({ hass: { states: st } }, { entity: "sensor.m" }, { state: "run", ents: { finish: "sensor.f", progress: "sensor.p" } });
+  assert.equal(ms.run, true);
+  assert.equal(ms.later, false);
+  assert.equal(hm(ms.finish), "21:05");
+  assert.equal(ms.progress, 42);
+  assert.equal(C.machineState({ hass: { states: { "sensor.m": { state: "DelayedStart" } } } }, { entity: "sensor.m" }, { state: null, ents: {} }).later, true);
+});
+
 /* ------------------------------------------------------------------ startCapability on the fake home */
 const S = Mock.demoStates();
 const R = Mock.demoRegistry(S);
@@ -266,6 +315,26 @@ test("startCapability: by entity id when there is no translation_key, and the ot
   const own = { ...home, hass: { ...home.hass, states: { ...S, "script.opvask_billigst": { entity_id: "script.opvask_billigst", state: "off", attributes: {} } } } };
   assert.equal(C.startCapability(own, { id: "d", entity: "sensor.opvasker_status", kind: "dish" }).mode, "own");
   assert.equal(C.startCapability(home, null).mode, "none");
+});
+
+test("progLabel drops Home Connect's group words", () => {
+  assert.equal(C.progLabel({ hass: {} }, "consumer_products_coffee_maker_program_beverage_espresso"), "Espresso");
+  assert.equal(C.progLabel({ hass: {} }, "dishcare_dishwasher_eco_50"), "Eco 50");
+  assert.equal(C.progLabel({ hass: {} }, "cooking_oven_program_heating_mode_pizza_setting"), "Pizza setting");
+});
+test("startCapability: the plug is a power switch or an outlet, never just the device's first switch", () => {
+  const dev = (sw) => ({
+    data: {},
+    hass: {
+      states: { "sensor.hob": { state: "on", attributes: {} }, ...Object.fromEntries(sw.map(([id, , dc]) => [id, { state: "off", attributes: dc ? { device_class: dc } : {} }])) },
+      entities: { "sensor.hob": { entity_id: "sensor.hob", device_id: "d", platform: "x" }, ...Object.fromEntries(sw.map(([id, tk]) => [id, { entity_id: id, device_id: "d", platform: "x", translation_key: tk }])) },
+    },
+  });
+  const a = { id: "h", entity: "sensor.hob", kind: "hob", start: "plug" };
+  assert.equal(C.startCapability(dev([["switch.hob_child_lock", "child_lock"]]), a).mode, "none");
+  assert.equal(C.startCapability(dev([["switch.hob_child_lock", "child_lock"], ["switch.hob_x", "power_state"]]), a).ents.plug, "switch.hob_x");
+  assert.equal(C.startCapability(dev([["switch.fridge_super", "super_mode"], ["switch.stik", null, "outlet"]]), a).ents.plug, "switch.stik");
+  assert.equal(C.startCapability(dev([]), { ...a, entity: "switch.stik" }).ents.plug, "switch.stik");
 });
 
 /* ------------------------------------------------------------------ the room kit */

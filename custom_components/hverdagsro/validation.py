@@ -8,6 +8,7 @@ import re
 from typing import Any
 
 from homeassistant.helpers import config_validation as cv
+from homeassistant.util import dt as dt_util
 
 from .const import (
     BOARD_SLOTS,
@@ -515,3 +516,83 @@ SECTION_SCHEMAS: dict[str, Any] = {
 def validate_section(section: str, value: Any) -> Any:
     """Validate one section; raises vol.Invalid with a readable message."""
     return SECTION_SCHEMAS[section](value)
+
+
+# ---------------------------------------------------------------------- planned starts (Kør billigst, 0.32.0)
+# How a planned start is carried out: Home Connect's own delayed start, Hverdagsro switching the plug on, or a message.
+PLAN_MODES = ("hc", "plug", "remind")
+# A plan is never further ahead than this (the prices reach tomorrow night at the most).
+PLAN_HORIZON_HOURS = 36
+MAX_PLANS = 40
+
+
+def iso_moment(value: Any) -> str:
+    """A moment with its time zone (ISO 8601), stored in UTC."""
+    moment = dt_util.parse_datetime(str(value)) if value not in (None, "") else None
+    if moment is None or moment.tzinfo is None:
+        raise vol.Invalid("expected a time like 2026-12-08T22:45:00+01:00")
+    return dt_util.as_utc(moment).isoformat()
+
+
+def _plan_order(value: dict[str, Any]) -> dict[str, Any]:
+    start, end = dt_util.parse_datetime(value["start"]), dt_util.parse_datetime(value["end"])
+    if start is None or end is None or start >= end:
+        raise vol.Invalid("a plan ends after it starts")
+    return value
+
+
+PLAN = vol.All(
+    vol.Schema(
+        {
+            vol.Required("start"): iso_moment,
+            vol.Required("end"): iso_moment,
+            vol.Optional("program", default=""): vol.All(vol.Any(None, cv.string), lambda v: str(v or "")[:120]),
+            vol.Optional("label", default=""): vol.All(vol.Any(None, cv.string), lambda v: str(v or "")[:80]),
+            vol.Required("mode"): vol.In(PLAN_MODES),
+            vol.Optional("by", default=None): vol.Any(None, ident),
+            vol.Optional("created", default=None): vol.Any(None, iso_moment),
+            # Set by the planner: the plug was switched on / the message sent (plug, remind); the machine took it (hc).
+            vol.Optional("done", default=False): cv.boolean,
+            vol.Optional("seen", default=False): cv.boolean,
+        }
+    ),
+    _plan_order,
+)
+PLAN_KEYS = ("start", "end", "program", "label", "mode", "by", "created", "done", "seen")
+
+
+def validate_plans(value: Any) -> dict[str, dict[str, Any]]:
+    """The stored plans ({appliance id: plan}); broken ones are dropped instead of failing the whole family."""
+    out: dict[str, dict[str, Any]] = {}
+    if not isinstance(value, dict):
+        return out
+    for key, plan in list(value.items())[:MAX_PLANS]:
+        if not isinstance(plan, dict):
+            continue
+        try:
+            out[ident(key)] = PLAN({k: v for k, v in plan.items() if k in PLAN_KEYS})
+        except vol.Invalid:
+            continue
+    return out
+
+
+def validate_learned(value: Any) -> dict[str, dict[str, dict[str, int]]]:
+    """What Hverdagsro learned about programme lengths: {appliance id: {programme: {min, n}}}; nonsense is dropped."""
+    out: dict[str, dict[str, dict[str, int]]] = {}
+    if not isinstance(value, dict):
+        return out
+    for key, programs in list(value.items())[:80]:
+        if not isinstance(programs, dict):
+            continue
+        try:
+            appliance = ident(key)
+        except vol.Invalid:
+            continue
+        for program, item in list(programs.items())[:40]:
+            try:
+                minutes, runs = int(item["min"]), int(item.get("n", 1))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if 1 <= minutes <= 1440 and runs >= 1:
+                out.setdefault(appliance, {})[str(program)[:120]] = {"min": minutes, "n": runs}
+    return out
