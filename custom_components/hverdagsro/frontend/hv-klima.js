@@ -14,6 +14,7 @@ import { esc, morph } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { roomAir, roomClimate, findRoom, meta } from "./hv-roomkit.js";
 import { swipeToClose } from "./hv-energy.js";
+import { own } from "./hv-text.js";
 
 const BAD = new Set(["unavailable", "unknown", ""]);
 const num = (v) => {
@@ -177,7 +178,7 @@ export function airTiles(ctx, air, cls = "kl-tiles", act = "") {
   const tiles = [];
   if (air.hum != null) tiles.push(["blue", `${ctx.fmt.num(air.hum, 0)} %`, ctx.t("Fugt")]);
   if (g) tiles.push([g === "good" ? "green" : g === "ok" ? "amber" : "red", gradeTxt(ctx, g), ctx.t("Luftkvalitet"), true]);
-  if (air.pm25 != null) tiles.push([air.pm25 < 12 ? "green" : air.pm25 < 35 ? "amber" : "red", `${ctx.fmt.num(air.pm25, 0)}`, "PM2,5"]);
+  if (air.pm25 != null) tiles.push([air.pm25 < 12 ? "green" : air.pm25 < 35 ? "amber" : "red", `${ctx.fmt.num(air.pm25, 0)}`, ctx.t("PM2,5")]);
   else if (air.co2 != null) tiles.push([air.co2 < 1000 ? "green" : "amber", `${ctx.fmt.num(air.co2, 0)}`, "CO₂ ppm"]);
   else if (air.voc != null) tiles.push(["green", `${ctx.fmt.num(air.voc, 0)}`, ctx.t("VOC")]);
   if (!tiles.length) return "";
@@ -351,5 +352,10 @@ const en = {
   Luften: "The air",
   Luk: "Close",
 };
+
+// Its own English texts also when drawn inside another module's page (hv-text.js own()).
+klimaHtml = own("klima", klimaHtml);
+airTiles = own("klima", airTiles);
+climateWord = own("klima", climateWord);
 
 export default { id: "klima", views: {}, acts, inputs: {}, css, en };

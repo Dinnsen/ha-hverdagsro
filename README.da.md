@@ -22,9 +22,10 @@ Alt sættes op i panelet af en guide, der selv finder jeres kalendere, lister, h
 - **Missioner, point og en shop.** Morgen-, eftermiddags- og aftenmissioner til hvert barn med point; belønninger børnene kan købe, godkendt af en forælder; et mål at spare op til. Virker med børnenes egne brugere eller med en fælles familietablet.
 - **Kalender, madplan og lister** fra enhver kalender- og to do-integration (Google, CalDAV, lokal, Bring!, Todoist …).
 - **Musik.** Vælg højttaler, styr hver for sig, grupper dem, gennemse og afspil favoritter. Virker med alle medieafspillere; bedst med Sonos, Music Assistant, Google Cast, Spotify og Apple TV/AirPlay. Med Home Assistants Spotify-integration rummer Udforsk hele Spotify-kontoen (playlister, likede sange, albums, kunstnere, podcasts) og søger i hele Spotify og inde i jeres egne playlister; hver Spotify-konto er sin egen integration, så en familie kan have flere.
-- **Apparater** – vaskemaskine, tørretumbler, opvasker, ovn, kogeplade, kaffemaskine, køleskab, fryser, robotstøvsuger, plæneklipper, ventilation – med levende, animeret status i den rækkefølge, I vil have.
+- **Apparater** – vaskemaskine, tørretumbler, opvasker, ovn, kogeplade, kaffemaskine, køleskab, fryser, robotstøvsuger, plæneklipper, ventilation, emhætte, varmepumpe – med levende, animeret status, rum for rum, og en tavle for hvert med dets egne knapper.
+- **Elpriser og *Kør billigst*.** Dagens og morgendagens priser (pr. time eller kvarter), og opvasker, vaskemaskine og tørretumbler startet, når strømmen er billigst inden morgen: Home Connect-maskiner med deres egen udskudte start, andre ved at tænde deres stik eller med en påmindelse.
 - **Huset.** Tegn jeres hjem i *Husbyggeren*, og se det live: åbne døre og vinduer, låse, garageporte, bevægelse, røg, lys i deres rigtige farve, TV og højttalere der spiller, robotter der kører rundt, biler hjemme med ladekablet der viser tilsluttet, lader, planlagt, pause eller opladet. Tryk på et rum for at åbne det.
-- **Rum.** En tegning af hvert rum ud fra rumtypen – børneværelser efter alder og stil – eller jeres eget billede, med rummets lys og enheder.
+- **Rum.** En *Rum*-fane med det rum, I sandsynligvis er i, først, og en side for hvert rum – tegningen ud fra rumtypen (børneværelser efter alder og stil) eller jeres eget billede, med lag for lys og stemninger, lyd, tryghed, luft og apparater. Uden en tegning af huset er jeres områder i Home Assistant rummene.
 - **Alarm, kameraer og dagens hændelser** samlet under *Huset*.
 - **Temaer** til hvert familiemedlem, lyst og mørkt.
 - **Dansk og engelsk.**
@@ -33,7 +34,7 @@ Alt sættes op i panelet af en guide, der selv finder jeres kalendere, lister, h
 
 - Home Assistant 2026.3 eller nyere.
 - Familiens medlemmer som [personer](https://www.home-assistant.io/integrations/person/) (Indstillinger → Personer). Knyt en person til en bruger, så vedkommende kan åbne sin egen side.
-- Valgfrit: kalendere, to do-lister, vejr, medieafspillere, alarm, kameraer, en elpris-sensor (Energi Data Service, Nord Pool …) og sensorer eller kalendere for affald.
+- Valgfrit: kalendere, to do-lister, vejr, medieafspillere, alarm, kameraer, en elpris-sensor (Strømligning, Energi Data Service, Nord Pool …) og sensorer eller kalendere for affald.
 
 ## Installation
 

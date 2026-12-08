@@ -17,6 +17,7 @@
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import * as K from "./hv-roomkit.js";
+import { own } from "./hv-text.js";
 
 /* ------------------------------------------------------------------ storage on this device */
 const LS = {
@@ -792,5 +793,9 @@ const en = {
   "Denne skærm hører til": "This screen belongs to",
   Luk: "Close",
 };
+
+// Its own English texts also when drawn inside another module's page (hv-text.js own()).
+roomPicker = own("hjemrum", roomPicker);
+hereCard = own("hjemrum", hereCard);
 
 export default { id: "hjemrum", views: {}, acts, inputs, css, en };

@@ -7,6 +7,7 @@
    opens in place (Kør nu, Slå fra/til, a short Fortryd). Tap an event: "Se hele dagen". */
 import { roomEnts, roomToday, usage, roomRoutines, findRoom, meta, undoScene, roomScenes } from "./hv-roomkit.js";
 import { appliancesInRoom } from "./hv-appliances.js";
+import { own } from "./hv-text.js";
 
 const S = { sel: {}, conf: null, confT: 0 };
 const I = {
@@ -139,7 +140,7 @@ export function nuStrip(ctx, room, opts = {}) {
   const leaders = rs.map((r, i) => `M${(mx[i] * W).toFixed(1)} 38L${(r.x * W).toFixed(1)} 53`).join(" ");
   const segs = bands.map(([a, b, k]) => `<span class="v5n-seg${k ? " " + k : ""}" style="left:${pc(f(a))};width:${pc(Math.max(0.004, f(b) - f(a)))}"></span>`).join("");
   const ticks = events.map((e) => `<span class="v5n-tick" style="left:${pc(f(e.at))}"></span>`).join("");
-  const hours = [[360, "06"], [480, "08"], [720, "12"], [960, "16"], [1080, "18"], [1200, "20"], [1320, "22"], [1440, "24"]].filter((h) => Math.abs((f(h[0]) - nowP) * W) > 34).map((h) => `<span style="left:${pc(f(h[0]))}" class="${f(h[0]) < 0.01 ? "l" : f(h[0]) > 0.99 ? "r" : ""}">${h[1]}</span>`).join("");
+  const hours = [[360, "06"], [480, "08"], [720, "12"], [960, "16"], [1080, "18"], [1200, "20"], [1320, "22"], [1440, "24"]].filter((h) => Math.abs((f(h[0]) - nowP) * W) > 46).map((h) => `<span style="left:${pc(f(h[0]))}" class="${f(h[0]) < 0.01 ? "l" : f(h[0]) > 0.99 ? "r" : ""}">${h[1]}</span>`).join("");
   // the open routine or event
   let panel = "";
   const selR = rs.find((r) => r.k === sel), selE = events.find((e) => e.k === sel);
@@ -315,5 +316,8 @@ const en = {
   Luk: "Close", Fortryd: "Undo", "Se hele dagen": "See the whole day", "Rutiner i rummet i dag": "Routines in the room today", "Rutiner i dag": "Routines today", "Næste:": "Next:", "Ikke mere i dag": "Nothing more today",
   Nu: "Now", "Dagens tidslinje 06–24. Tryk for at åbne det nærmeste.": "Today's timeline 06–24. Tap to open the nearest.", "{name} kører nu": "{name} is running now", "{name} slået til": "{name} turned on", "{name} slået fra": "{name} turned off",
 };
+
+// Its own English texts also when drawn inside another module's page (hv-text.js own()).
+nuStrip = own("r5-nu", nuStrip);
 
 export default { id: "r5-nu", views: {}, acts, inputs: {}, css, en };

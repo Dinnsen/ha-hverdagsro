@@ -5,7 +5,7 @@
    Also the small helpers the room's sheets share (Ting, Rest, Dag): savePrefs, liveSheet, sheetHead, moreInfo. */
 import { esc, morph } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
-import { setModule } from "./hv-text.js";
+import { setModule, own } from "./hv-text.js";
 import * as K from "./hv-roomkit.js";
 
 export const CHEV_R = `<svg viewBox="0 0 24 24" class="ic" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>`;
@@ -549,5 +549,8 @@ const en = {
   "Alt er skjult. Vis det igen herunder.": "Everything is hidden. Show it again below.",
   Luk: "Close",
 };
+
+// Its own English texts also when drawn inside another module's page (hv-text.js own()).
+layer = own("r5-tryg", layer);
 
 export default { id: "r5-tryg", views: {}, acts, inputs: {}, css, en };

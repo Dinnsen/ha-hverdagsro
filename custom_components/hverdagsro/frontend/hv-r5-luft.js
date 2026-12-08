@@ -11,6 +11,7 @@ import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { roomAir, roomClimate } from "./hv-roomkit.js";
 import { airGrade, gradeTxt, airHistory, valueAt, targetOf, setTarget, stepOf, climateWord, isHeating, deg, airTiles } from "./hv-klima.js";
+import { own } from "./hv-text.js";
 
 const THERMO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 14.5V5a2 2 0 0 0-4 0v9.5a4 4 0 1 0 4 0z"/></svg>';
 const WIND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h8"/></svg>';
@@ -285,6 +286,8 @@ const acts = {
 
 const css = `
 .v5f { --v5f-acc: var(--ly-luft, #E4572E); background: var(--surface); color: var(--ink); border-radius: 24px; padding: 16px; display: flex; flex-direction: column; gap: 12px; box-shadow: var(--r5-card-shadow, 0 12px 30px -24px rgba(27,23,48,.5)); }
+/* On the phone the card keeps the page's 16 px edges, as Lys, Lyd and Tryghed (the wide column has its own). */
+.r5:not(.wide) .v5f { margin: 0 16px; }
 .v5f-head { min-height: 44px; display: flex; align-items: center; gap: 10px; }
 .v5f-ico { width: 36px; height: 36px; flex: none; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, var(--v5f-acc) 14%, var(--surface)); color: color-mix(in srgb, var(--v5f-acc) 80%, var(--ink)); }
 .v5f-ico svg { width: 20px; height: 20px; }
@@ -409,5 +412,8 @@ const en = {
   Mere: "More",
   "I rummet": "In the room",
 };
+
+// Its own English texts also when drawn inside another module's page (hv-text.js own()).
+layer = own("r5-luft", layer);
 
 export default { id: "r5-luft", views: {}, acts, inputs: {}, css, en };

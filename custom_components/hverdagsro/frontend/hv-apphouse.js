@@ -15,6 +15,7 @@ import * as Board from "./hv-appboard.js";
 import * as Cheap from "./hv-cheap.js";
 import * as Elpris from "./hv-elpris.js";
 import * as Roomkit from "./hv-roomkit.js";
+import { own } from "./hv-text.js";
 
 let pick = null; // the room shown alone (tap in the house), null = the whole house
 let woke = false; // the house wakes up room by room once per visit
@@ -339,5 +340,8 @@ const en = {
   "1 apparat": "1 appliance",
   "{n} apparater": "{n} appliances",
 };
+
+// Its own English texts also when drawn inside another module's page (hv-text.js own()).
+houseOverview = own("apphouse", houseOverview);
 
 export default { id: "apphouse", views: {}, acts, inputs: {}, css, en };

@@ -18,6 +18,7 @@ import * as AP from "./hv-appliances.js";
 import * as Cheap from "./hv-cheap.js";
 import * as Elpris from "./hv-elpris.js";
 import * as Roomkit from "./hv-roomkit.js";
+import { own } from "./hv-text.js";
 
 /* Accents that pass 4.5:1 as text on white and carry white text as a fill (SPEC.md round 2 point 6). */
 export const ACCENT = { coffee: "#A0521C", dish: "#1F64B8", oven: "#B23A12", hob: "#B23A12", hood: "#5A45C8", fridge: "#1F64B8", freezer: "#1A5F96", washer: "#1F64B8", dryer: "#B23A17", vacuum: "#1F65B8", mower: "#1C7A4E", vent: "#1F6FB8", heatpump: "#C2410C", other: "#6250D6" };
@@ -957,5 +958,16 @@ const en = {
   "Filteret skal skiftes eller renses": "The filter needs changing or cleaning", "Skift filter": "Change the filter", "Færdig {time}": "Done {time}", "Holder {t}": "Holding {t}", lukket: "closed", Ret: "Edit", Luk: "Close",
   "{name} går i gang": "{name} is starting", "{name} kører hjem": "{name} is heading home", "{name} bipper": "{name} is beeping", "{name} kunne ikke startes": "{name} couldn't be started", "Planen er fortrudt": "The plan is cancelled",
 };
+
+// Its own English texts also when drawn inside another module's page (hv-text.js own()).
+boardHtml = own("appboard", boardHtml);
+liveHtml = own("appboard", liveHtml);
+heroHtml = own("appboard", heroHtml);
+summary = own("appboard", summary);
+primaryButtons = own("appboard", primaryButtons);
+buttonsHtml = own("appboard", buttonsHtml);
+robotFacts = own("appboard", robotFacts);
+pillText = own("appboard", pillText);
+seenText = own("appboard", seenText);
 
 export default { id: "appboard", views: {}, acts, inputs, css, en };

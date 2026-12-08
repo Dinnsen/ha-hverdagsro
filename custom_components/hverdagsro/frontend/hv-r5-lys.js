@@ -11,6 +11,7 @@ import { roomLights, roomScenes, usage, PRESETS, findRoom, meta, undoScene } fro
 import { setLight, repaint, slotsFor, CT_K } from "./hv-rooms.js";
 import { hexRgb } from "./hv-core.js";
 import { roomToggle, slukAlt } from "./hv-room5.js";
+import { own } from "./hv-text.js";
 
 export const LAYER = { key: "lys", name: "Lys", icon: "bulb", colorVar: "--ly-lys", has: (ctx, room) => roomLights(ctx, room).some((l) => !l.noent && l.ent) };
 
@@ -1076,5 +1077,8 @@ const en = {
   "{name} · sat": "{name} · set", Fortryd: "Undo", "Sluk alt · Hverdagsro": "All off · Hverdagsro", "Rummet findes ikke i Husbyggeren": "The room isn't in the House builder", "Vælg hvem du er for at gemme": "Choose who you are to save",
   "{name} er gemt": "{name} is saved", "{name} er slettet": "{name} is deleted",
 };
+
+// Its own English texts also when drawn inside another module's page (hv-text.js own()).
+layer = own("r5-lys", layer);
 
 export default { id: "r5-lys", views: {}, acts, inputs, css, en, init: bindWheel };

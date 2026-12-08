@@ -2,6 +2,36 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.32.0] - 2026-12-08
+
+### Added
+- **A Rum tab.** Right after Hjem (when the house is on): the room you are most likely in at the top – *Her nu*, with *Sådan ved den det* behind it (this screen's room, motion in the last two minutes, or what you usually open at this hour) – and every room as a tile, most likely first. Hold a tile for *Tænd/Sluk lys*, *Åbn* and *Fastgør*. Hjem's front page gets a small *Her nu* card that opens the room. Parents and a shared tablet; children keep Mit værelse.
+- **A new page for every room**, edge to edge with the logo, menu and profile on top of it: the room's drawing (or your photo) with how many lamps are on, the temperature, what is playing and who is home. Five layers, shown only when the room has something for them – swipe on the drawing or tap the icons:
+  - **Lys:** the moods on one line (the ones you use most first), *Hele rummet* on/off and dimmed, and the lamps on a colour wheel to drag; *Stemninger* saves the lamps as they are now, for the family or only for you.
+  - **Lyd:** the record player while music plays, the TV when its source is the TV, the volume, and the speaker's own settings; *Lydrummet* when the speakers are placed in the house drawing.
+  - **Tryghed:** doors, windows, motion, smoke and water, locks and cameras in the room, most recent first, with *Tjek nu* and *Historik*.
+  - **Luft:** the air now, a comfort map of temperature and humidity with the thermostat's target, and today's temperature and air quality; *Mere* opens a climate sheet with a dial.
+  - **Apparater:** the room's own appliances, big and alive.
+  - Under the drawing, today from 06 to 24: what happened in the room, and the routines – an automation with a time in the room, or a mood Hverdagsro has seen you use most evenings at about the same time – with *Kør nu* and *Slå fra*.
+  - **Sluk alt** is a pull cord, and *Tænd igen* brings the lamps back as they were. The bell opens *Ting i rummet* (batteries with Hverdagsro's guess of when they run out, sensors that don't answer, filters), the magnifier everything in the room, including what is hidden. Step between rooms with the arrows or a swipe from the edge; pull down from the top to go back.
+  - On a tablet or a PC the drawing and the day stand on the left and the layer on the right.
+  - Without a house drawing, your Home Assistant areas are the rooms.
+- **Apparater, rebuilt.** The house at the top, room by room with the appliances in it (tap a room to see only its own), *Strøm nu* with the cheapest hours before morning and what is planned, and the tiles grouped by room – the busy ones wide. Each appliance opens its own board: an animated picture of what it is doing, its controls (start, pause and stop, return to base, find, mow, the fan's speed, the heat pump's mode and target), its settings and sensors, and for the dishwasher, washer and dryer *Start billigst*. New kinds: cooker hood and heat pump.
+- **Kør billigst.** The dishwasher, washer and dryer can be started at the cheapest time so they are done before morning (*Færdig senest*, 06:00, in Indstillinger): what it costs then, now and at 17 tomorrow, and what it saves. Home Connect machines get their own delayed start (press *Fjernstart* on the machine first); other appliances can have their plug switched on at the start, or the one who planned it gets a message (*Kør billigst* under Beskeder til mig). A plan can be cancelled, and is shown on the appliance and in Apparater. Children cannot plan.
+- **In an appliance's settings:** the room it stands in, its programmes with their length and energy (*ca.* until you set them; Hverdagsro learns a Home Connect machine's real lengths as it runs), and how *Start billigst* may start it.
+
+### Changed
+- **Elpriser** is a new sheet: the price now and the level, bars to tomorrow night with the night marked, the cheapest hour tonight and the dearest tomorrow, and *Kør billigst i nat* with the appliances as rows that open one at a time. Before tomorrow's prices are out it plans from the forecast, or says when they come.
+- The price sensor may have quarter-hour prices (Strømligning); Indstillinger says so.
+
+### Fixed
+- **Strømligning's quarter-hour prices** are read everywhere: the front page's price strip and the dishwasher's cheapest start were empty with Strømligning.
+- An appliance placed in the house drawing now counts as part of the room it stands in.
+
+### Removed
+- The old room page (its lamps, *Alle lamper i rummet* and the picker), replaced by the new one; *Tilpas rummet* and placing lamps are kept.
+- The price popup's meter and *Hvad koster det?* rows.
+
 ## [0.31.0] - 2026-12-07
 
 ### Added

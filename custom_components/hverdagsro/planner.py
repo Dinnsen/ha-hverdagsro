@@ -199,19 +199,30 @@ class Planner:
         return hit.entity_id if hit else None
 
     def plug_of(self, appliance: dict[str, Any]) -> str | None:
-        """The switch Hverdagsro turns on: the appliance itself, its power switch, or the first switch of its device."""
+        """The switch Hverdagsro turns on: the appliance itself, its power switch, or an outlet of its device.
+
+        As startCapability in the panel (hv-cheap.js): never just the device's first switch, which could be a hob's
+        child lock or a fridge's super mode."""
         entity_id = str(appliance.get("entity") or "")
         if entity_id.startswith("switch."):
             return entity_id
-        power = self._sibling(entity_id, "switch", ("power",), "_power")
+        power = self._sibling(entity_id, "switch", ("power", "power_state"), "_power") or self._sibling(
+            entity_id, "switch", (), "_power_state"
+        )
         if power:
             return power
         registry = er.async_get(self.hass)
         entry = registry.async_get(entity_id)
         if entry is None or entry.device_id is None:
             return None
-        switch = next((e for e in er.async_entries_for_device(registry, entry.device_id) if e.domain == "switch"), None)
-        return switch.entity_id if switch else None
+        for other in er.async_entries_for_device(registry, entry.device_id):
+            if other.domain != "switch" or (entry.platform is not None and other.platform != entry.platform):
+                continue
+            state = self.hass.states.get(other.entity_id)
+            device_class = other.device_class or other.original_device_class
+            if device_class == "outlet" or (state is not None and state.attributes.get("device_class") == "outlet"):
+                return other.entity_id
+        return None
 
     async def _async_plug_on(self, appliance: dict[str, Any]) -> None:
         plug = self.plug_of(appliance)

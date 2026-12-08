@@ -9,6 +9,7 @@
    Only what the household's own players have. */
 import * as House from "./hv-house.js";
 import { roomMedia, findRoom, meta } from "./hv-roomkit.js";
+import { own } from "./hv-text.js";
 
 export const LAYER = { key: "lyd", name: "Lyd", icon: "speaker", colorVar: "--ly-lyd", has: (ctx, room) => roomMedia(ctx, room).some((id) => !BAD.has(ctx.hass.states[id]?.state)) };
 
@@ -439,5 +440,8 @@ const en = {
   "{name} er tændt. Tryk for at slukke": "{name} is on. Tap to turn it off", "{name} er slukket. Tryk for at tænde": "{name} is off. Tap to turn it on",
   "Indstillinger på {device}: {n}": "Settings on {device}: {n}", "{n} indstillinger": "{n} settings", "Indstillinger på {device}": "Settings on {device}", "{name} ned": "{name} down", "{name} op": "{name} up", Færre: "Fewer", "Alle {n}": "All {n}",
 };
+
+// Its own English texts also when drawn inside another module's page (hv-text.js own()).
+layer = own("r5-lyd", layer);
 
 export default { id: "r5-lyd", views: {}, acts, inputs, css, en, init: bindKnob };

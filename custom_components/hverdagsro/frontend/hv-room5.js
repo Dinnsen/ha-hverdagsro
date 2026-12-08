@@ -41,9 +41,10 @@ import { roomOrder } from "./hv-hjemrum.js";
 import { allRooms, findRoom, meta, roomLights, roomMedia, roomAir, roomClimate, roomSafety, careItems, alertLevel, personsHome, undoScene, roomEnts, roomToday } from "./hv-roomkit.js";
 import { scene, setLight, repaint, typeName, placing } from "./hv-rooms.js";
 import { appliancesInRoom, status as applStatus } from "./hv-appliances.js";
+import { own } from "./hv-text.js";
 
 /* The layers in their order: Lys · Lyd · Tryghed · Luft · Apparater, each with its module ({ LAYER, layer }). */
-export const R5_LAYERS = [Lys, Lyd, Tryg, Luft, App].map((m) => ({ ...m.LAYER, layer: m.layer }));
+export const R5_LAYERS = [Lys, Lyd, Tryg, Luft, App].map((m) => ({ ...m.LAYER, layer: (...args) => m.layer(...args) }));
 const MODS = { lys: Lys, lyd: Lyd, tryg: Tryg, luft: Luft, app: App };
 const ORDER = ["lys", "lyd", "tryg", "luft", "app"];
 
@@ -217,18 +218,18 @@ export function roomShell(ctx, roomId) {
 
   // The chosen layer's panel and the Nu strip; every part keeps its own after().
   UI.after = [];
-  const part = (fn, ...args) => {
+  const part = (mod, fn, ...args) => {
     try {
       const r = fn(...args) || { html: "" };
-      if (typeof r.after === "function") UI.after.push(r.after);
+      if (typeof r.after === "function") UI.after.push(own(mod, r.after));
       return r.html || "";
     } catch (err) {
       console.error("Hverdagsro:", err);
       return "";
     }
   };
-  const panel = list.includes(layer) ? part(MODS[layer].layer, ctx, room, opts) : "";
-  const nu = part(nuStrip, ctx, room, opts);
+  const panel = list.includes(layer) ? part(MODS[layer].default.id, MODS[layer].layer, ctx, room, opts) : "";
+  const nu = part("r5-nu", nuStrip, ctx, room, opts);
 
   // Ting: how alarming, and how many.
   let level = "calm", care = [];
@@ -823,5 +824,9 @@ const en = {
   "Tilpas rummet: navne, skjulte lamper, forsiden, billede og lampernes pladser": "Customise the room: names, hidden lamps, front page, picture and where the lamps sit", "Tryk der, hvor {name} skal sidde": "Tap where {name} should go", Færdig: "Done",
   "Sluk alt · Hverdagsro": "All off · Hverdagsro", "Rummet findes ikke længere": "The room no longer exists", "Til rummene": "To the rooms", "Tændt igen": "On again", Tændt: "On", "Det kan ikke åbnes endnu": "That can't be opened yet",
 };
+
+// Its own English texts also when drawn inside another module's page (hv-text.js own()).
+roomShell = own("room5", roomShell);
+openKey = own("room5", openKey);
 
 export default { id: "room5", views: {}, acts, inputs: {}, css, en, init: bindGestures };

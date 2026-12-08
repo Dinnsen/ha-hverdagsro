@@ -17,6 +17,19 @@ export function setModule(module) {
   current = module;
 }
 
+/* A module's html drawn inside another module's page (a room's layers in Rum, a board in Apparater) keeps its own
+   texts: fn runs with that module's texts first, and the page's come back afterwards. own(module, fn) wraps fn. */
+export function withModule(module, fn) {
+  const prev = current;
+  current = module;
+  try {
+    return fn();
+  } finally {
+    current = prev;
+  }
+}
+export const own = (module, fn) => (...args) => withModule(module, () => fn(...args));
+
 export function translate(lang, text, vars) {
   let s = lang === "en" ? ((current && BY_MODULE[current]?.[text]) ?? EN[text] ?? text) : text;
   if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] ?? m));

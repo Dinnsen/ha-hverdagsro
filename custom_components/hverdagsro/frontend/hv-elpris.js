@@ -5,7 +5,7 @@
    openElpriser(ctx, { appliance?, room? }) → the sheet ({ el, bg, close }); replaces 0.31.0's price popup (act en-price).
      A dark hero with the price now (counts up), the level, the next 30 hours as bars to scrub with a finger (forecast
      striped, NAT 00–06 marked), the cheapest hour tonight and the dearest tomorrow; the accordion "Kør billigst i nat
-     · færdig før {cheap_until}" with the dishwasher, washer, dryer and every appliance Hverdagsro can start; one open
+     · færdig før {cheap_until}" with the dishwasher, washer, dryer and those with a plug or reminder; one open
      at a time with programme chips and StartBilligst; what the plans save; EV Planner's cars only as a link.
    startBilligst(ctx, a, { program }) → html of the "start cheapest" block for appliance a (the boards embed it).
      Acts sb-plan / sb-cancel plan or cancel the start (planStart / cancelPlan); afterwards the block (or the whole
@@ -14,6 +14,7 @@ import { esc, morph, startOfDay } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { priceSlots, hourly, nextDeadline, cheapUntil, cheapestWindow, windowAvg, peakTomorrow, cost, progInfo, progLabel, startCapability, planStart, cancelPlan, planOf, machineState, priceSource, priceUnit, levelOf, Q } from "./hv-cheap.js";
 import { evDomain, swipeToClose, navigateHa } from "./hv-energy.js";
+import { own } from "./hv-text.js";
 
 const HOUR = 3600e3;
 const pad = (n) => String(n).padStart(2, "0");
@@ -50,13 +51,14 @@ const dev = (ctx, a, cap) => {
 };
 const canPlan = (ctx) => !ctx.isKid;
 
-/* The appliances of "Kør billigst i nat": dishwasher, washer and dryer, and every other one Hverdagsro can start. */
+/* The appliances of "Kør billigst i nat": dishwasher, washer and dryer, and the others the family has chosen a plug
+   or a reminder for. A Home Connect coffee machine or oven is never offered a start in the night by itself. */
 export function cheapAppliances(ctx) {
   if (ctx.on && !ctx.on("appliances")) return [];
   return (ctx.data?.appliances || [])
     .filter((a) => !a.hidden && ctx.hass?.states?.[a.entity])
     .map((a) => ({ a, cap: startCapability(ctx, a) }))
-    .filter(({ a, cap }) => STARTABLE.has(a.kind) || cap.mode !== "none");
+    .filter(({ a, cap }) => STARTABLE.has(a.kind) || cap.mode === "plug" || cap.mode === "remind");
 }
 
 /* The programmes to choose from: the machine's selected one first, then the family's own (a.progs), then the rest
@@ -718,5 +720,9 @@ const en = {
   "{name} kunne ikke planlægges: {err}": "{name} could not be planned: {err}",
   "Det blev ikke fortrudt: {err}": "It was not undone: {err}",
 };
+
+// Its own English texts also when drawn inside another module's page (hv-text.js own()).
+elpriserHtml = own("elpris", elpriserHtml);
+startBilligst = own("elpris", startBilligst);
 
 export default { id: "elpris", views: {}, acts, inputs: {}, css, en };

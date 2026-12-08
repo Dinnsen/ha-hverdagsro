@@ -7,6 +7,7 @@ import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import * as AP from "./hv-appliances.js";
 import * as Board from "./hv-appboard.js";
+import { own } from "./hv-text.js";
 
 /* The layer's icon in the room's top: hidden while the room has no appliances. */
 export const LAYER = {
@@ -79,6 +80,8 @@ export function layer(ctx, room, opts = {}) {
 
 const css = `
 .v5a { display: flex; flex-direction: column; gap: 10px; color: var(--ink); min-width: 0; }
+/* On the phone the layer keeps the page's 16 px edges, as Lys, Lyd and Tryghed (the wide column has its own). */
+.r5:not(.wide) .v5a { padding: 0 16px; box-sizing: border-box; }
 .v5a-eye { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 11.5px; font-weight: 800; letter-spacing: .09em; line-height: 16px; text-transform: uppercase; color: var(--muted); }
 .v5a-eye span:last-child { font-size: 12px; font-weight: 700; letter-spacing: 0; text-transform: none; white-space: nowrap; }
 .v5a-lives { display: grid; gap: 10px; } .v5a-lives.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -132,5 +135,8 @@ const en = {
   "Alle husets apparater": "All the house's appliances",
   "{n} kører": "{n} running",
 };
+
+// Its own English texts also when drawn inside another module's page (hv-text.js own()).
+layer = own("r5-app", layer);
 
 export default { id: "r5-app", views: {}, acts: {}, inputs: {}, css, en };
