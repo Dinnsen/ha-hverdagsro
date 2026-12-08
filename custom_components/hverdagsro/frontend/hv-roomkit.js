@@ -20,7 +20,11 @@
                                          null while loading. A scene's activation is a state change; a light's is off→on.
    stats(ctx, id, days = 7)            → [{ at, mean, min, max, state }] (recorder statistics, 1 h cache), null loading
    careItems(ctx, room)                → [{ id, kind, level: "alarm" | "attention", entity, value?, appl? }]
-   alertLevel(ctx, room)               → "calm" | "attention" | "alarm" */
+   alertLevel(ctx, room)               → "calm" | "attention" | "alarm"
+   roomRoutines(ctx, room)             → [{ id, name, at: "HH:MM", on, last, weekdays }] the area's time-triggered
+                                         automations (admins), null while loading
+   personsHome(ctx)                    → [member] home now (house level)
+   undoScene(room)                     → "hv_undo_<room>": the scene Sluk alt snapshots the lamps into */
 import * as House from "./hv-house.js";
 import { meta, roomLights, areaEntities, roomEntities, scene, lightCall, PRESETS, roomCfg, findRoom, areaRoom } from "./hv-rooms.js";
 import { appliancesInRoom, details } from "./hv-appliances.js";
@@ -124,7 +128,10 @@ const AIR = {
 };
 export function roomAir(ctx, room) {
   const out = { temp: null, hum: null, pm25: null, voc: null, co2: null, aqi: null, ids: {} };
+  // not the appliances' own probes (a fridge's or freezer's temperature is not the room's)
+  const applDev = new Set((ctx.data?.appliances || []).flatMap((a) => [a.entity, ...(a.controls || [])]).map((id) => reg(ctx, id)?.device_id).filter(Boolean));
   for (const id of roomEnts(ctx, room, { domains: ["sensor"] })) {
+    if (applDev.has(reg(ctx, id)?.device_id)) continue;
     const s = ctx.hass.states[id], v = num(s?.state);
     if (v == null) continue;
     const dc = s.attributes?.device_class || "";
@@ -305,5 +312,51 @@ export function alertLevel(ctx, room) {
   const items = careItems(ctx, room);
   return items.some((i) => i.level === "alarm") ? "alarm" : items.length ? "attention" : "calm";
 }
+
+/* ------------------------------------------------------------------ routines and people */
+/* The area's automations that run at a time of day (Home Assistant's own, admins only: search/related and
+   automation/config are admin commands): [{ id, name, at: "HH:MM", on, last, weekdays }]. null while loading. */
+export function roomRoutines(ctx, room) {
+  const r = roomObj(ctx, room);
+  if (!r || !ctx.hass?.user?.is_admin) return [];
+  const m = meta(ctx, r);
+  const ids = new Set(roomEnts(ctx, m, { domains: ["automation"], hidden: true }));
+  if (m.area) {
+    const rel = ctx.load(`rk-rel:${m.area}`, () => ctx.hass.callWS({ type: "search/related", item_type: "area", item_id: m.area }), 3600e3);
+    if (rel === undefined && !ids.size) return null;
+    for (const id of rel?.automation || []) if (ctx.hass.states[id]) ids.add(id);
+  }
+  const out = [];
+  let loading = false;
+  for (const id of [...ids].slice(0, 20)) {
+    const cfg = ctx.load(`rk-auto:${id}`, () => ctx.hass.callWS({ type: "automation/config", entity_id: id }), 3600e3);
+    if (cfg === undefined) {
+      loading = true;
+      continue;
+    }
+    const c = cfg?.config || {};
+    const trig = [].concat(c.triggers || c.trigger || []);
+    const cond = [].concat(c.conditions || c.condition || []);
+    const wd = cond.find((x) => x && x.condition === "time" && x.weekday)?.weekday || null;
+    for (const t of trig) {
+      if (!t || (t.trigger || t.platform) !== "time") continue;
+      for (const at of [].concat(t.at || [])) {
+        const mm = /^(\d{1,2}):(\d{2})/.exec(String(at));
+        if (!mm) continue;
+        const s = ctx.hass.states[id];
+        out.push({ id, name: c.alias || ctx.name(id), at: `${pad(+mm[1])}:${mm[2]}`, on: s?.state === "on", last: s?.attributes?.last_triggered ? new Date(s.attributes.last_triggered) : null, weekdays: wd ? [].concat(wd) : null });
+      }
+    }
+  }
+  return loading && !out.length ? null : out.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/* The family members who are home now (their person entity), for the room's top: house level, never "in the room". */
+export function personsHome(ctx) {
+  return (ctx.members ? ctx.members() : []).filter((m) => m.person && ctx.hass?.states?.[m.person]?.state === "home");
+}
+
+/* The id of the room's undo scene (Sluk alt snapshots the lamps into it; Tænd igen turns it on). */
+export const undoScene = (room) => "hv_undo_" + String(room?.id || room || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
 export default { id: "roomkit", views: {}, acts: {}, inputs: {}, css: "", en: {} };
