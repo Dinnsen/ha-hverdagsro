@@ -269,7 +269,8 @@ export function layer(ctx, room, opts = {}) {
       </div>`;
     })
     .join("");
-  const hid = hidden.length
+  // What you hid is only shown while Ret is on (there you can show it again).
+  const hid = hidden.length && st.edit
     ? `<div class="v5t-hid"><span class="v5t-k">${esc(t("Skjult af dig"))}</span>${hidden.map((i) => `<div class="v5t-hrow"><span>${esc(i.name)}</span><button class="v5t-btn soft" data-act="v5t-show" data-room="${esc(r.id)}" data-id="${esc(i.id)}" aria-label="${esc(t("Vis {name} igen", { name: i.name }))}">${esc(t("Vis igen"))}</button></div>`).join("")}</div>`
     : "";
   const html = `<div class="v5t${opts.layout === "wide" ? " wide" : ""}" data-room="${esc(r.id)}">
@@ -286,7 +287,7 @@ export function layer(ctx, room, opts = {}) {
     </section>
     ${off.length ? `<p class="v5t-off">${esc(t("{n} svarer ikke lige nu", { n: off.length }))}</p>` : ""}
     <div class="v5t-lh"><span>${esc(t("Senest aktiv først"))}</span><button class="v5t-btn${st.edit ? " dark" : " line"}" data-act="v5t-edit" data-room="${esc(r.id)}" aria-pressed="${st.edit}" aria-label="${esc(st.edit ? t("Færdig med at rette") : t("Ret: fastgør eller skjul sensorer"))}">${esc(st.edit ? t("Færdig") : t("Ret"))}</button></div>
-    <section class="v5t-card v5t-list">${rows || `<p class="v5t-none">${esc(t("Alt er skjult. Vis det igen herunder."))}</p>`}${st.scanning ? `<span class="v5t-scan" aria-hidden="true"></span>` : ""}</section>
+    <section class="v5t-card v5t-list">${rows || `<p class="v5t-none">${esc(st.edit ? t("Alt er skjult. Vis det igen herunder.") : t("Alt er skjult. Tryk Ret for at vise det igen."))}</p>`}${st.scanning ? `<span class="v5t-scan" aria-hidden="true"></span>` : ""}</section>
     ${hid}
   </div>`;
   return { html };
@@ -547,6 +548,7 @@ const en = {
   Færdig: "Done",
   Ret: "Edit",
   "Alt er skjult. Vis det igen herunder.": "Everything is hidden. Show it again below.",
+  "Alt er skjult. Tryk Ret for at vise det igen.": "Everything is hidden. Tap Edit to show it again.",
   Luk: "Close",
 };
 

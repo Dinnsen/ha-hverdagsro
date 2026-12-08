@@ -4,7 +4,7 @@
    finish in relative (not one of the family's appliances yet). Entities are found by device, platform and
    translation_key, as in Home Assistant. Starting changes the dishwasher to delayedstart, like the real one.
    Agent 2 added the rest of a realistic house, one appliance of every kind: the Home Connect dryer running (62 %, done
-   in 65 min, remote start off), the coffee machine (ready), the oven (off, 23 °C, with pyrolysis), the hob, the fridge
+   in 65 min, remote start off), the coffee machine (just switched on: rinsing, options unavailable, drip tray full – Christian's, 0.32.1), the oven (off, 23 °C, with pyrolysis; its main entity the programme progress), the hob, the fridge
    and freezer (door sensors and setpoints), the cooker hood (not responding for three days), the ventilation unit (a
    fan at step 1 of 4 with its four air temperatures, no area → "Rundt i huset"), the air-to-air heat pump (heating to
    18°), the robot vacuum docked at 100 % (it ran 10:00–10:47 today, in the history) and the lawn mower in its station. */
@@ -17,7 +17,8 @@ const OP_STATES = ["inactive", "ready", "delayedstart", "run", "pause", "actionr
 const DRY = "dev_tumbler", COFFEE = "dev_kaffe", OVEN = "dev_ovn", HOB = "dev_kogeplade", FRIDGE = "dev_koleskab", FREEZER = "dev_fryser", HOOD = "dev_emhaette", VENT = "dev_ventilation", HP = "dev_varmepumpe", VAC = "dev_roomba", MOW = "dev_sileno";
 const DRY_PROGRAMS = ["laundry_care_dryer_program_cotton", "laundry_care_dryer_program_synthetic", "laundry_care_dryer_program_mix", "laundry_care_dryer_program_wool_finish", "laundry_care_dryer_program_time_cold"];
 const OVEN_PROGRAMS = ["cooking_oven_program_heating_mode_hot_air", "cooking_oven_program_heating_mode_top_bottom_heating", "cooking_oven_program_heating_mode_pizza_setting", "cooking_oven_program_cleaning_pyrolysis"];
-const COFFEE_PROGRAMS = ["consumer_products_coffee_maker_program_beverage_espresso", "consumer_products_coffee_maker_program_beverage_coffee", "consumer_products_coffee_maker_program_beverage_cappuccino", "consumer_products_coffee_maker_program_beverage_latte_macchiato"];
+const COFFEE_PROGRAMS = ["consumer_products_coffee_maker_program_beverage_ristretto", "consumer_products_coffee_maker_program_beverage_espresso", "consumer_products_coffee_maker_program_beverage_coffee", "consumer_products_coffee_maker_program_beverage_cappuccino", "consumer_products_coffee_maker_program_beverage_latte_macchiato", "consumer_products_coffee_maker_program_beverage_milk_froth", "consumer_products_coffee_maker_program_beverage_hot_water", "consumer_products_coffee_maker_program_coffee_world_cortado", "consumer_products_coffee_maker_program_coffee_world_flat_white"];
+const EVENT = ["confirmed", "off", "present"];
 const T = (min) => new Date(Date.now() + min * 60000).toISOString();
 
 /* [entity_id, state, attributes, translation_key, entity_category] per device */
@@ -42,6 +43,8 @@ const ENTS = {
     ["switch.opvaskemaskine_child_lock", "off", { friendly_name: "Opvaskemaskine Child lock" }, "child_lock", "config"],
   ],
   [WASH]: [
+    // Before the operation state, as in Home Assistant's registry: 0.32.0's suggestion picked it (unavailable when idle).
+    ["sensor.vaskemaskine_program_progress", "unavailable", { friendly_name: "Vaskemaskine Program progress", unit_of_measurement: "%" }, "program_progress"],
     ["sensor.vaskemaskine_operation_state", "ready", { friendly_name: "Vaskemaskine Operation state", device_class: "enum", options: OP_STATES }, "operation_state"],
     ["binary_sensor.vaskemaskine_remote_start", "off", { friendly_name: "Vaskemaskine Remote start" }, "remote_start"],
     ["switch.vaskemaskine_power", "on", { friendly_name: "Vaskemaskine Power" }, "power"],
@@ -66,18 +69,37 @@ const ENTS = {
     ["button.torretumbler_resume_program", "unknown", { friendly_name: "Tørretumbler Resume program" }, "resume_program"],
     ["switch.torretumbler_child_lock", "off", { friendly_name: "Tørretumbler Child lock" }, "child_lock", "config"],
   ],
+  // Christian's Bosch CTL836EC6 a minute after it was switched on (0.32.1): Home Connect says "run" while it rinses and
+  // heats up, with no active programme; the options are unavailable until a drink is chosen; the drip tray is full.
   [COFFEE]: [
-    ["sensor.kaffemaskine_operation_state", "ready", { friendly_name: "Kaffemaskine Operation state", device_class: "enum", options: OP_STATES }, "operation_state"],
-    ["switch.kaffemaskine_power", "on", { friendly_name: "Kaffemaskine Power" }, "power"],
-    ["select.kaffemaskine_selected_program", COFFEE_PROGRAMS[0], { friendly_name: "Kaffemaskine Selected program", options: COFFEE_PROGRAMS }, "selected_program"],
-    ["select.kaffemaskine_bean_amount", "consumer_products_coffee_maker_enum_type_bean_amount_strong", { friendly_name: "Kaffemaskine Bean amount", options: ["consumer_products_coffee_maker_enum_type_bean_amount_mild", "consumer_products_coffee_maker_enum_type_bean_amount_normal", "consumer_products_coffee_maker_enum_type_bean_amount_strong"] }, "bean_amount", "config"],
-    ["binary_sensor.kaffemaskine_bean_container_empty", "off", { friendly_name: "Kaffemaskine Bean container empty", device_class: "problem" }, "bean_container_empty"],
-    ["binary_sensor.kaffemaskine_water_tank_empty", "off", { friendly_name: "Kaffemaskine Water tank empty", device_class: "problem" }, "water_tank_empty"],
-    ["sensor.kaffemaskine_coffee_counter", "2987", { friendly_name: "Kaffemaskine Coffees", state_class: "total_increasing" }, "coffee_counter"],
-    ["switch.kaffemaskine_child_lock", "off", { friendly_name: "Kaffemaskine Child lock" }, "child_lock", "config"],
+    ["sensor.kaffemaskine_operation_state", "run", { friendly_name: "Kaffemaskine Operation state", device_class: "enum", options: OP_STATES }, "operation_state"],
+    ["switch.kaffemaskine_power", "on", { friendly_name: "Kaffemaskine Kaffe" }, "power"],
+    ["binary_sensor.kaffemaskine_connectivity", "on", { friendly_name: "Kaffemaskine Connectivity", device_class: "connectivity" }, null, "diagnostic"],
+    ["binary_sensor.kaffemaskine_remote_start", "on", { friendly_name: "Kaffemaskine Remote start" }, "remote_start"],
+    ["binary_sensor.kaffemaskine_local_control", "off", { friendly_name: "Kaffemaskine Local control" }, "local_control"],
+    ["binary_sensor.kaffemaskine_interior_illumination_active", "off", { friendly_name: "Kaffemaskine Interior illumination active" }, "interior_illumination_active"],
+    ["button.kaffemaskine_stop_program", "unknown", { friendly_name: "Kaffemaskine Stop program" }, "stop_program"],
+    ["select.kaffemaskine_active_program", "unknown", { friendly_name: "Kaffemaskine Active program", options: COFFEE_PROGRAMS }, "active_program"],
+    ["select.kaffemaskine_selected_program", "unknown", { friendly_name: "Kaffemaskine Selected program", options: COFFEE_PROGRAMS }, "selected_program"],
+    ["select.kaffemaskine_bean_amount", "unavailable", { friendly_name: "Kaffemaskine Bean amount", options: ["consumer_products_coffee_maker_enum_type_bean_amount_mild", "consumer_products_coffee_maker_enum_type_bean_amount_normal", "consumer_products_coffee_maker_enum_type_bean_amount_strong", "consumer_products_coffee_maker_enum_type_bean_amount_very_strong"] }, "bean_amount"],
+    ["select.kaffemaskine_coffee_temperature", "unavailable", { friendly_name: "Kaffemaskine Coffee Temperature", options: ["consumer_products_coffee_maker_enum_type_coffee_temperature_90_c", "consumer_products_coffee_maker_enum_type_coffee_temperature_94_c", "consumer_products_coffee_maker_enum_type_coffee_temperature_95_c"] }, "coffee_temperature"],
+    ["sensor.kaffemaskine_program_progress", "0", { friendly_name: "Kaffemaskine Program progress", unit_of_measurement: "%" }, "program_progress"],
+    ["sensor.kaffemaskine_bean_container_empty", "off", { friendly_name: "Kaffemaskine Bean container empty", device_class: "enum", options: EVENT }, "bean_container_empty"],
+    ["sensor.kaffemaskine_water_tank_empty", "off", { friendly_name: "Kaffemaskine Water tank empty", device_class: "enum", options: EVENT }, "water_tank_empty"],
+    ["sensor.kaffemaskine_drip_tray_full", "present", { friendly_name: "Kaffemaskine Drip tray full", device_class: "enum", options: EVENT }, "drip_tray_full"],
+    ["sensor.kaffemaskine_device_should_be_descaled", "off", { friendly_name: "Kaffemaskine Device should be descaled", device_class: "enum", options: EVENT }, "device_should_be_descaled"],
+    ["sensor.kaffemaskine_door", "closed", { friendly_name: "Kaffemaskine Door", device_class: "enum", options: ["closed", "locked", "open"] }, "door"],
+    ["sensor.kaffemaskine_coffee_counter", "2990", { friendly_name: "Kaffemaskine Coffees", state_class: "total_increasing" }, "coffee_counter", "diagnostic"],
+    ["switch.kaffemaskine_childlock", "off", { friendly_name: "Kaffemaskine Child lock" }, "child_lock"],
+    ["switch.kaffemaskine_multiple_beverages", "off", { friendly_name: "Kaffemaskine Multiple beverages" }, "multiple_beverages"],
+    ["number.kaffemaskine_fill_quantity", "200", { friendly_name: "Kaffemaskine Fill quantity", min: 60, max: 250, step: 10, unit_of_measurement: "ml" }, "fill_quantity"],
   ],
+  // The oven's main entity is its programme progress (as 0.32.0's suggestion picked it): unavailable while it is off.
   [OVEN]: [
+    ["sensor.ovn_program_progress", "unavailable", { friendly_name: "Ovn Program progress", unit_of_measurement: "%" }, "program_progress"],
     ["sensor.ovn_operation_state", "inactive", { friendly_name: "Ovn Operation state", device_class: "enum", options: OP_STATES }, "operation_state"],
+    ["binary_sensor.ovn_connectivity", "on", { friendly_name: "Ovn Connectivity", device_class: "connectivity" }, null, "diagnostic"],
+    ["select.ovn_active_program", "unknown", { friendly_name: "Ovn Active program", options: OVEN_PROGRAMS }, "active_program"],
     ["switch.ovn_power", "off", { friendly_name: "Ovn Power" }, "power"],
     ["binary_sensor.ovn_remote_start", "off", { friendly_name: "Ovn Remote start" }, "remote_start"],
     ["binary_sensor.ovn_door", "off", { friendly_name: "Ovn Door", device_class: "door" }, "door"],
@@ -143,8 +165,8 @@ const DEVICES = {
 /* The family's appliances besides 0.31.0's four (one of every kind). */
 const MORE = [
   { id: "torre", entity: "sensor.torretumbler_operation_state", name: "Tørretumbler", kind: "dryer", controls: [] },
-  { id: "kaffe", entity: "sensor.kaffemaskine_operation_state", name: "Kaffemaskine", kind: "coffee", controls: [] },
-  { id: "ovn", entity: "sensor.ovn_operation_state", name: "Ovn", kind: "oven", controls: ["sensor.ovn_current_oven_cavity_temperature", "binary_sensor.ovn_door"] },
+  { id: "kaffe", entity: "switch.kaffemaskine_power", name: "Kaffemaskine", kind: "coffee", controls: [] },
+  { id: "ovn", entity: "sensor.ovn_program_progress", name: "Ovn", kind: "oven", controls: ["sensor.ovn_current_oven_cavity_temperature", "binary_sensor.ovn_door"] },
   { id: "kogeplade", entity: "sensor.kogeplade_operation_state", name: "Kogeplade", kind: "hob", controls: [] },
   { id: "koleskab", entity: "binary_sensor.koleskab_door", name: "Køleskab", kind: "fridge", controls: ["number.koleskab_setpoint_temperature"] },
   { id: "fryser", entity: "binary_sensor.fryser_door", name: "Fryser", kind: "freezer", controls: ["number.fryser_setpoint_temperature"] },
@@ -196,9 +218,11 @@ export function ws(msg) {
   return { "vacuum.robotstovsuger": rows.map(([s, hh, mm]) => ({ s, lu: at(hh, mm) })) };
 }
 
-/* The dishwasher answers a programme with a delayed start (or runs at once), and stops on Stop. */
+/* The dishwasher answers a programme with a delayed start (or runs at once), and stops on Stop. The coffee machine
+   refuses Stop as Home Connect does while it rinses (Christian's toast, 0.32.1). */
 export function service({ domain, service, data }, env) {
   const S = env.states;
+  if (domain === "button" && service === "press" && [].concat(data?.entity_id || []).includes("button.kaffemaskine_stop_program")) throw new Error("Error stopping program: Program cannot be aborted (SDK.Error.WrongProgramState)");
   const set = (id, state, extra = {}) => S[id] && (S[id] = { ...S[id], state, attributes: { ...S[id].attributes, ...extra }, last_changed: new Date().toISOString() });
   if (domain === "home_connect" && service === "set_program_and_options" && data?.device_id === DISH) {
     const later = (data.b_s_h_common_option_start_in_relative || 0) > 0;

@@ -24,7 +24,14 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Hverdag
         "rewards": len(data["rewards"]),
         "requests": len(family.requests),
         "house": {key: len(data["house"].get(key, [])) for key in ("rooms", "walls", "areas", "items")},
+        # The whole drawing (rooms, walls, items with their entities) so a household can share it for support
+        # without opening the browser console; names stay as the family typed them, people are not in it.
+        "house_drawing": async_redact_data(data["house"], ("photo", "img", "person", "user_id", "token", "email")),
         "appliances": len(data["appliances"]),
+        "appliance_list": [
+            {key: appliance.get(key) for key in ("id", "entity", "kind", "room", "start")}
+            for appliance in data["appliances"]
+        ],
         "plans": {
             "count": len(data.get("plans", {})),
             "modes": sorted({plan.get("mode", "") for plan in data.get("plans", {}).values()}),

@@ -2,6 +2,27 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.32.1] - 2026-12-08
+
+### Fixed
+- **Appliances read the machine's own state.** A Home Connect appliance's status now comes from its device's operation state, so a dishwasher or oven whose main entity is "programme progress" no longer shows as unavailable while it is idle; suggestions never pick programme progress as the main entity.
+- **Coffee machine:** warming up after it is switched on is *Gør klar*, not *Brygger*; there is no Stop where it can't work (a coffee drink can't be aborted), and Home Connect errors are short Danish messages instead of raw errors.
+- **Programme and option names** never show "Unknown" or "Unavailable"; unavailable settings are hidden, and Home Connect's sensors read in Danish (*Vandtank OK*, *Drypbakke fuld*, *Lukket*).
+- **Each speaker shows once** in Rum: Music Assistant's copy of a Sonos speaker or TV is folded into the device's own player.
+- **Lys** shows the room's lamps one by one again under the colour wheel – tap to switch, hold to pick on the wheel; plugs stay on/off only, lamps that don't answer are dashed and last, and light groups are not shown next to their own lamps.
+- **Tryghed:** *Skjult af dig* only shows while *Ret* is on.
+- Rum's sound now updates when the speaker changes.
+
+### Changed
+- **Pladespiller is now Nu spiller**, for music and video alike: when the TV is the source a TV is drawn with what it shows inside the screen – the picture fitted, or the app's logo over its colours, with the title and progress – and a glow on the wall; off it is a dark, glossy screen.
+- **A remote for the TV** (and an Apple TV, Android TV or Chromecast box), with only what the devices can: apps and sources, play/pause and skip, the arrow keys with back and home, volume and mute.
+- **Lydrummet** is drawn from the room in Husbyggeren with its furniture, and the sound field follows the speaker's own settings (volume, width, bass, balance, speech, night sound); drag to set volume and balance.
+- **The room's drawing** shows its TV (with its picture when it is on), soundbar, speakers, TV boxes, robot vacuum, smoke alarm, camera and motion sensor – where they are placed in Husbyggeren, otherwise where they usually stand in that kind of room.
+- **The robot vacuum's card** in Apparater is a living scene of the robot in its base, also calm and clear when it doesn't answer.
+
+### Added
+- The house drawing and the appliance list are part of Hverdagsro's diagnostics download (photos left out), so a household can share its house for support.
+
 ## [0.32.0] - 2026-12-08
 
 ### Added
