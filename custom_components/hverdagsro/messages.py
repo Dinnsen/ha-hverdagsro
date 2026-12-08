@@ -30,6 +30,7 @@ LOOK: dict[str, tuple[str, str]] = {
     "pin": ("mdi:message-text", "#11A39A"),
     "pickup": ("mdi:car-child-seat", "#3B6BF5"),
     "waste": ("mdi:delete", "#2E9E55"),
+    "appliance": ("mdi:washing-machine", "#1C7A4F"),
 }
 DIGEST_MAX = 12
 
@@ -65,6 +66,15 @@ class Notifier:
 
     def _wants(self, member: dict[str, Any], kind: str) -> bool:
         return bool(member.get("notify")) and kind not in member.get("msg_off", [])
+
+    def wants(self, member: dict[str, Any], kind: str) -> bool:
+        """Whether a member gets messages of a kind (for the planner)."""
+        return self._wants(member, kind)
+
+    @callback
+    def send(self, member: dict[str, Any], title: str, message: str, kind: str = "") -> None:
+        """A message to a member, quiet hours and all (for the planner)."""
+        self._send(member, title, message, kind)
 
     def _parents(self, kind: str) -> list[dict[str, Any]]:
         return [m for m in self.family.members if m["role"] == ROLE_PARENT and self._wants(m, kind)]

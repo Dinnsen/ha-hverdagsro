@@ -1,6 +1,11 @@
 /* A fake Home Assistant for trying the panel in a browser without Home Assistant.
    It implements the hverdagsro/* websocket commands in memory, the way the integration does,
-   and a small, made-up home: the Hansen family (two parents, two children). */
+   and a small, made-up home: the Hansen family (two parents, two children).
+   0.32.0: the fixture files mock-rum.js, mock-appl.js, mock-price.js and mock-hjem.js add to that home (see FIXTURES). */
+import * as fxRum from "./mock-rum.js";
+import * as fxAppl from "./mock-appl.js";
+import * as fxPrice from "./mock-price.js";
+import * as fxHjem from "./mock-hjem.js";
 
 const now = new Date();
 const iso = (d) => d.toISOString();
@@ -15,6 +20,18 @@ const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0
 function st(entity_id, state, attributes = {}) {
   return { entity_id, state, attributes, last_changed: iso(day(0, 7, 12)), last_updated: iso(day(0, 7, 12)), context: { id: "x" } };
 }
+
+/* The fixture files. Each may export (all optional):
+     states(S, h)        add, change or delete states in S (S[id] = h.st(id, state, attributes))
+     registry(reg, h)    reg = { areas, entities, devices } (entities: { entity_id, area_id, device_id, platform,
+                         translation_key?, entity_category?, hidden? })
+     data(D, h)          Hverdagsro's stored data of a set-up family (appliances, house, settings …)
+     ws(msg, env)        the answer to a websocket command, or undefined when it is not the fixture's; when several
+                         answer, arrays are joined and objects merged (logbook, history, statistics)
+     service(call, env)  after a call_service ({ domain, service, data }): change env.states like the device would
+   h = { st, iso, day, ymd, now }; env = { states, store, calls }. */
+const FIXTURES = [fxRum, fxAppl, fxPrice, fxHjem];
+const H = { st, iso, day: (n, hh, mm) => day(n, hh, mm), ymd: (d) => ymd(d), now };
 
 export function demoStates() {
   const S = {};
@@ -79,6 +96,7 @@ export function demoStates() {
   add(st("sensor.stue_temperatur", "21.4", { friendly_name: "Stue temperatur", unit_of_measurement: "°C", device_class: "temperature" }));
   add(st("script.godnat", "off", { friendly_name: "Godnat" }));
   add(st("scene.film", "2026-01-01T00:00:00", { friendly_name: "Filmaften" }));
+  for (const f of FIXTURES) f.states?.(S, H);
   return S;
 }
 
@@ -113,7 +131,9 @@ export function demoRegistry(states) {
   put("sensor.anna_telefon_battery_level", "dev_anna", "mobile_app");
   put("sensor.kaffemaskine_operation_state", "dev_kaffe", "home_connect");
   put("switch.torretumbler_power", "dev_tumbler", "home_connect");
-  return { areas, entities, devices };
+  const reg = { areas, entities, devices };
+  for (const f of FIXTURES) f.registry?.(reg, H);
+  return reg;
 }
 
 
@@ -169,7 +189,7 @@ export function demoData(setupDone = true) {
     { id: "skaerm", title: "30 min. ekstra skærmtid", member: "all", cost: 60, emoji: "📱" },
   ];
   const t = ymd(now);
-  return {
+  const D = {
     setup_done: setupDone,
     family: setupDone ? family : [],
     modules: { missions: true, points: true, shop: true, lists: true, calendar: true, meals: true, music: true, appliances: true, security: true, house: true, decor: true, energy: true, waste: true },
@@ -229,6 +249,8 @@ export function demoData(setupDone = true) {
     is_admin: false,
     today: t,
   };
+  if (setupDone) for (const f of FIXTURES) f.data?.(D, H);
+  return D;
 }
 
 /* A simple bungalow: 1 m = 60 units. Rooms are polygons; walls are segments; items sit on walls or in rooms. */
@@ -356,6 +378,14 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
   const ws = async (msg) => {
     calls.push(msg);
     const t = msg.type;
+    // The fixture files first: their answers to the recorder (logbook, history, statistics) and their own commands.
+    const answers = [];
+    for (const f of FIXTURES) {
+      const r = f.ws ? await f.ws(msg, { states, store, calls }) : undefined;
+      if (r !== undefined) answers.push(r);
+    }
+    if (answers.length === 1) return answers[0];
+    if (answers.length > 1) return answers.every(Array.isArray) ? answers.flat() : answers.every((a) => a && typeof a === "object" && !Array.isArray(a)) ? Object.assign({}, ...answers) : answers[0];
     if (t === "hverdagsro/state") return panelState();
     if (t === "middagsro/state") return middagsroState();
     if (t === "middagsro/baskets/compare") throw { code: "not_found", message: "Ingen sammenligning i testen" };
@@ -635,6 +665,7 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
         if (data?.brightness_pct != null) attrs.brightness = Math.round((data.brightness_pct / 100) * 255);
         states[id] = { ...s, state: next, attributes: attrs, last_changed: iso(new Date()) };
       }
+      for (const f of FIXTURES) f.service?.({ domain, service, data }, { states, store, calls });
       hass.states = { ...states };
       window.__panel && (window.__panel.hass = { ...hass });
     },

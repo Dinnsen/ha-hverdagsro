@@ -492,3 +492,47 @@ async def test_play_together(
     await parent.send_json({"id": 7, "type": "hverdagsro/play_subscribe"})
     assert (await parent.receive_json())["success"]
     assert (await parent.receive_json())["event"] == {"players": []}
+
+
+async def test_plans_for_appliances(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    hass_ws_client: WebSocketGenerator,
+    hass_read_only_access_token: str,
+) -> None:
+    """0.32.0: a parent and a shared tablet plan and cancel a start; a child may not; plans are in the state."""
+    family = init_integration.runtime_data
+    await family.async_save_section("appliances", [{"id": "opvask", "entity": "sensor.opvask", "kind": "dish"}])
+    plan = {"appliance": "opvask", "start": "2026-10-26T23:00:00+01:00", "end": "2026-10-27T02:40:00+01:00"}
+    admin = await hass_ws_client(hass)
+    msg = await _ws(admin, 1, type="hverdagsro/appliance/plan", mode="hc", program="eco_50", label="Eco 50", **plan)
+    assert msg["success"]
+    assert msg["result"]["plan"]["by"] == "anna"
+    state = (await _ws(admin, 2, type="hverdagsro/state"))["result"]
+    assert state["plans"]["opvask"]["start"] == "2026-10-26T22:00:00+00:00"
+    assert state["plans"]["opvask"]["label"] == "Eco 50"
+
+    child = await hass_ws_client(hass, hass_read_only_access_token)
+    msg = await _ws(child, 1, type="hverdagsro/appliance/plan", mode="plug", **plan)
+    assert msg["error"]["code"] == "not_allowed"
+    msg = await _ws(child, 2, type="hverdagsro/appliance/plan_cancel", appliance="opvask")
+    assert msg["error"]["code"] == "not_allowed"
+
+    tablet = await hass_ws_client(hass, await _tablet_token(hass))
+    msg = await _ws(tablet, 1, type="hverdagsro/appliance/plan_cancel", appliance="opvask")
+    assert msg["success"]
+    assert family.plans == {}
+    msg = await _ws(tablet, 2, type="hverdagsro/appliance/plan", mode="remind", **plan)
+    assert msg["success"]
+    assert family.plans["opvask"]["by"] is None
+
+    # Nonsense is refused: an unknown appliance, the end before the start, too far ahead.
+    msg = await _ws(admin, 3, type="hverdagsro/appliance/plan", mode="hc", **{**plan, "appliance": "ovn"})
+    assert msg["error"]["code"] == "appliance_not_found"
+    msg = await _ws(admin, 4, type="hverdagsro/appliance/plan", mode="hc", **{**plan, "end": plan["start"]})
+    assert msg["error"]["code"] == "invalid_plan"
+    far = {**plan, "start": "2026-10-28T23:00:00+01:00", "end": "2026-10-29T01:00:00+01:00"}
+    msg = await _ws(admin, 5, type="hverdagsro/appliance/plan", mode="hc", **far)
+    assert msg["error"]["code"] == "invalid_plan"
+    msg = await _ws(admin, 6, type="hverdagsro/appliance/plan", mode="later", **plan)
+    assert msg["error"]["code"] == "invalid_format"

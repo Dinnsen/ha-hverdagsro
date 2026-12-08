@@ -5,6 +5,8 @@
    its entities (sensor.<car>_status with soc/target_soc, select.<car>_mode …). */
 import { esc, startOfDay } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
+import { priceSlots, hourly } from "./hv-cheap.js";
+import { openElpriser } from "./hv-elpris.js";
 
 const cap = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
 const pad = (n) => String(n).padStart(2, "0");
@@ -38,41 +40,23 @@ let EVP = null; // EV Planner's own state, when its websocket is there
 let evpTried = false;
 
 /* ------------------------------------------------------------------ prices */
-/* Hourly prices from now and 24 hours ahead: [{ at, h (hours from today's midnight), p }]. */
+/* Hourly prices from now and 24 hours ahead: [{ at, h (hours from today's midnight), p }]. From the quarter hours of
+   hv-cheap.js, so 15-minute prices (Strømligning's `prices`) count too; only known prices, not the forecast. */
 export function dayAhead(ctx) {
   const t0 = startOfDay(new Date());
-  const byHour = new Map();
-  const put = (at, p) => {
-    if (at == null || Number.isNaN(p)) return;
-    const k = new Date(at);
-    k.setMinutes(0, 0, 0);
-    if (!byHour.has(+k)) byHour.set(+k, []);
-    byHour.get(+k).push(p);
-  };
-  const id = ctx.data?.settings?.price;
-  const st = id && ctx.hass?.states?.[id];
-  if (st) {
-    const a = st.attributes || {};
-    const parse = (list, off) => {
-      if (!Array.isArray(list)) return;
-      list.forEach((x, i) => {
-        if (typeof x === "number") return put(+t0 + off * 864e5 + (i * 24 * 3600e3) / list.length, x);
-        put(x.hour || x.start || x.time || x.startsAt, Number(x.price ?? x.value ?? x.total));
-      });
-    };
-    parse(a.raw_today || a.today || a.prices_today, 0);
-    parse(a.raw_tomorrow || a.tomorrow || a.prices_tomorrow, 1);
-  }
-  if (!byHour.size && EVP?.prices) EVP.prices.forEach((x) => put(x.start, Number(x.price)));
   const now = new Date();
   now.setMinutes(0, 0, 0);
   const out = [];
-  for (let k = 0; k < 24; k++) {
-    const at = new Date(+now + k * 3600e3);
-    const list = byHour.get(+at);
-    if (!list) break;
-    out.push({ at, h: (at - t0) / 3600e3, p: list.reduce((s, v) => s + v, 0) / list.length });
+  try {
+    for (const x of hourly(priceSlots(ctx).filter((q) => q.kind === "day"), now, 24)) {
+      if (x.p == null) break;
+      out.push({ at: x.at, h: (x.at - t0) / 3600e3, p: x.p });
+    }
+  } catch (e) {
+    /* no prices */
   }
+  const id = ctx.data?.settings?.price;
+  const st = id && ctx.hass?.states?.[id];
   if (!out.length && st && !Number.isNaN(Number(st.state))) out.push({ at: now, h: (now - t0) / 3600e3, p: Number(st.state) });
   return out;
 }
@@ -268,7 +252,9 @@ export function statusHtml(ctx) {
   const cars = evCars(ctx);
   let h = "";
   if (hrs.length) {
-    const max = Math.max(...hrs.map((x) => x.p), 0.01), nowP = hrs[0].p;
+    // The price of this quarter hour when the sensor has quarter prices (Strømligning), else this hour's.
+    const t = Date.now(), quarter = priceSlots(ctx).find((q) => q.kind === "day" && +q.at <= t && t < +q.end);
+    const max = Math.max(...hrs.map((x) => x.p), 0.01), nowP = quarter ? quarter.p : hrs[0].p;
     const low = hrs.reduce((a, b) => (b.p < a.p ? b : a)), high = hrs.reduce((a, b) => (b.p > a.p ? b : a));
     const hh = (h) => pad(Math.floor(h) % 24);
     const unit = (ctx.hass.states[ctx.data.settings.price]?.attributes?.unit_of_measurement || "kr/kWh").replace(/^DKK/, "kr");
@@ -292,206 +278,8 @@ export function statusHtml(ctx) {
   return h;
 }
 
-/* ------------------------------------------------------------------ the price popup (0.31.0)
-   Tapping the price on Hjem: the price now on a meter between the coming day's lowest and highest, today, tomorrow
-   and the forecast as one animated chart to scrub with a finger, the cheapest hours, what everyday things cost now
-   against then, and the cars' charging from EV Planner. Only from the price sensor chosen in Hverdagsro (and its
-   forecast, or a forecast sensor of the same integration). */
-function priceSeries(ctx) {
-  const t0 = startOfDay(new Date());
-  const map = new Map();
-  const put = (at, p, kind) => {
-    if (at == null || p == null || Number.isNaN(Number(p))) return;
-    const k = new Date(at);
-    if (Number.isNaN(+k)) return;
-    k.setMinutes(0, 0, 0);
-    const cur = map.get(+k);
-    if (cur && cur.kind !== "fc" && kind === "fc") return;
-    if (!cur || (cur.kind === "fc" && kind !== "fc")) map.set(+k, { at: k, sum: Number(p), n: 1, kind });
-    else {
-      cur.sum += Number(p);
-      cur.n += 1;
-    }
-  };
-  const parse = (list, kind, day = null) => {
-    if (!Array.isArray(list)) return;
-    list.forEach((x, i) => {
-      if (typeof x === "number") return day != null && put(+t0 + day * 864e5 + (i * 864e5) / list.length, x, kind);
-      put(x.hour || x.start || x.time || x.startsAt || x.from, x.price ?? x.value ?? x.total, kind);
-    });
-  };
-  const id = ctx.data?.settings?.price, st = id && ctx.hass.states[id];
-  if (st) {
-    const a = st.attributes || {};
-    parse(a.raw_today || a.today || a.prices_today, "day", 0);
-    parse(a.raw_tomorrow || a.tomorrow || a.prices_tomorrow, "day", 1);
-    parse(a.prices, "day");
-    parse(Array.isArray(a.forecast) ? a.forecast : Array.isArray(a.forecast_data) ? a.forecast_data : null, "fc");
-    // A forecast of its own, from the same integration (Strømligning has one): only when the sensor has none.
-    if (!Array.isArray(a.forecast) && !Array.isArray(a.forecast_data)) {
-      const plat = ctx.platform(id), pre = id.split("_")[0];
-      const fc = Object.keys(ctx.hass.states).find((x) => x.startsWith("sensor.") && x !== id && /forecast/.test(x) && (plat ? ctx.platform(x) === plat : x.startsWith(pre)) && !/spotprice/.test(x) && Array.isArray(ctx.hass.states[x].attributes?.prices));
-      if (fc) parse(ctx.hass.states[fc].attributes.prices, "fc");
-    }
-  }
-  if (!map.size && EVP?.prices) EVP.prices.forEach((x) => put(x.start, x.price, x.forecast ? "fc" : "day"));
-  const end = +t0 + 4 * 864e5;
-  return [...map.values()].filter((x) => +x.at >= +t0 && +x.at < end).sort((a, b) => a.at - b.at).map((x) => ({ at: x.at, p: x.sum / x.n, kind: x.kind }));
-}
-
-const PZ_USE = [["dish", "Opvask", 1.1], ["washer", "Vask", 1.0], ["dryer", "Tørretumbler", 2.5], ["car", "Elbil 40 kWh", 40]];
-const pzNum = (v) => Number(v).toFixed(2).replace(".", ",");
-
-function priceSheet(ctx) {
-  const t = ctx.t;
-  const all = priceSeries(ctx);
-  const nowH = new Date();
-  nowH.setMinutes(0, 0, 0);
-  const iNow = all.findIndex((x) => +x.at === +nowH);
-  if (!all.length || iNow < 0) return ctx.toast(t("Ingen prisdata"));
-  const ahead = all.slice(iNow, iNow + 24).filter((x) => x.kind === "day");
-  const span = ahead.length ? ahead : all.slice(iNow, iNow + 24);
-  const now = all[iNow].p;
-  const vals = all.map((x) => x.p), mn = Math.min(...vals), mx = Math.max(...vals);
-  const lo = Math.min(...span.map((x) => x.p)), hi = Math.max(...span.map((x) => x.p));
-  const avg = span.reduce((s, x) => s + x.p, 0) / span.length;
-  const rank = span.filter((x) => x.p < now).length / Math.max(1, span.length - 1);
-  const level = rank < 0.34 ? ["cheap", t("Billig lige nu")] : rank < 0.67 ? ["mid", t("Almindelig pris")] : ["dear", t("Dyr lige nu")];
-  const k = (p) => (mx > mn ? (p - mn) / (mx - mn) : 0.5);
-  const col = (p) => evColor(k(p));
-  const diff = avg ? Math.round(((now - avg) / avg) * 100) : 0;
-  const unit = (ctx.hass.states[ctx.data.settings.price]?.attributes?.unit_of_measurement || "kr/kWh").replace(/^DKK/, "kr");
-  const day = (d) => {
-    const n = Math.round((startOfDay(d) - startOfDay(new Date())) / 864e5);
-    return n === 0 ? t("i dag") : n === 1 ? t("i morgen") : ctx.fmt?.weekday ? ctx.fmt.weekday(d) : ["søn", "man", "tir", "ons", "tor", "fre", "lør"][d.getDay()];
-  };
-  const hh = (d) => pad(d.getHours());
-  const cheapest = span.reduce((a, b) => (b.p < a.p ? b : a)), dearest = span.reduce((a, b) => (b.p > a.p ? b : a));
-  // The cheapest three hours in a row within the coming day (all known prices).
-  let best = null;
-  for (let i = 0; i + 3 <= span.length; i++) {
-    if (+span[i + 2].at - +span[i].at !== 2 * 3600e3) continue;
-    const m = (span[i].p + span[i + 1].p + span[i + 2].p) / 3;
-    if (!best || m < best.m) best = { i, m, at: span[i].at };
-  }
-  const todayAvg = (() => {
-    const d = all.filter((x) => x.kind === "day" && startOfDay(x.at) - startOfDay(new Date()) === 0);
-    return d.length ? d.reduce((s, x) => s + x.p, 0) / d.length : null;
-  })();
-  const tmr = all.filter((x) => Math.round((startOfDay(x.at) - startOfDay(new Date())) / 864e5) === 1);
-  const tmrDay = tmr.filter((x) => x.kind === "day"), tmrAvg = tmr.length ? tmr.reduce((s, x) => s + x.p, 0) / tmr.length : null;
-  const hasFc = all.some((x) => x.kind === "fc");
-  const inH = (d) => {
-    const h = Math.round((+d - Date.now()) / 3600e3);
-    return h <= 0 ? t("nu") : t("om {n} t", { n: h });
-  };
-
-  // The meter: half a circle from the day's lowest to its highest price, the needle at now.
-  const ang = Math.max(0, Math.min(1, hi > lo ? (now - lo) / (hi - lo) : 0.5));
-  const arc = (a0, a1, r) => {
-    const p = (a) => [100 + r * Math.cos(Math.PI * (1 - a)), 100 - r * Math.sin(Math.PI * (1 - a))].map((v) => v.toFixed(1)).join(" ");
-    return `M${p(a0)} A${r} ${r} 0 0 1 ${p(a1)}`;
-  };
-  const meter = `<svg class="pz-meter" viewBox="0 0 200 112" aria-hidden="true"><defs><linearGradient id="pz-g" x1="0" x2="1"><stop offset="0" stop-color="#00B894"/><stop offset=".5" stop-color="#E9B949"/><stop offset="1" stop-color="#E4572E"/></linearGradient></defs>
-    <path d="${arc(0, 1, 80)}" class="trk"/><path d="${arc(0, 1, 80)}" class="lvl" pathLength="1"/>
-    <g class="needle" style="--a:${(ang * 180 - 90).toFixed(1)}deg"><path d="M100 100 L100 32"/><circle cx="100" cy="100" r="7"/></g>
-    <text x="22" y="110">${pzNum(lo)}</text><text x="178" y="110" text-anchor="end">${pzNum(hi)}</text></svg>`;
-
-  // The chart: every hour from midnight today to the end of the forecast.
-  const n = all.length, W = n * 10;
-  const bars = all.map((x, i) => {
-    const h = Math.max(4, (x.p / (mx * 1.04)) * 100);
-    return `<rect x="${i * 10 + 1}" y="${(100 - h).toFixed(1)}" width="8" height="${h.toFixed(1)}" rx="2" class="${x.kind === "fc" ? "fc" : ""}${i < iNow ? " past" : ""}${i === iNow ? " now" : ""}" style="fill:${col(x.p)};--d:${Math.min(i, 80) * 12}ms" data-i="${i}"/>`;
-  }).join("");
-  const days = [];
-  all.forEach((x, i) => {
-    if (i === 0 || x.at.getHours() === 0) days.push(`<span style="left:${((i / n) * 100).toFixed(2)}%">${esc(cap(day(x.at)))}</span>`);
-  });
-  const fcFrom = all.findIndex((x) => x.kind === "fc");
-  const band = best ? `<i class="pz-band" style="left:${(((iNow + best.i) / n) * 100).toFixed(2)}%;width:${((3 / n) * 100).toFixed(2)}%"><b>${esc(t("Billigst"))}</b></i>` : "";
-  const chart = `<div class="pz-chart" style="--n:${n}">
-      <div class="pz-days">${days.join("")}</div>
-      <div class="pz-plot">${band}${fcFrom >= 0 ? `<i class="pz-fc" style="left:${((fcFrom / n) * 100).toFixed(2)}%"><b>${esc(t("Prognose"))}</b></i>` : ""}
-        <svg viewBox="0 0 ${W} 100" preserveAspectRatio="none" aria-label="${esc(t("Elpris time for time"))}">${bars}</svg>
-        <i class="pz-nowline" style="left:${(((iNow + 0.5) / n) * 100).toFixed(2)}%"></i>
-        <div class="pz-tip" hidden></div></div>
-      <div class="pz-ax">${all.map((x, i) => (x.at.getHours() % 6 === 0 ? `<span style="left:${(((i + 0.5) / n) * 100).toFixed(2)}%">${hh(x.at)}</span>` : "")).join("")}</div>
-    </div>`;
-
-  const tiles = [
-    ["down", t("Billigste time"), `${t("kl.")} ${hh(cheapest.at)}`, `${pzNum(cheapest.p)} · ${inH(cheapest.at)}`, col(cheapest.p)],
-    ["up", t("Dyreste time"), `${t("kl.")} ${hh(dearest.at)}`, `${pzNum(dearest.p)} · ${inH(dearest.at)}`, col(dearest.p)],
-    best ? ["clock", t("Bedste 3 timer"), `${hh(best.at)}–${pad((best.at.getHours() + 3) % 24)}`, `${t("snit")} ${pzNum(best.m)}${now > best.m ? ` · −${Math.round((1 - best.m / now) * 100)} %` : ""}`, col(best.m)] : null,
-    tmrDay.length && todayAvg ? ["cal", t("I morgen"), `${t("snit")} ${pzNum(tmrAvg)}`, `${tmrAvg < todayAvg ? "−" : "+"}${Math.abs(Math.round((tmrAvg / todayAvg - 1) * 100))} % ${t("mod i dag")}`, col(tmrAvg)]
-      : ["cal", t("I morgen"), hasFc && tmrAvg ? `≈ ${pzNum(tmrAvg)}` : t("Kommer ca. kl. 13"), hasFc && tmrAvg ? t("efter prognosen") : t("Priserne er ikke ude endnu"), tmrAvg ? col(tmrAvg) : "var(--muted)"],
-  ].filter(Boolean).map(([ic, a, b, c, cc], i) => `<div class="pz-tile" style="--tc:${cc};--d:${200 + i * 70}ms"><span class="pz-ti">${svg(ic === "down" ? "down" : ic === "up" ? "up" : ic === "clock" ? "clock" : "cal")}</span><small>${esc(a)}</small><b>${esc(b)}</b><em>${esc(c)}</em></div>`).join("");
-
-  const then = best ? best.m : cheapest.p, thenAt = best ? best.at : cheapest.at;
-  const use = PZ_USE.map(([ic, name, kwh], i) => {
-    const a = now * kwh, b = then * kwh, w = Math.max(a, b) || 1;
-    return `<div class="pz-use" style="--d:${420 + i * 60}ms"><span class="pz-ui">${svg(ic === "car" ? "car" : ic === "dish" ? "dish" : "plug")}</span><div class="pz-ut"><b>${esc(name)}</b><small>${esc(kwh >= 10 ? `${kwh} kWh` : `ca. ${String(kwh).replace(".", ",")} kWh`)}</small></div>
-      <div class="pz-ub"><i style="--w:${((a / w) * 100).toFixed(1)}%;--c:${col(now)}"><span>${t("nu")} ${pzNum(a)}</span></i><i style="--w:${((b / w) * 100).toFixed(1)}%;--c:${col(then)}"><span>${t("kl.")} ${hh(thenAt)} ${pzNum(b)}</span></i></div></div>`;
-  }).join("");
-
-  const cars = evCars(ctx).map((c) => {
-    const pl = planOf(ctx, c);
-    return pl ? `<div class="pz-car" style="--cc:${esc(c.color)}"><i></i><b>${esc(c.name)}</b><span>${esc(pl.win)}</span><em>${esc(pl.cost)}</em></div>` : "";
-  }).join("");
-
-  const s = ctx.sheet(`<div class="pz" style="--pc:${col(now)}">
-    <div class="cp-dragzone"><span class="cp-grab" aria-hidden="true"></span></div>
-    <div class="pz-hero">
-      <div class="pz-now"><small>${esc(t("Elpris nu"))} · ${esc(t("kl."))} ${hh(all[iNow].at)}</small><b class="pz-big num" data-v="${now}">${pzNum(0)}</b><span>${esc(unit)}</span>
-        <span class="pz-lvl ${level[0]}">${esc(level[1])}</span>
-        <p>${esc(diff === 0 ? t("Som døgnets snit") : t(diff < 0 ? "{n} % under døgnets snit" : "{n} % over døgnets snit", { n: Math.abs(diff) }))} · ${pzNum(avg)}</p></div>
-      ${meter}
-    </div>
-    ${chart}
-    <div class="pz-legend"><span><i class="d"></i>${esc(t("Kendte priser"))}</span>${hasFc ? `<span><i class="f"></i>${esc(t("Prognose"))}</span>` : ""}<span><i class="b"></i>${esc(t("Billigste 3 timer"))}</span></div>
-    <div class="pz-tiles">${tiles}</div>
-    <h3 class="pz-h">${esc(t("Hvad koster det?"))}</h3>
-    <div class="pz-uses">${use}</div>
-    ${cars ? `<h3 class="pz-h">${esc(t("Bilerne lader"))}</h3><div class="pz-cars">${cars}</div>` : ""}
-    <div class="sheet-actions">${evDomain(ctx) ? `<button class="btn soft" data-evp>${svg("bolt")}${esc(t("Åbn EV Planner"))}</button>` : ""}<button class="btn" data-close>${esc(t("Luk"))}</button></div>
-  </div>`, { cls: "pz-sheet" });
-  const el = s.el;
-  // The number counts up, the needle swings in.
-  const big = el.querySelector(".pz-big");
-  const t1 = performance.now();
-  const step = (tm) => {
-    const q = Math.min(1, (tm - t1) / 900), e = 1 - Math.pow(1 - q, 3);
-    big.textContent = pzNum(now * e);
-    if (q < 1) requestAnimationFrame(step);
-  };
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) big.textContent = pzNum(now);
-  else requestAnimationFrame(step);
-  requestAnimationFrame(() => el.querySelector(".pz-meter")?.classList.add("in"));
-  // Scrub the chart with a finger: the hour and its price.
-  const plot = el.querySelector(".pz-plot"), tip = el.querySelector(".pz-tip");
-  const show = (e) => {
-    const r = plot.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.floor(((e.clientX - r.left) / r.width) * n))), x = all[i];
-    tip.hidden = false;
-    tip.style.left = `${(((i + 0.5) / n) * 100).toFixed(2)}%`;
-    tip.innerHTML = `<b>${esc(cap(day(x.at)))} ${esc(t("kl."))} ${hh(x.at)}</b><span style="color:${col(x.p)}">${pzNum(x.p)}</span>${x.kind === "fc" ? `<em>${esc(t("prognose"))}</em>` : ""}`;
-    el.querySelectorAll(".pz-plot rect.on").forEach((b) => b.classList.remove("on"));
-    el.querySelector(`.pz-plot rect[data-i="${i}"]`)?.classList.add("on");
-  };
-  plot.addEventListener("pointerdown", (e) => {
-    try { plot.setPointerCapture(e.pointerId); } catch (err) { /* no pointer */ }
-    show(e);
-  });
-  plot.addEventListener("pointermove", (e) => (e.buttons || e.pointerType !== "mouse" ? show(e) : show(e)));
-  plot.addEventListener("pointerleave", () => {
-    tip.hidden = true;
-    el.querySelectorAll(".pz-plot rect.on").forEach((b) => b.classList.remove("on"));
-  });
-  el.querySelector("[data-evp]")?.addEventListener("click", () => {
-    s.close();
-    const url = Object.keys(ctx.hass.panels || {}).find((p) => /ev[-_]?planner/.test(p)) || "ev-planner";
-    navigateHa(`/${url}`);
-  });
-  swipeToClose(s, el.querySelector(".cp-dragzone"));
-}
+/* ------------------------------------------------------------------ the price popup
+   Since 0.32.0 the Elpriser sheet of hv-elpris.js (prices, the chart to scrub and "Kør billigst i nat"). */
 
 /* Swipe the top of a sheet down to close it (the car sheet, the price sheet). */
 export function swipeToClose(s, zone) {
@@ -1273,83 +1061,14 @@ export function evTimeline(ctx) {
 
 const acts = {
   "en-car": (el, e, ctx) => carSheet(ctx, el.dataset.id),
-  "en-price": (el, e, ctx) => priceSheet(ctx),
+  "en-price": (el, e, ctx) => openElpriser(ctx),
 };
 
 const css = `
-/* the price popup */
+/* the price button on Hjem (opens Elpriser) */
 button.st.el { border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; width: 100%; border-radius: 14px; transition: background .2s; }
 button.st.el:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
 button.st.el:active { transform: scale(.99); }
-.sheet.pz-sheet { max-width: 560px; }
-.pz { display: flex; flex-direction: column; gap: 14px; }
-.pz-hero { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px; border-radius: 22px; overflow: hidden; background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--pc) 26%, transparent), transparent 60%), color-mix(in srgb, var(--ink) 4%, var(--surface)); }
-.pz-hero::after { content: ""; position: absolute; right: -40px; bottom: -60px; width: 200px; height: 200px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--pc) 30%, transparent), transparent 70%); animation: pzglow 4s ease-in-out infinite; pointer-events: none; }
-@keyframes pzglow { 0%, 100% { opacity: .55; transform: scale(.95); } 50% { opacity: 1; transform: scale(1.05); } }
-.pz-now { display: flex; flex-direction: column; gap: 2px; min-width: 0; position: relative; z-index: 1; }
-.pz-now small { font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-.pz-big { font: 800 46px/1 var(--font-display); letter-spacing: -.02em; color: var(--pc); }
-.pz-now > span:not(.pz-lvl) { font-size: 12px; font-weight: 700; color: var(--muted); }
-.pz-lvl { align-self: flex-start; margin-top: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; color: #fff; background: var(--pc); animation: pop .45s .3s both; }
-.pz-now p { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); font-weight: 600; }
-.pz-meter { width: 168px; flex: none; position: relative; z-index: 1; }
-.pz-meter .trk { fill: none; stroke: color-mix(in srgb, var(--ink) 10%, transparent); stroke-width: 14; stroke-linecap: round; }
-.pz-meter .lvl { fill: none; stroke: url(#pz-g); stroke-width: 14; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 1s cubic-bezier(.2,.8,.2,1); }
-.pz-meter.in .lvl { stroke-dashoffset: 0; }
-.pz-meter .needle { transform-origin: 100px 100px; transform: rotate(-90deg); transition: transform 1.2s cubic-bezier(.2,1.4,.4,1) .2s; }
-.pz-meter.in .needle { transform: rotate(var(--a)); }
-.pz-meter .needle path { stroke: var(--ink); stroke-width: 4; stroke-linecap: round; }
-.pz-meter .needle circle { fill: var(--ink); }
-.pz-meter text { font: 700 10px var(--font-body, inherit); fill: var(--muted); }
-.pz-chart { display: flex; flex-direction: column; gap: 4px; }
-.pz-days { position: relative; height: 16px; font-size: 11px; font-weight: 800; color: var(--muted); }
-.pz-days span { position: absolute; top: 0; padding-left: 4px; border-left: 1.5px solid var(--line); white-space: nowrap; }
-.pz-plot { position: relative; height: 150px; touch-action: pan-y; cursor: crosshair; }
-.pz-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.pz-plot rect { transform-box: fill-box; transform-origin: bottom; animation: pzgrow .7s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--d); transition: opacity .15s, filter .15s; }
-.pz-plot rect.past { opacity: .32; }
-.pz-plot rect.fc { opacity: .5; }
-.pz-plot rect.now { filter: drop-shadow(0 0 6px var(--pc)); }
-.pz-plot rect.on { opacity: 1; filter: brightness(1.15); }
-@keyframes pzgrow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-.pz-nowline { position: absolute; top: -4px; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); border-radius: 2px; }
-.pz-nowline::before { content: ""; position: absolute; top: -4px; left: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); animation: sxlping 2s ease-out infinite; }
-.pz-band { position: absolute; top: 0; bottom: 0; border-radius: 10px; background: color-mix(in srgb, #00B894 14%, transparent); border: 1.5px dashed color-mix(in srgb, #00B894 70%, transparent); animation: pop .5s .5s both; }
-.pz-band b { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); font-size: 10px; font-weight: 800; color: #0E8A6B; white-space: nowrap; }
-.pz-fc { position: absolute; top: 0; bottom: 0; right: 0; border-left: 1.5px dashed var(--line); background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--ink) 4%, transparent) 6px 12px); }
-.pz-fc b { position: absolute; top: 4px; left: 6px; font-size: 10px; font-weight: 800; color: var(--muted); }
-.pz-tip { position: absolute; bottom: calc(100% + 6px); transform: translateX(-50%); padding: 6px 10px; border-radius: 12px; background: var(--ink); color: var(--surface); display: flex; flex-direction: column; align-items: center; font-size: 11px; white-space: nowrap; pointer-events: none; box-shadow: 0 8px 20px rgba(0,0,0,.2); z-index: 2; }
-.pz-tip span { font: 800 16px var(--font-display); filter: brightness(1.3); }
-.pz-tip em { font-style: normal; opacity: .7; }
-.pz-ax { position: relative; height: 14px; font-size: 10px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
-.pz-ax span { position: absolute; transform: translateX(-50%); }
-.pz-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; font-weight: 700; color: var(--muted); }
-.pz-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.pz-legend i { width: 12px; height: 12px; border-radius: 4px; background: linear-gradient(90deg, #00B894, #E9B949, #E4572E); }
-.pz-legend i.f { opacity: .5; } .pz-legend i.b { background: color-mix(in srgb, #00B894 14%, transparent); border: 1.5px dashed #00B894; }
-.pz-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.pz-tile { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 18px; background: color-mix(in srgb, var(--tc) 10%, var(--surface)); border: 1px solid color-mix(in srgb, var(--tc) 26%, transparent); animation: pop .45s both; animation-delay: var(--d); overflow: hidden; }
-.pz-ti { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; border-radius: 10px; display: grid; place-items: center; background: var(--tc); color: #fff; }
-.pz-ti .ic { width: 16px; height: 16px; }
-.pz-tile small { font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.pz-tile b { font: 800 20px var(--font-display); }
-.pz-tile em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--muted); }
-.pz-h { margin: 4px 0 -4px; font: 800 15px var(--font-display); }
-.pz-uses { display: flex; flex-direction: column; gap: 8px; }
-.pz-use { display: grid; grid-template-columns: 36px minmax(0, 110px) minmax(0, 1fr); gap: 10px; align-items: center; animation: pop .45s both; animation-delay: var(--d); }
-.pz-ui { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, var(--ink) 6%, transparent); }
-.pz-ut { display: flex; flex-direction: column; min-width: 0; }
-.pz-ut b { font-size: 13.5px; } .pz-ut small { font-size: 11.5px; color: var(--muted); }
-.pz-ub { display: flex; flex-direction: column; gap: 4px; }
-.pz-ub i { display: block; position: relative; height: 18px; width: var(--w); min-width: 74px; border-radius: 6px; background: color-mix(in srgb, var(--c) 85%, transparent); transform-origin: left; animation: pzbar .8s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--d); }
-.pz-ub i span { position: absolute; left: 7px; top: 50%; transform: translateY(-50%); font-size: 10.5px; font-weight: 800; color: #fff; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,.3); }
-@keyframes pzbar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-.pz-cars { display: flex; flex-direction: column; gap: 6px; }
-.pz-car { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--cc) 10%, var(--surface)); font-size: 13px; }
-.pz-car i { width: 10px; height: 10px; border-radius: 50%; background: var(--cc); box-shadow: 0 0 10px var(--cc); }
-.pz-car span { color: var(--muted); font-weight: 600; } .pz-car em { margin-left: auto; font-style: normal; font-weight: 800; }
-@media (max-width: 480px) { .pz-hero { flex-direction: column; align-items: stretch; } .pz-meter { align-self: center; width: 200px; } .pz-big { font-size: 52px; } }
-@media (prefers-reduced-motion: reduce) { .pz *, .pz-hero::after { animation: none !important; transition: none !important; } }
 
 .en-ringw { position: relative; flex: none; display: inline-grid; }
 .en-where { position: absolute; right: -3px; bottom: -3px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; color: #fff; border: 2px solid var(--surface); }

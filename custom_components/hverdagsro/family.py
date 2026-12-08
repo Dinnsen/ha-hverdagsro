@@ -34,11 +34,12 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
 )
-from .validation import validate_section
+from .validation import PLAN_HORIZON_HOURS, validate_learned, validate_plans, validate_section
 
 if TYPE_CHECKING:
     from .messages import Notifier
     from .osky import Osky
+    from .planner import Planner
 
 type HverdagsroConfigEntry = ConfigEntry[Family]
 
@@ -65,6 +66,10 @@ def default_data() -> dict[str, Any]:
         "game": {},
         "gamecfg": {"mult": 100, "prices": {}, "locked": []},
         "fun": {},
+        # Kør billigst: planned starts of appliances, {appliance id: {start, end, program, label, mode, by, created}}.
+        "plans": {},
+        # Learned programme lengths: {appliance id: {programme: {min, n}}} (planner.py).
+        "appl_learn": {},
     }
 
 
@@ -95,6 +100,7 @@ class Family:
         self._pin_tries: dict[str, list[datetime]] = {}
         self.osky: Osky
         self.notifier: Notifier
+        self.planner: Planner
         self.listeners: list[Callable[[str, dict[str, Any]], None]] = []
 
     # ------------------------------------------------------------------ lifecycle
@@ -105,6 +111,8 @@ class Family:
             data = default_data()
             data.update({key: value for key, value in stored.items() if key in data})
             data["modules"] = {**DEFAULT_MODULES, **data.get("modules", {})}
+            data["plans"] = validate_plans(data.get("plans"))
+            data["appl_learn"] = validate_learned(data.get("appl_learn"))
             self.data = data
         self._unsubs.append(async_track_time_change(self.hass, self._async_new_day, hour=0, minute=0, second=5))
 
@@ -606,6 +614,69 @@ class Family:
         self._changed()
         return state
 
+    # ------------------------------------------------------------------ planned starts (Kør billigst)
+
+    @property
+    def plans(self) -> dict[str, dict[str, Any]]:
+        plans: dict[str, dict[str, Any]] = self.data.setdefault("plans", {})
+        return plans
+
+    def check_planner(self, user: User | None) -> None:
+        """Parents (and administrators) and a shared tablet without a member may plan a start; children may not."""
+        if user is None or self.can_manage(user) or self.member_for_user(user) is None:
+            return
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_allowed")
+
+    def appliance(self, appliance_id: str) -> dict[str, Any]:
+        for item in self.data["appliances"]:
+            if item["id"] == appliance_id:
+                result: dict[str, Any] = item
+                return result
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="appliance_not_found")
+
+    async def async_plan(
+        self,
+        user: User | None,
+        appliance_id: str,
+        start: datetime,
+        end: datetime,
+        program: str = "",
+        label: str = "",
+        mode: str = "hc",
+    ) -> dict[str, Any]:
+        """Remember a planned start; the planner (planner.py) switches the plug on or sends the message at start."""
+        self.check_planner(user)
+        appliance = self.appliance(appliance_id)
+        now = dt_util.utcnow()
+        horizon = now + timedelta(hours=PLAN_HORIZON_HOURS)
+        if not start < end or start < now - timedelta(minutes=10) or end > horizon:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="invalid_plan")
+        by = self.member_for_user(user)
+        plan = {
+            "start": dt_util.as_utc(start).isoformat(),
+            "end": dt_util.as_utc(end).isoformat(),
+            "program": str(program or "")[:120],
+            "label": str(label or "")[:80],
+            "mode": mode,
+            "by": by["id"] if by else None,
+            "created": now.isoformat(),
+            "done": False,
+            "seen": False,
+        }
+        self.plans[appliance["id"]] = plan
+        self._changed()
+        return plan
+
+    async def async_plan_cancel(self, user: User | None, appliance_id: str) -> None:
+        self.check_planner(user)
+        if self.plans.pop(str(appliance_id), None) is not None:
+            self._changed()
+
+    @callback
+    def plans_changed(self) -> None:
+        """The planner changed or dropped plans: save and tell the panel."""
+        self._changed()
+
     # ------------------------------------------------------------------ the panel
 
     def panel_state(self, user: User | None) -> dict[str, Any]:
@@ -623,6 +694,8 @@ class Family:
             "osky": self.osky.state() if hasattr(self, "osky") else {"accounts": {}, "lists": []},
             "house": self.data["house"],
             "appliances": self.data["appliances"],
+            "plans": self.data["plans"],
+            "appl_learn": self.data["appl_learn"],
             "points": self.data["points"],
             "game": self.data["game"],
             "gamecfg": self.gamecfg(),

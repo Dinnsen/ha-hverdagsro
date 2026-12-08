@@ -17,3 +17,5 @@ async def test_diagnostics(hass: HomeAssistant, init_integration: MockConfigEntr
     assert names == ["**REDACTED**"] * 3
     assert result["family"][1]["birthday"] == "**REDACTED**"
     assert result["family"][1]["role"] == "child"
+    assert result["plans"] == {"count": 0, "modes": []}
+    assert result["learned_programs"] == 0

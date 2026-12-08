@@ -30,9 +30,10 @@ Everything is set up in the panel by a guide that finds your calendars, lists, s
 - **Missions, points and a shop.** Morning, afternoon and evening missions for each child with points; rewards the children can buy, approved by a parent; a goal to save for. Works with the children's own Home Assistant users, or with a shared family tablet.
 - **Calendar, meal plan and lists** from any calendar and to-do integration (Google, CalDAV, local, Bring!, Todoist …).
 - **Music.** Pick a speaker, control each one on its own, group them, browse and play favourites. Works with any media player; best with Sonos, Music Assistant, Google Cast, Spotify and Apple TV/AirPlay. With Home Assistant's Spotify integration, Browse holds the whole Spotify account (playlists, liked songs, albums, artists, podcasts) and searches all of Spotify and inside your own playlists; each Spotify account is its own integration entry, so a family can have several.
-- **Appliances** – washer, dryer, dishwasher, oven, hob, coffee machine, fridge, freezer, robot vacuum, lawn mower, ventilation – with live, animated status in the order you like.
+- **Appliances** – washer, dryer, dishwasher, oven, hob, coffee machine, fridge, freezer, robot vacuum, lawn mower, ventilation, cooker hood, heat pump – with live, animated status, room by room, and a board for each with its own controls.
+- **Electricity prices and *Kør billigst*.** Today's and tomorrow's prices (hourly or quarter-hourly), and the dishwasher, washer and dryer started at the cheapest time before morning: Home Connect machines by their own delayed start, others by switching their plug on or by a reminder.
 - **The house.** Draw your home in the *Husbygger* and see it live: open doors and windows, locks, garage doors, motion, smoke, lights in their real colour, TVs and speakers playing, robots driving around, cars at home with the charging cable showing connected, charging, scheduled, paused or charged. Tap a room to open it.
-- **Rooms.** A drawing of every room from its type – children's rooms by age and style – or your own photo, with the room's lights and devices.
+- **Rooms.** A *Rum* tab with the room you are most likely in first, and a page for every room – the drawing from its type (children's rooms by age and style) or your own photo, with layers for its lights and moods, sound, safety, air and appliances. Without a house drawing, your Home Assistant areas are the rooms.
 - **Alarm, cameras and today's events** together under *Huset*.
 - **Themes** for each family member, light and dark.
 - **Danish and English.**
@@ -41,7 +42,7 @@ Everything is set up in the panel by a guide that finds your calendars, lists, s
 
 - Home Assistant 2026.3 or newer.
 - The people in your family as [persons](https://www.home-assistant.io/integrations/person/) (Settings → People). Link a person to a user to let them open their own page.
-- Optional: calendars, to-do lists, a weather entity, media players, an alarm panel, cameras, an electricity price sensor (Energi Data Service, Nord Pool …) and waste pickup sensors or calendars.
+- Optional: calendars, to-do lists, a weather entity, media players, an alarm panel, cameras, an electricity price sensor (Strømligning, Energi Data Service, Nord Pool …) and waste pickup sensors or calendars.
 
 ## Installation
 

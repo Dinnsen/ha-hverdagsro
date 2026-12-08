@@ -146,7 +146,7 @@ const hasHouse = () => typeof House.guessType === "function";
 const nameOf = (ctx, id) => ctx.name(id);
 function isPrice(st) {
   const a = st?.attributes || {};
-  return ["raw_today", "today", "prices_today"].some((k) => Array.isArray(a[k]) && a[k].length) || /\/\s*kwh/i.test(a.unit_of_measurement || "");
+  return ["raw_today", "today", "prices_today", "prices"].some((k) => Array.isArray(a[k]) && a[k].length) || /\/\s*kwh/i.test(a.unit_of_measurement || "");
 }
 function isWaste(ctx, id) {
   const st = ctx.hass.states[id];
@@ -431,9 +431,13 @@ function homeEditor(ctx, inTabs = false) {
     parts.push(["camera", "#0EA5E9", ctx.t("Kameraer"), ctx.t("Kameraerne under Huset."), pickField(ctx, "cameras")]);
   }
   if (isOn(ctx, "music") && !inTabs) parts.push(["speaker", "#DB2777", ctx.t("Højttalere og TV"), ctx.t("Det, I kan styre under Musik."), pickField(ctx, "media")]);
-  if (isOn(ctx, "energy")) parts.push(["bolt", "#22C55E", ctx.t("Elpris"), ctx.t("En sensor med timepriser, fx Nord Pool eller Energi Data Service."), pickField(ctx, "price")]);
+  if (isOn(ctx, "energy")) parts.push(["bolt", "#22C55E", ctx.t("Elpris"), ctx.t("En sensor med time- eller kvarterspriser, fx Strømligning, Energi Data Service eller Nord Pool."), pickField(ctx, "price") + cheapUntilField(ctx, s)]);
   if (isOn(ctx, "waste")) parts.push(["trash2", "#2F7D4F", ctx.t("Affald"), ctx.t("Sensorer med næste tømningsdag, eller en kalender med tømningerne."), wasteEditor(ctx)]);
   return `<div class="set-hs">${parts.map((p, i) => sec(...p, i)).join("")}</div>`;
+}
+/* Kør billigst: the machines started at the cheapest time are done by then (Elpriser, StartBilligst). */
+function cheapUntilField(ctx, s) {
+  return `<div class="field set-cheap"><label for="set-cu">${esc(ctx.t("Færdig senest"))}</label><input id="set-cu" type="time" value="${esc((s.cheap_until || "06:00").replace(".", ":"))}" data-in="set-s" data-k="cheap_until"><small class="t-sub">${esc(ctx.t("Opvask, vask og tørretumbler, der kører billigst om natten, er færdige til den tid."))}</small></div>`;
 }
 function wasteEditor(ctx) {
   const list = S(ctx).waste || [];
@@ -1674,7 +1678,7 @@ const inputs = {
       return;
     }
     if (e.type !== "change") return;
-    setS(ctx, { [k]: k === "mission_reset" ? el.value || "00:00" : el.value });
+    setS(ctx, { [k]: k === "mission_reset" ? el.value || "00:00" : k === "cheap_until" ? el.value || "06:00" : el.value });
   },
   "set-waste-name": (el, e, ctx) => {
     if (e.type !== "change" && MODE !== "guide") return;
@@ -2265,6 +2269,9 @@ const en = {
   "Rutiner, scener og knapper bag +-knappen nederst til højre, fx Godnat eller Vi tager hjemmefra.": "Scripts, scenes and buttons behind the + button at the bottom right, e.g. Good night or We're leaving.",
   "Det, I kan styre under Musik.": "What you can control under Music.",
   "En sensor med timepriser, fx Nord Pool eller Energi Data Service.": "A sensor with hourly prices, e.g. Nord Pool or Energi Data Service.",
+  "En sensor med time- eller kvarterspriser, fx Strømligning, Energi Data Service eller Nord Pool.": "A sensor with hourly or quarter-hour prices, e.g. Strømligning, Energi Data Service or Nord Pool.",
+  "Færdig senest": "Done by",
+  "Opvask, vask og tørretumbler, der kører billigst om natten, er færdige til den tid.": "The dishwasher, washer and dryer that run cheapest at night are done by then.",
   "Sensorer med næste tømningsdag, eller en kalender med tømningerne.": "Sensors with the next collection day, or a calendar with the collections.",
   "Tilføj en spand": "Add a bin",
   "pyntet {from}–{to}": "decorated {from}–{to}",

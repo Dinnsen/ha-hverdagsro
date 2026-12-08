@@ -13,13 +13,14 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
+from homeassistant.util import dt as dt_util
 
 from . import funplay
 from .const import BOARD_SLOTS, DOMAIN, ROLE_PARENT, SECTIONS, SKIN_MODES, SKINS
 from .family import MAX_UNLOCK, Family
 from .schema import vol
 from .spotify import BROWSE_KINDS, spotify
-from .validation import iso_date
+from .validation import PLAN_MODES, iso_date
 
 type Handler = Callable[[HomeAssistant, websocket_api.ActiveConnection, dict[str, Any], Family], Awaitable[None]]
 
@@ -583,6 +584,50 @@ async def ws_spotify_search(
     connection.send_result(msg["id"], await spotify(hass).search(msg["account"], msg["query"]))
 
 
+# ------------------------------------------------------------------ Kør billigst: planned starts
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/appliance/plan",
+        vol.Required("appliance"): vol.All(cv.string, vol.Length(min=1, max=48)),
+        vol.Required("start"): cv.datetime,
+        vol.Required("end"): cv.datetime,
+        vol.Optional("program", default=""): vol.All(cv.string, vol.Length(max=120)),
+        vol.Optional("label", default=""): vol.All(cv.string, vol.Length(max=80)),
+        vol.Required("mode"): vol.In(PLAN_MODES),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_appliance_plan(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Remember a planned start (parents and a shared tablet; children may not)."""
+    start, end = msg["start"], msg["end"]
+    if start.tzinfo is None or end.tzinfo is None:
+        start, end = dt_util.as_utc(dt_util.as_local(start)), dt_util.as_utc(dt_util.as_local(end))
+    plan = await family.async_plan(
+        connection.user, msg["appliance"], start, end, msg["program"], msg["label"], msg["mode"]
+    )
+    connection.send_result(msg["id"], {"plan": plan})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/appliance/plan_cancel",
+        vol.Required("appliance"): vol.All(cv.string, vol.Length(min=1, max=48)),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_appliance_plan_cancel(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    await family.async_plan_cancel(connection.user, msg["appliance"])
+    connection.send_result(msg["id"])
+
+
 @callback
 def async_register_websocket(hass: HomeAssistant) -> None:
     for command in (
@@ -610,5 +655,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_spotify_accounts,
         ws_spotify_browse,
         ws_spotify_search,
+        ws_appliance_plan,
+        ws_appliance_plan_cancel,
     ):
         websocket_api.async_register_command(hass, command)

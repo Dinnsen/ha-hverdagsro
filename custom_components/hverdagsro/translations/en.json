@@ -123,6 +123,12 @@
     },
     "spotify_error": {
       "message": "Spotify did not answer ({status})."
+    },
+    "appliance_not_found": {
+      "message": "That appliance is not in Hverdagsro."
+    },
+    "invalid_plan": {
+      "message": "A plan must end after it starts and lie within the next 36 hours."
     }
   },
   "services": {

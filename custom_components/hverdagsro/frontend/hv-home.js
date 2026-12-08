@@ -7,6 +7,7 @@ import * as Rooms from "./hv-rooms.js";
 import * as Kids from "./hv-kids.js";
 import * as House from "./hv-house.js";
 import { evInstalled } from "./hv-evhouse.js";
+import { hereCard } from "./hv-hjemrum.js";
 
 const SKINS = [
   ["standard", "Hverdagsro", "#6E4AFF", "#F2F4F6"],
@@ -32,6 +33,7 @@ const MSGS = {
     ["goal", "Et mål er nået", "trophy", "#F2B01E", "Når det sker", "Et mål er nået", "Ida har point nok til LEGO", "16:40"],
     ["pickup", "Hvem henter i dag", "car-child-seat", "#3B6BF5", "Kl. 07 og 30 min før", "Hent og bring i dag", "Du bringer Ida kl. 07:45", "07:00"],
     ["waste", "Skrald skal stilles ud", "delete", "#2E9E55", "Kl. 19 dagen før", "Skrald", "Restaffald bliver tømt i morgen. Husk at stille den ud.", "19:00"],
+    ["appliance", "Kør billigst – når et apparat skal startes", "bell", "#F08A3A", "Når strømmen er billigst", "Kør billigst", "Start opvaskemaskinen nu (Eco 50°)", "02:15"],
   ],
   kid: [
     ["points", "Mine point", "star", "#6E4AFF", "Når det sker", "Dine point", "+10 point · du har 110", "17:05"],
@@ -628,6 +630,9 @@ function pHome(ctx) {
         <div class="day-split">${esc(ctx.t("I morgen, {day}", { day: ctx.fmt.day(t1) }))}</div>${dayRows(t1) || `<div class="t-sub">${esc(ctx.t("Ingen aftaler i morgen"))}</div>`}
       </div>${pickupLine(ctx)}
     </section>`);
+  // 0.32.0: the room you are most likely in right now, linking to its page (the Rum tab has the others).
+  const here = hereCard(ctx);
+  if (here) cards.push(here);
   const pins = typeof Rooms.pinnedRooms === "function" ? Rooms.pinnedRooms(ctx) : "";
   if (pins) cards.push(pins);
   const goals = ctx.on("points") && ctx.on("shop") && kids.some((k) => ctx.feature(k, "shop"));
@@ -1939,6 +1944,10 @@ const en = {
   "Aftaler flyttet eller aflyst": "Events moved or cancelled",
   "Hvem henter i dag": "Who picks up today",
   "Skrald skal stilles ud": "The bin must go out",
+  "Kør billigst – når et apparat skal startes": "Run cheapest – when an appliance should be started",
+  "Når strømmen er billigst": "When power is cheapest",
+  "Kør billigst": "Run cheapest",
+  "Start opvaskemaskinen nu (Eco 50°)": "Start the dishwasher now (Eco 50°)",
   "Mine point": "My points",
   "Næste aftale": "Next event",
   "Skoledagen slutter": "School ends",

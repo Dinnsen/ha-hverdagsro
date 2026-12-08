@@ -5,17 +5,25 @@
    (button.press, switch on/off, select a program). Parents add, edit, delete and reorder; the order is saved for the family. */
 import { esc, slug, spinSvg } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
-import { dayAhead } from "./hv-energy.js";
+import * as House from "./hv-house.js";
+import * as Rooms from "./hv-rooms.js";
+import * as Cheap from "./hv-cheap.js";
+import * as AppHouse from "./hv-apphouse.js";
+import * as Board from "./hv-appboard.js";
+import * as Roomkit from "./hv-roomkit.js";
 
-export const KINDS = ["washer", "dryer", "dish", "oven", "hob", "coffee", "fridge", "freezer", "vacuum", "mower", "vent", "other"];
-const KIND_NAME = { washer: "Vaskemaskine", dryer: "Tørretumbler", dish: "Opvasker", oven: "Ovn", hob: "Kogeplade", coffee: "Kaffemaskine", fridge: "Køleskab", freezer: "Fryser", vacuum: "Robotstøvsuger", mower: "Plæneklipper", vent: "Ventilation", other: "Andet apparat" };
+// Mirrors APPLIANCE["kind"] in validation.py.
+export const KINDS = ["washer", "dryer", "dish", "oven", "hob", "coffee", "fridge", "freezer", "vacuum", "mower", "vent", "hood", "heatpump", "other"];
+export const KIND_NAME = { washer: "Vaskemaskine", dryer: "Tørretumbler", dish: "Opvasker", oven: "Ovn", hob: "Kogeplade", coffee: "Kaffemaskine", fridge: "Køleskab", freezer: "Fryser", vacuum: "Robotstøvsuger", mower: "Plæneklipper", vent: "Ventilation", hood: "Emhætte", heatpump: "Varmepumpe", other: "Andet apparat" };
 const MAIN_DOMAINS = /^(sensor|binary_sensor|switch|vacuum|lawn_mower|fan|climate|water_heater|select|humidifier|input_boolean|button)\./;
 
 let editing = false;
 const sched = {}; // appliance id → the start time we asked for (Home Connect: start in …)
 
 // The prototype's "kommende" list: appliance kinds Hverdagsro will learn later. Shown in Tilpas as "Kommer senere".
-const APPL_FUT = [["emhaette", "Emhætte", "Bosch/Siemens via Home Connect", "hood"], ["varmepumpe", "Varmepumpe", "Fx Daikin, Nibe eller Panasonic", "heat"], ["sol", "Solceller og batteri", "Energi-dashboardet", "sun"], ["fjernvarme", "Fjernvarme", "Kamstrup Multical", "heat"], ["vand", "Vandmåler og hovedhane", "Kamstrup og lækagesensorer", "drop"], ["vindue", "Vinduespudserrobot", "Til de store glaspartier", "vacuum"], ["mop", "Robotmoppe", "Køkken og bad", "vacuum"], ["affugter", "Affugter", "Bryggers og bad", "drop"], ["luftrenser", "Luftrenser", "Pollen om foråret", "fan"], ["airfryer", "Airfryer", "Besked, når maden er klar", "food"]];
+// (Cooker hoods and heat pumps are appliances of their own since 0.32.0.)
+export const kindName = (k) => KIND_NAME[k] || KIND_NAME.other;
+const APPL_FUT = [["sol", "Solceller og batteri", "Energi-dashboardet", "sun"], ["fjernvarme", "Fjernvarme", "Kamstrup Multical", "heat"], ["vand", "Vandmåler og hovedhane", "Kamstrup og lækagesensorer", "drop"], ["vindue", "Vinduespudserrobot", "Til de store glaspartier", "vacuum"], ["mop", "Robotmoppe", "Køkken og bad", "vacuum"], ["affugter", "Affugter", "Bryggers og bad", "drop"], ["luftrenser", "Luftrenser", "Pollen om foråret", "fan"], ["airfryer", "Airfryer", "Besked, når maden er klar", "food"]];
 
 // ------------------------------------------------------------------ status
 const RUN = /^(run|running|on_running|cleaning|mowing|washing|drying|rinsing|spinning|heating|cooking|baking|brewing|preheating|in_progress|inprogress|active|program_running|working|operating)$/;
@@ -27,7 +35,7 @@ const DOCK = /^(docked|charging|charged)$/;
 const BACK = /^(returning|return_to_base|returning_home)$/;
 const ERR = /^(error|fault|actionrequired|action_required|aborting|stuck|failure)$/;
 
-function guessKind(entity, name = "") {
+export function guessKind(entity, name = "") {
   const d = entity.split(".")[0], n = `${entity} ${name}`.toLowerCase();
   if (d === "vacuum" || /støvsuger|stovsuger|roomba|vacuum|roborock|dreame/.test(n)) return "vacuum";
   if (d === "lawn_mower" || /klipper|mower|sileno|automower|landroid/.test(n)) return "mower";
@@ -37,9 +45,11 @@ function guessKind(entity, name = "") {
   if (/ovn|oven|steam/.test(n)) return "oven";
   if (/plade|induktion|cooktop|hob|komfur/.test(n)) return "hob";
   if (/kaffe|coffee|espresso/.test(n)) return "coffee";
+  if (/emhætte|emhaette|hood|hetta|safera/.test(n)) return "hood";
+  if (/varmepumpe|heat_?pump|luft.?til.?luft|aircondition|air_?con|mitsubishi|daikin|panasonic|toshiba|nibe/.test(n) || (d === "climate" && !/vent|genvinding|nilan|recuperat/.test(n))) return "heatpump";
   if (/frys|freezer/.test(n)) return "freezer";
   if (/køle|kole|fridge|refrigerator/.test(n)) return "fridge";
-  if (d === "fan" || /vent|emhætte|emhaette|hood|genvinding|recuperat/.test(n)) return "vent";
+  if (d === "fan" || /vent|genvinding|recuperat|nilan/.test(n)) return "vent";
   return "other";
 }
 
@@ -69,7 +79,10 @@ export function status(ctx, a) {
   }
   if (RUN.test(v)) return { txt: ctx.t("Kører"), cls: "run", key: "run" };
   if (DONE.test(v)) return { txt: ctx.t("Færdig"), cls: "ok", key: "done" };
-  if (SCHED.test(v)) return { txt: sched[a.id] ? ctx.t("Starter kl. {time}", { time: ctx.fmt.time(sched[a.id]) }) : ctx.t("Starter senere"), cls: "warn", key: "scheduled" };
+  if (SCHED.test(v)) {
+    const p = Cheap.planOf(ctx, a), at = p ? new Date(p.start) : sched[a.id] ? new Date(sched[a.id]) : null;
+    return { txt: at && !Number.isNaN(+at) ? ctx.t("Starter kl. {time}", { time: ctx.fmt.time(at) }) : ctx.t("Starter senere"), cls: "warn", key: "scheduled" };
+  }
   if (PAUSE.test(v)) return { txt: ctx.t("På pause"), cls: "warn", key: "paused" };
   if (DOCK.test(v)) return { txt: ctx.t("I ladestation"), cls: "ok", key: "docked" };
   if (BACK.test(v)) return { txt: ctx.t("Kører hjem"), cls: "run", key: "run" };
@@ -87,14 +100,15 @@ export function status(ctx, a) {
 }
 
 // ------------------------------------------------------------------ facts and controls from linked entities
-function shortName(ctx, id, a) {
+export function shortName(ctx, id, a) {
   const n = ctx.name(id);
-  for (const base of [a.name, ctx.name(a.entity)].filter(Boolean)) if (n.toLowerCase().startsWith(base.toLowerCase()) && n.length > base.length) return cap(n.slice(base.length).trim());
+  const dev = ctx.hass?.devices?.[ctx.hass?.entities?.[id]?.device_id];
+  for (const base of [a.name, dev?.name_by_user, dev?.name, ctx.name(a.entity)].filter(Boolean)) if (n.toLowerCase().startsWith(base.toLowerCase()) && n.length > base.length) return cap(n.slice(base.length).trim());
   return n;
 }
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 // Numbers like the prototype writes them: 21°, −18°, 14,2°, 100 %, 2.868.
-function fmtState(ctx, s) {
+export function fmtState(ctx, s) {
   const u = s.attributes.unit_of_measurement || "", v = Number(s.state);
   if (s.state !== "" && !Number.isNaN(v) && /^-?[\d.]+$/.test(s.state)) {
     const n = ctx.fmt.num(Math.abs(v), v % 1 ? 1 : 0), sign = v < 0 ? "−" : "";
@@ -102,6 +116,48 @@ function fmtState(ctx, s) {
     return `${sign}${n}${u ? (u === "%" ? " %" : ` ${u}`) : ""}`;
   }
   return ctx.hass.formatEntityState ? ctx.hass.formatEntityState(s) : `${s.state}${u ? " " + u : ""}`;
+}
+
+/* The room an appliance stands in: the room chosen for it (a.room), where it is drawn in Husbyggeren, the house room
+   whose area is the appliance's (or its device's) area, else that area as "area:<area_id>"; null when nothing says. */
+export function applianceRoom(ctx, a) {
+  if (!a) return null;
+  if (a.room) return a.room;
+  let placed = null;
+  try {
+    placed = House.applianceRooms(ctx)[a.id] || null;
+  } catch (e) {
+    placed = null;
+  }
+  if (placed) return placed;
+  const area = a.entity ? ctx.area(a.entity) : null;
+  if (!area) return null;
+  const room = roomOfArea(ctx)[area];
+  return room || (ctx.hass?.areas?.[area] ? "area:" + area : null);
+}
+/* area id → the first house room in that area (kept while the house and the areas are the same objects). */
+const areaMemo = new WeakMap();
+function roomOfArea(ctx) {
+  const raw = ctx.data?.house, areas = ctx.hass?.areas;
+  const hit = raw && typeof raw === "object" ? areaMemo.get(raw) : null;
+  if (hit && hit.areas === areas) return hit.map;
+  const map = {};
+  try {
+    for (const r of House.houseModel(ctx).rooms || []) {
+      const m = Rooms.meta(ctx, r);
+      if (m.area && !map[m.area]) map[m.area] = m.id;
+    }
+  } catch (e) {
+    /* no house */
+  }
+  if (raw && typeof raw === "object") areaMemo.set(raw, { areas, map });
+  return map;
+}
+/* The family's appliances (not the hidden ones) in a room (a room object or its id). */
+export function appliancesInRoom(ctx, room) {
+  const id = room && typeof room === "object" ? room.id : room;
+  if (!id) return [];
+  return (ctx.data?.appliances || []).filter((a) => !a.hidden && applianceRoom(ctx, a) === id);
 }
 
 export function details(ctx, a) {
@@ -157,14 +213,14 @@ export function details(ctx, a) {
   return out;
 }
 
-const leftText = (ctx, m) => {
+export const leftText = (ctx, m) => {
   m = Math.round(m);
   if (m <= 0) return ctx.t("Næsten færdig");
   return m >= 60 ? ctx.t("{h} t {m} min tilbage", { h: Math.floor(m / 60), m: m % 60 }) : ctx.t("{m} min tilbage", { m });
 };
 
 // ------------------------------------------------------------------ drawings
-function apArt(kind, x = {}) {
+export function apArt(kind, x = {}) {
   const run = !!x.run, temp = x.temp != null && !Number.isNaN(x.temp) ? Math.round(x.temp) : null;
   const R = run ? " run" : "";
   switch (kind) {
@@ -175,7 +231,7 @@ function apArt(kind, x = {}) {
         run ? `<rect x="27" y="16" width="${dry ? 14 : 20}" height="4" rx="2" fill="#7FD1FF" class="ap-pulse"/>` : ""
       }<circle cx="88" cy="18" r="5" fill="#E6E4E0" stroke="#C9C6C0"/><circle cx="60" cy="68" r="34" fill="#E9E8E5"/><circle cx="60" cy="68" r="29" fill="#C9CDD3" stroke="#AEB3BA" stroke-width="3"/><circle cx="60" cy="68" r="25" fill="${dry ? "#4A4150" : "#3A4150"}"/><clipPath id="apdr-${kind}"><circle cx="60" cy="68" r="25"/></clipPath><g clip-path="url(#apdr-${kind})">${
         !dry && run ? `<path class="ap-water" d="M28,76 q8,-5 16,0 t16,0 t16,0 t16,0 v30 h-64z" fill="#5BA8F0" opacity=".55"/>` : ""
-      }<g class="ap-drum">${run ? spinSvg(60, 68, 1.6) : ""}<circle cx="50" cy="62" r="7" fill="#E5484D" fill-opacity=".9"/><circle cx="68" cy="74" r="8" fill="#F2B01E" fill-opacity=".9"/><circle cx="64" cy="58" r="6" fill="#6C8CFF" fill-opacity=".9"/><circle cx="52" cy="78" r="5" fill="#3CCB83" fill-opacity=".85"/></g></g><path d="M44,56 a20,20 0 0 1 12,-10" stroke="rgba(255,255,255,.6)" stroke-width="2" fill="none"/></svg>`;
+      }<g class="ap-drum">${run ? spinSvg(60, 68, dry ? 2.6 : 2) : ""}<circle cx="50" cy="62" r="7" fill="#E5484D" fill-opacity=".9"/><circle cx="68" cy="74" r="8" fill="#F2B01E" fill-opacity=".9"/><circle cx="64" cy="58" r="6" fill="#6C8CFF" fill-opacity=".9"/><circle cx="52" cy="78" r="5" fill="#3CCB83" fill-opacity=".85"/></g></g><path d="M44,56 a20,20 0 0 1 12,-10" stroke="rgba(255,255,255,.6)" stroke-width="2" fill="none"/></svg>`;
     }
     case "dish":
       return `<svg viewBox="0 0 120 120" class="ap-svg${R}" aria-hidden="true"><rect x="10" y="6" width="100" height="10" fill="#C9A77C"/><rect x="12" y="16" width="96" height="88" rx="2" fill="#F4F2EE" stroke="#E2DED7"/><rect x="40" y="22" width="40" height="3" rx="1.5" fill="#B9B4AC"/>${
@@ -211,6 +267,16 @@ function apArt(kind, x = {}) {
     case "mower":
       return `<svg viewBox="0 0 120 120" class="ap-svg${R}" aria-hidden="true"><rect x="4" y="16" width="112" height="90" rx="10" fill="#5DAA4F"/>${[0, 1, 2, 3, 4, 5, 6].map((i) => `<rect x="${4 + i * 16}" y="16" width="8" height="90" fill="#6BB85C" opacity=".7"/>`).join("")}<g class="${run ? "apx-mow" : ""}"><rect x="78" y="74" width="34" height="24" rx="4" fill="#3E4A3C"/><rect x="82" y="80" width="26" height="16" rx="7" fill="#E3E6E0"/><rect x="88" y="84" width="14" height="8" rx="3" fill="#F28C1B"/></g>${
         run ? "" : `<path d="M74,98 h40" stroke="#3E4A3C" stroke-width="3" stroke-linecap="round" opacity=".5"/>`
+      }</svg>`;
+    case "hood":
+      return `<svg viewBox="0 0 120 120" class="ap-svg${R}" aria-hidden="true"><rect x="46" y="6" width="28" height="44" fill="#DEDBD4"/><path d="M46 6h4v44h-4z" fill="#CFCBC3"/><path d="M24 50h72l16 30H8z" fill="#EDEBE6" stroke="#D6D2CA" stroke-width="2" stroke-linejoin="round"/><rect x="8" y="80" width="104" height="8" rx="2" fill="#CFCBC3"/>${
+        x.light ? `<path d="M22 88h76l10 26H12z" fill="#FFE7B0" opacity=".35"/>` : ""
+      }<rect x="30" y="88" width="60" height="3" rx="1.5" fill="#B9B4AC"/>${
+        run ? `<g class="ap-steam"><path d="M50 112 q-4 -7 0 -14" stroke="#B8C4D6" stroke-width="2.4" fill="none"/><path d="M62 112 q4 -7 0 -14" stroke="#B8C4D6" stroke-width="2.4" fill="none"/><path d="M74 112 q-4 -7 0 -14" stroke="#B8C4D6" stroke-width="2.4" fill="none"/></g>` : ""
+      }<circle cx="98" cy="65" r="3" fill="${run ? "#7FD1FF" : x.key === "offline" ? "#555B66" : "#3CCB83"}"/></svg>`;
+    case "heatpump":
+      return `<svg viewBox="0 0 120 120" class="ap-svg${R}" aria-hidden="true"><rect x="10" y="20" width="100" height="40" rx="10" fill="#F4F2EE" stroke="#E2DED7" stroke-width="2"/><path d="M20 32h60" stroke="#E4E1DA" stroke-width="2" stroke-linecap="round"/><circle cx="96" cy="32" r="2.6" fill="${run ? "#3CCB83" : "#B9B4AC"}"/><rect x="16" y="50" width="88" height="6" rx="3" fill="#2A2D34"/><g class="${run ? "apx-vane" : ""}"><rect x="18" y="52" width="84" height="5" rx="2.5" fill="#CFCBC3"/></g>${
+        run ? `<g fill="none" stroke="${x.cool ? "#5BA8E6" : "#F59E0B"}" stroke-width="3" stroke-linecap="round"><path class="apx-warm" d="M30 72q6 -5 12 0t12 0"/><path class="apx-warm" style="animation-delay:1.6s" d="M54 82q6 -5 12 0t12 0"/><path class="apx-warm" style="animation-delay:3.2s" d="M40 94q6 -5 12 0t12 0"/></g>` : ""
       }</svg>`;
     case "vent":
       return `<svg viewBox="0 0 120 120" class="ap-svg${R}" aria-hidden="true"><rect x="10" y="18" width="100" height="84" rx="8" fill="#F3F2EF" stroke="#E0DDD6"/>${[38, 82]
@@ -255,22 +321,20 @@ function controlButtons(ctx, x, max = 99) {
 const devOf = (ctx, a) => ctx.hass.entities?.[a.entity]?.device_id || null;
 const isHc = (ctx, a) => ctx.platform(a.entity) === "home_connect" && !!devOf(ctx, a);
 
-// The cheapest time to start a ~4 hour Eco programme in the hours we have prices for (EV Planner or the price sensor).
-function cheapest(ctx, hours = 4) {
-  let d = [];
+// The cheapest start for the dishwasher's programme (its own length, done before settings.cheap_until), from the
+// household's quarter-hour prices (hv-cheap.js); null without prices or when it doesn't fit.
+function cheapest(ctx, a = null) {
+  let slots = [];
   try {
-    d = dayAhead(ctx) || [];
+    slots = Cheap.priceSlots(ctx);
   } catch (err) {
-    d = [];
+    slots = [];
   }
-  if (d.length < 2) return null;
-  const n = Math.min(hours, d.length);
-  let best = null;
-  for (let i = 0; i + n <= d.length; i++) {
-    const avg = d.slice(i, i + n).reduce((t, x) => t + x.p, 0) / n;
-    if (!best || avg < best.avg - 1e-9) best = { at: d[i].at, avg };
-  }
-  return best && best.at > Date.now() - 3600e3 ? best.at : null;
+  if (slots.length < 2) return null;
+  const cap = a ? Cheap.startCapability(ctx, a) : null;
+  const p = Cheap.progInfo(a || { kind: "dish" }, cap?.selected || "");
+  const w = Cheap.cheapestWindow(slots, p.min, { until: Cheap.nextDeadline(new Date(), ctx) });
+  return w.fits ? +w.start : null;
 }
 
 /* The family's own "start at the cheapest hour" for the dishwasher (a button, input_button or script), and the time it
@@ -284,7 +348,7 @@ function ownCheap(ctx) {
   const at = tid ? Date.parse(ctx.hass.states[tid].state) : null;
   return { press, at: at && at > Date.now() - 60000 ? at : null };
 }
-const cheapAt = (ctx, a) => ownCheap(ctx)?.at || (isHc(ctx, a) ? cheapest(ctx) : null);
+const cheapAt = (ctx, a) => ownCheap(ctx)?.at || (isHc(ctx, a) ? cheapest(ctx, a) : null);
 const cheapLabel = (ctx, c) => (c && c - Date.now() > 15 * 60000 ? ctx.t("Billigst {time}", { time: ctx.fmt.time(c) }) : c ? ctx.t("Billigst nu") : ctx.t("Billigst"));
 
 function apCtl(ctx, a, st, x) {
@@ -301,7 +365,7 @@ function apCtl(ctx, a, st, x) {
     const own = ownCheap(ctx);
     if (!isHc(ctx, a) && !x.start && !own) return "";
     const c = cheapAt(ctx, a);
-    return `${isHc(ctx, a) || x.start ? `<button class="ap-mini-b pri" data-act="ap-dishnow" data-id="${esc(a.id)}">${svg("play")}${esc(ctx.t("Eco nu"))}</button>` : ""}${
+    return `${isHc(ctx, a) || x.start ? `<button class="ap-mini-b pri" data-act="ap-dishnow" data-id="${esc(a.id)}">${svg("play")}${esc(ctx.t("Start nu"))}</button>` : ""}${
       own || c ? `<button class="ap-mini-b" data-act="ap-dishcheap" data-id="${esc(a.id)}">${svg("bolt")}${esc(cheapLabel(ctx, c))}</button>` : ""
     }`;
   }
@@ -341,7 +405,7 @@ export function roomTiles(ctx, ids) {
   editing = was;
   return [html, list.flatMap((a) => [a.entity, ...(a.controls || [])])];
 }
-const modelOf = (ctx, entity) => {
+export const modelOf = (ctx, entity) => {
   const d = ctx.hass.devices?.[ctx.hass.entities?.[entity]?.device_id];
   return d ? [d.manufacturer, d.model].filter(Boolean).join(" ") : "";
 };
@@ -407,7 +471,8 @@ function picker(ctx, list) {
   ].join("")}</div></section>`;
 }
 
-function render(ctx) {
+/* 0.31.0's page (kept for the editing mode and as a fallback). */
+function legacyRender(ctx) {
   const list = (ctx.data.appliances || []).filter((a) => a && a.entity);
   if (!ctx.isParent) editing = false;
   if (!list.length && !editing)
@@ -441,6 +506,32 @@ function render(ctx) {
   <div class="ap-tiles${editing ? " editing" : ""}" id="ap-tiles">${list.map((a, i) => tile(ctx, a, i, list.length)).join("")}</div>
   ${editing ? picker(ctx, list) : ""}
   <p class="foot">${esc(foot)}</p>`;
+}
+
+
+/* For the house overview (hv-apphouse.js): the editing mode, the empty page and the suggestions. */
+export const isEditing = (ctx) => !!editing && !!ctx?.isParent;
+export function editBody(ctx) {
+  const list = (ctx.data.appliances || []).filter((a) => a && a.entity);
+  return `<div class="ap-edhint">${svg("drag")}<span>${esc(ctx.t("Træk i håndtaget eller brug pilene for at ændre rækkefølgen. Vælg nederst, hvilke apparater der skal vises."))}</span></div>
+  <div class="ap-tiles editing" id="ap-tiles">${list.map((a, i) => tile(ctx, a, i, list.length)).join("")}</div>${picker(ctx, list)}`;
+}
+export function emptyBody(ctx) {
+  return `<section class="card hv-empty apx-empty"><div class="apx-trio">${apArt("washer", { run: true })}${apArt("coffee", { run: true })}${apArt("vacuum", { run: true })}</div><h2>${esc(ctx.t("Ingen apparater endnu"))}</h2><p class="t-sub">${esc(
+    ctx.t("Vis vaskemaskinen, opvaskeren, robotstøvsugeren og de andre her, så alle kan se, hvad der kører, og hvornår det er færdigt.")
+  )}</p>${ctx.isParent ? `<button class="btn" data-act="ap-add">${svg("plus")}${esc(ctx.t("Tilføj apparat"))}</button>` : ""}</section>${suggestBox(ctx)}`;
+}
+export { suggestBox };
+function render(ctx) {
+  if (!ctx.isParent) editing = false;
+  let html = "";
+  try {
+    html = AppHouse.houseOverview(ctx);
+  } catch (err) {
+    console.error("Hverdagsro:", err);
+    html = "";
+  }
+  return html || legacyRender(ctx);
 }
 
 // ------------------------------------------------------------------ sheets
@@ -501,9 +592,89 @@ function controlList(ctx, entity, chosen) {
     .join("");
 }
 
+/* The edit sheet's extra fields (0.32.0): the room it stands in, its programmes with length and energy, and how
+   Hverdagsro may start it at the cheapest time (with what was found on the machine). */
+const PROG_KINDS = ["dish", "washer", "dryer"];
+const START_KINDS = ["dish", "washer", "dryer", "other"];
+function roomField(ctx, a, ent) {
+  let rooms = [];
+  try {
+    rooms = Roomkit.allRooms(ctx);
+  } catch (e) {
+    rooms = [];
+  }
+  const probe = { ...(a || {}), entity: ent, room: null };
+  let auto = null;
+  try {
+    auto = ent ? applianceRoom(ctx, probe) : null;
+  } catch (e) {
+    auto = null;
+  }
+  const autoName = auto ? rooms.find((r) => r.id === auto)?.name || Roomkit.findRoom(ctx, auto)?.name || "" : "";
+  const cur = a?.room || "";
+  const extra = cur && !rooms.some((r) => r.id === cur) ? [{ id: cur, name: Roomkit.findRoom(ctx, cur)?.name || cur }] : [];
+  return `<label class="field"><span>${esc(ctx.t("Rum"))}</span><select name="room" class="apx-selr"><option value="">${esc(autoName ? ctx.t("Følg området i Home Assistant ({room})", { room: autoName }) : ctx.t("Følg området i Home Assistant"))}</option>${[...rooms, ...extra]
+    .map((r) => `<option value="${esc(r.id)}"${r.id === cur ? " selected" : ""}>${esc(r.name || r.id)}</option>`)
+    .join("")}</select></label>`;
+}
+function progField(ctx, a, ent, kind) {
+  const probe = { ...(a || {}), entity: ent, kind };
+  let cap = null;
+  try {
+    cap = ent && ctx.hass.states[ent] ? Cheap.startCapability(ctx, probe) : null;
+  } catch (e) {
+    cap = null;
+  }
+  const progs = (cap?.programs || []).slice(0, 30);
+  if (!progs.length)
+    return `<p class="t-sub">${esc(ctx.t("Programmerne kommer fra maskinen, når den er forbundet med fx Home Connect."))}</p>`;
+  const own = a?.progs || {};
+  return `<div class="apx-progs">${progs
+    .map((p) => {
+      const d = Cheap.progDefaults(kind, p.key), o = own[p.key];
+      const min = o?.min ?? d.min, kwh = o?.kwh ?? d.kwh;
+      return `<div class="apx-prog" data-key="${esc(p.key)}" data-dmin="${d.min}" data-dkwh="${d.kwh}" data-own="${o ? 1 : 0}"><b>${esc(p.label)}</b><label><input type="number" inputmode="numeric" min="1" max="1440" step="1" value="${esc(min)}" data-f="min" aria-label="${esc(ctx.t("{prog}: minutter", { prog: p.label }))}"><small>${esc(ctx.t("min"))}</small></label><label><input type="number" inputmode="decimal" min="0" max="20" step="0.05" value="${esc(kwh)}" data-f="kwh" aria-label="${esc(ctx.t("{prog}: kWh", { prog: p.label }))}"><small>kWh</small></label>${o ? "" : `<span class="apx-ca">${esc(ctx.t("ca."))}</span>`}</div>`;
+    })
+    .join("")}</div>`;
+}
+function startField(ctx, a, ent, kind) {
+  const probe = { ...(a || {}), entity: ent, kind, start: "auto" };
+  let cap = null;
+  try {
+    cap = ent && ctx.hass.states[ent] ? Cheap.startCapability(ctx, probe) : null;
+  } catch (e) {
+    cap = null;
+  }
+  const found = !cap
+    ? ""
+    : cap.mode === "hc"
+    ? cap.remote === false
+      ? ctx.t("Fundet: Home Connect – fjernstart er slået fra på maskinen lige nu")
+      : ctx.t("Fundet: Home Connect – Hverdagsro kan starte den selv")
+    : cap.mode === "own"
+    ? ctx.t("Fundet: jeres egen knap til billig start ({name})", { name: ctx.name(cap.ents.own) })
+    : cap.ents?.plug
+    ? ctx.t("Fundet: en kontakt ({name}), som kan tændes ved start", { name: ctx.name(cap.ents.plug) })
+    : ctx.t("Hverdagsro fandt ingen måde at starte den på – vælg en påmindelse");
+  const cur = a?.start || "auto";
+  const O = [["auto", "Automatisk"], ["plug", "Tænd kontakten"], ["remind", "Påmind mig"], ["off", "{_}Fra"]];
+  return `<div class="apx-start" role="radiogroup" aria-label="${esc(ctx.t("Start billigst"))}">${O.map(([k, t]) => `<button type="button" class="apx-sm" data-act="ap-startmode" data-k="${k}" aria-pressed="${k === cur}">${esc(ctx.t(t, { _: "" }))}</button>`).join("")}</div>${found ? `<small class="t-sub">${esc(found)}</small>` : ""}`;
+}
+function extraFields(ctx, a, ent, kind) {
+  return `<div class="field" data-apx="progs"${PROG_KINDS.includes(kind) ? "" : " hidden"}><span>${esc(ctx.t("Programmer og varighed"))}</span>${progField(ctx, a, ent, kind)}</div>
+    <div class="field" data-apx="start"${START_KINDS.includes(kind) ? "" : " hidden"}><span>${esc(ctx.t("Start billigst"))}</span>${startField(ctx, a, ent, kind)}</div>`;
+}
+function refreshExtra(ctx, f) {
+  const id = f.entity.value.trim(), kind = f.querySelector(".apx-kind[aria-pressed=true]")?.dataset.k || guessKind(id, ctx.name(id));
+  const a = (ctx.data.appliances || []).find((x) => x.id === f.dataset.apform) || null;
+  const box = f.querySelector(".apx-extra");
+  if (box) box.innerHTML = extraFields(ctx, a ? { ...a, start: f.dataset.start || a.start } : f.dataset.start ? { start: f.dataset.start } : null, id, kind);
+}
+
 function editSheet(ctx, id) {
   const a = (ctx.data.appliances || []).find((x) => x.id === id) || null;
   const ent = a?.entity || "";
+  const kind = a?.kind || guessKind(ent);
   const opts = candidates(ctx)
     .map((e) => `<option value="${esc(e)}">${esc(ctx.name(e))}</option>`)
     .join("");
@@ -512,9 +683,11 @@ function editSheet(ctx, id) {
     <form class="apx-form" data-apform="${esc(a?.id || "")}">
       <label class="field"><span>${esc(ctx.t("Enhed i Home Assistant"))}</span><input name="entity" list="apx-ents" value="${esc(ent)}" placeholder="sensor.vaskemaskine_status" data-in="ap-ent" autocomplete="off" required><datalist id="apx-ents">${opts}</datalist><small class="t-sub">${esc(ctx.t("Status-sensoren, kontakten eller robotten. Fx Home Connect, Miele, LG ThinQ, SmartThings eller en smart stikkontakt med strømmåling."))}</small></label>
       <label class="field"><span>${esc(ctx.t("Navn"))}</span><input name="name" maxlength="40" value="${esc(a?.name || "")}" placeholder="${esc(ctx.t("Fx Vaskemaskine"))}"></label>
+      <div class="apx-roomf">${roomField(ctx, a, ent)}</div>
       <div class="field"><span>${esc(ctx.t("Slags"))}</span><div class="apx-kinds">${KINDS.map(
-        (k) => `<button type="button" class="apx-kind" data-act="ap-kind" data-k="${k}" aria-pressed="${(a?.kind || guessKind(ent)) === k}"><span class="ap-mini">${apArt(k)}</span><small>${esc(ctx.t(KIND_NAME[k]))}</small></button>`
+        (k) => `<button type="button" class="apx-kind" data-act="ap-kind" data-k="${k}" aria-pressed="${kind === k}"><span class="ap-mini">${apArt(k)}</span><small>${esc(ctx.t(KIND_NAME[k]))}</small></button>`
       ).join("")}</div></div>
+      <div class="apx-extra">${extraFields(ctx, a, ent, kind)}</div>
       <div class="field"><span>${esc(ctx.t("Vis også"))}</span><div class="apx-ctls" id="apx-ctls">${controlList(ctx, ent, a ? a.controls : null)}</div></div>
     </form>
     <div class="sheet-actions">${a ? `<button class="btn danger" data-act="ap-del" data-id="${esc(a.id)}">${svg("trash")}${esc(ctx.t("Slet"))}</button><span style="flex:1"></span>` : ""}<button class="btn soft" data-close>${esc(ctx.t("Annullér"))}</button><button class="btn" data-act="ap-save">${svg("check")}${esc(ctx.t("Gem"))}</button></div>`,
@@ -539,7 +712,7 @@ const acts = {
   "ap-ctlall": (el) => {
     el.closest(".apx-ctls")?.querySelectorAll(".apx-ctl input").forEach((c) => (c.checked = el.dataset.on === "1"));
   },
-  "ap-open": (el, e, ctx) => openSheet(ctx, el.dataset.id),
+  "ap-open": (el, e, ctx) => Board.openBoard(ctx, el.dataset.id) || openSheet(ctx, el.dataset.id),
   "ap-editmode": (el, e, ctx) => {
     editing = !editing;
     ctx.render();
@@ -562,9 +735,15 @@ const acts = {
     ctx.q(".sheet-bg")?.close?.();
     editSheet(ctx, el.dataset.id);
   },
-  "ap-kind": (el) => {
+  "ap-kind": (el, e, ctx) => {
     el.closest(".apx-kinds").querySelectorAll("[data-k]").forEach((b) => b.setAttribute("aria-pressed", String(b === el)));
-    el.closest("form").dataset.kindSet = "1";
+    const f = el.closest("form");
+    f.dataset.kindSet = "1";
+    refreshExtra(ctx, f);
+  },
+  "ap-startmode": (el) => {
+    el.closest(".apx-start").querySelectorAll("[data-k]").forEach((b) => b.setAttribute("aria-pressed", String(b === el)));
+    el.closest("form").dataset.start = el.dataset.k;
   },
   "ap-save": async (el, e, ctx) => {
     const sheet = el.closest(".sheet"), f = sheet.querySelector("form");
@@ -576,16 +755,28 @@ const acts = {
     const kind = f.querySelector(".apx-kind[aria-pressed=true]")?.dataset.k || guessKind(entity, f.name.value);
     const name = f.name.value.trim().slice(0, 40) || ctx.name(entity).slice(0, 40);
     const controls = [...f.querySelectorAll(".apx-ctl input:checked")].map((c) => c.value).slice(0, 40);
+    const room = f.room ? f.room.value || null : undefined;
+    const start = f.querySelector(".apx-sm[aria-pressed=true]")?.dataset.k;
+    // Programmes: only what the family changed (or had set before) is kept; the rest stays an estimate ("ca.").
+    const progs = {};
+    if (PROG_KINDS.includes(kind))
+      for (const row of f.querySelectorAll(".apx-prog")) {
+        const min = Math.round(Number(row.querySelector("[data-f=min]").value)), kwh = Number(String(row.querySelector("[data-f=kwh]").value).replace(",", "."));
+        if (!(min >= 1 && min <= 1440)) continue;
+        const changed = row.dataset.own === "1" || min !== Number(row.dataset.dmin) || (Number.isFinite(kwh) && Math.abs(kwh - Number(row.dataset.dkwh)) > 1e-6);
+        if (changed && Object.keys(progs).length < 30) progs[row.dataset.key.slice(0, 80)] = { min, ...(Number.isFinite(kwh) && kwh >= 0 && kwh <= 20 ? { kwh: Math.round(kwh * 100) / 100 } : {}) };
+      }
+    const extra = { ...(room !== undefined ? { room } : {}), ...(start ? { start } : {}), ...(f.querySelector(".apx-prog") ? { progs } : {}) };
     const list = [...(ctx.data.appliances || [])];
     const old = f.dataset.apform;
     if (old) {
       const i = list.findIndex((a) => a.id === old);
-      if (i >= 0) list[i] = { ...list[i], entity, name, kind, controls };
+      if (i >= 0) list[i] = { ...list[i], entity, name, kind, controls, ...extra };
     } else {
       let base = slug(name).replace(/_/g, "-").slice(0, 40) || "apparat", nid = base, n = 2;
       if (!/^[a-z0-9]/.test(nid)) nid = base = "a" + base;
       while (list.some((a) => a.id === nid)) nid = `${base}-${n++}`;
-      list.push({ id: nid, entity, name, kind, controls });
+      list.push({ id: nid, entity, name, kind, controls, ...extra });
     }
     sheet.closest(".sheet-bg")?.close?.();
     await saveList(ctx, list, old ? ctx.t("{name} er gemt", { name }) : ctx.t("{name} er tilføjet", { name }));
@@ -624,18 +815,18 @@ const acts = {
       return ctx.confirm(ctx.t("Fjern {name} fra siden?", { name }), ctx.t("{name} står også på jeres tegning af huset og forsvinder derfra."), ctx.t("Fjern"), go);
     return go();
   },
-  // The dishwasher: Eco now, or Eco when the power is cheapest (Home Connect's delayed start), or stop.
+  // The dishwasher: its programme now, or at the cheapest time (hv-cheap.js planStart: Home Connect's start in), or stop.
   "ap-dishnow": async (el, e, ctx) => {
     const a = find(ctx, el.dataset.id);
     if (!a) return;
-    const x = details(ctx, a);
-    const ok = isHc(ctx, a)
-      ? await ctx.call("home_connect", "set_program_and_options", { device_id: devOf(ctx, a), affects_to: "active_program", program: "dishcare_dishwasher_program_eco_50" })
-      : x.start && (await ctx.call("button", "press", { entity_id: x.start }));
-    if (ok) {
-      delete sched[a.id];
-      ctx.toast(ctx.t("{name} kører Eco 50°", { name: a.name || ctx.name(a.entity) }));
+    const x = details(ctx, a), nm = a.name || ctx.name(a.entity);
+    if (isHc(ctx, a)) {
+      const r = await Cheap.planStart(ctx, a, { start: Date.now() });
+      if (r.ok) ctx.toast(ctx.t("{name} går i gang", { name: nm }));
+      else if (r.reason === "remote") ctx.toast(ctx.t("Tryk Fjernstart på maskinen først"));
+      return;
     }
+    if (x.start && (await ctx.call("button", "press", { entity_id: x.start }))) ctx.toast(ctx.t("{name} går i gang", { name: nm }));
   },
   "ap-dishcheap": async (el, e, ctx) => {
     const a = find(ctx, el.dataset.id);
@@ -644,30 +835,23 @@ const acts = {
     if (own) {
       const d = own.press.split(".")[0];
       const ok = await ctx.call(d === "script" ? "script" : d, d === "script" ? "turn_on" : "press", { entity_id: own.press });
-      if (ok) ctx.toast(own.at ? ctx.t("{name} starter Eco kl. {time}, når strømmen er billigst", { name: nm, time: ctx.fmt.time(own.at) }) : ctx.t("{name} starter, når strømmen er billigst", { name: nm }));
+      if (ok) ctx.toast(own.at ? ctx.t("{name} starter kl. {time}, når strømmen er billigst", { name: nm, time: ctx.fmt.time(own.at) }) : ctx.t("{name} starter, når strømmen er billigst", { name: nm }));
       return;
     }
-    const c = cheapest(ctx);
+    const c = cheapest(ctx, a);
     if (!c) return;
-    // The cheapest hour is now: start right away.
-    if (c - Date.now() <= 15 * 60000) return acts["ap-dishnow"](el, e, ctx);
-    const secs = Math.max(60, Math.round((c - Date.now()) / 60000) * 60);
-    const ok = await ctx.call("home_connect", "set_program_and_options", {
-      device_id: devOf(ctx, a),
-      affects_to: "active_program",
-      program: "dishcare_dishwasher_program_eco_50",
-      b_s_h_common_option_start_in_relative: secs,
-    });
-    if (ok) {
+    const r = await Cheap.planStart(ctx, a, { start: c - Date.now() <= 15 * 60000 ? Date.now() : c });
+    if (r.ok) {
       sched[a.id] = c;
       ctx.render();
-      ctx.toast(ctx.t("{name} starter Eco kl. {time}, når strømmen er billigst", { name: a.name || ctx.name(a.entity), time: ctx.fmt.time(c) }));
-    }
+      ctx.toast(ctx.t("{name} starter kl. {time}, når strømmen er billigst", { name: nm, time: ctx.fmt.time(c) }));
+    } else if (r.reason === "remote") ctx.toast(ctx.t("Tryk Fjernstart på maskinen først"));
   },
   "ap-dishstop": async (el, e, ctx) => {
     const a = find(ctx, el.dataset.id), x = a && details(ctx, a);
     if (!x?.stop) return;
-    if (await ctx.call("button", "press", { entity_id: x.stop })) {
+    const r = Cheap.planOf(ctx, a) ? await Cheap.cancelPlan(ctx, a) : { ok: await ctx.call("button", "press", { entity_id: x.stop }) };
+    if (r.ok) {
       delete sched[a.id];
       ctx.toast(ctx.t("{name} er stoppet", { name: a.name || ctx.name(a.entity) }));
     }
@@ -706,6 +890,11 @@ const inputs = {
     if (box && box.dataset.for !== id) {
       box.dataset.for = id;
       box.innerHTML = controlList(ctx, id, null);
+      refreshExtra(ctx, f);
+      const rf = f.querySelector(".apx-roomf");
+      const a = (ctx.data.appliances || []).find((x) => x.id === f.dataset.apform) || null;
+      const keep = f.room?.value || "";
+      if (rf) rf.innerHTML = roomField(ctx, a ? { ...a, room: keep || null } : keep ? { room: keep } : null, id);
     }
   },
 };
@@ -785,6 +974,17 @@ const css = `
 .apx-trio .ap-svg { width: 76px; height: 76px; border-radius: 18px; background: var(--surface-2); padding: 6px; animation: pop .45s both; }
 .apx-trio .ap-svg:nth-child(2) { animation-delay: .08s; } .apx-trio .ap-svg:nth-child(3) { animation-delay: .16s; }
 .apx-form { display: grid; gap: 14px; margin-top: 6px; }
+.apx-form select.apx-selr { border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; min-height: 44px; background: var(--surface); color: var(--ink); font: inherit; }
+.apx-progs { display: grid; gap: 6px; max-height: 280px; overflow-y: auto; }
+.apx-prog { display: grid; grid-template-columns: minmax(0, 1fr) 92px 92px 34px; gap: 6px; align-items: center; padding: 6px 8px; border-radius: 12px; background: var(--surface-2); }
+.apx-prog b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apx-prog label { display: flex; align-items: center; gap: 4px; } .apx-prog small { font-size: 11px; color: var(--muted); }
+.apx-prog input { width: 100%; min-width: 0; min-height: 40px; box-sizing: border-box; border: 1.5px solid var(--line); border-radius: 10px; padding: 4px 6px; background: var(--surface); color: var(--ink); font: inherit; }
+.apx-ca { font-size: 11px; font-weight: 800; color: var(--muted); text-align: center; }
+.apx-start { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.apx-sm { min-height: 44px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: 700 12.5px/1.15 inherit; padding: 4px 6px; cursor: pointer; }
+.apx-sm[aria-pressed="true"] { border-color: var(--violet); background: color-mix(in srgb, var(--violet) 10%, var(--surface)); }
+@media (max-width: 420px) { .apx-prog { grid-template-columns: minmax(0, 1fr) 76px 76px; } .apx-ca { display: none; } .apx-start { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .apx-form .field { display: grid; gap: 6px; }
 .apx-form .field > span { font-weight: 700; font-size: 13px; }
 .apx-form input[name] { border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface); color: var(--ink); font: inherit; }
@@ -799,6 +999,8 @@ const css = `
 .apx-ctl { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; align-items: center; padding: 6px 8px; border-radius: 10px; background: var(--surface-2); cursor: pointer; }
 .apx-ctl input { accent-color: var(--violet); width: 18px; height: 18px; }
 .apx-ctl b { display: block; font-size: 13px; } .apx-ctl small { font-size: 11px; color: var(--muted); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.apx-vane { transform-box: view-box; transform-origin: 18px 54px; animation: apxvane 7s ease-in-out infinite alternate; } @keyframes apxvane { from { transform: rotate(-4deg); } to { transform: rotate(10deg); } }
+.apx-warm { animation: apxwarm 4.8s ease-in-out infinite both; } @keyframes apxwarm { 0% { transform: translateY(-4px); opacity: 0; } 35% { opacity: .9; } 100% { transform: translateY(16px); opacity: 0; } }
 .apx-roam { animation: apxroam 7s ease-in-out infinite; transform-box: view-box; transform-origin: 60px 62px; }
 @keyframes apxroam { 0% { transform: translate(-6px, 4px) rotate(-8deg); } 50% { transform: translate(6px, -4px) rotate(10deg); } 100% { transform: translate(-6px, 4px) rotate(-8deg); } }
 .apx-brush { animation: apspin .5s linear infinite; }
@@ -808,6 +1010,26 @@ const css = `
 `;
 
 const en = {
+  "Start nu": "Start now",
+  Rum: "Room",
+  "Følg området i Home Assistant ({room})": "Follow the area in Home Assistant ({room})",
+  "Følg området i Home Assistant": "Follow the area in Home Assistant",
+  "Programmerne kommer fra maskinen, når den er forbundet med fx Home Connect.": "The programmes come from the machine when it's connected, e.g. via Home Connect.",
+  "{prog}: minutter": "{prog}: minutes",
+  min: "min",
+  "{prog}: kWh": "{prog}: kWh",
+  "ca.": "approx.",
+  "Fundet: Home Connect – fjernstart er slået fra på maskinen lige nu": "Found: Home Connect – remote start is off on the machine right now",
+  "Fundet: Home Connect – Hverdagsro kan starte den selv": "Found: Home Connect – Hverdagsro can start it itself",
+  "Fundet: jeres egen knap til billig start ({name})": "Found: your own button for a cheap start ({name})",
+  "Fundet: en kontakt ({name}), som kan tændes ved start": "Found: a switch ({name}) that can be turned on at the start",
+  "Hverdagsro fandt ingen måde at starte den på – vælg en påmindelse": "Hverdagsro found no way to start it – choose a reminder",
+  Automatisk: "Automatic",
+  "Tænd kontakten": "Switch on the plug",
+  "Påmind mig": "Remind me",
+  "{_}Fra": "{_}Off",
+  "Start billigst": "Start cheapest",
+  "Programmer og varighed": "Programmes and length",
   "Døren står åben": "The door is open",
   Tændt: "On",
   Standby: "Standby",
@@ -862,6 +1084,8 @@ const en = {
   Fjern: "Remove",
   "{name} kører Eco 50°": "{name} is running Eco 50°",
   "{name} starter Eco kl. {time}, når strømmen er billigst": "{name} starts Eco at {time}, when power is cheapest",
+  "{name} starter kl. {time}, når strømmen er billigst": "{name} starts at {time}, when power is cheapest",
+  "Tryk Fjernstart på maskinen først": "Press Remote start on the machine first",
   "{name} er stoppet": "{name} has stopped",
   "Fundet i Home Assistant": "Found in Home Assistant",
   "Tilføj alle {n}": "Add all {n}",
@@ -952,7 +1176,8 @@ const en = {
 export default {
   id: "appliances",
   views: {
-    apparater: { module: "appliances", render, title: (ctx) => ctx.t("Apparater") },
+    // 0.32.0: the house overview (hv-apphouse.js) with its own full-bleed top.
+    apparater: { module: "appliances", render, bleed: (ctx) => !!ctx.data, title: (ctx) => ctx.t("Apparater") },
   },
   acts,
   inputs,

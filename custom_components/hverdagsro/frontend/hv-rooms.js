@@ -7,7 +7,9 @@ import { hashStr, mixHex, prng, hexRgb, slug } from "./hv-core.js";
 import { ART, ART_IDS, drawArt } from "./hv-roomart.js";
 
 /* ------------------------------------------------------------------ room types (fallback if hv-house.js lacks them) */
-import { roomTiles } from "./hv-appliances.js";
+import { roomPicker, pickerOn } from "./hv-hjemrum.js";
+import { allRooms } from "./hv-roomkit.js";
+import * as Room5 from "./hv-room5.js";
 const RTYPES_L = [["kid", "Børneværelse"], ["bed", "Soveværelse"], ["guest", "Gæsteværelse"], ["office", "Kontor"], ["living", "Stue"], ["kitchen", "Køkken"], ["bath", "Badeværelse"], ["smallbath", "Lille bad"], ["toilet", "Toilet"], ["utility", "Bryggers"], ["hall", "Entré og gang"], ["walkin", "Walk-in"], ["garage", "Garage"], ["other", "Andet rum"]];
 const AGES_L = [["baby", "Baby", "0–1 år"], ["toddler", "Tumling", "1–3 år"], ["child", "Barn", "4–7 år"], ["bigchild", "Stort barn", "8–10 år"], ["preteen", "Preteen", "11–12 år"], ["teen", "Teenager", "13–16 år"], ["young", "Ung", "17+ år"]];
 const GSTYLES_L = [["neutral", "Neutral"], ["pige", "Pige"], ["dreng", "Dreng"]];
@@ -49,7 +51,7 @@ function areaByName(ctx, name) {
   return f ? f.area_id : "";
 }
 const kidByName = (ctx, name) => (ctx.children ? ctx.children() : []).find((c) => c.name && new RegExp(`(^|[^a-zæøå])${c.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i").test(name || ""));
-function meta(ctx, r) {
+export function meta(ctx, r) {
   const m = { ...r };
   if (m.kid == null) {
     const k = kidByName(ctx, m.name);
@@ -440,14 +442,15 @@ function genLamps(k, lights, slots) {
   let o = "";
   lights.slice(0, 5).forEach((l, i) => {
     const [u, tt, kind] = slots[i];
-    if (kind === "ceil") o += ceilingDisc3(u, tt, l.id, k);
+    const st = l.noent ? "" : l.on ? " is-on" : " is-off";
+    if (kind === "ceil") o += ceilingDisc3(u, tt, l.id, k).replace('class="rm-lamp ', `class="rm-lamp${st} `);
     else if (kind === "pend") {
       const [x, y] = P3(u, tt, 0.62), [ax, ay] = P3(u, tt, 1), q = sc3(tt);
-      o += `<g ${lampAttrs(k, l.id)}><circle cx="${x}" cy="${y}" r="${22 * q}" fill="transparent"/>${ln3([ax, ay], [x, y - 8 * q], "#3A3F48", 1)}<path class="rm-shade" d="M${x - 13 * q},${y + 2 * q} Q${x},${y - 18 * q} ${x + 13 * q},${y + 2 * q} Z"/><ellipse class="rm-bulb" cx="${x}" cy="${y + 2 * q}" rx="${9 * q}" ry="${2 * q}" fill="#CFC8C0"/></g>`;
-    } else if (kind === "lamp") o += panthella3(u, tt, 0.3, l.id, k, 1.1);
+      o += `<g ${lampAttrs(k, l.id, st.trim())}><circle cx="${x}" cy="${y}" r="${22 * q}" fill="transparent"/>${ln3([ax, ay], [x, y - 8 * q], "#3A3F48", 1)}<path class="rm-shade" d="M${x - 13 * q},${y + 2 * q} Q${x},${y - 18 * q} ${x + 13 * q},${y + 2 * q} Z"/><ellipse class="rm-bulb" cx="${x}" cy="${y + 2 * q}" rx="${9 * q}" ry="${2 * q}" fill="#CFC8C0"/></g>`;
+    } else if (kind === "lamp") o += panthella3(u, tt, 0.3, l.id, k, 1.1).replace('class="rm-lamp ', `class="rm-lamp${st} `);
     else {
       const a = P3(0.08, 1, 0.97), b = P3(0.92, 1, 0.97);
-      o += `<g ${lampAttrs(k, l.id, "strip")}><line x1="${a[0]}" y1="${a[1] + 4}" x2="${b[0]}" y2="${b[1] + 4}" stroke="transparent" stroke-width="16"/><line class="rm-shade" x1="${a[0]}" y1="${a[1] + 2}" x2="${b[0]}" y2="${b[1] + 2}" stroke-width="3.5" stroke-linecap="round"/></g>`;
+      o += `<g ${lampAttrs(k, l.id, "strip" + st)}><line x1="${a[0]}" y1="${a[1] + 4}" x2="${b[0]}" y2="${b[1] + 4}" stroke="transparent" stroke-width="16"/><line class="rm-shade" x1="${a[0]}" y1="${a[1] + 2}" x2="${b[0]}" y2="${b[1] + 2}" stroke-width="3.5" stroke-linecap="round"/></g>`;
     }
   });
   return o;
@@ -503,7 +506,7 @@ function lightModel(ctx, id, extra = {}) {
 const noEntity = (it) => ({ id: "i-" + it.id, ent: "", name: it.name || "", type: it.rgb ? "color" : "ct", on: false, bri: 80, col: WARM, lk: it.lk || "", off: true, noent: true });
 /* Like the prototype's genRoom: the light sources placed in the room in Husbyggeren. Without any, the room's own
    light (as "Loftlampe"), or the lights in the room's area in Home Assistant. */
-function roomLights(ctx, r, all = false) {
+export function roomLights(ctx, r, all = false) {
   const placed = typeof House.roomLightItems === "function" ? House.roomLightItems(ctx, r.id) : [];
   const seen = new Set();
   const isGroup = (id) => Array.isArray(ctx.hass.states[id]?.attributes?.entity_id);
@@ -547,7 +550,7 @@ function roomLights(ctx, r, all = false) {
   lights.forEach((l, i) => (l.w = w || (l.lk === "strip" || l.lk === "rgb" ? 0.3 : i === 0 ? 0.7 : Math.max(0.15, 0.45 - i * 0.04))));
   return lights;
 }
-function areaEntities(ctx, r) {
+export function areaEntities(ctx, r) {
   if (!r.area) return [];
   const skip = new Set(["light", "sun", "person", "zone", "update", "button", "event", "number", "select", "text", "image", "device_tracker", "automation", "tts", "stt", "conversation", "wake_word", "assist_satellite", "siren"]);
   return Object.keys(ctx.hass?.states || {}).filter((id) => {
@@ -648,7 +651,7 @@ function lookCss(k, lights, W, E, sceneStars) {
 const hasArt = (r) => !r.img && ART_IDS.includes(r.art);
 const ARTH = () => ({ P3, sc3, pt3, poly3, ln3, qLeft, qRight, box3, shell3, window3, beam3, panthella3, ceilingDisc3, lampAttrs, halo3 });
 const keyOf = (prefix, id) => `rm${prefix}-${slug(id).replace(/_/g, "-")}`;
-function scene(ctx, room, lights, prefix = "") {
+export function scene(ctx, room, lights, prefix = "") {
   const k = keyOf(prefix, room.id);
   const W = {};
   const art = hasArt(room) ? drawArt(ARTH(), room.art, k, W, lights, room.lamps || {}) : null;
@@ -670,8 +673,8 @@ function scene(ctx, room, lights, prefix = "") {
   return { k, svg, W, E, slots };
 }
 /* Re-paint a picture after a tap, before Home Assistant has answered. */
-function repaint(ctx, room) {
-  for (const prefix of ["", "c"]) {
+export function repaint(ctx, room) {
+  for (const prefix of ["", "c", "t"]) {
     const k = keyOf(prefix, room.id);
     const el = ctx.root.getElementById(`${k}-look`);
     if (!el) continue;
@@ -685,7 +688,7 @@ function repaint(ctx, room) {
 }
 
 /* Hverdagsro's own scenes for every room: [id, name, per light [on, bri, colour], stars] */
-function PRESETS(room, lights, slots) {
+export function PRESETS(room, lights, slots) {
   const all = (on, bri, col) => lights.map(() => (on ? [1, bri, col] : [0]));
   const list = [
     ["klar", "Klar", all(1, 100, NEUTRAL)],
@@ -696,7 +699,7 @@ function PRESETS(room, lights, slots) {
   else list.push(["film", "Film", lights.map((l) => (l.lk === "strip" || l.type === "color" ? [1, 40, "#6366F1"] : [1, 8, WARM]))]);
   return list;
 }
-function lightCall(ctx, l, on, bri, col) {
+export function lightCall(ctx, l, on, bri, col) {
   if (!l.ent) return;
   if (l.dom && l.dom !== "light") return ctx.call("homeassistant", on ? "turn_on" : "turn_off", { entity_id: l.ent });
   if (!on) return ctx.call("light", "turn_off", { entity_id: l.ent });
@@ -710,6 +713,9 @@ function lightCall(ctx, l, on, bri, col) {
   return ctx.call("light", "turn_on", data);
 }
 const setOverride = (l, patch) => (override[l.ent] = { on: l.on, bri: l.bri, col: l.col, ...override[l.ent], ...patch, until: Date.now() + 5000 });
+/* For the room page (Rum v5): show a lamp's new state at once, before Home Assistant has answered. */
+export const setLight = (l, patch) => l?.ent && setOverride(l, patch);
+export { slotsFor, SW_COLOR, SW_CT, CT_K, WARM, SOFT, NEUTRAL, COOL, hasArt, typeName, scenes as pickedScene };
 
 /* ------------------------------------------------------------------ the room card */
 function roomOf(ctx, id) {
@@ -774,81 +780,13 @@ export function roomCard(ctx, room) {
 }
 const typeName = (ctx, r) => ctx.t((RTYPES().find((x) => x[0] === r.rtype) || [, "Rum"])[1]);
 
-/* The rest of the room: media, climate, sensors, covers, switches. */
-function thingRow(ctx, id) {
-  const { esc, svg, t } = ctx;
-  const s = ctx.st(id);
-  if (!s) return "";
-  const d = id.split(".")[0], a = s.attributes, name = ctx.name(id);
-  const unav = s.state === "unavailable" || s.state === "unknown";
-  let ic = "plug", col = "#64748B", txt = ctx.hass.formatEntityState ? ctx.hass.formatEntityState(s) : s.state, ctl = "", cls = "";
-  if (d === "media_player") {
-    ic = a.device_class === "tv" || /tv/i.test(id) ? "tv" : "speaker";
-    col = ic === "tv" ? "#16A34A" : "#E5484D";
-    const playing = s.state === "playing";
-    txt = { playing: t("Spiller"), paused: t("På pause"), off: t("Slukket"), idle: t("Ledig"), on: t("Tændt"), standby: t("Slukket"), buffering: t("Henter …") }[s.state] || txt;
-    if (playing) {
-      cls = "play";
-      txt = [a.media_title, a.media_artist].filter(Boolean).join(" · ") || txt;
-    }
-    if (!unav && s.state !== "off") ctl = `<button class="rp-b" data-act="room-media" data-id="${esc(id)}" aria-label="${esc(playing ? t("Pause") : t("Afspil"))}">${svg(playing ? "pause" : "play")}</button>`;
-    else if (!unav) ctl = `<button class="rp-tg" data-act="room-toggle" data-id="${esc(id)}" aria-pressed="false" aria-label="${esc(t("Tænd {name}", { name }))}"><i></i></button>`;
-  } else if (d === "climate") {
-    ic = "heat";
-    col = "#EF4444";
-    txt = `${a.current_temperature != null ? `${ctx.fmt.num(a.current_temperature, 1)} °C` : ""}${a.temperature != null ? ` → ${ctx.fmt.num(a.temperature, 1)} °C` : ""}` || txt;
-    if (a.temperature != null) ctl = `<span class="rm-step"><button class="rp-b" data-act="room-temp" data-id="${esc(id)}" data-d="-0.5" aria-label="${esc(t("Koldere"))}">−</button><button class="rp-b" data-act="room-temp" data-id="${esc(id)}" data-d="0.5" aria-label="${esc(t("Varmere"))}">+</button></span>`;
-  } else if (d === "sensor") {
-    const dc = a.device_class;
-    ic = dc === "temperature" ? "heat" : dc === "humidity" ? "drop" : dc === "power" ? "bolt" : "sliders";
-    col = dc === "temperature" ? "#EF4444" : dc === "humidity" ? "#0EA5E9" : "#64748B";
-    txt = unav ? txt : `${isNaN(+s.state) ? s.state : ctx.fmt.num(+s.state, 1)} ${a.unit_of_measurement || ""}`;
-  } else if (d === "cover") {
-    ic = a.device_class === "garage" ? "garage" : "curtain";
-    col = "#64748B";
-    const open = s.state === "open" || s.state === "opening";
-    if (!unav) txt = open ? t("Åben") : t("Lukket");
-    ctl = unav ? "" : `<button class="rp-b" data-act="room-cover" data-id="${esc(id)}">${esc(open ? t("Luk") : t("Åbn"))}</button>`;
-  } else if (d === "switch" || d === "fan" || d === "input_boolean" || d === "humidifier") {
-    ic = d === "fan" ? "fan" : "power";
-    if (!unav) txt = s.state === "on" ? t("Tændt") : t("Slukket");
-    col = "#F59E0B";
-    ctl = unav ? "" : `<button class="rp-tg${s.state === "on" ? " on" : ""}" data-act="room-toggle" data-id="${esc(id)}" aria-pressed="${s.state === "on"}" aria-label="${esc(t("Tænd eller sluk {name}", { name }))}"><i></i></button>`;
-  } else if (d === "binary_sensor") {
-    const dc = a.device_class;
-    ic = dc === "door" ? "door" : dc === "window" ? "window" : dc === "motion" || dc === "occupancy" || dc === "presence" ? "walk" : dc === "smoke" ? "smoke" : dc === "moisture" ? "drop" : "eye";
-    col = s.state === "on" && ["door", "window", "smoke", "moisture", "opening", "garage_door"].includes(dc) ? "#E5484D" : "#10B981";
-    if (s.state === "on" && ["smoke", "moisture"].includes(dc)) cls = "bad";
-    const on = s.state === "on";
-    if (["door", "window", "garage_door", "opening"].includes(dc)) txt = on ? t("Åben") : t("Lukket");
-    else if (["motion", "occupancy", "presence"].includes(dc)) txt = on ? t("Bevægelse nu") : t("Rolig");
-    else if (dc === "smoke") txt = on ? t("Røg!") : t("OK");
-    else if (dc === "moisture") txt = on ? t("Vand!") : t("Tør");
-  } else if (d === "lock") {
-    ic = "lock";
-    col = s.state === "locked" ? "#10B981" : "#E5484D";
-    if (!unav) txt = s.state === "locked" ? t("Låst") : t("Ulåst");
-    ctl = unav ? "" : `<button class="rp-b" data-act="room-lock" data-id="${esc(id)}">${esc(s.state === "locked" ? t("Lås op") : t("Lås"))}</button>`;
-  } else if (d === "vacuum" || d === "lawn_mower") {
-    ic = d === "vacuum" ? "vacuum" : "tree";
-    col = "#334155";
-  } else if (d === "camera") {
-    ic = "camera";
-    col = "#2F6FED";
-  } else if (d === "scene" || d === "script") return "";
-  else if (d === "remote" || d === "media_source") return "";
-  return `<div class="rp-row st-${unav ? "warn" : cls || "none"}" style="--hc:${col}"><span class="rp-ic">${svg(ic)}</span><div><b>${esc(name)}</b><small>${esc(txt)}</small></div>${ctl}</div>`;
-}
-
 /* ------------------------------------------------------------------ the room page (layout A: the picture first) */
 /* What a room page shows, and how. The family's choice is stored on the room in the house (room.page); a member's
    own choice ("kun for mig") in their prefs (room_prefs[room id]) and wins over the family's. */
 const SHOW = [["pic", "Billede af rummet"], ["scenes", "Stemninger"], ["lights", "Lys"], ["climate", "Klima"], ["media", "Musik og TV"], ["security", "Døre, vinduer og kamera"], ["other", "Andet i rummet"]];
-const sel = {}; // room id → the lamp in the drawer
-const allOpen = {}; // room id → the list of all lamps is open
 const famCfg = (r) => (r && r.page && typeof r.page === "object" ? r.page : {});
 const myCfg = (ctx, r) => (r && ctx.me?.room_prefs && typeof ctx.me.room_prefs === "object" ? ctx.me.room_prefs[r.id] || {} : {});
-function roomCfg(ctx, r, scope = "") {
+export function roomCfg(ctx, r, scope = "") {
   const f = famCfg(r), m = scope === "family" ? {} : myCfg(ctx, r);
   const pick = (k, d) => (Array.isArray(m[k]) || typeof m[k] === "boolean" ? m[k] : Array.isArray(f[k]) || typeof f[k] === "boolean" ? f[k] : d);
   return {
@@ -863,96 +801,25 @@ function roomCfg(ctx, r, scope = "") {
 }
 const hasMine = (ctx, r) => Object.keys(myCfg(ctx, r)).length > 0;
 /* What else is in the room, sorted into the page's groups. */
-function roomEntities(ctx, room, cfg = null) {
+export function roomEntities(ctx, room, cfg = null) {
   const ids = new Set(areaEntities(ctx, room));
   if (typeof House.roomItemEntities === "function") for (const id of House.roomItemEntities(ctx, room.id)) if (ctx.hass.states[id] && !id.startsWith("light.")) ids.add(id);
   for (const id of cfg?.add || []) if (ctx.hass.states[id]) ids.add(id);
   return [...ids].filter((id) => !cfg || !cfg.hide.includes(id));
 }
-function groupOf(ctx, id) {
-  const d = id.split(".")[0], dc = ctx.hass.states[id]?.attributes?.device_class;
-  if (d === "media_player") return "media";
-  if (d === "climate" || d === "fan" || d === "humidifier" || (d === "sensor" && ["temperature", "humidity", "co2", "carbon_dioxide", "pm25", "illuminance"].includes(dc))) return "climate";
-  if (d === "lock" || d === "camera" || d === "cover" || d === "binary_sensor" || d === "alarm_control_panel") return "security";
-  return "other";
-}
-const GROUPS = [["climate", "Klima", "heat"], ["media", "Musik og TV", "speaker"], ["security", "Døre, vinduer og kamera", "door"], ["other", "Andet i rummet", "plug"]];
-/* The drawer for one lamp: on and off, brightness and colour. */
-function lampSheet(ctx, room, l, k) {
-  const { t, esc, svg } = ctx;
-  return `<section class="card ra-sheet${l.on ? " on" : ""}" data-id="${esc(l.id)}" style="--lc:${l.col}">
-    <div class="ra-sh-top"><span class="ra-sh-ic">${svg("bulb")}</span><div class="ra-sh-t"><b>${esc(l.name)}</b><small class="rm-pct">${l.off ? esc(t("Svarer ikke")) : l.on ? (l.type === "onoff" ? esc(t("Tændt")) : `${esc(t("Tændt"))} · ${l.bri} %`) : esc(t("Slukket"))}</small></div>
-    <button class="btn ${l.on ? "soft" : ""} ra-sh-tg" data-act="room-lamp" data-k="${k}" data-id="${esc(l.id)}" data-sheet="1" aria-pressed="${l.on}"${l.off ? " disabled" : ""}>${esc(l.on ? t("Sluk") : t("Tænd"))}</button></div>
-    ${l.type === "onoff" ? "" : `<label class="ra-bri"><span>${esc(t("Lysstyrke"))}</span><input type="range" min="1" max="100" value="${l.bri}" data-in="room-bri" data-id="${esc(l.id)}" data-room="${esc(room.id)}" aria-label="${esc(t("Lysstyrke {name}", { name: l.name }))}"${l.off ? " disabled" : ""}></label>`}
-    ${l.type === "color" || l.type === "ct" ? `<div class="rm-cols ra-cols">${(l.type === "color" ? SW_COLOR : SW_CT).map((c) => `<button data-act="room-col" data-id="${esc(l.id)}" data-room="${esc(room.id)}" data-col="${c}" style="--sw:${c}" aria-label="${esc(t("Farve"))}" aria-pressed="${c === l.col}"></button>`).join("")}</div>` : ""}
-  </section>`;
-}
-function roomPage(ctx, id) {
-  const { t, esc, svg } = ctx;
-  const raw = (houseOf(ctx).rooms || []).find((x) => x.id === id);
-  const back = ctx.isParent && ctx.on("security") ? "sikkerhed" : "hjem";
-  if (!raw) return `<section class="card"><h2>${esc(t("Rummet findes ikke længere"))}</h2><button class="btn soft" data-go="${back}">${esc(t("Til Huset"))}</button></section>`;
-  const room = meta(ctx, raw);
-  const cfg = roomCfg(ctx, room);
-  const lights = roomLights(ctx, room);
-  const real = lights.filter((l) => !l.noent);
-  const on = real.filter((l) => l.on).length;
-  const temp = roomTemp(ctx, room);
-  const color = (room.kid && ctx.member(room.kid)?.color) || "var(--violet)";
-  const sc = scene(ctx, room, lights);
-  const ag = AGES().find((a) => a[0] === room.age);
-  const count = lights.length ? (on ? t("{n} af {total} lys tændt", { n: on, total: real.length }) : t("Alt er slukket")) : t("Ingen lys i rummet");
-  const eyebrow = [typeName(ctx, room), room.rtype === "kid" && ag ? t(ag[1]) : "", temp != null ? `${ctx.fmt.num(temp, 1)} °C` : ""].filter(Boolean).join(" · ");
-  const tools = `<button class="ra-back" data-go="${back}">${svg("back")}${esc(back === "sikkerhed" ? t("Huset") : t("Hjem"))}</button>
-    <button class="ra-tune" data-act="room-tune" data-id="${esc(room.id)}" aria-label="${esc(t("Tilpas rummet"))}">${svg("sliders")}</button>`;
-  const placing = place.room === room.id && real.find((l) => l.id === place.lamp);
-  const placer = placing ? `<div class="ra-placer" data-act="room-place-at" data-id="${esc(room.id)}"><span>${esc(t("Tryk der, hvor {name} skal sidde", { name: placing.name }))}</span><button class="btn soft sm" data-act="room-place-stop">${esc(t("Færdig"))}</button></div>` : "";
-  const head = cfg.show.pic
-    ? `<div class="ra-hero${placing ? " placing" : ""}"><span class="ra-grab" aria-hidden="true"></span>${sc.svg}${placer}${tools}<div class="ra-cap"><div><span>${esc(eyebrow)}</span><h2>${esc(room.name)}</h2></div><em>${esc(count)}</em></div></div>`
-    : `<div class="ra-flat">${tools}<div class="ra-cap"><div><span>${esc(eyebrow)}</span><h2>${esc(room.name)}</h2></div><em>${esc(count)}</em></div></div>`;
-  // The moods: favourites first, then Hverdagsro's own, then the room's scenes in Home Assistant.
-  const haScenes = room.area ? Object.keys(ctx.hass.states).filter((x) => (x.startsWith("scene.") || x.startsWith("script.")) && ctx.area(x) === room.area) : [];
-  const chips = [
-    ...PRESETS(room, lights, sc.slots).map((p) => ({ id: p[0], html: `<button class="ra-chip" data-act="room-scene" data-id="${esc(room.id)}" data-scene="${p[0]}" aria-pressed="${scenes[room.id] === p[0]}">${cfg.fav.includes(p[0]) ? `${svg("pstar")}` : ""}${esc(t(p[1]))}</button>` })),
-    ...haScenes.map((x) => ({ id: x, html: `<button class="ra-chip ha" data-act="room-ha" data-id="${esc(x)}">${cfg.fav.includes(x) ? svg("pstar") : svg(x.startsWith("script.") ? "play" : "sparkle")}${esc(ctx.name(x))}</button>` })),
-  ].sort((a, b) => (cfg.fav.includes(b.id) ? 1 : 0) - (cfg.fav.includes(a.id) ? 1 : 0) || (cfg.fav.indexOf(a.id) - cfg.fav.indexOf(b.id)));
-  const scenesRow = cfg.show.scenes && lights.length
-    ? `<div class="ra-chips" role="group" aria-label="${esc(t("Stemninger"))}"><button class="ra-chip off" data-act="room-off" data-id="${esc(room.id)}">${svg("power")}${esc(t("Sluk alt"))}</button>${chips.map((c) => c.html).join("")}</div>`
-    : "";
-  // The lamp in the drawer: the one tapped last, else the first one that is on, else the first.
-  let cur = real.find((l) => l.id === sel[room.id]) || real.find((l) => l.on) || real[0];
-  const lightsPart = cfg.show.lights && real.length
-    ? `${cfg.show.pic ? `<p class="ra-hint">${esc(t("Tryk på en lampe i billedet, eller vælg en stemning."))}</p>` : ""}
-      ${cur ? lampSheet(ctx, room, cur, sc.k) : ""}
-      ${real.length > 1 ? `<button class="ra-all" data-act="room-all" data-id="${esc(room.id)}" aria-expanded="${!!allOpen[room.id]}">${esc(t("Alle {n} lamper i rummet", { n: real.length }))}${svg("go", "ic")}</button>` : ""}
-      ${allOpen[room.id] && real.length > 1 ? `<div class="ra-list">${real.map((l) => `<button class="ra-li${l.on ? " on" : ""}${cur && l.id === cur.id ? " cur" : ""}" data-act="room-pick" data-room="${esc(room.id)}" data-id="${esc(l.id)}" style="--lc:${l.col}"><i></i><b>${esc(l.name)}</b><small>${esc(l.off ? t("Svarer ikke") : l.on ? (l.type === "onoff" ? t("Tændt") : `${l.bri} %`) : t("Slukket"))}</small></button>`).join("")}</div>` : ""}`
-    : cfg.show.lights && !lights.length ? `<p class="t-sub">${esc(t("Der er ikke koblet lys til rummet. Sæt lyskilder i rummet i Husbyggeren, eller vælg rummets område i Home Assistant."))}</p>` : "";
-  // Everything else in the room, as small cards per group.
-  const ents0 = roomEntities(ctx, room, cfg);
-  // The appliances in the room as living tiles (the washing machine spins, the coffee drips); the rest as tiles.
-  const [apHtml, apIds] = roomTiles(ctx, ents0), ents = ents0.filter((x) => !apIds.includes(x));
-  const groups = GROUPS.filter(([g]) => cfg.show[g]).map(([g, name, ic]) => {
-    const rows = ents.filter((x) => groupOf(ctx, x) === g).map((x) => thingRow(ctx, x)).filter(Boolean);
-    return rows.length ? `<section class="card ra-group"><div class="card-head"><h2>${svg(ic, "ic")}${esc(t(name))}</h2></div><div class="rp-list">${rows.join("")}</div></section>` : "";
-  }).filter(Boolean);
-  if (apHtml && cfg.show.other) groups.unshift(`<section class="card ra-group ra-ap"><div class="card-head"><h2>${svg("vacuum", "ic")}${esc(t("Apparater"))}</h2></div><div class="ap-grid">${apHtml}</div></section>`);
-  const plan = ctx.isParent && cfg.show.other && typeof House.roomPlan === "function" ? House.roomPlan(ctx, room.id) : null;
-  if (plan) groups.push(`<section class="card ra-group rp-mini"><div class="card-head"><h2>${esc(t("På tegningen"))}</h2><span class="meta">${esc(t("{n} møbler", { n: plan.furn }))}</span></div>${plan.svg}</section>`);
-  return `<div class="ra rm-card" data-room="${esc(room.id)}" style="--pc:${color}">
-    <div class="ra-main">${head}${scenesRow}</div>
-    <div class="ra-side">${lightsPart}</div>
-    ${groups.length ? `<div class="ra-groups">${groups.join("")}</div>` : ""}
-  </div>
-  <p class="foot">${esc(room.img ? t("Billedet er jeres eget.") : hasArt(room) ? t("Værelset er håndtegnet.") : room.rtype === "kid" ? t("Billedet er tegnet ud fra rumtypen, alder og stil.") : t("Billedet er tegnet ud fra rumtypen."))} ${esc(t("Tryk på knappen øverst til højre for at vælge, hvad siden viser."))}</p>`;
-}
-
 /* "Tilpas rummet": what the page shows, favourite moods, lamps (rename, hide) and the front page. For the whole
    family (parents) or only for me. */
 const tune = { s: null, id: "", scope: "" };
 const place = { room: "", lamp: "" }; // placing a lamp in the picture
+/* For the room page (Rum v5): the lamp being placed in this room's drawing, or null. */
+export function placing(ctx, room) {
+  if (!room || place.room !== room.id || !place.lamp) return null;
+  return roomLights(ctx, room).find((l) => l.id === place.lamp && !l.noent) || null;
+}
 function tuneHtml(ctx, room) {
   const { t, esc, svg } = ctx;
-  const fam = ctx.isParent, mine = !!ctx.me;
+  // A room made from a Home Assistant area isn't in Husbyggeren: its choices are kept as "kun for mig".
+  const fam = ctx.isParent && !room.pseudo, mine = !!ctx.me;
   if (!tune.scope) tune.scope = fam ? "family" : "me";
   const scope = tune.scope;
   const cfg = roomCfg(ctx, room, scope);
@@ -967,11 +834,11 @@ function tuneHtml(ctx, room) {
     ${sc.length || ha.length ? `<b class="ra-tn-h">${esc(t("Favoritstemninger"))}</b><div class="ra-tn-chips">${[...sc, ...ha].map(([id, name]) => `<button class="ra-chip${cfg.fav.includes(id) ? " fav" : ""}" data-act="room-fav" ${d} data-v="${esc(id)}" aria-pressed="${cfg.fav.includes(id)}">${cfg.fav.includes(id) ? svg("pstar") : ""}${esc(name)}</button>`).join("")}</div>` : ""}
     ${all.length ? `<b class="ra-tn-h">${esc(t("Lamper"))}</b><div class="ra-tn-lamps">${all.map((l) => {
       const hidden = cfg.hide.includes(l.id);
-      return `<div class="ra-tn-lamp${hidden ? " hid" : ""}" style="--lc:${l.col}"><i></i><input type="text" maxlength="40" value="${esc(cfg.names[l.id] || "")}" placeholder="${esc(l.base || l.name)}" data-in="room-name" ${d} data-id="${esc(l.id)}" aria-label="${esc(t("Navn på {name}", { name: l.base || l.name }))}">${!hasArt(room) && cfg.show.pic && !hidden ? `<button class="iconbtn" data-act="room-place" ${d} data-id="${esc(l.id)}" data-close title="${esc(t("Placér i billedet"))}" aria-label="${esc(t("Placér i billedet"))}">${svg("pin")}</button>` : ""}<button class="btn soft sm" data-act="room-hide" ${d} data-id="${esc(l.id)}">${esc(hidden ? t("Vis") : t("Skjul"))}</button></div>`;
+      return `<div class="ra-tn-lamp${hidden ? " hid" : ""}" style="--lc:${l.col}"><i></i><input type="text" maxlength="40" value="${esc(cfg.names[l.id] || "")}" placeholder="${esc(l.base || l.name)}" data-in="room-name" ${d} data-id="${esc(l.id)}" aria-label="${esc(t("Navn på {name}", { name: l.base || l.name }))}">${!hasArt(room) && !hidden ? `<button class="iconbtn" data-act="room-place" ${d} data-id="${esc(l.id)}" data-close title="${esc(t("Placér i billedet"))}" aria-label="${esc(t("Placér i billedet"))}">${svg("pin")}</button>` : ""}<button class="btn soft sm" data-act="room-hide" ${d} data-id="${esc(l.id)}">${esc(hidden ? t("Vis") : t("Skjul"))}</button></div>`;
     }).join("")}</div>` : ""}
     ${thingsTune(ctx, room, cfg, d)}
     <label class="ra-tn-row ra-tn-pin"><span>${esc(t("Vis på forsiden"))}</span><input type="checkbox" data-in="room-cfg" ${d} data-k="pin" ${cfg.pin ? "checked" : ""}></label>
-    <div class="sheet-actions">${fam && ctx.on("house") ? `<button class="btn soft" data-act="house-redit" data-id="${esc(room.id)}" data-close>${svg("edit")}${esc(t("Billede, type og område"))}</button>` : ""}<button class="btn" data-close>${esc(t("Færdig"))}</button></div></div>`;
+    <div class="sheet-actions">${fam && ctx.on("house") && !room.pseudo ? `<button class="btn soft" data-act="house-redit" data-id="${esc(room.id)}" data-close>${svg("edit")}${esc(t("Billede, type og område"))}</button>` : ""}<button class="btn" data-close>${esc(t("Færdig"))}</button></div></div>`;
 }
 /* What is on the page: every entity of the room with a tick, and a search box to add more from Home Assistant. */
 function thingsTune(ctx, room, cfg, d) {
@@ -1029,7 +896,14 @@ export function pinnedRooms(ctx) {
   return `<section class="card s12 ra-pins"><div class="card-head"><h2>${ctx.esc(ctx.t("Rum"))}</h2></div><div class="ra-pin-grid">${rooms.map((r) => roomCard(ctx, r)).join("")}</div></section>`;
 }
 
-const findRoom = (ctx, id) => (houseOf(ctx).rooms || []).find((x) => x.id === id);
+/* A room of the house by id, or – for "area:<area_id>" – the Home Assistant area as a room of its own (a household that
+   has not drawn its house in Husbyggeren). */
+export function areaRoom(ctx, id) {
+  const m = /^area:(.+)$/.exec(String(id || ""));
+  const a = m && ctx.hass?.areas?.[m[1]];
+  return a ? { id: "area:" + a.area_id, name: a.name || a.area_id, area: a.area_id, rtype: guessType(a.name || a.area_id), pseudo: true } : null;
+}
+export const findRoom = (ctx, id) => (houseOf(ctx).rooms || []).find((x) => x.id === id) || areaRoom(ctx, id);
 
 const acts = {
   "room-lamp": (el, ev, ctx) => {
@@ -1041,13 +915,6 @@ const acts = {
     room = meta(ctx, room);
     const l = roomLights(ctx, room).find((x) => x.id === el.dataset.id);
     if (!l || l.off) return;
-    // On the room page a tap on a lamp that is on first opens it in the drawer; the next tap turns it off.
-    const page = el.closest(".ra");
-    if (page && !el.dataset.sheet) {
-      const was = sel[room.id];
-      sel[room.id] = l.id;
-      if (l.on && was !== l.id) return ctx.render();
-    }
     ctx.q(`.rm-card[data-room="${CSS.escape(room.id)}"]`)?.classList.add("touched");
     setOverride(l, { on: !l.on });
     delete scenes[room.id];
@@ -1057,16 +924,7 @@ const acts = {
       row.classList.toggle("on", !l.on);
       row.querySelector(".rm-tg")?.setAttribute("aria-pressed", String(!l.on));
     }
-    if (page) ctx.render();
     return lightCall(ctx, l, !l.on, null, null);
-  },
-  "room-pick": (el, ev, ctx) => {
-    sel[el.dataset.room] = el.dataset.id;
-    ctx.render();
-  },
-  "room-all": (el, ev, ctx) => {
-    allOpen[el.dataset.id] = !allOpen[el.dataset.id];
-    ctx.render();
   },
   "room-tune": (el, ev, ctx) => openTune(ctx, el.dataset.id),
   "room-scope": (el, ev, ctx) => {
@@ -1083,7 +941,6 @@ const acts = {
     const raw = findRoom(ctx, el.dataset.room);
     if (!raw) return;
     const cur = roomCfg(ctx, raw, tune.scope).hide, v = el.dataset.id;
-    if (sel[raw.id] === v) delete sel[raw.id];
     return setCfg(ctx, raw.id, (c) => ({ ...c, hide: cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v].slice(-40) }));
   },
   "room-reset": (el, ev, ctx) => setCfg(ctx, el.dataset.room, () => ({})),
@@ -1106,7 +963,18 @@ const acts = {
   "room-place-at": (el, ev, ctx) => {
     const raw = findRoom(ctx, el.dataset.id), svgEl = el.parentElement?.querySelector("svg.rm-svg");
     if (!raw || !svgEl || !place.lamp) return;
-    const r = svgEl.getBoundingClientRect(), x = ((ev.clientX - r.left) / r.width) * 480, y = ((ev.clientY - r.top) / r.height) * 270;
+    let x, y;
+    const m = svgEl.getScreenCTM?.();
+    if (m) {
+      const pt = svgEl.createSVGPoint();
+      pt.x = ev.clientX;
+      pt.y = ev.clientY;
+      ({ x, y } = pt.matrixTransform(m.inverse()));
+    } else {
+      const r = svgEl.getBoundingClientRect();
+      x = ((ev.clientX - r.left) / r.width) * 480;
+      y = ((ev.clientY - r.top) / r.height) * 270;
+    }
     const room = meta(ctx, raw), lights = roomLights(ctx, room), i = lights.findIndex((l) => l.id === place.lamp);
     const kind = i >= 0 ? slotsFor(lights)[i][2] : "lamp";
     // Back from the picture to the room's own coordinates (u across, t into the room), for the kind of lamp.
@@ -1233,58 +1101,24 @@ const inputs = {
   },
 };
 
-/* A room opened from the house: swipe it away – to the right, or down from the top – and you are back where you came
-   from. Sliders, the lamps in the picture and the mood chips keep their own gestures. */
-function swipeBack(ctx) {
-  const page = ctx.root.querySelector(".ra");
-  if (!page || page._sw) return;
-  page._sw = true;
-  const host = ctx.root.host;
-  const back = () => ctx.go(ctx.isParent && ctx.on("security") ? "sikkerhed" : "hjem");
-  let g = null;
-  page.addEventListener("touchstart", (e) => {
-    if (e.touches.length !== 1 || e.target.closest("input, select, textarea, .ra-chips, [data-act=\"room-lamp\"], .ra-placer, .rp-plan")) return (g = null);
-    const t = e.touches[0];
-    g = { x: t.clientX, y: t.clientY, top: (host?.scrollTop || 0) <= 2, mode: null, dx: 0, dy: 0 };
-  }, { passive: true });
-  page.addEventListener("touchmove", (e) => {
-    if (!g) return;
-    const t = e.touches[0];
-    g.dx = t.clientX - g.x;
-    g.dy = t.clientY - g.y;
-    if (!g.mode) {
-      if (g.dx > 16 && Math.abs(g.dy) < g.dx * 0.6) g.mode = "x";
-      else if (g.dy > 16 && g.top && Math.abs(g.dx) < g.dy * 0.6) g.mode = "y";
-      else if (Math.abs(g.dx) > 16 || Math.abs(g.dy) > 16) return (g = null);
-      else return;
-      page.style.transition = "none";
-    }
-    if (g.mode === "x") page.style.transform = `translateX(${Math.max(0, g.dx)}px)`;
-    else page.style.transform = `translateY(${Math.max(0, g.dy) * 0.55}px)`;
-    page.style.opacity = String(1 - Math.min(0.45, Math.max(g.dx, g.dy, 0) / 700));
-  }, { passive: true });
-  const end = () => {
-    if (!g?.mode) return (g = null);
-    const go = (g.mode === "x" && g.dx > 90) || (g.mode === "y" && g.dy > 120);
-    page.style.transition = "transform .25s ease, opacity .25s ease";
-    if (go) {
-      page.style.transform = g.mode === "x" ? "translateX(100%)" : "translateY(40%)";
-      page.style.opacity = "0";
-      setTimeout(back, 200);
-    } else {
-      page.style.transform = "";
-      page.style.opacity = "";
-    }
-    g = null;
-  };
-  page.addEventListener("touchend", end);
-  page.addEventListener("touchcancel", end);
+/* The "Rum" tab (the rum view without a room): the room picker, and until it is built the rooms as living cards –
+   the house's rooms, or the areas in Home Assistant when nothing is drawn. */
+function roomList(ctx) {
+  const { t, esc, svg } = ctx;
+  const picker = roomPicker(ctx);
+  if (picker) return picker;
+  const rooms = allRooms(ctx);
+  if (!rooms.length)
+    return `<section class="card hv-empty rm-none"><span class="rm-none-ic">${svg("room", "ic big")}</span><h2>${esc(t("Ingen rum endnu"))}</h2><p class="t-sub">${esc(t("Tegn huset i Husbyggeren, eller giv områderne i Home Assistant navne."))}</p>${ctx.isParent ? `<button class="btn soft" data-go="husbygger">${esc(t("Åbn Husbyggeren"))}</button>` : ""}</section>`;
+  return `<section class="card s12 ra-pins"><div class="card-head"><h2>${esc(t("Rum"))}</h2></div><div class="ra-pin-grid">${rooms.map((r) => roomCard(ctx, r)).join("")}</div></section>`;
 }
 
 const views = {
+  // A room (rum:<id>, also rum:area:<area_id>) is Rum v5's page, full-bleed; without a room the room picker.
   rum: {
-    render: (ctx) => roomPage(ctx, ctx.arg),
-    after: swipeBack,
+    render: (ctx) => (ctx.arg ? Room5.roomShell(ctx, ctx.arg) : roomList(ctx)),
+    bleed: (ctx) => (ctx.arg ? !!findRoom(ctx, ctx.arg) : !!pickerOn(ctx)),
+    after: (ctx) => ctx.arg && Room5.afterShell(ctx),
     title: (ctx) => findRoom(ctx, ctx.arg)?.name || ctx.t("Rum"),
   },
   // The lights and their moods in the child's real room (opened from Mit værelse).
@@ -1423,6 +1257,7 @@ const css = `
 `;
 
 const en = {
+  "Ingen rum endnu": "No rooms yet", "Tegn huset i Husbyggeren, eller giv områderne i Home Assistant navne.": "Draw the house in the House builder, or give the areas in Home Assistant names.", "Åbn Husbyggeren": "Open the House builder",
   "Ting på siden": "Things on the page", "Sæt flueben ved det, der skal være på siden. Søg for at hente mere fra Home Assistant.": "Tick what should be on the page. Search to add more from Home Assistant.", "Søg efter en ting i Home Assistant …": "Search for a thing in Home Assistant …", "Placér i billedet": "Place in the picture", "Tryk der, hvor {name} skal sidde": "Tap where {name} should go", Apparater: "Appliances",
   "Værelset er håndtegnet.": "The room is hand-drawn.",
   Loftlampe: "Ceiling light", "Scenerne er Hverdagsros egne, og lyskilderne er dem, der står i rummet i Husbyggeren.": "The scenes are Hverdagsro's own, and the light sources are the ones placed in the room in the House builder.",
