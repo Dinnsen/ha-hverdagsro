@@ -880,6 +880,21 @@ main { padding-block: 22px 40px; }
 .qa-sheet { text-align: center; }
 .qa-sheet h2 { margin-top: 4px; }
 .optrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); font-weight: 700; text-align: left; }
+/* Rutiner (0.33.0): på telefonen kommer rutinens vindue fra bunden, tæt på tommelfingeren og knappen. */
+@media (max-width: 699px) {
+  .sheet-bg.qa-bot-bg { place-items: end center !important; }
+  .sheet.qa-bot { border-radius: 26px 26px 0 0 !important; padding-top: 10px !important; padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)) !important; animation: up .38s cubic-bezier(.2,.9,.3,1) both !important; box-shadow: 0 -12px 40px rgba(0,0,0,.3) !important; }
+}
+@media (min-width: 700px) { .qa-grab { display: none !important; } }
+.qa-grab { display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 8px; }
+.qa-desc { justify-content: center; text-align: center; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 6px auto 0; max-width: 42ch; }
+.qa-acts { justify-content: center; margin-top: 18px; }
+.qa-acts .btn { min-height: 48px; min-width: 128px; }
+.optrow.col { flex-direction: column; align-items: stretch; }
+.qa-seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.qa-seg button { flex: 1 1 auto; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 0; background: var(--surface); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
+.qa-seg button[aria-checked="true"] { background: var(--qc, var(--accent)); color: #fff; }
+.qa-in { width: 9em; min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; padding: 0 10px; text-align: right; }
 .gopill { position: fixed; z-index: 75; left: 50%; transform: translateX(-50%); top: calc(12px + env(safe-area-inset-top, 0px)); display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 8px; border-radius: 20px; background: var(--surface); box-shadow: 0 12px 34px rgba(0,0,0,.25); overflow: hidden; width: min(420px, calc(100% - 32px)); animation: down .4s cubic-bezier(.2,.9,.3,1) both; }
 .gopill > span:nth-child(2) { flex: 1; min-width: 0; }
 .gopill .qa-ic { width: 36px; height: 36px; border-radius: 12px; }

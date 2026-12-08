@@ -596,3 +596,50 @@ def validate_learned(value: Any) -> dict[str, dict[str, dict[str, int]]]:
             if 1 <= minutes <= 1440 and runs >= 1:
                 out.setdefault(appliance, {})[str(program)[:120]] = {"min": minutes, "n": runs}
     return out
+
+
+# How the household's scenes look (looks.py): {scene: {"L": {lamp: {on, bri, ct | rgb}}, "at": activation}}.
+MAX_SCENE_LOOKS = 240
+MAX_LOOK_LAMPS = 40
+_SCENE = re.compile(r"^scene\.[a-z0-9_]{1,120}$")
+_LAMP = re.compile(r"^(light|switch)\.[a-z0-9_]{1,120}$")
+
+
+def _lamp(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict) or not isinstance(value.get("on"), bool):
+        return None
+    if not value["on"]:
+        return {"on": False}
+    out: dict[str, Any] = {"on": True}
+    bri, ct, rgb = value.get("bri"), value.get("ct"), value.get("rgb")
+    if isinstance(bri, int) and not isinstance(bri, bool) and 1 <= bri <= 100:
+        out["bri"] = bri
+    if isinstance(rgb, list) and len(rgb) == 3 and all(isinstance(v, int) and 0 <= v <= 255 for v in rgb):
+        out["rgb"] = list(rgb)
+    elif isinstance(ct, int) and not isinstance(ct, bool) and 1000 <= ct <= 12000:
+        out["ct"] = ct
+    return out
+
+
+def validate_looks(value: Any) -> dict[str, dict[str, Any]]:
+    """The scenes' looks as stored; nonsense is dropped and only the most recent MAX_SCENE_LOOKS are kept."""
+    out: dict[str, dict[str, Any]] = {}
+    if not isinstance(value, dict):
+        return out
+    for scene, item in value.items():
+        if not isinstance(scene, str) or not _SCENE.match(scene) or not isinstance(item, dict):
+            continue
+        at = item.get("at")
+        if not isinstance(at, str) or dt_util.parse_datetime(at) is None or not isinstance(item.get("L"), dict):
+            continue
+        lamps: dict[str, dict[str, Any]] = {}
+        for lamp, look in item["L"].items():
+            clean = _lamp(look) if isinstance(lamp, str) and _LAMP.match(lamp) else None
+            if clean is not None and len(lamps) < MAX_LOOK_LAMPS:
+                lamps[lamp] = clean
+        if lamps:
+            out[scene] = {"L": lamps, "at": at}
+    if len(out) > MAX_SCENE_LOOKS:
+        keep = sorted(out, key=lambda k: str(out[k]["at"]), reverse=True)[:MAX_SCENE_LOOKS]
+        out = {k: out[k] for k in keep}
+    return out

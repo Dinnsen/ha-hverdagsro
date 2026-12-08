@@ -32,7 +32,7 @@ import r5tryg from "./hv-r5-tryg.js";
 import r5ting from "./hv-r5-ting.js";
 import r5rest from "./hv-r5-rest.js";
 import r5dag from "./hv-r5-dag.js";
-import hjemrum from "./hv-hjemrum.js";
+import hjemrum, { rumTab, tabHold, holdSwallow } from "./hv-hjemrum.js";
 import r5luft from "./hv-r5-luft.js";
 import klima from "./hv-klima.js";
 import elpris from "./hv-elpris.js";
@@ -495,7 +495,9 @@ class HverdagsroPanel extends HTMLElement {
     tabs.innerHTML =
       T.map(([id, name, ic]) => {
         const n = id === "opgaver" ? open + pending : id === "dag" ? open : 0;
-        return `<button class="tab" role="tab" aria-selected="${id === cur}" data-tab="${id}">${svg(ic)}<span>${esc(name)}</span>${n ? `<span class="badge num">${n}</span>` : ""}</button>`;
+        // The Rum tab: tap = the rooms, hold = the quick wheel (hv-hjemrum.js).
+        const hold = id === "rum" ? rumTab(ctx, name, svg(ic)) : null;
+        return `<button class="tab" role="tab" aria-selected="${id === cur}" data-tab="${id}"${hold ? hold.attrs : ""}>${hold ? hold.icon : svg(ic)}<span>${esc(name)}</span>${n ? `<span class="badge num">${n}</span>` : ""}</button>`;
       }).join("") +
       (more.length
         ? `<button class="tab" role="tab" aria-selected="${more.some((t) => t[0] === cur)}" data-more="1">${svg(more.find((t) => t[0] === cur)?.[2] || "more")}<span>${esc(more.find((t) => t[0] === cur)?.[1] || ctx.t("Mere"))}</span></button>`
@@ -574,10 +576,13 @@ class HverdagsroPanel extends HTMLElement {
       this._now();
     });
     ctx.$("tabs").addEventListener("click", (e) => {
+      // A hold on the Rum tab opened the quick wheel: the click that ends it is not a tap.
+      if (holdSwallow()) return;
       if (e.target.closest("[data-more]")) return this._moreSheet();
       const b = e.target.closest("[data-tab]");
       if (b) ctx.go(b.dataset.tab);
     });
+    tabHold(ctx, ctx.$("tabs"));
     this._rebuildFab = bindFab(ctx, ctx.$("fab"), () => this._sky.hour);
     addEventListener("resize", () => {
       const n = innerWidth < 860;

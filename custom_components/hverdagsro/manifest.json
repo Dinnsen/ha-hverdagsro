@@ -1,7 +1,7 @@
 {
   "domain": "hverdagsro",
   "name": "Hverdagsro",
-  "after_dependencies": ["calendar", "person", "todo", "weather"],
+  "after_dependencies": ["calendar", "person", "recorder", "todo", "weather"],
   "codeowners": ["@Dinnsen"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "image_upload", "panel_custom", "websocket_api"],
@@ -11,5 +11,5 @@
   "issue_tracker": "https://github.com/Dinnsen/ha-hverdagsro/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.32.1"
+  "version": "0.33.0"
 }

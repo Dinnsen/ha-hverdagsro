@@ -10,6 +10,7 @@ import { ART, ART_IDS, drawArt } from "./hv-roomart.js";
 import { roomPicker, pickerOn } from "./hv-hjemrum.js";
 import { allRooms, roomEnts } from "./hv-roomkit.js";
 import * as Room5 from "./hv-room5.js";
+import { isoPick, isoLampKind, isoHas } from "./hv-iso.js";
 const RTYPES_L = [["kid", "Børneværelse"], ["bed", "Soveværelse"], ["guest", "Gæsteværelse"], ["office", "Kontor"], ["living", "Stue"], ["kitchen", "Køkken"], ["bath", "Badeværelse"], ["smallbath", "Lille bad"], ["toilet", "Toilet"], ["utility", "Bryggers"], ["hall", "Entré og gang"], ["walkin", "Walk-in"], ["garage", "Garage"], ["other", "Andet rum"]];
 const AGES_L = [["baby", "Baby", "0–1 år"], ["toddler", "Tumling", "1–3 år"], ["child", "Barn", "4–7 år"], ["bigchild", "Stort barn", "8–10 år"], ["preteen", "Preteen", "11–12 år"], ["teen", "Teenager", "13–16 år"], ["young", "Ung", "17+ år"]];
 const GSTYLES_L = [["neutral", "Neutral"], ["pige", "Pige"], ["dreng", "Dreng"]];
@@ -1053,7 +1054,7 @@ export function scene(ctx, room, lights, prefix = "", opts = {}) {
   const pos = (room.page && room.page.pos) || {}, mine = ctx.me?.room_prefs?.[room.id]?.pos || {};
   const slots = slotsFor(lights, W).map((sl, i) => {
     const p = mine[lights[i]?.id] || pos[lights[i]?.id];
-    return p ? [p[0], p[1], sl[2]] : sl;
+    return Array.isArray(p) ? [p[0], p[1], sl[2]] : sl;
   });
   const sc = PRESETS(room, lights, slots).find((p) => p[0] === scenes[room.id]);
   const E = env(ctx);
@@ -1229,9 +1230,10 @@ function tuneHtml(ctx, room) {
     ${sc.length || ha.length ? `<b class="ra-tn-h">${esc(t("Favoritstemninger"))}</b><div class="ra-tn-chips">${[...sc, ...ha].map(([id, name]) => `<button class="ra-chip${cfg.fav.includes(id) ? " fav" : ""}" data-act="room-fav" ${d} data-v="${esc(id)}" aria-pressed="${cfg.fav.includes(id)}">${cfg.fav.includes(id) ? svg("pstar") : ""}${esc(name)}</button>`).join("")}</div>` : ""}
     ${all.length ? `<b class="ra-tn-h">${esc(t("Lamper"))}</b><div class="ra-tn-lamps">${all.map((l) => {
       const hidden = cfg.hide.includes(l.id);
-      return `<div class="ra-tn-lamp${hidden ? " hid" : ""}" style="--lc:${l.col}"><i></i><input type="text" maxlength="40" value="${esc(cfg.names[l.id] || "")}" placeholder="${esc(l.base || l.name)}" data-in="room-name" ${d} data-id="${esc(l.id)}" aria-label="${esc(t("Navn på {name}", { name: l.base || l.name }))}">${!hasArt(room) && !hidden ? `<button class="iconbtn" data-act="room-place" ${d} data-id="${esc(l.id)}" data-close title="${esc(t("Placér i billedet"))}" aria-label="${esc(t("Placér i billedet"))}">${svg("pin")}</button>` : ""}<button class="btn soft sm" data-act="room-hide" ${d} data-id="${esc(l.id)}">${esc(hidden ? t("Vis") : t("Skjul"))}</button></div>`;
+      return `<div class="ra-tn-lamp${hidden ? " hid" : ""}" style="--lc:${l.col}"><i></i><input type="text" maxlength="40" value="${esc(cfg.names[l.id] || "")}" placeholder="${esc(l.base || l.name)}" data-in="room-name" ${d} data-id="${esc(l.id)}" aria-label="${esc(t("Navn på {name}", { name: l.base || l.name }))}">${(isoHas(ctx, room) || !hasArt(room)) && !hidden ? `<button class="iconbtn" data-act="room-place" ${d} data-id="${esc(l.id)}" data-close title="${esc(t("Placér i billedet"))}" aria-label="${esc(t("Placér i billedet"))}">${svg("pin")}</button>` : ""}<button class="btn soft sm" data-act="room-hide" ${d} data-id="${esc(l.id)}">${esc(hidden ? t("Vis") : t("Skjul"))}</button></div>`;
     }).join("")}</div>` : ""}
     ${thingsTune(ctx, room, cfg, d)}
+    ${room.img || hasArt(room) ? `<label class="ra-tn-row ra-tn-pin"><span>${esc(room.img ? t("Vis rummets eget billede i stedet for dukkehuset") : t("Vis rummets egen tegning i stedet for dukkehuset"))}</span><input type="checkbox" data-in="room-cfg" ${d} data-k="look" ${(myCfg(ctx, room).look || famCfg(room).look) === "own" ? "checked" : ""}></label>` : ""}
     <label class="ra-tn-row ra-tn-pin"><span>${esc(t("Vis på forsiden"))}</span><input type="checkbox" data-in="room-cfg" ${d} data-k="pin" ${cfg.pin ? "checked" : ""}></label>
     <div class="sheet-actions">${fam && ctx.on("house") && !room.pseudo ? `<button class="btn soft" data-act="house-redit" data-id="${esc(room.id)}" data-close>${svg("edit")}${esc(t("Billede, type og område"))}</button>` : ""}<button class="btn" data-close>${esc(t("Færdig"))}</button></div></div>`;
 }
@@ -1314,6 +1316,7 @@ const acts = {
     setOverride(l, { on: !l.on });
     delete scenes[room.id];
     repaint(ctx, room);
+    if (el.closest?.("svg.iso")) ctx.render(true);
     const row = ctx.q(`.rm-card[data-room="${CSS.escape(room.id)}"] .rm-l[data-id="${CSS.escape(l.id)}"]`);
     if (row) {
       row.classList.toggle("on", !l.on);
@@ -1356,7 +1359,17 @@ const acts = {
     ctx.render();
   },
   "room-place-at": (el, ev, ctx) => {
-    const raw = findRoom(ctx, el.dataset.id), svgEl = el.parentElement?.querySelector("svg.rm-svg");
+    const raw = findRoom(ctx, el.dataset.id);
+    // 0.33.0: the doll's house – back through its turn and projection to the room's plan (fractions of its box)
+    const isoEl = el.parentElement?.querySelector("svg.iso");
+    if (raw && isoEl && place.lamp) {
+      const room = meta(ctx, raw), lamp = place.lamp;
+      const p = isoPick(isoEl, ev.clientX, ev.clientY, isoLampKind(ctx, room, lamp));
+      if (!p) return;
+      place.room = place.lamp = "";
+      return setCfg(ctx, raw.id, (c) => ({ ...c, pos: { ...(c.pos || {}), [lamp]: p } }));
+    }
+    const svgEl = el.parentElement?.querySelector("svg.rm-svg");
     if (!raw || !svgEl || !place.lamp) return;
     let x, y;
     const m = svgEl.getScreenCTM?.();
@@ -1466,7 +1479,8 @@ const inputs = {
   "room-cfg": (el, ev, ctx) => {
     if (ev.type !== "change") return;
     const k = el.dataset.k, v = !!el.checked;
-    return setCfg(ctx, el.dataset.room, (c) => (k === "pin" ? { ...c, pin: v } : { ...c, show: { ...(c.show || {}), [k.slice(5)]: v } }));
+    // "look": the room's own photo or hand-drawn picture instead of the doll's house (0.33.0)
+    return setCfg(ctx, el.dataset.room, (c) => (k === "pin" ? { ...c, pin: v } : k === "look" ? { ...c, look: v ? "own" : "iso" } : { ...c, show: { ...(c.show || {}), [k.slice(5)]: v } }));
   },
   "room-name": (el, ev, ctx) => {
     if (ev.type !== "change") return;
@@ -1664,6 +1678,7 @@ const css = `
 `;
 
 const en = {
+  "Vis rummets eget billede i stedet for dukkehuset": "Show the room's own photo instead of the doll's house", "Vis rummets egen tegning i stedet for dukkehuset": "Show the room's own drawing instead of the doll's house",
   "Ingen rum endnu": "No rooms yet", "Tegn huset i Husbyggeren, eller giv områderne i Home Assistant navne.": "Draw the house in the House builder, or give the areas in Home Assistant names.", "Åbn Husbyggeren": "Open the House builder",
   "Ting på siden": "Things on the page", "Sæt flueben ved det, der skal være på siden. Søg for at hente mere fra Home Assistant.": "Tick what should be on the page. Search to add more from Home Assistant.", "Søg efter en ting i Home Assistant …": "Search for a thing in Home Assistant …", "Placér i billedet": "Place in the picture", "Tryk der, hvor {name} skal sidde": "Tap where {name} should go", Apparater: "Appliances",
   "Værelset er håndtegnet.": "The room is hand-drawn.",

@@ -1,8 +1,8 @@
-/* Fixture for the fake Home Assistant (mock-hass.js): Hjem and the room picker, Tryghed and Ting (0.32.0, owner:
-   Agent 4). Adds to the home of mock-hass.js and mock-rum.js: motion in the kitchen 6 minutes ago, a kitchen smoke
+/* Fixture for the fake Home Assistant (mock-hass.js): Hjem and the room picker (0.33.0 Hurtighjul), Tryghed and Ting
+   (0.32.0). Adds to the home of mock-hass.js and mock-rum.js: motion in the kitchen 6 minutes ago, a kitchen smoke
    alarm, a water sensor in the bathroom with an almost empty battery (4 %), a battery on the living room's motion
    sensor, a Browser Mod browser placed in the kitchen (used when a test sets localStorage "browser_mod-browser-id" to
-   "kokken-tablet"), and the recorder's answers for them (today's logbook, a battery statistic).
+   "kokken-tablet"), an icon on the living room's area, and the recorder's answers for them (today's logbook, a battery statistic).
    Hooks (all optional, see FIXTURES in mock-hass.js): states(S, h), registry(reg, h), data(D, h), ws(msg, env),
    service(call, env). */
 
@@ -21,6 +21,8 @@ export function states(S, h) {
 }
 
 export function registry(reg) {
+  // 0.33.0: an area with its own icon (the room list uses it when the frontend has ha-icon)
+  if (reg.areas.stue) reg.areas.stue.icon = "mdi:sofa";
   reg.devices[DEV_MK] = { id: DEV_MK, name: "Bevægelse køkken", manufacturer: "Aqara", model: "Motion sensor P1", area_id: "kokken" };
   reg.devices[DEV_WATER] = { id: DEV_WATER, name: "Vandsensor", manufacturer: "Aqara", model: "Water leak sensor", area_id: "bad" };
   reg.devices[DEV_MS] = { id: DEV_MS, name: "Bevægelse stue", manufacturer: "Aqara", model: "Motion sensor P1", area_id: "stue" };

@@ -34,9 +34,10 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
 )
-from .validation import PLAN_HORIZON_HOURS, validate_learned, validate_plans, validate_section
+from .validation import PLAN_HORIZON_HOURS, validate_learned, validate_looks, validate_plans, validate_section
 
 if TYPE_CHECKING:
+    from .looks import Looks
     from .messages import Notifier
     from .osky import Osky
     from .planner import Planner
@@ -70,6 +71,8 @@ def default_data() -> dict[str, Any]:
         "plans": {},
         # Learned programme lengths: {appliance id: {programme: {min, n}}} (planner.py).
         "appl_learn": {},
+        # How the scenes look: {scene: {"L": {lamp: {on, bri, ct | rgb}}, "at": activation}} (looks.py).
+        "looks": {},
     }
 
 
@@ -101,6 +104,7 @@ class Family:
         self.osky: Osky
         self.notifier: Notifier
         self.planner: Planner
+        self.looks: Looks
         self.listeners: list[Callable[[str, dict[str, Any]], None]] = []
 
     # ------------------------------------------------------------------ lifecycle
@@ -113,6 +117,7 @@ class Family:
             data["modules"] = {**DEFAULT_MODULES, **data.get("modules", {})}
             data["plans"] = validate_plans(data.get("plans"))
             data["appl_learn"] = validate_learned(data.get("appl_learn"))
+            data["looks"] = validate_looks(data.get("looks"))
             self.data = data
         self._unsubs.append(async_track_time_change(self.hass, self._async_new_day, hour=0, minute=0, second=5))
 
@@ -696,6 +701,7 @@ class Family:
             "appliances": self.data["appliances"],
             "plans": self.data["plans"],
             "appl_learn": self.data["appl_learn"],
+            "looks": self.data["looks"],
             "points": self.data["points"],
             "game": self.data["game"],
             "gamecfg": self.gamecfg(),
