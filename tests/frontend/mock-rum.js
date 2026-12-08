@@ -179,6 +179,15 @@ export function ws(msg) {
 export function data(D) {
   const items = D?.house?.items;
   if (Array.isArray(items) && !items.some((i) => i.id === "spk_arc")) items.push({ id: "spk_arc", type: "speaker", name: "Sonos", x: 680, y: 132, w: 70, h: 9, rot: 0, ent: "media_player.stue_ma" });
+  // 0.33.0 (the doll's house): the living room's window with its curtain, a TV bench, the pendant over the table and a
+  // floor lamp placed in Husbyggeren; the children's rooms stay bare, so the renderer fills them in
+  if (Array.isArray(items) && !items.some((i) => i.id === "vindue_stue"))
+    items.push(
+      { id: "vindue_stue", type: "window", name: "Vindue stue", x: 800, y: 100, w: 110, ang: 0, side: 1, ent: "" },
+      { id: "f_tvbench", type: "furn", fk: "tvbench", name: "TV-bord", x: 680, y: 112, w: 108, h: 24, rot: 0, ent: "" },
+      { id: "l_kogle", type: "light", lk: "pendant", name: "Kogle", x: 640, y: 270, w: 27, h: 27, rot: 0, ent: "light.stue_kogle" },
+      { id: "l_vl", type: "light", lk: "floor", name: "VL Studio", x: 880, y: 380, w: 27, h: 27, rot: 0, ent: "light.stue_vl_studio" },
+    );
 }
 
 /* What the devices do when they are told: scenes light their lamps, a snapshot scene appears, automations switch. */

@@ -36,6 +36,8 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Hverdag
             "count": len(data.get("plans", {})),
             "modes": sorted({plan.get("mode", "") for plan in data.get("plans", {}).values()}),
         },
+        # How many scenes Hverdagsro has seen and keeps the look of (looks.py); which lamps, not who.
+        "scene_looks": len(data.get("looks", {})),
         "learned_programs": sum(len(programs) for programs in data.get("appl_learn", {}).values()),
         "days_with_completions": len(data["completions"]),
     }

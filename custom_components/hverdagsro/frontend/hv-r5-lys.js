@@ -8,7 +8,7 @@
    in Husbyggeren, or only for me in my prefs), and the moods as prints; the whole album only after Ret.
    Everything from the household's own Home Assistant: the lamps, the area's scenes, how often they were used. */
 import { roomLights, roomScenes, usage, PRESETS, findRoom, meta, undoScene } from "./hv-roomkit.js";
-import { setLight, repaint, slotsFor, CT_K } from "./hv-rooms.js";
+import { setLight, repaint, slotsFor, CT_K, scene } from "./hv-rooms.js";
 import { hexRgb } from "./hv-core.js";
 import { roomToggle, slukAlt } from "./hv-room5.js";
 import { own } from "./hv-text.js";
@@ -16,7 +16,10 @@ import { own } from "./hv-text.js";
 export const LAYER = { key: "lys", name: "Lys", icon: "bulb", colorVar: "--ly-lys", has: (ctx, room) => roomLights(ctx, room).some((l) => !l.noent && l.ent) };
 
 /* ------------------------------------------------------------------ what the panel remembers */
-const S = { tab: {}, sel: {}, harm: {}, hid: {}, edit: {}, shot: {}, scope: {}, local: {}, last: {}, toast: null, toastT: 0, hpos: {}, picked: {}, removed: null };
+const S = { tab: {}, sel: {}, harm: {}, hid: {}, edit: {}, shot: {}, scope: {}, local: {}, last: {}, toast: null, toastT: 0, hpos: {}, picked: {}, removed: null,
+  // Stemninger: looks this panel saw itself, scenes just photographed (the print develops), the timers of those
+  // pictures, hidden moods without a member, the long-press preview, the "?" text, the house the pictures are of
+  seen: {}, dev: {}, capT: {}, hideLocal: {}, pvSheet: null, help: false, picHouse: null };
 const COLOR_MODES = ["hs", "xy", "rgb", "rgbw", "rgbww"];
 const M0 = 1e6 / 2200, M1 = 1e6 / 6500;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -209,44 +212,162 @@ const roomOf = (ctx, id) => {
   const raw = findRoom(ctx, id);
   return raw ? meta(ctx, raw) : null;
 };
+const toL = (v) => {
+  // a stored look ({on, bri, ct | rgb}) as the wheel's lamp ({on, bri, mode, ct, hue, sat, col})
+  if (!v || !v.on) return { on: false };
+  if (Array.isArray(v.rgb)) return { on: true, bri: v.bri ?? 100, mode: "hs", ...rgbHs(v.rgb), ct: 2700, col: toHex(v.rgb) };
+  return { on: true, bri: v.bri ?? 100, mode: "ct", ct: v.ct || 2700 };
+};
+/* The look of a Home Assistant scene: what the integration saw when it was last activated (data.looks, looks.py),
+   or what this panel saw itself (the fallback while the page is open). */
+function lookOf(ctx, ent) {
+  const a = ctx.data?.looks?.[ent], b = S.seen[ent];
+  const x = !a ? b : !b ? a : Date.parse(b.at) > Date.parse(a.at) ? b : a;
+  if (!x || !x.L || typeof x.L !== "object") return null;
+  const L = {};
+  for (const [id, v] of Object.entries(x.L)) L[id] = toL(v);
+  return { L, at: x.at };
+}
+/* The lamps a scene sets: the lights it lists, the lights of its Hue room/zone (named by the group light), else the
+   room's own lamps. */
+function sceneMembers(ctx, ent, lamps) {
+  const a = ctx.hass.states[ent]?.attributes || {};
+  if (Array.isArray(a.entity_id)) return a.entity_id.filter((e) => /^(light|switch)\./.test(e));
+  if (a.group_name) {
+    const g = Object.values(ctx.hass.states).find((s) => s.entity_id.startsWith("light.") && s.attributes?.is_hue_group && s.attributes.friendly_name === a.group_name);
+    if (Array.isArray(g?.attributes?.entity_id)) return g.attributes.entity_id;
+    if (Array.isArray(g?.attributes?.lights)) {
+      const names = new Set(g.attributes.lights), mine = lamps.filter((l) => names.has(ctx.hass.states[l.ent]?.attributes?.friendly_name)).map((l) => l.ent);
+      if (mine.length) return mine;
+    }
+  }
+  return lamps.map((l) => l.ent);
+}
+function lampNow(s) {
+  if (!s || s.state === "unavailable" || s.state === "unknown") return null;
+  if (s.state === "off") return { on: false };
+  if (s.state !== "on") return null;
+  const a = s.attributes || {}, v = { on: true };
+  if (a.brightness != null) v.bri = clamp(Math.round((a.brightness / 255) * 100), 1, 100);
+  if (COLOR_MODES.includes(a.color_mode) && Array.isArray(a.rgb_color)) v.rgb = a.rgb_color.map((x) => clamp(Math.round(x), 0, 255));
+  else if (a.color_temp_kelvin) v.ct = Math.round(a.color_temp_kelvin);
+  return v;
+}
+/* While the page is open: a scene of the room that was just activated (here or anywhere) is photographed 4 s later,
+   unless the integration already has a newer picture. */
+function watchScenes(ctx, room, moods, lamps) {
+  for (const m of moods) {
+    if (m.kind !== "ha") continue;
+    // ctx.st: the page is drawn again when the scene is activated, wherever from
+    const st = ctx.st(m.entity)?.state, t = Date.parse(st);
+    if (!t || Date.now() - t > 60e3 || Date.now() < t - 5e3) continue;
+    const have = lookOf(ctx, m.entity);
+    if (have && Date.parse(have.at) >= t - 1000) continue;
+    const key = m.entity + "@" + st;
+    if (S.capT[key]) continue;
+    S.capT[key] = setTimeout(() => {
+      const saved = ctx.data?.looks?.[m.entity];
+      if (saved && Date.parse(saved.at) >= t - 1000) return;
+      const L = {};
+      for (const id of sceneMembers(ctx, m.entity, lampsOf(ctx, room))) {
+        const v = lampNow(ctx.hass.states[id]);
+        if (v) L[id] = v;
+      }
+      if (!Object.keys(L).length) return;
+      if (!have) S.dev[m.entity] = Date.now();
+      S.seen[m.entity] = { L, at: new Date(t).toISOString() };
+      ctx.render();
+    }, Math.max(0, t + 4000 - Date.now()));
+  }
+}
+/* "Stue Hygge" in the living room is "Hygge": the room's, area's or Hue group's name in front goes. */
+function shortName(ctx, room, ent, name) {
+  const a = (ent && ctx.hass.states[ent]?.attributes) || {};
+  // a Hue scene carries its own name without the group's
+  if (a.group_name && typeof a.name === "string" && a.name.trim() && name.endsWith(a.name.trim())) return a.name.trim();
+  const pre = [a.group_name, room.area && ctx.hass.areas?.[room.area]?.name, room.name].filter(Boolean).sort((x, y) => y.length - x.length);
+  for (const p of pre) {
+    if (!name.toLowerCase().startsWith(String(p).toLowerCase())) continue;
+    const rest = name.slice(p.length);
+    if (!/^[\s\-–:·]/.test(rest)) continue;
+    const s = rest.replace(/^[\s\-–:·]+/, "").trim();
+    if (s) return s;
+  }
+  return name;
+}
+const startOfDay = (d) => {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return x.getTime();
+};
+const DAY = 864e5;
+/* The album of the room: its own scenes (by area), Hverdagsro's moods and the family's saved ones, each with its
+   look (null = not seen yet), when it was last used and its group:
+   0 just used or saved · 1 used in the last 30 days · 2 Hverdagsro's · 3 used before · 4 never used. */
 function moodsWithUse(ctx, room, lamps) {
-  const list = roomScenes(ctx, room);
+  const list = roomScenes(ctx, room).filter((x) => x.kind !== "ha" || (x.entity.startsWith("scene.") && (!room.area || ctx.area(x.entity) === room.area)));
   const ha = list.filter((x) => x.kind === "ha").map((x) => x.entity);
   const use = usage(ctx, ha, 30) || {};
   const lights = roomLights(ctx, room);
   const slots = slotsFor(lights);
   const byEnt = Object.fromEntries(lamps.map((l) => [l.ent, l]));
-  return list.map((x) => {
-    let L = null;
-    if (x.kind === "preset") {
-      // Hverdagsro's own: per lamp [on, bri, colour]
-      const p = PRESETS(room, lights, slots).find((q) => q[0] === x.id);
-      L = {};
-      lights.forEach((l, i) => {
-        const v = p?.[2]?.[i];
-        if (!l.ent || !byEnt[l.ent]) return;
-        L[l.ent] = v && v[0] ? { on: true, bri: v[1], mode: "ct", ct: CT_K[v[2]] || 2700, col: v[2] } : { on: false };
-      });
-    } else if (x.kind === "mood") L = x.mood.L || {};
-    else {
-      // A scene in Home Assistant names its lamps, not their colours: drawn warm.
-      const ids = ctx.hass.states[x.entity]?.attributes?.entity_id || [];
-      L = {};
-      for (const id of ids) if (byEnt[id]) L[id] = { on: true, bri: 60, mode: "ct", ct: 2700 };
-      if (!Object.keys(L).length) for (const l of lamps.slice(0, 2)) L[l.ent] = { on: true, bri: 55, mode: "ct", ct: 2500 };
-    }
-    const u = x.kind === "ha" ? use[x.entity] : null;
-    return { ...x, L, u };
-  });
+  const now = Date.now();
+  const picked = S.picked[room.id];
+  const eve = new Date().getHours() >= 12;
+  const HV = eve ? ["hygge", "daempet", "film", "godnat", "klar"] : ["klar", "hygge", "daempet", "film", "godnat"];
+  return list
+    .map((x) => {
+      let L = null, at = null, est = false;
+      if (x.kind === "preset") {
+        // Hverdagsro's own: per lamp [on, bri, colour]
+        const p = PRESETS(room, lights, slots).find((q) => q[0] === x.id);
+        L = {};
+        lights.forEach((l, i) => {
+          const v = p?.[2]?.[i];
+          if (!l.ent || !byEnt[l.ent]) return;
+          L[l.ent] = v && v[0] ? { on: true, bri: v[1], mode: "ct", ct: CT_K[v[2]] || 2700, col: v[2] } : { on: false };
+        });
+      } else if (x.kind === "mood") {
+        L = x.mood.L || {};
+        at = Date.parse(x.mood.at) || null;
+      } else {
+        const lk = lookOf(ctx, x.entity);
+        const ids = ctx.hass.states[x.entity]?.attributes?.entity_id;
+        if (lk) L = lk.L;
+        else if (Array.isArray(ids)) {
+          // a scene that lists its lamps, not seen yet: those lamps, drawn warm
+          L = {};
+          for (const id of ids) if (byEnt[id]) L[id] = { on: true, bri: 60, mode: "ct", ct: 2700 };
+          est = true;
+          if (!Object.keys(L).length) L = null;
+        }
+        at = Date.parse(ctx.hass.states[x.entity]?.state) || null;
+      }
+      const u = x.kind === "ha" ? use[x.entity] : null;
+      const name = x.kind === "ha" ? shortName(ctx, room, x.entity, x.name) : x.name;
+      let grp;
+      if ((picked && picked.id === x.id && picked.until > now) || (x.kind === "ha" && S.dev[x.entity] && now - S.dev[x.entity] < 30 * 60e3) || (x.kind === "mood" && at && now - at < DAY)) grp = 0;
+      else if (x.kind === "preset") grp = 2;
+      else if (x.kind === "mood" || u?.n || (at && now - at < 30 * DAY)) grp = 1;
+      else grp = at ? 3 : 4;
+      return { ...x, name, L, at, est, u, grp, known: !!L };
+    })
+    .sort((a, b) => a.grp - b.grp || (a.grp === 2 ? HV.indexOf(a.id) - HV.indexOf(b.id) : 0) || (b.u?.n || 0) - (a.u?.n || 0) || (b.at || 0) - (a.at || 0) || a.name.localeCompare(b.name, "da"));
 }
-const usedTxt = (ctx, m) => {
-  if (m.kind === "mood") return m.mood?.at ? ctx.fmt.date(m.mood.at, { day: "numeric", month: "short" }) : ctx.t("Gemt");
-  if (m.kind === "preset") return ctx.t("Hverdagsros");
-  if (!m.u || !m.u.n) return ctx.t("Ikke brugt i 30 dage");
-  const late = m.u.typical && m.u.typical >= "17:00";
-  return late && m.u.evenings >= 3 ? ctx.t("{n} af 30 aftener", { n: m.u.evenings }) : ctx.t("{n}× på 30 dage", { n: m.u.n });
+const whenTxt = (ctx, at) => {
+  if (!at) return "";
+  const days = Math.round((startOfDay(Date.now()) - startOfDay(at)) / DAY);
+  if (days <= 0) return ctx.t("I dag");
+  if (days === 1) return ctx.t("I går");
+  return ctx.fmt.date(at, { day: "numeric", month: "short" });
 };
-const score = (m) => (m.kind === "ha" ? 1000 + (m.u?.n || 0) * 10 : m.kind === "mood" ? 500 - (m.mood?.at ? 0 : 1) : 100);
+const usedTxt = (ctx, m) => {
+  if (m.kind === "preset") return "Hverdagsro";
+  if (m.kind === "mood") return m.scope === "me" ? [ctx.t("Kun mig"), whenTxt(ctx, m.at)].filter(Boolean).join(" · ") : whenTxt(ctx, m.at) || ctx.t("Gemt");
+  if (m.grp === 4) return "";
+  const n = m.u?.n || 0;
+  return [n > 1 ? ctx.t("{n}× på 30 dage", { n }) : "", whenTxt(ctx, m.at)].filter(Boolean).join(" · ");
+};
 /* The scene that is on now: the one tapped here last, else the area's scene activated last (today, lamps lit). */
 function currentMood(ctx, room, moods, lamps) {
   const p = S.picked[room.id];
@@ -261,11 +382,11 @@ function currentMood(ctx, room, moods, lamps) {
   const lastLamp = Math.max(0, ...lamps.map((l) => new Date(ctx.hass.states[l.ent]?.last_changed || 0).getTime()));
   return best && at >= lastLamp - 120e3 ? best : null;
 }
-/* A soft picture of a mood's light: glows where its lamps are, in their colours, over a dark room. */
+/* A soft swatch of a mood's light for the chips on Lys: glows in its lamps' colours. */
 const POS = [[50, 30], [18, 34], [82, 32], [34, 74], [68, 72], [50, 84], [10, 66], [90, 64]];
 function glowOf(lamps, L, big) {
   const g = [];
-  let best = null, sum = 0, n = 0;
+  let best = null, sum = 0;
   lamps.forEach((l, i) => {
     const v = L?.[l.ent];
     if (!v || !v.on) return;
@@ -274,7 +395,6 @@ function glowOf(lamps, L, big) {
     const [x, y] = POS[i % POS.length], R = (big ? 34 : 22) + b * (big ? 0.5 : 0.3), a = 0.5 + (b / 100) * 0.5;
     g.push(`radial-gradient(circle at ${x}% ${y}%, ${rgbS([255, 255, 255], Math.min(1, a + 0.3))} 0, ${rgbS(c, a)} ${big ? 5 : 3}px, ${rgbS(c, a * 0.45)} ${(R * 0.4).toFixed(0)}px, ${rgbS(c, 0)} ${R.toFixed(0)}px)`);
     sum += b;
-    n++;
     if (!best || b > best.b) best = { b, c };
   });
   if (!g.length) return "radial-gradient(ellipse 30% 40% at 60% 30%, rgba(120,140,220,.16), rgba(120,140,220,0))";
@@ -282,9 +402,90 @@ function glowOf(lamps, L, big) {
   g.push(`linear-gradient(${rgbS(best.c, A)}, ${rgbS(best.c, A * 0.55)})`);
   return g.join(",");
 }
-/* A generic room in the viewfinder and on the prints (a window, a sofa, a table – not anyone's real room). */
-const MINI = `<svg class="v5l-mini" viewBox="0 0 220 140" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="220" height="140" fill="#231F42"/><path d="M0 100h220v40H0z" fill="#1B1734"/><rect x="128" y="22" width="54" height="44" rx="2" fill="#2D2A55"/><path d="M155 22v44M128 44h54" stroke="#3B3768" stroke-width="2"/><rect x="22" y="70" width="78" height="30" rx="8" fill="#2E2A4F"/><rect x="18" y="62" width="86" height="14" rx="7" fill="#35305A"/><ellipse cx="146" cy="108" rx="26" ry="6" fill="#2A2650"/><rect x="190" y="64" width="6" height="40" fill="#2E2A4F"/></svg>`;
 
+/* ------------------------------------------------------------------ the room's own picture, relit */
+/* Agent R's isometric room (hv-iso.js isoRoom) when it is there; until then the 0.32 drawing of the room with its
+   lamps set to the mood. */
+let ISO = null;
+const isoReady = import("./hv-iso.js")
+  .then((m) => {
+    if (typeof m?.isoRoom === "function") ISO = m;
+    return ISO;
+  })
+  .catch(() => null);
+const PICS = new Map();
+const lampHex = (l, v) => (v.col ? v.col : l.kind === "plug" || l.dom !== "light" ? "#FFC27A" : toHex(v.mode === "hs" ? hsRgb(v.hue, v.sat) : ctRgb(v.ct || 2700)));
+/* L for the renderer: every form a lamp's light can take (on, bri, ct | rgb, and the wheel's mode/hue/sat/col). */
+function isoL(lamps, L) {
+  const out = {};
+  for (const l of lamps) {
+    const v = L?.[l.ent];
+    // a lamp the mood doesn't name is drawn off: the print shows the mood alone
+    if (!v || !v.on) {
+      out[l.ent] = { on: false };
+      continue;
+    }
+    const col = lampHex(l, v);
+    out[l.ent] = { on: true, bri: v.bri ?? 70, mode: v.mode || "ct", ct: v.ct || 2700, hue: v.hue, sat: v.sat, col, rgb: hexRgb(col) };
+  }
+  return out;
+}
+function pic(ctx, room, lamps, L, { w, h, key, unknown = false }) {
+  const theme = ctx.host?.getAttribute?.("data-theme") || "";
+  const sig = `${room.id}|${key}|${w}x${h}|${unknown ? "u" : ""}|${theme}|${ISO ? "iso" : "v32"}|${JSON.stringify(unknown ? null : L)}`;
+  if (S.picHouse !== ctx.data?.house) {
+    PICS.clear();
+    S.picHouse = ctx.data?.house;
+  }
+  if (PICS.has(sig)) return PICS.get(sig);
+  let svg = "";
+  // an unknown look: the room evenly lit, then made grey (a neutral print), so the room still reads
+  const LL = unknown ? isoL(lamps, Object.fromEntries(lamps.map((l) => [l.ent, { on: true, bri: 60, mode: "ct", ct: 3000 }]))) : isoL(lamps, L);
+  // The mood's dusk (how much light there is, multiplied over the room) and tint (its colour, soft light), laid
+  // between the room and its light pools – as the prototype's prints: a dim mood is a dark room with glowing lamps.
+  let sum = 0, tw = 0, tint = [0, 0, 0];
+  for (const v of Object.values(LL))
+    if (v.on) {
+      const b = v.bri ?? 70;
+      sum += b;
+      tw += b + 4;
+      tint = tint.map((x, i) => x + v.rgb[i] * (b + 4));
+    }
+  const mix = (a, b, f) => a.map((x, i) => x + (b[i] - x) * f);
+  const level = Math.min(1, sum / (58 * Math.max(4, lamps.length)));
+  const tc = tw ? tint.map((x) => x / tw) : [150, 145, 175];
+  const dusk = unknown ? "#B4AEC6" : toHex(mix(mix([74, 68, 108], [242, 237, 246], Math.pow(level, 1.2)), mix(tc, [255, 255, 255], 0.35), 0.22));
+  const tintC = unknown ? "#7F7A99" : toHex(tc), tintB = unknown ? "color" : "soft-light", tintA = unknown ? 0.55 : sum ? 0.55 : 0;
+  if (ISO) {
+    try {
+      svg = (ISO.isoRoom(ctx, room, { layer: "lys", L: LL, w, h, prefix: key, interactive: false, still: true })?.svg || "").replace(/\srole="img"(\saria-label="[^"]*")?/, ' aria-hidden="true"');
+      // only over the room itself (a mask of its own drawing), not the empty corners of the picture
+      const id = `v5l-${key}-${String(room.id).replace(/[^a-z0-9_-]/gi, "")}`;
+      const over = `<mask id="${id}-m" maskUnits="userSpaceOnUse" x="-50%" y="-50%" width="200%" height="200%"><use href="#${id}-b" style="filter:brightness(0) invert(1)"/></mask><g mask="url(#${id}-m)" style="mix-blend-mode:multiply"><rect class="v5l-dusk" x="-50%" y="-50%" width="200%" height="200%" fill="${dusk}"/></g><g mask="url(#${id}-m)" style="mix-blend-mode:${tintB};opacity:${tintA}"><rect class="v5l-tint" x="-50%" y="-50%" width="200%" height="200%" fill="${tintC}"/></g>`;
+      const at = svg.indexOf('<g class="iso-fx"');
+      if (at > 0 && svg.includes('<g class="iso-base"')) svg = svg.slice(0, at).replace('<g class="iso-base"', `<g id="${id}-b" class="iso-base"`) + over + svg.slice(at);
+    } catch (err) {
+      console.error("Hverdagsro:", err);
+    }
+  }
+  if (!svg) {
+    try {
+      // the 0.32 drawing (until the isometric room is there), the dusk and tint over it
+      const over = `<span class="v5l-dusk" style="background:${dusk}"></span><span class="v5l-tint" style="background:${tintC};mix-blend-mode:${tintB};opacity:${tintA}"></span>`;
+      const lights = roomLights(ctx, room).map((l) => {
+        const v = LL[l.ent];
+        return v && v.on ? { ...l, on: true, bri: v.bri, col: v.col } : { ...l, on: false };
+      });
+      svg = scene(ctx, room, lights.map((l) => (l.on ? l : { ...l, bri: 0 })), key).svg.replace(/<svg class="rm-svg" ([^>]*?)role="img" aria-label="[^"]*"/, '<svg class="rm-svg v5l-svg" preserveAspectRatio="xMidYMid slice" aria-hidden="true" $1') + over;
+    } catch (err) {
+      console.error("Hverdagsro:", err);
+    }
+  }
+  svg = svg.replace(/\sdata-act="[^"]*"/g, "");
+  if (PICS.size > 80) PICS.delete(PICS.keys().next().value);
+  PICS.set(sig, svg);
+  return svg;
+}
 /* ------------------------------------------------------------------ the panel */
 const BULB = `<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.6.6 1 1.5 1 2.5h6c0-1 .4-1.9 1-2.5A6 6 0 0 0 12 3z"/>`;
 const CAM = `<rect x="4" y="3" width="16" height="18" rx="2"/><rect x="7" y="6" width="10" height="9" rx="1"/>`;
@@ -305,7 +506,8 @@ const HARMS = [
 export function layer(ctx, room, opts = {}) {
   const tab = S.tab[room.id] === "stem" ? "stem" : "lys";
   const lamps = lampsOf(ctx, room);
-  const moods = moodsWithUse(ctx, room, lamps).sort((a, b) => score(b) - score(a));
+  const moods = moodsWithUse(ctx, room, lamps);
+  watchScenes(ctx, room, moods, lamps);
   const cur = currentMood(ctx, room, moods, lamps);
   const { t, esc } = ctx;
   const seg = `<div class="v5l-seg" role="group" aria-label="${esc(t("Vis lamper eller stemninger"))}"><span class="v5l-ind${tab === "stem" ? " r" : ""}" aria-hidden="true"></span>
@@ -503,47 +705,147 @@ const sameL = (a, b) => {
   }
   return true;
 };
+/* The moods hidden from Mest brugt (under Ret): the member's own choice, kept in their prefs (this panel only when
+   no one is chosen). */
+const hiddenOf = (ctx, room) => new Set(ctx.me ? ctx.me.room_prefs?.[room.id]?.hideMoods || [] : S.hideLocal[room.id] || []);
+/* What a mood does to the room: the lamps it changes (from → to), the ones it leaves. A Home Assistant scene sets only
+   its own lamps; Hverdagsro's and the saved moods turn the others off. */
+function changesOf(ctx, lamps, m) {
+  const rows = [], rest = [];
+  const members = m.kind === "ha" ? new Set(m.L ? Object.keys(m.L) : sceneMembers(ctx, m.entity, lamps)) : null;
+  for (const l of lamps) {
+    const inIt = members ? members.has(l.ent) : true;
+    if (!inIt) {
+      rest.push(l.name);
+      continue;
+    }
+    if (l.off) {
+      rows.push({ l, from: l, to: null, na: true });
+      continue;
+    }
+    const to = m.L ? m.L[l.ent] || (m.kind === "ha" ? null : { on: false }) : null;
+    if (m.L && to && sameL({ x: lampSnap([l])[l.ent] }, { x: to })) {
+      rest.push(l.name);
+      continue;
+    }
+    rows.push({ l, from: l, to, unknown: !m.L });
+  }
+  return { rows, rest };
+}
+const orb = (l, v, unknown) => {
+  if (unknown) return `<span class="v5l-orb unk" aria-hidden="true">?</span>`;
+  if (!v || !v.on) return `<span class="v5l-orb off" aria-hidden="true"></span>`;
+  const c = hexRgb(lampHex(l, v)), a = 0.45 + ((v.bri ?? 70) / 100) * 0.55;
+  return `<span class="v5l-orb" aria-hidden="true" style="background:${rgbS(c)};box-shadow:0 0 ${(4 + (v.bri ?? 70) / 9).toFixed(0)}px ${rgbS(c, a)}"></span>`;
+};
+const valTxt = (ctx, l, v) => {
+  if (!v || !v.on) return ctx.t("Fra");
+  if (l.kind === "plug" || v.bri == null) return ctx.t("Til");
+  return `${v.bri} %`;
+};
+function preview(ctx, room, lamps, moods, id) {
+  const m = moods.find((x) => x.id === id);
+  if (!m) return "";
+  const { t, esc } = ctx;
+  const { rows, rest } = changesOf(ctx, lamps, m);
+  const live = rows.filter((r) => !r.na).length;
+  const sub = !m.L ? t("Lyset kendes ikke endnu – Hverdagsro husker det") : live ? (live === 1 ? t("Ændrer 1 lampe") : t("Ændrer {n} lamper", { n: live })) : t("Ingen ændring – sådan er lyset allerede");
+  const list = rows
+    .map((r) => {
+      const v = r.na ? t("svarer ikke") : r.unknown ? "?" : `${valTxt(ctx, r.l, lampSnap([r.l])[r.l.ent])} → ${valTxt(ctx, r.l, r.to)}`;
+      return `<div class="v5l-pvr">${orb(r.l, lampSnap([r.l])[r.l.ent])}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>${r.na ? orb(r.l, lampSnap([r.l])[r.l.ent]) : orb(r.l, r.to, r.unknown)}<b>${esc(r.l.name)}</b><span>${esc(v)}</span></div>`;
+    })
+    .join("");
+  return `<div class="v5l-pvin" data-room="${esc(room.id)}" aria-label="${esc(t("Hvad {name} ændrer", { name: m.name }))}">
+    <div class="v5l-pvh"><b>${esc(m.name)}</b><span>${esc(sub)}</span></div>
+    ${list ? `<div class="v5l-pvl">${list}</div>` : ""}
+    ${rest.length ? `<p class="v5l-pvrest">${esc(t("Uændret: {names}", { names: rest.join(", ") }))}</p>` : ""}
+    <div class="v5l-pva"><button class="v5l-pvset" data-act="v5l-mood" data-id="${esc(m.id)}">${esc(m.L ? t("Sæt {name}", { name: m.name }) : t("Sæt og husk"))}</button><button class="v5l-pvno" data-act="v5l-pvclose">${esc(t("Luk"))}</button></div></div>`;
+}
+/* Hold a print: what it would change, in the panel's own sheet. */
+function openPreview(ctx, room, id) {
+  S.pvSheet?.close();
+  const lamps = lampsOf(ctx, room);
+  const html = preview(ctx, room, lamps, moodsWithUse(ctx, room, lamps), id);
+  if (!html) return;
+  S.pvSheet = ctx.sheet(html, { cls: "v5l-pv" });
+}
+const closePreview = () => {
+  S.pvSheet?.close();
+  S.pvSheet = null;
+};
+const CAMQ = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#E6E1F5" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="2.6 2.6" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7z"/></svg>`;
+const HOUSE = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4zM10 20v-5h4v5"/></svg>`;
+const EYE = `<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6a3 3 0 1 0 0 6z"/>`;
 function stemView(ctx, room, lamps, moods, cur, opts) {
   const { t, esc } = ctx;
   const now = lampSnap(lamps);
   const shot = S.shot[room.id];
   const curM = moods.find((m) => m.id === cur);
-  const onN = lamps.filter((l) => l.on).length;
-  const cap = curM ? `${curM.name}${curM.kind === "ha" && curM.u?.typical ? "" : ""}` : onN ? t("Tilpasset · {n} tændt", { n: onN }) : t("Alt slukket");
-  const camera = `<div class="v5l-cam"><div class="v5l-vf">${MINI}<span class="v5l-vg" style="background:${glowOf(lamps, now, true)}"></span><span class="v5l-vig"></span><i class="c1"></i><i class="c2"></i><i class="c3"></i><i class="c4"></i><span class="v5l-live"><i></i>${esc(t("Lige nu"))}</span><span class="v5l-cap" aria-live="polite"><span>${esc(cap)}</span></span>${shot && Date.now() - shot.at < 900 ? `<span class="v5l-flash" aria-hidden="true"></span>` : ""}</div>
-    <div class="v5l-shw"><button class="v5l-shut" data-act="v5l-shoot" aria-label="${esc(t("Gem lyset i rummet nu som en stemning"))}"><span>${ic(SHUT, 26, 1.8)}</span></button><span>${esc(t("Gem lyset nu"))}</span></div></div>`;
+  const lit = lamps.filter((l) => l.on && !l.off);
+  const na = lamps.filter((l) => l.off).length;
+  const cap = curM ? curM.name : lit.length ? t("Tilpasset · {n} tændt", { n: lit.length }) : t("Alt slukket");
+  const camAria = `${t("{room} lige nu", { room: room.name })}: ${cap}. ${lit.map((l) => (l.kind === "plug" ? l.name : `${l.name} ${l.bri} %`)).join(", ")}${na ? ". " + t("{n} lamper svarer ikke", { n: na }) : ""}`;
+  const flash = shot && Date.now() - shot.at < 900;
+  const camera = `<div class="v5l-cam">
+    <span class="v5l-camp" role="img" aria-label="${esc(camAria)}">${pic(ctx, room, lamps, now, { w: 362, h: 262, key: "sc" })}</span>
+    <i class="v5l-cnr c1" aria-hidden="true"></i><i class="v5l-cnr c2" aria-hidden="true"></i><i class="v5l-cnr c3" aria-hidden="true"></i>
+    <span class="v5l-live"><i aria-hidden="true"></i>${esc(t("Lige nu"))}</span>
+    <span class="v5l-cap" aria-live="polite">${esc(cap)}</span>
+    <button class="v5l-shut" data-act="v5l-shoot" aria-label="${esc(t("Gem lyset i rummet nu som en stemning"))}"><span>${ic(SHUT, 28, 1.8)}</span></button>
+    ${flash ? `<span class="v5l-flash" aria-hidden="true"></span>` : ""}</div>`;
   let print = "";
   if (shot) {
-    const twin = moods.find((m) => m.kind !== "ha" && sameL(m.L, shot.L));
+    const twin = moods.find((m) => m.kind !== "ha" && m.L && sameL(m.L, shot.L));
     const parent = ctx.isParent && !room.pseudo;
     const scope = parent ? S.scope[room.id] || "family" : "me";
-    const vals = lamps.filter((l) => shot.L[l.ent]?.on).map((l) => (l.kind === "plug" ? l.name : `${l.name} ${shot.L[l.ent].bri} %`));
     const h = new Date(shot.at).getHours();
-    const sugg = [h < 10 ? t("Morgen") : h < 17 ? t("Dag") : h < 22 ? t("Aften") : t("Nat"), t("Læselys"), t("Hygge")].filter((x) => !moods.some((m) => m.name === x));
-    print = `<div class="v5l-print"><div class="v5l-pol big dev"><span class="v5l-ph">${MINI}<span class="v5l-vg" style="background:${glowOf(lamps, shot.L, true)}"></span></span><span class="v5l-pn"><b>${esc(shot.name || t("Uden navn"))}</b><span>${esc(vals.length ? vals.slice(0, 3).join(" · ") + (vals.length > 3 ? ` · +${vals.length - 3}` : "") : t("Alle lamper slukket"))}</span></span></div></div>
+    const sugg = [h < 10 ? t("Morgen") : h < 17 ? t("Dag") : h < 22 ? t("Aften") : t("Nat"), t("Læselys"), t("Hygge")].filter((x) => !moods.some((m) => m.name === x)).slice(0, 2);
+    const ok = !!shot.name;
+    print = `<div class="v5l-shot">
+      <div class="v5l-shr"><span class="v5l-thumb">${pic(ctx, room, lamps, shot.L, { w: 96, h: 72, key: "ss" })}</span>
+      <input class="v5l-in" type="text" maxlength="24" value="${esc(shot.name || "")}" data-in="v5l-name" data-room="${esc(room.id)}" placeholder="${esc(t("Giv billedet et navn"))}" aria-label="${esc(t("Navn på den nye stemning"))}"></div>
       ${twin ? `<p class="v5l-dup">${esc(t("Det ligner {name}", { name: twin.name }))}</p>` : ""}
-      <input class="v5l-in" type="text" maxlength="24" value="${esc(shot.name || "")}" data-in="v5l-name" data-room="${esc(room.id)}" placeholder="${esc(t("Giv billedet et navn"))}" aria-label="${esc(t("Navn på den nye stemning"))}">
-      <div class="v5l-sugg">${sugg.map((s) => `<button data-act="v5l-sugg" data-k="${esc(s)}" aria-pressed="${shot.name === s}">${esc(s)}</button>`).join("")}</div>
-      ${parent && ctx.me ? `<div class="v5l-scope" role="group" aria-label="${esc(t("Hvem stemningen er for"))}"><button data-act="v5l-scope" data-k="family" aria-pressed="${scope === "family"}">${esc(t("For hele familien"))}</button><button data-act="v5l-scope" data-k="me" aria-pressed="${scope === "me"}">${esc(t("Kun for mig"))}</button></div>` : ""}
-      <div class="v5l-acts"><button class="v5l-save" data-act="v5l-save" ${shot.name ? "" : "disabled"}>${esc(shot.name ? t("Gem som {name}", { name: shot.name }) : t("Giv den et navn først"))}</button><button class="v5l-dis" data-act="v5l-discard">${esc(t("Kassér"))}</button></div>`;
+      ${sugg.length ? `<div class="v5l-sugg">${sugg.map((s) => `<button data-act="v5l-sugg" data-k="${esc(s)}" aria-pressed="${shot.name === s}">${esc(s)}</button>`).join("")}</div>` : ""}
+      ${parent && ctx.me ? `<div class="v5l-scope" role="group" aria-label="${esc(t("Hvem stemningen er for"))}"><button data-act="v5l-scope" data-k="family" aria-pressed="${scope === "family"}">${esc(t("Hele familien"))}</button><button data-act="v5l-scope" data-k="me" aria-pressed="${scope === "me"}">${esc(t("Kun mig"))}</button></div>` : ""}
+      <div class="v5l-acts"><button class="v5l-save" data-act="v5l-save" ${ok ? "" : "disabled"}>${esc(ok ? t("Gem {name}", { name: shot.name }) : t("Giv den et navn"))}</button><button class="v5l-dis" data-act="v5l-discard">${esc(t("Kassér"))}</button></div></div>`;
   }
   const edit = !!S.edit[room.id];
-  const pol = (m, kind) => {
-    const isCur = m.id === cur;
+  const hidden = hiddenOf(ctx, room);
+  const nowT = Date.now();
+  const card = (m, i) => {
+    const isCur = m.id === cur, hid = hidden.has(m.id), unknown = !m.known;
+    const dev = m.kind === "ha" && S.dev[m.entity] && nowT - S.dev[m.entity] < 2500;
     const mine = m.kind === "mood" && (m.scope === "me" || ctx.isParent);
-    const by = m.kind === "mood" && m.mood?.by ? ctx.member(m.mood.by) : null;
-    return `<div class="v5l-pw ${kind}"><button class="v5l-pol ${kind}${m.kind === "preset" ? " hv" : ""}${isCur ? " cur" : ""}" data-act="v5l-mood" data-id="${esc(m.id)}" aria-pressed="${isCur}" aria-label="${esc(m.name + (isCur ? ", " + t("tændt nu") : "") + ". " + usedTxt(ctx, m) + ". " + t("Tryk for at sætte den"))}"><span class="v5l-tape" aria-hidden="true"></span><span class="v5l-ph">${MINI}<span class="v5l-vg" style="background:${glowOf(lamps, m.L, kind === "big")}"></span>${isCur ? `<span class="v5l-now">${esc(t("Nu"))}</span>` : ""}</span><span class="v5l-pn"><b>${esc(m.name)}</b><span>${by ? `<i style="background:${esc(by.color || "#6E4AFF")}">${esc(ctx.initials(by))}</i>` : ""}${esc(usedTxt(ctx, m))}</span></span></button>${edit && mine ? `<button class="v5l-del" data-act="v5l-del" data-id="${esc(m.id)}" aria-label="${esc(t("Slet {name}", { name: m.name }))}">${ic(`<path d="M6 6l12 12M18 6L6 18"/>`, 14, 2.6)}</button>` : ""}</div>`;
+    const by = m.kind === "mood" && m.scope !== "me" && m.mood?.by ? ctx.member(m.mood.by) : null;
+    const metaTxt = usedTxt(ctx, m);
+    const aria = [m.name, m.kind === "preset" ? t("Hverdagsros") : "", isCur ? t("tændt nu") : "", unknown ? t("lyset er ukendt indtil første brug") : "", metaTxt && m.kind !== "preset" ? metaTxt : ""].filter(Boolean).join(", ") + ". " + t("Tryk for at sætte den, hold for at se hvad den ændrer");
+    return `<div class="v5l-cw${edit && hid ? " hid" : ""}"><button class="v5l-pol${isCur ? " cur" : ""}${m.kind === "preset" ? " hv" : ""}" data-act="v5l-mood" data-v5l-pv="1" data-id="${esc(m.id)}" aria-pressed="${isCur}" aria-label="${esc(aria)}">
+      <span class="v5l-ph${unknown ? " unk" : ""}${dev ? " dev" : ""}">${pic(ctx, room, lamps, m.L, { w: 170, h: 124, key: "s" + i, unknown })}${unknown ? `<span class="v5l-q">${CAMQ}</span>` : ""}${isCur ? `<span class="v5l-now">${esc(t("Nu"))}</span>` : ""}${m.kind === "preset" ? `<span class="v5l-hvb">${HOUSE}</span>` : ""}</span>
+      <span class="v5l-pn">${esc(m.name)}</span><span class="v5l-pm">${by ? `<i style="background:${esc(by.color || "#6E4AFF")}">${esc(ctx.initials(by))}</i>` : ""}${esc(metaTxt)}</span></button>
+      ${edit ? `<button class="v5l-eye" data-act="v5l-hidemood" data-id="${esc(m.id)}" aria-pressed="${hid}" aria-label="${esc((hid ? t("Vis {name} i Mest brugt", { name: m.name }) : t("Skjul {name} i Mest brugt", { name: m.name })))}"><span>${ic(hid ? EYE_OFF : EYE, 18, 2)}</span></button>` : ""}
+      ${edit && mine ? `<button class="v5l-del" data-act="v5l-del" data-id="${esc(m.id)}" aria-label="${esc(t("Slet {name}", { name: m.name }))}">${ic(`<path d="M6 6l12 12M18 6L6 18"/>`, 14, 2.6)}</button>` : ""}</div>`;
   };
-  const big = moods.slice(0, 2).map((m) => pol(m, "big")).join("");
-  const small = moods.slice(2, 6).map((m) => pol(m, "sm")).join("");
-  const album = edit ? moods.slice(6).map((m) => pol(m, "sm")).join("") : "";
+  const known = moods.filter((m) => m.known);
+  let i = 0;
+  const grid = (list) => `<div class="v5l-grid">${list.map((m) => card(m, i++)).join("")}</div>`;
+  let groups = "";
+  if (!edit) groups = grid(known.filter((m) => !hidden.has(m.id)).slice(0, 6));
+  else {
+    const old = moods.filter((m) => !m.known && m.grp !== 4), never = moods.filter((m) => !m.known && m.grp === 4);
+    const help = (on) => (on ? `<button class="v5l-help" data-act="v5l-help" aria-expanded="${!!S.help}" aria-label="${esc(t("Hvorfor er nogle billeder grå?"))}"><span>?</span></button>` : "");
+    const helpP = S.help ? `<p class="v5l-helpp">${esc(t("Hue fortæller ikke Home Assistant, hvordan en scene ser ud – kun hvilke lamper den hører til. Første gang I bruger den, tager Hverdagsro billedet af lyset."))}</p>` : "";
+    groups = grid(known);
+    if (old.length) groups += `<div class="v5l-gh"><span>${esc(t("Brugt før"))}</span>${help(true)}</div>${helpP}${grid(old)}`;
+    if (never.length) groups += `<div class="v5l-gh"><span>${esc(t("Aldrig brugt · {n}", { n: never.length }))}</span>${help(!old.length)}</div>${!old.length ? helpP : ""}${grid(never)}`;
+  }
   const board = moods.length
-    ? `<div class="v5l-bh"><span>${esc(edit ? t("Ret · slet dine egne") : t("Mest brugt"))}</span><button class="v5l-ret${edit ? " on" : ""}" data-act="v5l-edit" aria-pressed="${edit}">${esc(edit ? t("Færdig") : t("Ret"))}</button></div>
-      <div class="v5l-board" role="group" aria-label="${esc(t("Stemningerne i rummet"))}"><div class="v5l-g2">${big}</div>${small ? `<div class="v5l-g4">${small}</div>` : ""}${album ? `<div class="v5l-g4 al">${album}</div>` : ""}${!edit && moods.length > 6 ? `<button class="v5l-more" data-act="v5l-edit">${esc(t("Hele albummet · {n}", { n: moods.length }))}</button>` : ""}</div>`
+    ? `<div class="v5l-bh"><span>${esc(edit ? t("Alle {n}", { n: moods.length }) : t("Mest brugt"))}</span><button class="v5l-ret${edit ? " on" : ""}" data-act="v5l-edit" aria-pressed="${edit}">${esc(edit ? t("Færdig") : t("Ret"))}</button></div>
+      <div class="v5l-board" role="group" aria-label="${esc(t("Stemningerne i rummet"))}">${groups}</div>
+      ${!edit && moods.length > Math.min(6, known.filter((m) => !hidden.has(m.id)).length) ? `<button class="v5l-more" data-act="v5l-edit">${esc(t("Se alle {n}", { n: moods.length }))}</button>` : ""}`
     : `<p class="v5l-empty">${esc(t("Ingen stemninger endnu. Tag et billede af lyset, når det er som du vil have det."))}</p>`;
-  return `<div class="v5l-view">${camera}${print}${board}</div>`;
+  return `<div class="v5l-view v5l-stem">${camera}${print}${board}</div>`;
 }
-
 /* ------------------------------------------------------------------ acts */
 const roomFrom = (ctx, el) => roomOf(ctx, el.closest("[data-room]")?.dataset.room);
 function toast(ctx, room, text, undo = null) {
@@ -563,8 +865,10 @@ async function applyMood(ctx, room, m) {
   const lamps = lampsOf(ctx, room);
   await snapshot(ctx, room);
   S.picked[room.id] = { id: m.id, until: Date.now() + 10 * 60e3 };
+  closePreview();
   if (m.kind === "ha") {
-    toast(ctx, room, ctx.t("{name} · sat", { name: m.name }), "undo");
+    // A scene not seen yet: this is its first picture (the page takes it 4 s from now if the integration doesn't).
+    toast(ctx, room, ctx.t(m.known && !m.est ? "{name} · sat" : "{name} · nyt billede", { name: m.name }), "undo");
     ctx.render(true);
     return ctx.call(m.entity.split(".")[0], "turn_on", { entity_id: m.entity });
   }
@@ -634,6 +938,11 @@ const acts = {
     ctx.render(true);
   },
   "v5l-mood": (el, ev, ctx) => {
+    // the click that ends a long press only opens the preview
+    if (el.dataset.v5lPv && S.held && Date.now() - S.held < 700) {
+      S.held = 0;
+      return;
+    }
     const room = roomFrom(ctx, el);
     if (!room) return;
     const m = moodsWithUse(ctx, room, lampsOf(ctx, room)).find((x) => x.id === el.dataset.id);
@@ -781,7 +1090,31 @@ const acts = {
     const room = roomFrom(ctx, el);
     if (!room) return;
     S.edit[room.id] = !S.edit[room.id];
+    S.help = false;
     ctx.render(true);
+  },
+  "v5l-help": (el, ev, ctx) => {
+    S.help = !S.help;
+    ctx.render(true);
+  },
+  "v5l-pvclose": () => closePreview(),
+  // Ret: hide a mood from Mest brugt (or show it again) – the member's own choice.
+  "v5l-hidemood": async (el, ev, ctx) => {
+    const room = roomFrom(ctx, el);
+    if (!room) return;
+    const set = hiddenOf(ctx, room), id = el.dataset.id;
+    if (set.has(id)) set.delete(id);
+    else set.add(id);
+    const list = [...set].slice(-120);
+    if (!ctx.me) {
+      S.hideLocal[room.id] = list;
+      return ctx.render(true);
+    }
+    const all = { ...(ctx.me.room_prefs || {}) };
+    all[room.id] = { ...(all[room.id] || {}), hideMoods: list };
+    ctx.me.room_prefs = all;
+    ctx.render(true);
+    await ctx.ws("prefs", { member: ctx.me.id, prefs: { room_prefs: all } }).catch((err) => ctx.toast(String(err?.message || err)));
   },
   "v5l-del": (el, ev, ctx) => {
     const room = roomFrom(ctx, el);
@@ -995,6 +1328,56 @@ function bindWheel(ctx) {
     pick(tile);
     S.held = 0;
   });
+  // Hold a print in Stemninger (or right-click it): what the mood would change, before it is set.
+  let press = null;
+  const unpress = () => {
+    clearTimeout(press?.t);
+    press?.el.classList.remove("v5l-press");
+    press = null;
+  };
+  root.addEventListener("pointerdown", (e) => {
+    const card = e.target.closest?.("[data-v5l-pv]");
+    unpress();
+    if (!card || (e.pointerType === "mouse" && e.button !== 0)) return;
+    card.classList.add("v5l-press");
+    press = {
+      el: card,
+      x: e.clientX,
+      y: e.clientY,
+      t: setTimeout(() => {
+        const room = roomOf(ctx, card.closest("[data-room]")?.dataset.room);
+        unpress();
+        if (!room) return;
+        S.held = Date.now();
+        openPreview(ctx, room, card.dataset.id);
+        try {
+          navigator.vibrate?.(12);
+        } catch (err) {
+          /* no vibration */
+        }
+      }, 480),
+    };
+  });
+  root.addEventListener("pointermove", (e) => {
+    if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) unpress();
+  });
+  root.addEventListener("pointerup", unpress);
+  root.addEventListener("pointercancel", unpress);
+  root.addEventListener("contextmenu", (e) => {
+    const card = e.target.closest?.("[data-v5l-pv]");
+    if (!card) return;
+    e.preventDefault();
+    unpress();
+    const room = roomOf(ctx, card.closest("[data-room]")?.dataset.room);
+    if (room) openPreview(ctx, room, card.dataset.id);
+  });
+  // The isometric room arrives (hv-iso.js): draw the pictures with it.
+  isoReady.then((m) => {
+    if (m) {
+      PICS.clear();
+      ctx.render();
+    }
+  });
   // Keys on a lamp's handle: arrows move its colour; on the knob: brightness.
   root.addEventListener("keydown", (e) => {
     const btn = e.target.closest?.(".v5l-wheel button");
@@ -1124,70 +1507,105 @@ const css = `
 .v5l-all { height: 44px; flex: none; padding: 0 12px; border: 0; border-radius: 14px; background: var(--ink); color: var(--surface); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
 .v5l-hid { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; font-weight: 700; color: var(--muted); }
 .v5l-hid button { height: 44px; padding: 0 12px; border: 0; border-radius: 14px; background: var(--surface-2); font: inherit; font-size: 13px; font-weight: 700; color: var(--ink); cursor: pointer; }
-.v5l-toast { position: sticky; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); align-self: center; z-index: 5; height: 44px; padding: 0 6px 0 16px; border-radius: 22px; background: #1B1730; color: #fff; display: flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 700; box-shadow: 0 12px 26px -12px rgba(27,23,48,.7); animation: v5lfade .3s ease both; }
-.v5l-toast button { height: 34px; padding: 0 14px; border: 0; border-radius: 17px; background: #fff; color: #1B1730; font: inherit; font-weight: 800; cursor: pointer; }
-/* Stemninger */
-.v5l-cam { position: relative; border-radius: 24px; background: #1B1730; padding: 10px; display: flex; gap: 10px; box-shadow: 0 14px 26px -18px rgba(27,23,48,.8); }
-.v5l-vf { position: relative; flex: 0 0 auto; width: 58%; aspect-ratio: 220 / 140; border-radius: 14px; overflow: hidden; background: #231F42; }
-.v5l-mini { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.v5l-vg { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: screen; }
-.v5l-vig { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 24px rgba(8,6,20,.55); }
-.v5l-vf > i { position: absolute; width: 12px; height: 12px; border: 0 solid rgba(255,255,255,.7); }
-.v5l-vf > i.c1 { left: 8px; top: 8px; border-width: 2px 0 0 2px; } .v5l-vf > i.c2 { right: 8px; top: 8px; border-width: 2px 2px 0 0; } .v5l-vf > i.c3 { left: 8px; bottom: 8px; border-width: 0 0 2px 2px; } .v5l-vf > i.c4 { right: 8px; bottom: 8px; border-width: 0 2px 2px 0; }
-.v5l-live { position: absolute; left: 14px; top: 13px; height: 20px; padding: 0 8px; border-radius: 10px; background: rgba(12,10,26,.72); color: #fff; font-size: 11.5px; line-height: 20px; font-weight: 800; display: flex; align-items: center; gap: 5px; }
-.v5l-live i { width: 6px; height: 6px; border-radius: 3px; background: #2FB57A; }
-.v5l-cap { position: absolute; left: 14px; right: 14px; bottom: 13px; display: flex; }
-.v5l-cap span { max-width: 100%; height: 20px; padding: 0 8px; border-radius: 10px; background: rgba(12,10,26,.72); color: #fff; font-size: 11.5px; line-height: 20px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.v5l-flash { position: absolute; inset: 0; background: #FFF8EA; pointer-events: none; animation: v5lflash .8s ease-out both; }
-@keyframes v5lflash { 0% { opacity: 0 } 12% { opacity: .95 } 100% { opacity: 0 } }
-.v5l-shw { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; color: #fff; font-size: 13px; line-height: 17px; font-weight: 800; }
-.v5l-shut { width: 72px; height: 72px; flex: none; border: 0; padding: 0; border-radius: 36px; background: #2E2850; box-shadow: inset 0 0 0 2px #4A4478; display: grid; place-items: center; cursor: pointer; transition: transform .2s ease; }
-.v5l-shut:active { transform: scale(.94); }
-.v5l-shut span { width: 54px; height: 54px; border-radius: 27px; background: radial-gradient(circle at 38% 32%, #FFF3DE, #FFD58A 45%, #FFB547); box-shadow: 0 0 0 3px #1B1730, 0 0 0 5px #FFD58A; display: grid; place-items: center; color: #1B1730; }
-.v5l-print { display: flex; justify-content: center; padding: 4px 0 6px; overflow: hidden; }
-.v5l-pol { position: relative; display: flex; flex-direction: column; box-sizing: border-box; width: 100%; padding: 5px 5px 0; border-radius: 4px; background: #FFFDF8; color: #1B1730; text-align: left; border: 0; font: inherit; cursor: pointer; box-shadow: 0 1px 0 rgba(27,23,48,.06), 0 8px 16px -9px rgba(27,23,48,.5); transition: transform .25s ease; }
-.v5l-pol.dev { width: 228px; transform: rotate(-1.5deg); animation: v5ldev 1.4s ease both; }
-@keyframes v5ldev { 0% { transform: translateY(-40px) rotate(-1.5deg); opacity: 0; filter: grayscale(1) brightness(.6) } 40% { opacity: 1 } 100% { transform: rotate(-1.5deg); filter: none } }
-.v5l-pol.hv { outline: 2px dashed #8C87A3; outline-offset: -2px; }
-.v5l-pol.cur { box-shadow: 0 0 0 2px #2FB57A, 0 8px 16px -9px rgba(27,23,48,.5); }
-.v5l-pw { position: relative; }
-.v5l-pw.big:nth-child(1) .v5l-pol { transform: rotate(-2.2deg); } .v5l-pw.big:nth-child(2) .v5l-pol { transform: rotate(1.6deg); }
-.v5l-pw.sm:nth-child(4n+1) .v5l-pol { transform: rotate(1.4deg); } .v5l-pw.sm:nth-child(4n+2) .v5l-pol { transform: rotate(-1.6deg); } .v5l-pw.sm:nth-child(4n+3) .v5l-pol { transform: rotate(2deg); } .v5l-pw.sm:nth-child(4n) .v5l-pol { transform: rotate(-.9deg); }
-.v5l-pol:active { transform: scale(.97) !important; }
-.v5l-tape { position: absolute; left: 50%; top: -6px; width: 34px; height: 12px; margin-left: -17px; background: rgba(255,213,138,.75); box-shadow: 0 1px 2px rgba(27,23,48,.12); z-index: 2; }
-.v5l-pol.hv .v5l-tape { background: rgba(200,196,214,.85); }
-.v5l-ph { position: relative; display: block; width: 100%; aspect-ratio: 152 / 96; overflow: hidden; background: #231F42; }
-.v5l-pol.sm .v5l-ph { aspect-ratio: 69 / 44; }
-.v5l-now { position: absolute; right: 4px; top: 4px; height: 18px; padding: 0 7px; border-radius: 9px; background: #1C7A4F; color: #fff; font-size: 11px; line-height: 18px; font-weight: 800; }
-.v5l-pn { display: flex; flex-direction: column; gap: 1px; padding: 6px 2px 8px; min-width: 0; }
-.v5l-pn b { font-family: var(--font-display); font-size: 16px; line-height: 20px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.v5l-pol.sm .v5l-pn b { font-family: inherit; font-size: 12.5px; line-height: 16px; }
-.v5l-pn span { display: flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: #3D3856; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.v5l-pol.sm .v5l-pn span { font-size: 11px; }
-.v5l-pn i { width: 14px; height: 14px; flex: none; border-radius: 7px; color: #fff; font-size: 9.5px; line-height: 14px; font-style: normal; font-weight: 800; text-align: center; }
-.v5l-dup { margin: 0; font-size: 13px; font-weight: 700; color: var(--muted); }
-.v5l-in { width: 100%; height: 48px; box-sizing: border-box; border: 0; border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line); padding: 0 14px; font: inherit; font-size: 16px; font-weight: 700; }
+.v5l-toast { position: sticky; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); align-self: stretch; z-index: 5; min-height: 60px; box-sizing: border-box; padding: 0 8px 0 16px; border-radius: 18px; background: var(--ink); color: var(--surface); display: flex; align-items: center; gap: 10px; overflow: hidden; font-size: 15px; font-weight: 700; box-shadow: 0 14px 34px -10px rgba(0,0,0,.5); animation: v5lup .4s cubic-bezier(.2,.9,.3,1) both; }
+.v5l-toast > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v5l-toast::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: #6250D6; transform-origin: left; animation: v5lbar 4s linear both; }
+.v5l-toast button { height: 44px; padding: 0 18px; border: 0; border-radius: 14px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; }
+@keyframes v5lup { from { transform: translateY(16px); opacity: 0 } }
+@keyframes v5lbar { from { transform: scaleX(1) } to { transform: scaleX(0) } }
+/* Stemninger: the room's own picture, relit by each mood */
+.v5l-stem { --v5l-card: var(--surface); --v5l-cardline: var(--line); --v5l-pic: #2A2546; }
+:host([data-theme="dark"]) .v5l-stem { --v5l-card: #221E3B; --v5l-cardline: #312C50; }
+.v5l-svg, .v5l-camp svg, .v5l-ph svg, .v5l-thumb svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.v5l-cam { position: relative; width: 100%; aspect-ratio: 362 / 262; max-height: 380px; border-radius: 24px; overflow: hidden; background: var(--v5l-pic); box-shadow: 0 18px 40px -18px rgba(0,0,0,.7); color: #fff; }
+.v5l-camp { position: absolute; inset: 0; display: block; }
+.v5l-cnr { position: absolute; width: 22px; height: 22px; border: 0 solid rgba(255,255,255,.6); pointer-events: none; }
+.v5l-cnr.c1 { left: 10px; top: 10px; border-width: 2.5px 0 0 2.5px; border-top-left-radius: 8px; }
+.v5l-cnr.c2 { right: 10px; top: 10px; border-width: 2.5px 2.5px 0 0; border-top-right-radius: 8px; }
+.v5l-cnr.c3 { left: 10px; bottom: 10px; border-width: 0 0 2.5px 2.5px; border-bottom-left-radius: 8px; }
+.v5l-live { position: absolute; left: 18px; top: 18px; height: 30px; padding: 0 12px 0 10px; border-radius: 15px; background: rgba(16,12,32,.66); font-size: 13.5px; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+.v5l-live i { width: 8px; height: 8px; border-radius: 4px; background: #3DDC97; animation: v5lpulse 2.6s ease-in-out infinite; }
+@keyframes v5lpulse { 50% { opacity: .35 } }
+.v5l-cap { position: absolute; left: 18px; bottom: 18px; max-width: calc(100% - 120px); height: 34px; box-sizing: border-box; padding: 0 14px; border-radius: 17px; background: rgba(16,12,32,.7); font-size: 15px; font-weight: 700; line-height: 34px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v5l-shut { position: absolute; right: 12px; bottom: 12px; width: 68px; height: 68px; border: 0; padding: 0; background: transparent; display: grid; place-items: center; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.v5l-shut span { width: 62px; height: 62px; border-radius: 31px; background: #FFB547; color: #1B1730; box-shadow: 0 0 0 4px rgba(255,255,255,.85), 0 8px 20px rgba(0,0,0,.4); display: grid; place-items: center; transition: transform .2s ease; }
+.v5l-shut:active span { transform: scale(.92); }
+.v5l-shut:focus-visible { outline: 2.5px solid #FFD58A; outline-offset: 2px; border-radius: 34px; }
+.v5l-flash { position: absolute; inset: 0; background: #fff; pointer-events: none; animation: v5lflash .8s ease-out both; }
+@keyframes v5lflash { from { opacity: .95 } to { opacity: 0 } }
+.v5l-shot { border-radius: 22px; background: var(--v5l-card); box-shadow: inset 0 0 0 1px var(--v5l-cardline); padding: 14px; display: flex; flex-direction: column; gap: 10px; animation: v5lin .45s cubic-bezier(.2,.9,.3,1) both; }
+@keyframes v5lin { from { opacity: 0; transform: translateY(8px) } }
+.v5l-shr { display: flex; gap: 12px; align-items: center; }
+.v5l-thumb { position: relative; flex: none; width: 96px; height: 72px; border-radius: 12px; overflow: hidden; background: var(--v5l-pic); box-shadow: 0 0 0 3px #fff; animation: v5ldev 1.8s cubic-bezier(.3,.7,.3,1) both; }
+@keyframes v5ldev { from { filter: grayscale(1) brightness(1.9); opacity: .55 } to { filter: none; opacity: 1 } }
+.v5l-in { flex: 1; min-width: 0; height: 48px; box-sizing: border-box; border: 0; border-radius: 14px; background: var(--surface-2); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line); padding: 0 14px; font: inherit; font-size: 16px; font-weight: 600; }
 .v5l-in:focus { outline: none; box-shadow: inset 0 0 0 2px #FFB547; }
-.v5l-sugg, .v5l-scope, .v5l-acts { display: flex; gap: 6px; }
-.v5l-sugg button, .v5l-scope button { height: 44px; flex: 1; min-width: 0; border: 0; border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.v5l-sugg button[aria-pressed="true"], .v5l-scope button[aria-pressed="true"] { background: var(--ink); color: var(--surface); box-shadow: none; }
-.v5l-save { flex: 1; min-width: 0; height: 48px; border: 0; border-radius: 14px; background: var(--ink); color: var(--surface); font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 12px; }
-.v5l-save:disabled { opacity: .45; cursor: default; }
-.v5l-dis { height: 48px; flex: none; padding: 0 16px; border: 0; border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line); font: inherit; font-size: 14.5px; font-weight: 800; cursor: pointer; }
-.v5l-bh { display: flex; align-items: center; gap: 10px; min-height: 44px; }
-.v5l-bh span { flex: 1; min-width: 0; font-size: 11.5px; line-height: 16px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.v5l-ret { height: 44px; padding: 0 18px; border: 0; border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line); font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
-.v5l-ret.on { background: #6250d6; color: #fff; box-shadow: none; }
-.v5l-board { border-radius: 24px; background-color: var(--surface); background-image: radial-gradient(color-mix(in srgb, var(--ink) 8%, transparent) 1px, transparent 1.3px); background-size: 12px 12px; padding: 14px 12px 12px; display: flex; flex-direction: column; gap: 12px; box-shadow: var(--r5-card-shadow); }
-.v5l-g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.v5l-g4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.v5l-g4.al { padding-top: 10px; border-top: 1px dashed var(--line); }
-.v5l-del { position: absolute; right: -6px; top: -6px; width: 30px; height: 30px; border: 0; border-radius: 15px; background: #C62828; color: #fff; display: grid; place-items: center; z-index: 3; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,.3); }
+.v5l-dup { margin: 0; font-size: 13px; font-weight: 700; color: var(--muted); }
+.v5l-sugg { display: flex; gap: 8px; flex-wrap: wrap; }
+.v5l-sugg button { height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: var(--surface-2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); font: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer; }
+.v5l-sugg button[aria-pressed="true"] { background: #FFB547; color: #1B1730; box-shadow: none; }
+.v5l-scope { display: flex; gap: 6px; padding: 4px; border-radius: 16px; background: var(--surface-2); }
+.v5l-scope button { flex: 1; height: 44px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer; }
+.v5l-scope button[aria-pressed="true"] { background: var(--v5l-card); color: var(--ink); box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+.v5l-acts { display: flex; gap: 8px; }
+.v5l-save { flex: 1; min-width: 0; height: 48px; border: 0; border-radius: 14px; background: #FFB547; color: #1B1730; font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 12px; }
+.v5l-save:disabled { background: var(--surface-2); color: var(--muted); cursor: default; }
+.v5l-dis { height: 48px; flex: none; padding: 0 18px; border: 0; border-radius: 14px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.v5l-bh, .v5l-gh { display: flex; align-items: center; gap: 4px; min-height: 44px; }
+.v5l-bh { justify-content: space-between; }
+.v5l-gh { margin-top: 6px; }
+.v5l-bh span, .v5l-gh span { min-width: 0; font-size: 12.5px; line-height: 16px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v5l-ret { height: 44px; padding: 0 18px; border: 0; border-radius: 14px; background: var(--v5l-card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--v5l-cardline); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.v5l-ret.on { background: #FFB547; color: #1B1730; box-shadow: none; }
+.v5l-help { width: 44px; height: 44px; border: 0; padding: 0; background: transparent; display: grid; place-items: center; cursor: pointer; }
+.v5l-help span { width: 26px; height: 26px; border-radius: 13px; box-shadow: inset 0 0 0 1.5px var(--muted); color: var(--ink); font-size: 14px; font-weight: 800; line-height: 26px; text-align: center; }
+.v5l-helpp { margin: 0; padding: 12px 14px; border-radius: 16px; background: var(--surface-2); font-size: 14px; line-height: 20px; color: var(--ink); animation: v5lin .45s cubic-bezier(.2,.9,.3,1) both; }
+.v5l-board { display: flex; flex-direction: column; gap: 10px; }
+.v5l-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.v5l-cw { position: relative; min-width: 0; transition: opacity .3s ease; }
+.v5l-cw.hid { opacity: .45; }
+.v5l-pol { position: relative; width: 100%; border: 0; border-radius: 20px; background: var(--v5l-card); padding: 6px 6px 10px; display: flex; flex-direction: column; gap: 7px; text-align: left; color: var(--ink); font: inherit; cursor: pointer; box-shadow: inset 0 0 0 1px var(--v5l-cardline); -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; transition: transform .2s ease, box-shadow .3s ease; }
+.v5l-pol:active { transform: scale(.97); }
+.v5l-pol.cur { box-shadow: inset 0 0 0 2.5px #FFB547, 0 10px 26px -12px rgba(255,181,71,.6); }
+.v5l-pol:focus-visible, .v5l-eye:focus-visible, .v5l-ret:focus-visible { outline: 2.5px solid #FFD58A; outline-offset: 2px; }
+.v5l-pol.v5l-press .v5l-ph::after { content: ""; position: absolute; inset: 0; background: rgba(255,255,255,.18); transform-origin: left; animation: v5lfill .48s linear both; }
+@keyframes v5lfill { from { transform: scaleX(0) } to { transform: scaleX(1) } }
+.v5l-ph { position: relative; display: block; height: 124px; border-radius: 15px; overflow: hidden; background: var(--v5l-pic); }
+.v5l-ph svg.iso { transform: scale(1.22); }
+.v5l-ph.unk svg { filter: grayscale(1) contrast(.8); opacity: .85; }
+span.v5l-dusk, span.v5l-tint { position: absolute; inset: 0; pointer-events: none; transition: background .9s ease, opacity .9s ease; }
+span.v5l-dusk { mix-blend-mode: multiply; }
+.v5l-ph.dev { animation: v5ldev 1.8s cubic-bezier(.3,.7,.3,1) both; }
+.v5l-q { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 22px; background: rgba(21,18,42,.62); display: grid; place-items: center; }
+.v5l-now { position: absolute; left: 8px; top: 8px; height: 24px; padding: 0 9px; border-radius: 12px; background: #FFB547; color: #1B1730; font-size: 12px; font-weight: 800; line-height: 24px; }
+.v5l-hvb { position: absolute; right: 8px; top: 8px; width: 26px; height: 26px; border-radius: 13px; background: #6250D6; display: grid; place-items: center; box-shadow: 0 0 0 2px rgba(255,255,255,.25); }
+.v5l-pn { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding: 0 6px; font-family: var(--font-display); font-size: 17px; font-weight: 700; line-height: 20px; }
+.v5l-pm { display: flex; align-items: center; gap: 4px; padding: 0 6px; height: 16px; font-size: 12.5px; font-weight: 600; line-height: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v5l-pm i { width: 16px; height: 16px; flex: none; border-radius: 8px; color: #fff; font-size: 9.5px; line-height: 16px; font-style: normal; font-weight: 800; text-align: center; }
+.v5l-eye { position: absolute; right: 4px; top: 4px; width: 44px; height: 44px; border: 0; padding: 0; background: transparent; display: grid; place-items: center; cursor: pointer; color: #fff; z-index: 2; }
+.v5l-eye span { width: 32px; height: 32px; border-radius: 16px; background: rgba(21,18,42,.78); display: grid; place-items: center; box-shadow: 0 0 0 1.5px rgba(255,255,255,.4); }
+.v5l-del { position: absolute; left: -4px; top: -4px; width: 30px; height: 30px; border: 0; border-radius: 15px; background: #C62828; color: #fff; display: grid; place-items: center; z-index: 3; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,.3); }
 .v5l-del::before { content: ""; position: absolute; inset: -7px; }
-.v5l-more { height: 44px; border: 0; border-radius: 14px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.v5l-more { height: 52px; border: 0; border-radius: 16px; background: var(--v5l-card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--v5l-cardline); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
 .v5l-empty { margin: 0; color: var(--muted); font-size: 14px; }
-.v5l-root.wide .v5l-g4 { gap: 10px; }
-@media (prefers-reduced-motion: reduce) { .v5l-view, .v5l-toast, .v5l-pol.dev, .v5l-flash { animation: none; } .v5l-h, .v5l-knob, .v5l-ind, .v5l-chip, .v5l-pow, .v5l-tile { transition: none; } }
+.sheet.v5l-pv { background: #262046; color: #fff; box-shadow: inset 0 0 0 1px #423B6A, 0 24px 60px rgba(0,0,0,.6); }
+.v5l-pvin { display: flex; flex-direction: column; gap: 12px; }
+.v5l-pvh { display: flex; flex-direction: column; gap: 2px; }
+.v5l-pvh b { font-family: var(--font-display); font-size: 26px; font-weight: 700; line-height: 30px; }
+.v5l-pvh span { font-size: 14px; font-weight: 600; color: #C9C3E0; }
+.v5l-pvr { min-height: 44px; display: flex; align-items: center; gap: 10px; border-top: 1px solid #39335A; color: #9C96B8; }
+.v5l-pvr b { flex: 1; min-width: 0; font-size: 15px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v5l-pvr span:last-child { flex: none; font-size: 14px; font-weight: 600; color: #C9C3E0; }
+.v5l-orb { width: 20px; height: 20px; flex: none; border-radius: 10px; margin: 0 2px; box-sizing: border-box; }
+.v5l-orb.off { border: 2px dashed #8C87A3; }
+.v5l-orb.unk { border: 2px dashed #8C87A3; color: #C9C3E0; font-size: 12px; font-weight: 800; line-height: 16px; text-align: center; }
+.v5l-pvrest { margin: 0; font-size: 13.5px; line-height: 18px; color: #BDB7D8; }
+.v5l-pva { display: flex; gap: 8px; }
+.v5l-pvset { flex: 1; min-width: 0; height: 52px; border: 0; border-radius: 16px; background: #FFB547; color: #1B1730; font: inherit; font-size: 16px; font-weight: 800; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 12px; }
+.v5l-pvno { height: 52px; padding: 0 20px; border: 0; border-radius: 16px; background: #312B55; color: #fff; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
+.v5l-root.wide .v5l-pol .v5l-ph { height: 140px; }
+@media (min-width: 860px) { .v5l-pol, .v5l-ret, .v5l-more, .v5l-sugg button, .v5l-scope button, .v5l-dis, .v5l-save { min-height: 56px; } .v5l-shut { width: 76px; height: 76px; } }
+@media (prefers-reduced-motion: reduce) { .v5l-view, .v5l-toast, .v5l-toast::after, .v5l-flash, .v5l-shot, .v5l-thumb, .v5l-ph.dev, .v5l-live i, .v5l-helpp, .v5l-pol.v5l-press .v5l-ph::after { animation: none; } .v5l-toast::after { transform: scaleX(.5); } .v5l-h, .v5l-knob, .v5l-ind, .v5l-chip, .v5l-pow, .v5l-tile, .v5l-pol, .v5l-cw, .v5l-shut span { transition: none; } }
 `;
 
 const en = {
@@ -1214,6 +1632,13 @@ const en = {
   "{name} er gemt": "{name} is saved", "{name} er slettet": "{name} is deleted",
   Lamperne: "The lamps", "Hverdagsro: mest brugt om aftenen først": "Hverdagsro: most used in the evening first", "Hverdagsro: mest brugt først": "Hverdagsro: most used first",
   "svarer ikke": "not responding", "Sluk {name}, nu {bri} procent, {val}": "Turn off {name}, now {bri} percent, {val}", "Tænd {name}": "Turn on {name}", "Hold for at justere den på hjulet": "Hold to adjust it on the wheel",
+  "Lyset kendes ikke endnu – Hverdagsro husker det": "The light isn't known yet – Hverdagsro will remember it", "Ændrer 1 lampe": "Changes 1 lamp", "Ændrer {n} lamper": "Changes {n} lamps",
+  "Ingen ændring – sådan er lyset allerede": "No change – the light is like this already", "Hvad {name} ændrer": "What {name} changes", "Uændret: {names}": "Unchanged: {names}", "Sæt {name}": "Set {name}", "Sæt og husk": "Set and remember", Luk: "Close",
+  "{room} lige nu": "{room} right now", "{n} lamper svarer ikke": "{n} lamps not responding", "Hele familien": "The whole family", "Gem {name}": "Save {name}", "Giv den et navn": "Name it",
+  "lyset er ukendt indtil første brug": "the light is unknown until first use", "Tryk for at sætte den, hold for at se hvad den ændrer": "Tap to set it, hold to see what it changes",
+  "Vis {name} i Mest brugt": "Show {name} in Most used", "Skjul {name} i Mest brugt": "Hide {name} from Most used", "Hvorfor er nogle billeder grå?": "Why are some pictures grey?",
+  "Hue fortæller ikke Home Assistant, hvordan en scene ser ud – kun hvilke lamper den hører til. Første gang I bruger den, tager Hverdagsro billedet af lyset.": "Hue doesn't tell Home Assistant what a scene looks like – only which lamps it belongs to. The first time you use it, Hverdagsro takes the picture of the light.",
+  "Kun mig": "Only me", "Brugt før": "Used before", "Aldrig brugt · {n}": "Never used · {n}", "Alle {n}": "All {n}", "Se alle {n}": "See all {n}", "I dag": "Today", "I går": "Yesterday", "{name} · nyt billede": "{name} · new picture",
 };
 
 // Its own English texts also when drawn inside another module's page (hv-text.js own()).

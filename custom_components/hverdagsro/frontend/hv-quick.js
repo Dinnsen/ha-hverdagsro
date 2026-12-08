@@ -165,24 +165,80 @@ export function bindFab(ctx, el, hourOf) {
   return rebuild;
 }
 
-async function runEntity(ctx, q, withOpt) {
+async function runEntity(ctx, q, vars = {}) {
   const d = q.entity.split(".")[0];
-  if (d === "script") return ctx.call("script", "turn_on", { entity_id: q.entity, ...(q.option ? { variables: { [q.option.variable]: !!withOpt } } : {}) });
+  if (d === "script") return ctx.call("script", "turn_on", { entity_id: q.entity, ...(Object.keys(vars).length ? { variables: vars } : {}) });
   if (d === "scene") return ctx.call("scene", "turn_on", { entity_id: q.entity });
   if (d === "button" || d === "input_button") return ctx.call(d, "press", { entity_id: q.entity });
   if (d === "automation") return ctx.call("automation", "trigger", { entity_id: q.entity });
   return ctx.call("homeassistant", "toggle", { entity_id: q.entity });
 }
 
+/* The questions a routine asks before it runs (0.33.0): the script's own fields from Home Assistant (as its dashboard
+   confirmation does) – every yes/no field, and other fields only when the script needs an answer (required, no
+   default); fields with a default that aren't yes/no (fx "Kilde") are left to the script. Plus the routine's own
+   "Spørg først" option from Hverdagsro's settings when the script doesn't already ask it. */
+export function routineAsks(ctx, q) {
+  const out = [];
+  const [dom, obj] = String(q?.entity || "").split(".");
+  const fields = dom === "script" ? ctx.hass?.services?.script?.[obj]?.fields || {} : {};
+  for (const [key, f] of Object.entries(fields)) {
+    const sel = f?.selector || {};
+    const kind = sel.boolean !== undefined ? "bool" : sel.select ? "select" : sel.number ? "number" : sel.text !== undefined ? "text" : null;
+    if (!kind) continue;
+    if (kind !== "bool" && f.default !== undefined && !f.required) continue;
+    const opts = kind === "select" ? (sel.select.options || []).map((o) => (typeof o === "object" ? { v: o.value, l: o.label ?? o.value } : { v: o, l: o })) : null;
+    out.push({ key, kind, label: f.name || key, help: f.description || "", def: f.default ?? (kind === "bool" ? false : kind === "select" ? opts?.[0]?.v : ""), opts, num: sel.number || null });
+  }
+  if (q?.option?.variable && !out.some((x) => x.key === q.option.variable)) out.push({ key: q.option.variable, kind: "bool", label: q.option.label, help: "", def: false });
+  return out;
+}
+/* "Rutine - Nat" → "Nat", so the title reads "Kør Nat-rutinen?". */
+export const routineName = (label) => String(label || "").replace(/^\s*rutine(n)?\s*[-–:·]?\s*/i, "").trim() || String(label || "");
+function routineDesc(ctx, q) {
+  const own = q.desc && !/^Kører\s/.test(q.desc) && !q.desc.includes(q.entity) ? q.desc : "";
+  if (own) return own;
+  const [dom, obj] = String(q.entity).split(".");
+  const d = (dom === "script" && ctx.hass?.services?.script?.[obj]?.description) || ctx.hass?.states?.[q.entity]?.attributes?.description || "";
+  // the first sentence (no lookbehind: Safari before 16.4 can't parse it, and the whole panel would fail to load)
+  const first = String(d).match(/^[\s\S]*?\.(?=\s|$)/);
+  return (first ? first[0] : String(d)).trim();
+}
+function askHtml(ctx, a, i) {
+  const id = `qa-f${i}`;
+  if (a.kind === "bool") return `<label class="optrow"><span>${esc(a.label)}</span><button type="button" class="toggle" id="${id}" data-qa-key="${esc(a.key)}" data-qa-kind="bool" aria-pressed="${a.def ? "true" : "false"}" aria-label="${esc(a.label)}"></button></label>`;
+  if (a.kind === "select") return `<div class="optrow col"><span>${esc(a.label)}</span><div class="qa-seg" role="radiogroup" aria-label="${esc(a.label)}" data-qa-key="${esc(a.key)}" data-qa-kind="select">${a.opts.map((o) => `<button type="button" role="radio" aria-checked="${o.v === a.def}" data-v="${esc(o.v)}">${esc(o.l)}</button>`).join("")}</div></div>`;
+  const n = a.num || {};
+  return `<label class="optrow"><span>${esc(a.label)}</span><input class="qa-in" id="${id}" data-qa-key="${esc(a.key)}" data-qa-kind="${a.kind}" ${a.kind === "number" ? `type="number" inputmode="decimal"${n.min != null ? ` min="${n.min}"` : ""}${n.max != null ? ` max="${n.max}"` : ""}${n.step != null ? ` step="${n.step}"` : ""}` : 'type="text"'} value="${esc(a.def ?? "")}" aria-label="${esc(a.label)}"></label>`;
+}
+function readAsks(el) {
+  const vars = {};
+  el.querySelectorAll("[data-qa-key]").forEach((x) => {
+    const k = x.dataset.qaKey, kind = x.dataset.qaKind;
+    if (kind === "bool") vars[k] = x.getAttribute("aria-pressed") === "true";
+    else if (kind === "select") vars[k] = x.querySelector('[aria-checked="true"]')?.dataset.v ?? "";
+    else if (kind === "number") { if (x.value !== "") vars[k] = Number(x.value); }
+    else if (x.value !== "") vars[k] = x.value;
+  });
+  return vars;
+}
+/* What was chosen, for the toast and the countdown pill: the yes/no questions answered yes. */
+const chosen = (asks, vars) => asks.filter((a) => a.kind === "bool" && vars[a.key]).map((a) => a.label.replace(/\?$/, "").toLowerCase());
+
 export function runQA(ctx, q, fabEl) {
-  const s = ctx.sheet(`<div class="qa-sheet" style="--qc:${esc(q.color)}"><span class="qa-ic big">${svg(q.icon)}</span><h2>${esc(ctx.t("Kør {name}-rutinen?", { name: q.label }))}</h2><p class="t-sub" style="justify-content:center;text-align:center">${esc(q.desc || ctx.t("Kører {entity}", { entity: q.entity }))}</p>
-    ${q.option ? `<label class="optrow"><span>${esc(q.option.label)}</span><button type="button" class="toggle" id="qa-opt" aria-pressed="false" aria-label="${esc(q.option.label)}"></button></label>` : ""}
-    <div class="t-sub" style="justify-content:center;margin-top:8px">${esc(q.entity)}</div>
-    <div class="sheet-actions" style="justify-content:center"><button class="btn soft" data-close>${esc(ctx.t("Annuller"))}</button><button class="btn" id="qa-run" style="background:var(--qc);color:#fff">${svg(q.icon)}${esc(ctx.t("Kør"))}</button></div></div>`);
-  const opt = s.el.querySelector("#qa-opt");
-  opt?.addEventListener("click", () => opt.setAttribute("aria-pressed", String(opt.getAttribute("aria-pressed") !== "true")));
+  const name = routineName(q.label), asks = routineAsks(ctx, q), desc = routineDesc(ctx, q);
+  const s = ctx.sheet(`<div class="qa-sheet" style="--qc:${esc(q.color)}"><span class="qa-grab" aria-hidden="true"></span><span class="qa-ic big">${svg(q.icon)}</span><h2>${esc(ctx.t("Kør {name}-rutinen?", { name }))}</h2>${desc ? `<p class="t-sub qa-desc">${esc(desc)}</p>` : ""}
+    ${asks.map((a, i) => askHtml(ctx, a, i)).join("")}
+    <div class="sheet-actions qa-acts"><button class="btn soft" data-close>${esc(ctx.t("Annuller"))}</button><button class="btn" id="qa-run" style="background:var(--qc);color:#fff">${svg(q.icon)}${esc(ctx.t("Kør"))}</button></div></div>`, { cls: "qa-bot" });
+  s.bg.classList.add("qa-bot-bg");
+  s.el.addEventListener("click", (e) => {
+    const t = e.target.closest('[data-qa-kind="bool"]');
+    if (t) return t.setAttribute("aria-pressed", String(t.getAttribute("aria-pressed") !== "true"));
+    const r = e.target.closest(".qa-seg [role=radio]");
+    if (r) r.parentElement.querySelectorAll("[role=radio]").forEach((x) => x.setAttribute("aria-checked", String(x === r)));
+  });
   s.el.querySelector("#qa-run").addEventListener("click", async () => {
-    const withOpt = opt?.getAttribute("aria-pressed") === "true";
+    const vars = readAsks(s.el);
     s.close();
     const tile = fabEl?.querySelector(".fab-btn");
     if (tile) {
@@ -192,20 +248,22 @@ export function runQA(ctx, q, fabEl) {
       const r = tile.getBoundingClientRect();
       burst(ctx, r.left + r.width / 2, r.top + 30, q.color, 18);
     }
-    if (q.countdown) return startGo(ctx, q, withOpt);
-    if (await runEntity(ctx, q, withOpt)) ctx.toast(ctx.t("{name}-rutinen kører", { name: q.label }) + (withOpt ? ` · ${q.option.label.replace("?", "").toLowerCase()}` : ""));
+    const extra = chosen(asks, vars);
+    if (q.countdown) return startGo(ctx, q, vars, extra);
+    if (await runEntity(ctx, q, vars)) ctx.toast(ctx.t("{name}-rutinen kører", { name }) + (extra.length ? ` · ${extra.join(" · ")}` : ""));
   });
 }
 
-function startGo(ctx, q, withOpt) {
+function startGo(ctx, q, vars, extra = []) {
   clearInterval(goTimer);
+  const name = routineName(q.label);
   let left = q.countdown;
   ctx.qa(".gopill").forEach((x) => x.remove());
   const pill = document.createElement("div");
   pill.className = "gopill";
   pill.style.setProperty("--qc", q.color);
   const paint = () => {
-    pill.innerHTML = `<span class="qa-ic">${svg(q.icon)}</span><span><b>${esc(q.label)}</b> ${esc(ctx.t("om"))} <b class="num">${Math.floor(left / 60)}:${pad(left % 60)}</b>${withOpt ? ` · ${esc(q.option.label.replace("?", "").toLowerCase())}` : ""}</span><button class="btn sm" data-gocancel>${esc(ctx.t("Annuller"))}</button><i style="width:${(1 - left / q.countdown) * 100}%"></i>`;
+    pill.innerHTML = `<span class="qa-ic">${svg(q.icon)}</span><span><b>${esc(name)}</b> ${esc(ctx.t("om"))} <b class="num">${Math.floor(left / 60)}:${pad(left % 60)}</b>${extra.length ? ` · ${esc(extra.join(" · "))}` : ""}</span><button class="btn sm" data-gocancel>${esc(ctx.t("Annuller"))}</button><i style="width:${(1 - left / q.countdown) * 100}%"></i>`;
   };
   paint();
   ctx.root.appendChild(pill);
@@ -213,7 +271,7 @@ function startGo(ctx, q, withOpt) {
     if (!e.target.closest("[data-gocancel]")) return;
     clearInterval(goTimer);
     pill.remove();
-    ctx.toast(ctx.t("{name}-rutinen er annulleret", { name: q.label }));
+    ctx.toast(ctx.t("{name}-rutinen er annulleret", { name }));
   });
   goTimer = setInterval(async () => {
     left--;
@@ -221,12 +279,12 @@ function startGo(ctx, q, withOpt) {
     if (left > 0) return;
     clearInterval(goTimer);
     pill.remove();
-    if (await runEntity(ctx, q, withOpt)) {
+    if (await runEntity(ctx, q, vars)) {
       const then = q.then && q.then !== "disarm" ? ALARM_STATES[q.then] : null;
-      ctx.toast(then ? ctx.t("{name}-rutinen kører · alarmen bliver {state}", { name: q.label, state: ctx.t(then[0]).toLowerCase() }) : ctx.t("{name}-rutinen kører", { name: q.label }));
+      ctx.toast(then ? ctx.t("{name}-rutinen kører · alarmen bliver {state}", { name, state: ctx.t(then[0]).toLowerCase() }) : ctx.t("{name}-rutinen kører", { name }));
     }
   }, 1000);
-  ctx.toast(ctx.t("{name}-rutinen starter om {n} min", { name: q.label, n: Math.max(1, Math.round(q.countdown / 60)) }));
+  ctx.toast(ctx.t("{name}-rutinen starter om {n} min", { name, n: Math.max(1, Math.round(q.countdown / 60)) }));
 }
 
 /* ------------------------------------------------------------------ confetti (the prototype's burst) */

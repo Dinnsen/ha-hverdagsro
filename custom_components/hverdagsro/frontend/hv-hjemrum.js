@@ -1,22 +1,42 @@
-/* Hverdagsro – Hjem: the room picker ("Rum" tab, the rum view without a room) and "Her nu" (0.32.0, owner: Agent 4).
-   Prototype: HjemRum (+ layout="wide": HjemRumTablet/HjemRumPC). Everything comes from the household's own Home
-   Assistant: the rooms (Husbyggeren, else the areas), their lights, music and motion sensors.
+/* Hverdagsro – Rum: the room picker "Hurtighjul" (0.33.0). Prototype: VaelgerHjul (+ layout="wide": VaelgerHjulTablet).
+   Everything comes from the household's own Home Assistant: the rooms (Husbyggeren, else the areas), their lamps,
+   music, doors and motion sensors, and the area's own icon.
 
-   roomPicker(ctx)  → html of the full-bleed picker ("" for a child, or when there are no rooms)
-   pickerOn(ctx)    → true when the rum view without a room shows the picker (for views.rum.bleed)
+   Tap the Rum tab  → the calm list of what is going on: "Her nu" first, then Nu i brug / Stille / Slukket. A row has
+                      the room's icon tinted by its lamps, a live light strip (one bar per lamp: colour from its kelvin
+                      or rgb, height from its brightness, flat when off, dashed when it doesn't answer), motion, music
+                      and an open door, and one tap for the light. The order is frozen while you use the page, so rows
+                      never jump under a finger.
+   Hold the Rum tab → the wheel: every room around the finger, the likeliest nearest (the habit of this screen at this
+                      time of day, then what is going on, then the name). Slide to a room (a banner shows it), release
+                      to open it. Released in the middle without sliding, the wheel stays open for taps.
+
+   roomPicker(ctx)  → html of the full-bleed list ("" for a child, or when there are no rooms)
+   pickerOn(ctx)    → true when the rum view without a room shows the list (for views.rum.bleed)
    hereNow(ctx)     → { room, why: "screen" | "bermuda" | "motion" | "habit", ago?, via?, chain } | null
-   roomOrder(ctx)   → [room id] in the picker's order (the order stored when a room was opened), for previous/next
+   roomOrder(ctx)   → [room id] in the list's order (the order stored when a room was opened), for previous/next
    hereCard(ctx)    → html of the compact "Her nu" card for Hjem's front page ("" when there is nothing to show)
+   rumTab(ctx, name, icon) → { attrs, icon } for the Rum tab's button (the panel's _buildTabs), null when it can't hold
+   tabHold(ctx, tabsEl)    → binds the hold on the Rum tab once (the panel's _bindHeader)
+   holdSwallow()           → true for the click that ends a hold (the panel's tab click handler ignores it)
 
-   "Her nu", in this order ("Sådan ved den det"):
+   "Her nu", in this order ("Sådan ved den det", behind its "?"):
    1. this screen's room: Browser Mod (localStorage "browser_mod-browser-id" → that browser's device → its area) or
       Hverdagsro's own choice for this device (localStorage "hverdagsro-screen-room", set in the "?" sheet);
    (Bermuda, when installed: the area sensor of my person's phone)
-   2. motion within 2 minutes (motionAgo);
-   3. habit: the rooms opened on this device per hour (localStorage "hverdagsro-room-habit") – "Hverdagsros gæt". */
+   2. motion within 2 minutes;
+   3. habit: the rooms opened on this device per hour (localStorage "hverdagsro-room-habit") – "Hverdagsros gæt".
+
+   Sådan bygges det: the lamps are K.roomLights (Husbyggeren's placed lamps, then the area's); colour from
+   rgb_color (colour modes) or color_temp_kelvin, brightness from brightness; motion/door/music from one index of the
+   binary sensors and media players per area (+ the things drawn in the room). The wheel's geometry is computed once
+   when it opens (it fits the rings into the screen around the tab, wherever the tab is); while it is open only
+   transform, opacity and classes change. Without lamps a row has no light button; without an area icon the room
+   type's own icon is used. */
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import * as K from "./hv-roomkit.js";
+import { roomItemEntities } from "./hv-house.js";
 import { own } from "./hv-text.js";
 
 /* ------------------------------------------------------------------ storage on this device */
@@ -46,7 +66,7 @@ const LS = {
     }
   },
 };
-const K_SCREEN = "hverdagsro-screen-room", K_HABIT = "hverdagsro-room-habit", K_PINS = "hverdagsro-room-pins", K_ORDER = "hverdagsro-room-order";
+const K_SCREEN = "hverdagsro-screen-room", K_HABIT = "hverdagsro-room-habit", K_ORDER = "hverdagsro-room-order";
 const reduced = () => {
   try {
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -54,41 +74,191 @@ const reduced = () => {
     return false;
   }
 };
+const buzz = (ms) => {
+  try {
+    navigator.vibrate?.(ms);
+  } catch (e) {
+    /* no vibration */
+  }
+};
+
+/* ------------------------------------------------------------------ icons (the prototype's) */
+const P = (d, cls = "", sw = 1.9) => `<svg class="hj-i ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${d}"/></svg>`;
+const ICON = {
+  living: "M5 11V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3 M3 18v-5a2 2 0 0 1 4 0v1h10v-1a2 2 0 0 1 4 0v5z M5 18v2 M19 18v2",
+  kitchen: "M4 10h16v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z M2 10h2 M20 10h2 M9 4.5c0 1.2 1 1.2 1 2.5 M14 4.5c0 1.2 1 1.2 1 2.5",
+  bed: "M3 19V6 M3 13h18v6 M3 16h18 M6 13v-2.5A1.5 1.5 0 0 1 7.5 9h3a1.5 1.5 0 0 1 1.5 1.5V13",
+  guest: "M3 19V8 M3 14h18v5 M3 17h18 M6 14v-2a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 12 12v2 M18 4v5 M15.5 6.5h5",
+  bath: "M3 12h18v2a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5z M6 12V6.5a2.5 2.5 0 0 1 5 0 M7 19l-1 2 M17 19l1 2",
+  smallbath: "M12 3.5s6 6.2 6 10.5a6 6 0 0 1-12 0c0-4.3 6-10.5 6-10.5z",
+  office: "M3 5h18v11H3z M8 20h8 M12 16v4",
+  utility: "M5 3h14v18H5z M5 7h14 M8 5h.01 M12 10a4 4 0 1 1 0 8a4 4 0 0 1 0-8z",
+  hall: "M6 21V3h12v18 M3 21h18 M14.5 12v.01",
+  walkin: "M10 6.5a2 2 0 1 1 3 1.7c-.6.4-1 .9-1 1.6V10 M12 10l-9 7h18z",
+  garage: "M3 17v-4.5L5.2 7h13.6l2.2 5.5V17z M3 12.5h18 M5 17v2.5 M19 17v2.5 M7 15h.01 M17 15h.01",
+  kid: "M12 20a6.5 6.5 0 1 0 0-13a6.5 6.5 0 0 0 0 13z M7.2 8.6a2.3 2.3 0 1 1 2.2-3 M16.8 8.6a2.3 2.3 0 1 0-2.2-3 M10 12.5h.01 M14 12.5h.01 M10.5 16c.9.6 2.1.6 3 0",
+  other: "M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5 M12 12v9",
+};
+ICON.toilet = ICON.smallbath;
+const SI = {
+  motion: "M13.5 5.5a1.6 1.6 0 1 0 0-.01 M9 20.5l2.5-6.5 2.5 2.5v4 M6.5 12l2.6-3.4h4.4l2 3.4 3 1.4 M11.5 14l1.5-5.4",
+  music: "M9 18V5l11-2v13 M9 18a3 3 0 1 1-6 0a3 3 0 0 1 6 0z M20 16a3 3 0 1 1-6 0a3 3 0 0 1 6 0z",
+  tv: "M3 6h18v11H3z M8 21h8 M12 17v4",
+  door: "M4 21h16 M6 21V4l9-1.5V21 M15 5h3v16 M12 12.5v.01",
+  bulb: "M9 18h6 M10 21h4 M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z",
+  room: "M4 4h16v16H4z M4 13h7V4 M11 17v3",
+  x: "M7 7l10 10 M17 7L7 17",
+  hold: "M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0 M12 12m-8 0a8 8 0 1 0 16 0a8 8 0 1 0-16 0",
+  slide: "M5 19C5 11 11 5 19 5 M15 3l4 2-2 4",
+  lift: "M12 19V7 M7 11l5-5 5 5",
+  tap: "M9 11V5.5a1.5 1.5 0 0 1 3 0V11 M12 10.5a1.5 1.5 0 0 1 3 0v1 M15 11.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1a5 5 0 0 1-4.2-2.3L4.5 15a1.5 1.5 0 0 1 2.4-1.8L9 15",
+  list: "M4 6h16 M4 12h10 M4 18h13",
+};
+/* The room's icon: its area's own icon in Home Assistant (when the frontend can draw it), else the room type's. */
+const haIcon = () => {
+  try {
+    return !!customElements.get("ha-icon");
+  } catch (e) {
+    return false;
+  }
+};
+function roomIcon(ctx, r, cls = "") {
+  const ai = r.area && ctx.hass?.areas?.[r.area]?.icon;
+  if (ai && haIcon()) return `<ha-icon class="hj-i hj-ha ${cls}" icon="${esc(ai)}" aria-hidden="true"></ha-icon>`;
+  return P(ICON[r.rtype] || ICON.other, cls, 1.8);
+}
+
+/* ------------------------------------------------------------------ colour */
+function k2rgb(k) {
+  const t = Math.max(10, Math.min(400, k / 100));
+  let r, g, b;
+  if (t <= 66) {
+    r = 255;
+    g = 99.4708025861 * Math.log(t) - 161.1195681661;
+    b = t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+  } else {
+    r = 329.698727446 * Math.pow(t - 60, -0.1332047592);
+    g = 288.1221695283 * Math.pow(t - 60, -0.0755148492);
+    b = 255;
+  }
+  const c = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  return [c(r), c(g), c(b)];
+}
+const COLOR_MODES = new Set(["hs", "xy", "rgb", "rgbw", "rgbww"]);
+function lampRgb(a) {
+  if (Array.isArray(a.rgb_color) && a.rgb_color.length >= 3 && COLOR_MODES.has(a.color_mode)) return a.rgb_color.slice(0, 3).map((v) => Math.max(0, Math.min(255, Math.round(+v || 0))));
+  if (+a.color_temp_kelvin > 0) return k2rgb(+a.color_temp_kelvin);
+  if (+a.color_temp > 0) return k2rgb(1e6 / +a.color_temp);
+  return k2rgb(2700);
+}
 
 /* ------------------------------------------------------------------ what is going on in a room */
 const BAD = new Set(["unavailable", "unknown"]);
+const MOT_DC = new Set(["motion", "occupancy", "presence"]);
+const OPEN_DC = new Set(["door", "window", "garage_door", "opening"]);
+const S = { pend: {}, prev: {}, frozen: null, refresh: false, touch: 0, bound: null };
+
+/* One pass over the binary sensors and media players: area → ids (not hidden ones, not the appliances' own doors). */
+const IDX = { st: null, en: null, dev: null, ap: null, by: null };
+function areaIndex(ctx) {
+  const h = ctx.hass;
+  if (IDX.by && IDX.st === h.states && IDX.en === h.entities && IDX.dev === h.devices && IDX.ap === ctx.data?.appliances) return IDX.by;
+  const applDev = new Set((ctx.data?.appliances || []).flatMap((a) => [a.entity, ...(a.controls || [])]).map((id) => h.entities?.[id]?.device_id).filter(Boolean));
+  const by = new Map();
+  for (const id in h.states) {
+    const d = id.slice(0, id.indexOf("."));
+    if (d !== "binary_sensor" && d !== "media_player") continue;
+    const e = h.entities?.[id];
+    if (e && (e.hidden || e.hidden_by || e.entity_category)) continue;
+    if (d === "binary_sensor" && e?.device_id && applDev.has(e.device_id)) continue;
+    const a = ctx.area(id);
+    if (!a) continue;
+    if (!by.has(a)) by.set(a, []);
+    by.get(a).push(id);
+  }
+  Object.assign(IDX, { st: h.states, en: h.entities, dev: h.devices, ap: ctx.data?.appliances, by });
+  return by;
+}
+function roomIds(ctx, r) {
+  const ids = new Set(r.area ? areaIndex(ctx).get(r.area) || [] : []);
+  if (!r.pseudo) {
+    let drawn = [];
+    try {
+      drawn = roomItemEntities(ctx, r.id);
+    } catch (e) {
+      drawn = [];
+    }
+    for (const id of drawn) if (/^(binary_sensor|media_player)\./.test(id) && ctx.hass.states[id]) ids.add(id);
+  }
+  return [...ids];
+}
+/* A lamp now: s 1 on, 0 off, -1 doesn't answer; b brightness 0–1 (null = on/off only); c [r, g, b]. */
+function lampOf(ctx, l) {
+  const s = ctx.st(l.ent), a = s?.attributes || {};
+  let st = !s || BAD.has(s.state) ? -1 : s.state === "on" ? 1 : 0;
+  const p = S.pend[l.ent];
+  if (p && st !== -1) {
+    if (p.until < Date.now() || (st === 1) === p.on) delete S.pend[l.ent];
+    else st = p.on ? 1 : 0;
+  }
+  const b = st === 1 && a.brightness != null ? Math.max(0.01, Math.min(1, +a.brightness / 255)) : null;
+  return { id: l.ent, name: l.name || ctx.name(l.ent), dom: l.ent.split(".")[0], s: st, b, c: lampRgb(a) };
+}
 function info(ctx, r) {
   let lights = [];
   try {
-    lights = K.roomLights(ctx, r).filter((l) => !l.noent);
+    lights = K.roomLights(ctx, r).filter((l) => !l.noent && l.ent);
   } catch (e) {
     lights = [];
   }
-  const on = lights.filter((l) => l.on).length;
-  const media = K.roomMedia(ctx, r);
-  const playing = media.find((id) => ctx.hass.states[id]?.state === "playing");
-  const pa = playing ? ctx.hass.states[playing].attributes || {} : null;
-  const music = pa ? pa.media_title || pa.media_series_title || ctx.name(playing) : "";
-  const mot = K.motionAgo(ctx, r);
-  const pinned = !!(K.roomCfg(ctx, r).pin || LS.json(K_PINS, {})[r.id]);
-  return { r, lights, on, total: lights.length, lit: on > 0, music, playing, mot, pinned, habit: habitScore(r.id) };
+  const L = lights.map((l) => lampOf(ctx, l));
+  const onL = L.filter((l) => l.s === 1);
+  let mot = null, door = null, music = null;
+  for (const id of roomIds(ctx, r)) {
+    const s = ctx.st(id);
+    if (!s || BAD.has(s.state)) continue;
+    if (id.startsWith("binary_sensor.")) {
+      const dc = s.attributes?.device_class;
+      if (MOT_DC.has(dc)) {
+        const m = s.state === "on" ? 0 : Math.max(0, (Date.now() - new Date(s.last_changed || s.last_updated)) / 60000);
+        if (Number.isFinite(m) && (mot == null || m < mot)) mot = m;
+      } else if (OPEN_DC.has(dc) && s.state === "on" && !door) door = { id, name: ctx.name(id) };
+    } else if (s.state === "playing" || (s.state === "paused" && s.attributes?.media_title)) {
+      const a = s.attributes || {};
+      const m = { id, playing: s.state === "playing", tv: a.device_class === "tv", title: a.media_title || a.media_series_title || a.app_name || "" };
+      if (!music || (m.playing && !music.playing)) music = m;
+    }
+  }
+  // the colour of the room: the lamps that are on, weighted by brightness
+  let w = 0;
+  const acc = [0, 0, 0];
+  for (const l of onL) {
+    const wt = 0.2 + (l.b == null ? 1 : l.b);
+    l.c.forEach((v, i) => (acc[i] += v * wt));
+    w += wt;
+  }
+  const col = w ? acc.map((v) => Math.round(v / w)).join(",") : null;
+  return { r, L, on: onL.length, total: L.length, lit: onL.length > 0, col, mot: mot == null ? null : Math.round(mot), door, music, habit: habitScore(r.id) };
 }
+/* How likely a room is now (for "Her nu"): the habit, motion, lights and music. */
 function score(x) {
   let v = x.habit;
   if (x.mot != null) v += x.mot <= 2 ? 60 : x.mot <= 10 ? 35 : x.mot <= 30 ? 8 : 0;
   if (x.lit) v += 22;
-  if (x.music) v += 18;
-  if (x.pinned) v += 1000;
+  if (x.music?.playing) v += 18;
   return v;
 }
-function status(ctx, x) {
-  if (x.music && x.lit) return x.music;
-  if (x.mot != null && x.mot <= 2) return ctx.t("Bevægelse nu");
-  if (x.mot != null && x.mot <= 30) return ctx.t("{n} min siden", { n: x.mot });
-  if (x.music) return x.music;
-  if (x.lit) return ctx.t("Lys tændt");
-  return ctx.t("Slukket");
+/* How much is going on in a room (the list's sections and the wheel's second key). */
+function activity(x) {
+  let v = x.on * 2 + (x.lit ? 10 : 0);
+  if (x.mot != null) v += x.mot <= 10 ? 20 - x.mot : x.mot <= 30 ? (31 - x.mot) / 4 : 0;
+  if (x.music) v += x.music.playing ? 6 : 3;
+  if (x.door) v += 12;
+  return v;
 }
+const byName = (a, b) => String(a.r.name || "").localeCompare(String(b.r.name || ""), "da");
+/* The wheel's order: the habit of this screen at this time of day, then what is going on, then the name. */
+const wheelRank = (xs) => xs.slice().sort((a, b) => b.habit - a.habit || activity(b) - activity(a) || byName(a, b));
 const fullName = (ctx, r) => (r.rtype === "kid" && r.area && ctx.hass.areas?.[r.area]?.name) || r.name || "";
 
 /* ------------------------------------------------------------------ habit: rooms opened here, per hour */
@@ -113,7 +283,7 @@ function countOpen(id) {
   LS.set(K_HABIT, { v: 1, rooms });
 }
 
-/* ------------------------------------------------------------------ the sources */
+/* ------------------------------------------------------------------ the sources of "Her nu" */
 const roomForArea = (rooms, area) => (area ? rooms.find((r) => r.area === area) || null : null);
 /* Browser Mod: this browser's id → its device (identifiers ["browser_mod", id], or named after the id) → its area. */
 function browserModArea(ctx) {
@@ -133,8 +303,8 @@ function screenSource(ctx, rooms) {
   const bm = browserModArea(ctx);
   const viaBm = bm && roomForArea(rooms, bm.area);
   if (viaBm) return { room: viaBm, via: "browser_mod" };
-  const own = LS.get(K_SCREEN);
-  const r = own && rooms.find((x) => x.id === own);
+  const mine = LS.get(K_SCREEN);
+  const r = mine && rooms.find((x) => x.id === mine);
   return r ? { room: r, via: "own" } : null;
 }
 const bermudaOn = (ctx) => (ctx.hass?.config?.components || []).includes("bermuda");
@@ -161,8 +331,7 @@ export function hereNow(ctx) {
   if (!ctx?.hass) return null;
   const rooms = K.allRooms(ctx);
   if (!rooms.length) return null;
-  const xs = rooms.map((r) => info(ctx, r));
-  return pickHere(ctx, rooms, xs);
+  return pickHere(ctx, rooms, rooms.map((r) => info(ctx, r)));
 }
 function pickHere(ctx, rooms, xs) {
   const screen = screenSource(ctx, rooms);
@@ -170,7 +339,7 @@ function pickHere(ctx, rooms, xs) {
   const withMot = xs.filter((x) => x.mot != null);
   const moving = withMot.filter((x) => x.mot <= 2).sort((a, b) => a.mot - b.mot || score(b) - score(a))[0] || null;
   const quiet = withMot.length ? Math.min(...withMot.map((x) => x.mot)) : null;
-  const byHabit = xs.filter((x) => x.habit > 0 || x.lit || x.music).sort((a, b) => score(b) - score(a))[0] || null;
+  const byHabit = xs.filter((x) => x.habit > 0 || x.lit || x.music?.playing).sort((a, b) => score(b) - score(a) || byName(a, b))[0] || null;
   const chain = { screen, bermuda, motion: moving ? { room: moving.r, ago: moving.mot } : null, quiet, hasMotion: withMot.length > 0, habit: byHabit ? { room: byHabit.r } : null };
   if (screen) return { room: screen.room, why: "screen", via: screen.via, chain };
   if (bermuda) return { room: bermuda.room, why: "bermuda", chain };
@@ -179,7 +348,41 @@ function pickHere(ctx, rooms, xs) {
   return { room: null, why: null, chain };
 }
 
-/* The picker's order: the one stored when a room was opened from the picker, else as the picker shows it now. */
+/* ------------------------------------------------------------------ the list's order (frozen while it is used) */
+function sections(ctx, xs, here) {
+  const nu = [], st = [], av = [];
+  const rank = wheelRank(xs).map((x) => x.r.id);
+  for (const x of xs) {
+    if (here && x.r.id === here) continue;
+    const a = activity(x);
+    if (x.lit) nu.push([x.r.id, a]);
+    else if ((x.mot != null && x.mot <= 30) || x.door || x.music) st.push([x.r.id, a]);
+    else av.push([x.r.id, -rank.indexOf(x.r.id)]);
+  }
+  const s = (l) => l.sort((p, q) => q[1] - p[1]).map((p) => p[0]);
+  return { nu: s(nu), st: s(st), av: s(av) };
+}
+function model(ctx) {
+  const rooms = K.allRooms(ctx);
+  if (!rooms.length) return null;
+  const xs = rooms.map((r) => info(ctx, r));
+  const by = new Map(xs.map((x) => [x.r.id, x]));
+  const key = rooms.map((r) => r.id).join("|");
+  const F = S.frozen;
+  // Rows don't move under a finger: the order is kept while the page is used (a minute after the last touch), and
+  // made again when the Rum tab is tapped or the rooms change.
+  if (!F || F.key !== key || S.refresh || Date.now() - S.touch > 60000) {
+    const here = pickHere(ctx, rooms, xs);
+    S.frozen = { key, here, ...sections(ctx, xs, here.room?.id) };
+    S.refresh = false;
+  }
+  const f = S.frozen;
+  const hx = f.here.room ? by.get(f.here.room.id) || null : null;
+  const order = [hx?.r.id, ...f.nu, ...f.st, ...f.av].filter((id) => id && by.has(id));
+  return { rooms, xs, by, here: f.here, hx, nu: f.nu.map((id) => by.get(id)).filter(Boolean), st: f.st.map((id) => by.get(id)).filter(Boolean), av: f.av.map((id) => by.get(id)).filter(Boolean), order };
+}
+
+/* The list's order: the one stored when a room was opened, else as the list shows it now. */
 let lastOrder = null;
 export function roomOrder(ctx) {
   const rooms = K.allRooms(ctx), ids = rooms.map((r) => r.id);
@@ -207,53 +410,64 @@ function storeOrder(order) {
   }
 }
 
-/* Everything the picker shows. */
-function model(ctx) {
-  const rooms = K.allRooms(ctx);
-  if (!rooms.length) return null;
-  const xs = rooms.map((r) => info(ctx, r));
-  const here = pickHere(ctx, rooms, xs);
-  const hx = here.room ? xs.find((x) => x.r.id === here.room.id) : null;
-  const tiles = xs.filter((x) => x !== hx).sort((a, b) => score(b) - score(a) || String(a.r.name).localeCompare(String(b.r.name), "da"));
-  return { rooms, xs, here, hx, tiles, order: [hx, ...tiles].filter(Boolean).map((x) => x.r.id) };
+/* ------------------------------------------------------------------ the light strip */
+/* One bar per lamp: colour from its kelvin/rgb (dimmer lamps mixed towards the background), height from brightness,
+   flat when off, dashed when it doesn't answer. The width is left to CSS (flex), so it fits any number of lamps. */
+function strip(L, cls = "") {
+  if (!L.length) return "";
+  return `<span class="hj-strip ${cls}" aria-hidden="true">${L.map((l) => {
+    if (l.s === 1) {
+      const b = l.b == null ? 1 : l.b, f = Math.round((0.42 + 0.58 * b) * 100);
+      const h = l.b == null ? 100 : Math.round(b * 100);
+      return `<i class="hj-seg on${b >= 0.5 ? " glow" : ""}" style="--c:${l.c.join(",")};--f:${f}%;--h:${h}"></i>`;
+    }
+    return `<i class="hj-seg ${l.s === 0 ? "off" : "na"}"></i>`;
+  }).join("")}</span>`;
 }
+function statusBits(ctx, x, long = false) {
+  const { t } = ctx, out = [];
+  if (x.mot != null && x.mot <= 60) out.push(`<span class="hj-st ${x.mot <= 10 ? "mot" : "dim"}">${P(SI.motion, "", 2)}${long ? esc(x.mot ? t("Bevægelse for {n} min siden", { n: x.mot }) : t("Bevægelse nu")) : esc(x.mot ? t("{n}m", { n: x.mot }) : t("nu"))}</span>`);
+  if (x.music) out.push(`<span class="hj-st ${x.music.playing ? "mus" : "dim"}">${P(x.music.tv ? SI.tv : SI.music, x.music.playing ? "hj-play" : "", 2)}${long && x.music.title ? esc(`${x.music.playing ? "" : `${t("Pause")} · `}${x.music.title}`) : ""}</span>`);
+  if (x.door) out.push(`<span class="hj-st door">${P(SI.door, "", 2)}${esc(long ? t("{name} står åben", { name: x.door.name }) : t("åben"))}</span>`);
+  return out.join("");
+}
+function aria(ctx, x) {
+  const { t } = ctx, parts = [fullName(ctx, x.r)];
+  if (x.total) parts.push(x.on ? t("{n} af {total} lys tændt", { n: x.on, total: x.total }) : t("lyset er slukket"));
+  if (x.mot != null && x.mot <= 60) parts.push(x.mot ? t("bevægelse for {n} minutter siden", { n: x.mot }) : t("bevægelse nu"));
+  if (x.music) parts.push(x.music.playing ? t("musik spiller") : t("musik på pause"));
+  if (x.door) parts.push(t("{name} står åben", { name: x.door.name }));
+  return parts.join(", ");
+}
+const canLight = (x) => x.L.some((l) => l.s !== -1);
+function bulbBtn(ctx, x) {
+  if (!canLight(x)) return "";
+  const n = fullName(ctx, x.r);
+  return `<button class="hj-bulb${x.lit ? " lit" : ""}" data-act="hj-light" data-id="${esc(x.r.id)}" aria-pressed="${x.lit}" aria-label="${esc(x.lit ? ctx.t("Sluk lyset i {room}", { room: n }) : ctx.t("Tænd lyset i {room}", { room: n }))}">${P(SI.bulb, "", 2)}</button>`;
+}
+const colVar = (x) => (x.col ? ` style="--c:${x.col}"` : "");
 
-/* ------------------------------------------------------------------ the picture of a room */
-/* Drawn again only when its lamps change (or every other minute, for the light of the day outside). */
-const PICS = new Map();
-function pic(ctx, x, prefix) {
-  const key = `${prefix}|${x.r.id}|${x.r.rtype}|${x.lights.map((l) => `${l.id}:${l.on ? 1 : 0}:${l.bri}:${l.col}`).join(";")}|${Math.floor(Date.now() / 120000)}`;
-  const hit = PICS.get(key);
-  if (hit) return hit;
-  const html = drawPic(ctx, x, prefix);
-  if (PICS.size > 120) PICS.clear();
-  PICS.set(key, html);
-  return html;
+/* ------------------------------------------------------------------ the list */
+function rowHtml(ctx, x, kind) {
+  return `<div class="hj-row${x.lit ? " lit" : ""}" data-hj-room="${esc(x.r.id)}"${colVar(x)}>
+    <button class="hj-main" data-act="hj-open" data-id="${esc(x.r.id)}" aria-label="${esc(`${ctx.t("Åbn")} ${aria(ctx, x)}`)}">
+      <span class="hj-ic">${roomIcon(ctx, x.r)}</span>
+      <span class="hj-txt"><span class="hj-l1"><span class="hj-nm">${esc(x.r.name)}</span><span class="hj-sp"></span>${statusBits(ctx, x)}</span>
+        <span class="hj-l2">${strip(x.L)}${x.on ? `<span class="hj-n num">${x.on}/${x.total}</span>` : ""}</span></span>
+    </button>${bulbBtn(ctx, x)}</div>`;
 }
-function drawPic(ctx, x, prefix) {
-  try {
-    const sc = K.scene(ctx, x.r, x.lights, prefix);
-    return sc.svg.replace('<svg class="rm-svg"', '<svg class="rm-svg" preserveAspectRatio="xMidYMid slice" focusable="false"').replace(/ data-act="room-lamp"/g, "").replace(/role="img"/, 'aria-hidden="true"');
-  } catch (e) {
-    return "";
-  }
+function tileHtml(ctx, x) {
+  return `<div class="hj-tile${x.lit ? " lit" : ""}" data-hj-room="${esc(x.r.id)}"${colVar(x)}>
+    <button class="hj-main" data-act="hj-open" data-id="${esc(x.r.id)}" aria-label="${esc(`${ctx.t("Åbn")} ${aria(ctx, x)}`)}"><span class="hj-nm">${esc(x.r.name)}</span>${strip(x.L, "sm")}</button>${bulbBtn(ctx, x)}</div>`;
 }
-
-/* ------------------------------------------------------------------ the picker */
-const S = { quick: null, lpT: 0, lpAt: 0, lpUp: 0, bound: null, x: 0, y: 0 };
-export function pickerOn(ctx) {
-  return !!ctx && !ctx.arg && !ctx.isKid && K.allRooms(ctx).length > 0;
+const SRC_COL = { screen: "#B9A8FF", bermuda: "#8DB8F2", motion: "#4ADE9A", habit: "#FFC46B" };
+function whyShort(ctx, here) {
+  const { t } = ctx;
+  if (here.why === "screen") return here.via === "browser_mod" ? t("Denne skærm · Browser Mod") : t("Denne skærm");
+  if (here.why === "bermuda") return t("Din telefon · Bermuda");
+  if (here.why === "motion") return here.ago ? t("Bevægelse for {n} min siden", { n: here.ago }) : t("Bevægelse nu");
+  return t("Hverdagsros gæt");
 }
-const avatars = (ctx) => {
-  const home = ctx.members().filter((m) => ctx.home(m) === true);
-  if (!home.length) return "";
-  const who = home.map((m) => m.name).join(", ");
-  return `<div class="hr-home" role="img" aria-label="${esc(ctx.t("Hjemme: {who}", { who }))}"><span>${esc(ctx.t("Hjemme"))}</span><span class="hr-avs">${home
-    .slice(0, 5)
-    .map((m) => ctx.avatar(m.id, "hr-av"))
-    .join("")}</span></div>`;
-};
-const SRC_COL = { screen: "#B9A8FF", bermuda: "#8DB8F2", motion: "#6EE7B7", habit: "#FFC46B" };
 function whyText(ctx, here) {
   if (!here?.room) return "";
   const n = fullName(ctx, here.room);
@@ -262,54 +476,16 @@ function whyText(ctx, here) {
   if (here.why === "motion") return here.ago ? ctx.t("Bevægelse for {n} min siden", { n: here.ago }) : ctx.t("Bevægelse lige nu");
   return ctx.t("Hverdagsros gæt");
 }
-function chainItems(ctx, here) {
-  const c = here.chain, nm = (r) => fullName(ctx, r);
-  const items = [{ k: "screen", lbl: ctx.t("Skærm"), ic: "tablet", sub: c.screen ? nm(c.screen.room) : ctx.t("Intet rum") }];
-  if (bermudaOn(ctx)) items.push({ k: "bermuda", lbl: "Bermuda", ic: "wifi", sub: c.bermuda ? nm(c.bermuda.room) : ctx.t("Ikke fundet") });
-  items.push({ k: "motion", lbl: ctx.t("Bevægelse"), ic: "motion", sub: c.motion ? `${nm(c.motion.room)} · ${c.motion.ago ? ctx.t("{n} min", { n: c.motion.ago }) : ctx.t("nu")}` : c.hasMotion ? (c.quiet != null ? ctx.t("Stille {n} min", { n: c.quiet }) : ctx.t("Stille")) : ctx.t("Ingen sensor") });
-  items.push({ k: "habit", lbl: ctx.t("Vane"), ic: "habit", sub: c.habit ? (here.why === "habit" ? `${nm(c.habit.room)} · ${ctx.t("gæt")}` : nm(c.habit.room)) : ctx.t("Ikke brugt") });
-  return items.map((it, i) => ({ ...it, num: i + 1, on: here.why === it.k }));
-}
-function facts(ctx, x) {
-  const out = [];
-  if (x.total) out.push(["bulb", "#FFC46B", x.on ? ctx.t("{n} af {total} lys", { n: x.on, total: x.total }) : ctx.t("Lys slukket")]);
-  if (x.music) out.push(["music", "#B9A8FF", x.music]);
-  if (x.mot != null && x.mot <= 30) out.push(["motion", "#6EE7B7", x.mot <= 2 ? ctx.t("Bevægelse nu") : ctx.t("{n} min siden", { n: x.mot })]);
-  const air = K.roomAir(ctx, x.r);
-  if (air.temp != null && out.length < 3) out.push(["heat", "#FF9B73", `${ctx.fmt.num(air.temp, 1)}°`]);
-  return out.slice(0, 3);
-}
-function tileHtml(ctx, x, i) {
-  const { t } = ctx;
-  const m = x.mot, ind = [];
-  if (x.lit) ind.push(`<span class="hr-i hr-i-lys">${svg("bulb")}</span>`);
-  if (m != null && m <= 10) ind.push(`<span class="hr-i hr-i-mot">${svg("motion")}</span>`);
-  if (x.music && x.playing) ind.push(`<span class="hr-i hr-eq" aria-hidden="true"><span></span><span></span><span></span></span>`);
-  const bits = [fullName(ctx, x.r)];
-  if (x.music) bits.push(t("musik: {title}", { title: x.music }));
-  if (x.total) bits.push(x.lit ? t("lys tændt") : t("lys slukket"));
-  if (m != null && m <= 30) bits.push(t("bevægelse for {n} min siden", { n: m }));
-  const aria = `${bits.join(", ")}. ${t("Tryk for at åbne. Hold for genveje")}`;
-  return `<button class="hr-tile${x.lit ? " lit" : ""}" data-act="hr-open" data-id="${esc(x.r.id)}" data-hr-tile style="--i:${Math.min(i, 12)}" aria-label="${esc(aria)}">
-    <span class="hr-thumb${x.lit ? "" : " off"}">${pic(ctx, x, "h")}${m != null && m <= 2 ? `<span class="hr-rip" aria-hidden="true"></span>` : ""}</span>
-    ${ind.length ? `<span class="hr-ind">${ind.join("")}</span>` : ""}${x.pinned ? `<span class="hr-pinb" aria-hidden="true">${svg("pin")}</span>` : ""}
-    <span class="hr-tn">${esc(x.r.name)}</span><span class="hr-ts${m != null && m <= 10 ? " mot" : ""}">${esc(status(ctx, x))}</span></button>`;
-}
-function quickHtml(ctx, m) {
-  const q = S.quick;
-  const x = q && m.xs.find((y) => y.r.id === q.id);
-  if (!x) return "";
-  const { t } = ctx;
-  const n = fullName(ctx, x.r);
-  return `<div class="hr-qbg" data-act="hr-qclose" aria-hidden="true"></div>
-  <div class="hr-q" role="dialog" aria-label="${esc(t("Genveje for {room}", { room: n }))}" style="top:${Math.round(q.top)}px;${q.left != null ? `left:${Math.round(q.left)}px` : ""}">
-    <div class="hr-q-head"><span class="hr-q-pic${x.lit ? "" : " off"}">${pic(ctx, x, "hq")}</span><div class="hr-q-t"><b>${esc(n)}</b><small>${esc(status(ctx, x))}</small></div>
-      <button class="hr-q-x" data-act="hr-qclose" aria-label="${esc(t("Luk"))}">${svg("x")}</button></div>
-    <div class="hr-q-row">
-      <button class="hr-q-b${x.lit ? " lit" : ""}" data-act="hr-light" data-id="${esc(x.r.id)}" aria-pressed="${x.lit}" ${x.total ? "" : "disabled"}>${svg("bulb")}${esc(x.lit ? t("Sluk lys") : t("Tænd lys"))}</button>
-      <button class="hr-q-b go" data-act="hr-open" data-id="${esc(x.r.id)}" data-q="1">${svg("go")}${esc(t("Åbn"))}</button>
-      <button class="hr-q-b${x.pinned ? " pin" : ""}" data-act="hr-pin" data-id="${esc(x.r.id)}" aria-pressed="${x.pinned}">${svg("pin")}${esc(x.pinned ? t("Fastgjort") : t("Fastgør"))}</button>
-    </div></div>`;
+const homeAvatars = (ctx) => {
+  const home = ctx.members().filter((m) => ctx.home(m) === true);
+  if (!home.length) return "";
+  return `<span class="hj-home" role="img" aria-label="${esc(ctx.t("Hjemme: {who}", { who: home.map((m) => m.name).join(", ") }))}">${home
+    .slice(0, 5)
+    .map((m) => ctx.avatar(m.id, "hj-av"))
+    .join("")}</span>`;
+};
+export function pickerOn(ctx) {
+  return !!ctx && !ctx.arg && !ctx.isKid && K.allRooms(ctx).length > 0;
 }
 
 export function roomPicker(ctx) {
@@ -317,467 +493,794 @@ export function roomPicker(ctx) {
   const m = model(ctx);
   if (!m) return "";
   bind(ctx);
-  // views.rum.bleed is Agent 1's; until it knows the picker, the picker makes its own page full-bleed (the panel set
-  // the class just before this render).
+  // views.rum.bleed (hv-rooms.js) knows the picker; the class is set here too, as before.
   ctx.$?.("app")?.classList.add("bleed");
   const { t } = ctx;
-  const now = new Date();
-  const when = `${cap(ctx.fmt.day(now))} ${ctx.fmt.date(now, { day: "numeric", month: "short" })} · ${ctx.fmt.time(now)}`;
+  const lampsOn = new Set(m.xs.flatMap((x) => x.L.filter((l) => l.s === 1).map((l) => l.id))).size; // a lamp in two rooms counts once
+  const nuN = m.nu.length + (m.hx?.lit ? 1 : 0);
   const here = m.here, hx = m.hx;
-  const col = SRC_COL[here.why] || "#B8B1D9";
-  const heroName = hx ? fullName(ctx, hx.r) : t("Hvor er du?");
-  const hero = hx
-    ? `<button class="hr-hero" data-act="hr-open" data-id="${esc(hx.r.id)}" data-from="hero" aria-label="${esc(`${t("Her nu")}: ${heroName}. ${whyText(ctx, here)}. ${t("Tryk for at åbne")}`)}">
-        <span class="hr-hero-pic${hx.lit ? "" : " off"}" aria-hidden="true">${pic(ctx, hx, "hh")}</span>
-        <span class="hr-hero-txt">
-          <span class="hr-eyebrow"><span class="hr-dot${here.why === "habit" ? "" : " hr-live"}" style="background:${col}"></span>${esc(t("Her nu"))}</span>
-          <span class="hr-hero-name"><span>${esc(heroName)}</span>${here.why === "habit" ? `<span class="hr-guess">${esc(t("gæt"))}</span>` : ""}</span>
-          <span class="hr-facts">${facts(ctx, hx).map(([ic, c, txt]) => `<span class="hr-fact"><span style="color:${c}">${svg(ic)}</span>${esc(txt)}</span>`).join("")}</span>
-        </span>
-        <span class="hr-go"><span class="hr-go-dot">${svg("go")}</span><span class="hr-go-l">${esc(t("Åbn"))}</span><span class="hr-go-w">${esc(t("Åbn {room}", { room: hx.r.name }))}</span></span>
-      </button>`
-    : `<button class="hr-hero none" data-act="hr-how" aria-label="${esc(t("Hvor er du? Vælg denne skærms rum"))}">
-        <span class="hr-hero-txt"><span class="hr-eyebrow"><span class="hr-dot" style="background:#B8B1D9"></span>${esc(t("Her nu"))}</span>
-        <span class="hr-hero-name"><span>${esc(heroName)}</span></span><span class="hr-hero-sub">${esc(t("Hverdagsro har ikke set bevægelse eller lys endnu."))}</span></span>
-        <span class="hr-go"><span class="hr-go-dot">${svg("tablet")}</span><span class="hr-go-l">${esc(t("Vælg rum"))}</span><span class="hr-go-w">${esc(t("Vælg denne skærms rum"))}</span></span>
-      </button>`;
-  const chain = chainItems(ctx, here)
-    .map(
-      (c) => `<button class="hr-src${c.on ? " on" : ""}${c.on && c.k === "habit" ? " guess" : ""}" data-act="hr-how" data-k="${c.k}" style="--c:${SRC_COL[c.k]}" aria-pressed="${c.on}" aria-label="${esc(`${c.num}. ${c.lbl}: ${c.sub}${c.on ? `. ${t("Bruges nu")}` : ""}`)}">
-        <span class="hr-src-n">${c.num}</span><span class="hr-src-ic">${svg(c.ic)}</span><span class="hr-src-t"><b>${esc(c.lbl)}</b><small>${esc(c.sub)}</small></span></button>`
-    )
-    .join("");
-  const help = ctx.isParent && !bermudaOn(ctx) ? `<button class="hr-help" data-act="hr-how" data-k="up" aria-label="${esc(t("Sådan ved den det, og hvordan den kan vide mere"))}">?</button>` : "";
-  return `<div class="hr" data-hr>
-    <section class="hr-top" aria-label="${esc(t("Her nu"))}">
-      <span class="hr-warm${hx?.lit ? " on" : ""}" aria-hidden="true"></span>
-      <div class="hr-top-in">
-        <div class="hr-head"><div class="hr-head-t"><div class="hr-when">${esc(when)}</div><h1>${esc(t("Rum"))}</h1></div>${avatars(ctx)}</div>
-        <div class="hr-herorow">${hero}
-          <div class="hr-chain" role="group" aria-label="${esc(t("Sådan ved den det"))}"><span class="hr-chain-h">${esc(t("Sådan ved den det"))}${help}</span><div class="hr-chain-l">${chain}</div></div>
-        </div>
-      </div>
+  const hereHtml = hx
+    ? `<div class="hj-here" data-hj-here="${esc(hx.r.id)}" style="--src:${SRC_COL[here.why] || "#B8B1D9"}">
+        <button class="hj-why${here.why === "habit" ? " guess" : ""}" data-act="hj-how" aria-label="${esc(`${t("Her nu")}: ${whyText(ctx, here)}. ${t("Sådan ved den det")}`)}"><span class="hj-dot${here.why === "habit" ? "" : " hj-live"}"></span><b>${esc(t("Her nu"))}</b><span>${esc(whyShort(ctx, here))}</span><span class="hj-q" aria-hidden="true">?</span></button>
+        ${rowHtml(ctx, hx, "here")}</div>`
+    : "";
+  const sec = (key, title, list, rows) =>
+    list.length
+      ? `<section class="hj-sec hj-sec-${key}" data-hj-sec="${key}" aria-label="${esc(title)}"><h2><span class="hj-sdot"></span><span>${esc(title)}</span><span class="hj-cnt num">${list.length}</span></h2>
+        <div class="${rows ? "hj-rows" : "hj-tiles"}">${list.map((x) => (rows ? rowHtml(ctx, x, key) : tileHtml(ctx, x))).join("")}</div></section>`
+      : `<section class="hj-sec hj-sec-${key} empty" data-hj-sec="${key}" aria-label="${esc(title)}"><h2><span class="hj-sdot"></span><span>${esc(title)}</span><span class="hj-cnt num">0</span></h2></section>`;
+  return `<div class="hj" data-hj>
+    <section class="hj-top">
+      <div class="hj-head"><div class="hj-ht"><h1>${esc(t("Rum"))}</h1><span class="hj-sum num">${esc(t("{n} lys · {m} i brug", { n: lampsOn, m: nuN }))}</span></div>
+        ${homeAvatars(ctx)}<button class="hj-help" data-act="hj-help" aria-label="${esc(t("Hjælp: sådan bruges hurtighjulet"))}">${P("M9.2 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5 M12 18h.01", "", 2.2)}</button></div>
+      ${hereHtml}
     </section>
-    <section class="hr-sec" aria-label="${esc(t("Rum"))}">
-      <div class="hr-sec-h"><h2>${esc(t("Rum"))}</h2><span>${esc(t("Mest sandsynlige først · hold for genveje"))}</span></div>
-      <div class="hr-grid">${m.tiles.map((x, i) => tileHtml(ctx, x, i)).join("")}</div>
-    </section>
-    ${S.quick ? quickHtml(ctx, m) : ""}
+    <div class="hj-cols">${sec("nu", t("Nu i brug"), m.nu, true)}${sec("st", t("Stille"), m.st, true)}${sec("av", t("Slukket"), m.av, false)}</div>
   </div>`;
 }
-const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 /* ------------------------------------------------------------------ the compact card on Hjem's front page */
 export function hereCard(ctx) {
   if (!ctx?.hass || ctx.isKid || !ctx.on("house")) return "";
-  const m = model(ctx);
-  if (!m?.hx) return "";
-  const { t } = ctx, x = m.hx, here = m.here;
+  const rooms = K.allRooms(ctx);
+  if (!rooms.length) return "";
+  const xs = rooms.map((r) => info(ctx, r));
+  const here = pickHere(ctx, rooms, xs);
+  const x = here.room && xs.find((y) => y.r.id === here.room.id);
+  if (!x) return "";
+  const { t } = ctx;
   const n = fullName(ctx, x.r);
-  const fx = facts(ctx, x).slice(0, 2);
-  return `<button class="card s12 hr-card" data-act="hr-open" data-id="${esc(x.r.id)}" data-from="card" aria-label="${esc(`${t("Her nu")}: ${n}. ${whyText(ctx, here)}. ${t("Tryk for at åbne")}`)}">
-    <span class="hr-card-pic${x.lit ? "" : " off"}" aria-hidden="true">${pic(ctx, x, "hc")}</span>
-    <span class="hr-card-t"><span class="hr-eyebrow"><span class="hr-dot${here.why === "habit" ? "" : " hr-live"}" style="background:${SRC_COL[here.why] || "#B8B1D9"}"></span>${esc(t("Her nu"))}</span>
-      <b>${esc(n)}${here.why === "habit" ? `<span class="hr-guess">${esc(t("gæt"))}</span>` : ""}</b>
-      <span class="hr-card-f">${fx.map(([ic, c, txt]) => `<span><span style="color:${c}">${svg(ic)}</span>${esc(txt)}</span>`).join("")}</span></span>
-    <span class="hr-card-go">${svg("go")}</span></button>`;
+  return `<button class="card s12 hj-card${x.lit ? " lit" : ""}" data-act="hj-open" data-id="${esc(x.r.id)}" data-from="card" style="--src:${SRC_COL[here.why] || "#B8B1D9"}${x.col ? `;--c:${x.col}` : ""}" aria-label="${esc(`${t("Her nu")}: ${aria(ctx, x)}. ${whyText(ctx, here)}. ${t("Tryk for at åbne")}`)}">
+    <span class="hj-ic">${roomIcon(ctx, x.r)}</span>
+    <span class="hj-card-t"><span class="hj-card-e"><span class="hj-dot${here.why === "habit" ? "" : " hj-live"}"></span>${esc(t("Her nu"))} · ${esc(whyShort(ctx, here))}</span>
+      <b>${esc(n)}</b><span class="hj-l2">${strip(x.L)}${statusBits(ctx, x)}</span></span>
+    <span class="hj-card-go">${svg("go")}</span></button>`;
 }
 
 /* ------------------------------------------------------------------ the "Sådan ved den det" sheet */
+function chainItems(ctx, here) {
+  const c = here.chain, nm = (r) => fullName(ctx, r);
+  const items = [{ k: "screen", lbl: ctx.t("Skærm"), sub: c.screen ? nm(c.screen.room) : ctx.t("Intet rum") }];
+  if (bermudaOn(ctx)) items.push({ k: "bermuda", lbl: "Bermuda", sub: c.bermuda ? nm(c.bermuda.room) : ctx.t("Ikke fundet") });
+  items.push({ k: "motion", lbl: ctx.t("Bevægelse"), sub: c.motion ? `${nm(c.motion.room)} · ${c.motion.ago ? ctx.t("{n} min", { n: c.motion.ago }) : ctx.t("nu")}` : c.hasMotion ? (c.quiet != null ? ctx.t("Stille {n} min", { n: c.quiet }) : ctx.t("Stille")) : ctx.t("Ingen sensor") });
+  items.push({ k: "habit", lbl: ctx.t("Vane"), sub: c.habit ? (here.why === "habit" ? `${nm(c.habit.room)} · ${ctx.t("gæt")}` : nm(c.habit.room)) : ctx.t("Ikke brugt") });
+  return items.map((it, i) => ({ ...it, num: i + 1, on: here.why === it.k }));
+}
 function howHtml(ctx) {
   const { t } = ctx;
   const rooms = K.allRooms(ctx);
   const here = hereNow(ctx) || { chain: { screen: null, motion: null, habit: null, hasMotion: false, quiet: null }, why: null };
-  const own = LS.get(K_SCREEN) || "";
+  const mine = LS.get(K_SCREEN) || "";
   const bm = browserModArea(ctx);
-  const items = chainItems(ctx, here);
   const TXT = {
     screen: bm ? t("Browser Mod siger, at denne skærm står i et område. Det vinder over alt andet.") : t("Hvis skærmen hænger fast i ét rum, så vælg det her. Det gælder kun denne skærm."),
     bermuda: t("Bermuda finder din telefon via Bluetooth og ved, hvilket område den er i."),
     motion: t("Et rum med bevægelse inden for 2 minutter."),
     habit: t("De rum, I plejer at åbne på denne skærm på denne tid af dagen. Det er et gæt."),
   };
-  const opts = [`<option value="">${esc(t("Intet rum – brug bevægelse og vaner"))}</option>`, ...rooms.map((r) => `<option value="${esc(r.id)}" ${own === r.id ? "selected" : ""}>${esc(fullName(ctx, r))}</option>`)].join("");
+  const opts = [`<option value="">${esc(t("Intet rum – brug bevægelse og vaner"))}</option>`, ...rooms.map((r) => `<option value="${esc(r.id)}" ${mine === r.id ? "selected" : ""}>${esc(fullName(ctx, r))}</option>`)].join("");
   const up =
     ctx.isParent && !bermudaOn(ctx)
-      ? `<div class="hr-up"><div class="hr-up-h"><span class="hr-up-k">${esc(t("Opgradering"))}</span><span class="hr-up-chip">${esc(t("Ikke installeret"))}</span></div>
+      ? `<div class="hj-up"><div class="hj-up-h"><span class="hj-up-k">${esc(t("Opgradering"))}</span><span class="hj-up-chip">${esc(t("Ikke installeret"))}</span></div>
       <h3>${esc(t("Hvem er i hvilket rum"))}</h3><p class="t-sub">${esc(t("Med en lille Bluetooth-lytter i hvert rum kan Hverdagsro se, hvilket rum hver telefon er i."))}</p>
-      <ol class="hr-steps"><li><span>1</span>${svg("wifi")}<b>${esc(t("ESP32 i hvert rum"))}</b></li><li><span>2</span>${svg("wave")}<b>Bermuda</b></li><li><span>3</span>${svg("user")}<b>Private BLE Device</b></li></ol></div>`
+      <ol class="hj-steps"><li><span>1</span>${svg("wifi")}<b>${esc(t("ESP32 i hvert rum"))}</b></li><li><span>2</span>${svg("wave")}<b>Bermuda</b></li><li><span>3</span>${svg("user")}<b>Private BLE Device</b></li></ol></div>`
       : "";
-  return `<div class="hr-how"><h2>${esc(t("Sådan ved den det"))}</h2><p class="t-sub">${esc(t("Hverdagsro bruger den første kilde, der ved noget."))}</p>
-    <ol class="hr-how-l">${items.map((c) => `<li class="${c.on ? "on" : ""}" style="--c:${SRC_COL[c.k]}"><span class="hr-src-n">${c.num}</span><div><b>${esc(c.lbl)} · ${esc(c.sub)}</b><small>${esc(TXT[c.k])}</small>${
-      c.k === "screen" && !bm ? `<label class="hr-how-sel"><span>${esc(t("Denne skærm hører til"))}</span><select data-in="hr-screen">${opts}</select></label>` : ""
-    }</div></li>`).join("")}</ol>${up}
+  return `<div class="hj-how"><h2>${esc(t("Sådan ved den det"))}</h2><p class="t-sub">${esc(t("Hverdagsro bruger den første kilde, der ved noget."))}</p>
+    <ol class="hj-how-l">${chainItems(ctx, here)
+      .map(
+        (c) => `<li class="${c.on ? "on" : ""}" data-k="${c.k}" style="--src:${SRC_COL[c.k]}"><span class="hj-src-n">${c.num}</span><div><b>${esc(c.lbl)} · ${esc(c.sub)}</b><small>${esc(TXT[c.k])}</small>${
+          c.k === "screen" && !bm ? `<label class="hj-how-sel"><span>${esc(t("Denne skærm hører til"))}</span><select data-in="hj-screen">${opts}</select></label>` : ""
+        }</div></li>`
+      )
+      .join("")}</ol>${up}
     <div class="sheet-actions"><button class="btn soft" data-close>${esc(t("Luk"))}</button></div></div>`;
 }
 let howSheet = null;
 function openHow(ctx) {
-  howSheet = ctx.sheet(howHtml(ctx), { cls: "hr-sheet" });
+  howSheet = ctx.sheet(howHtml(ctx), { cls: "hj-sheet" });
 }
 
-/* ------------------------------------------------------------------ gestures: long-press for the quick actions */
+/* ------------------------------------------------------------------ the wheel's "?" */
+function helpHtml(ctx) {
+  const { t } = ctx;
+  const steps = [
+    [SI.hold, t("Hold"), t("Rum-knappen et øjeblik")],
+    [SI.slide, t("Glid"), t("hen over rummet")],
+    [SI.lift, t("Slip"), t("så åbner rummet")],
+  ];
+  return `<div class="hj-helpc"><h2>${esc(t("Hurtighjul"))}</h2>
+    <div class="hj-hsteps">${steps.map(([d, a, b]) => `<div>${P(d, "", 1.9)}<b>${esc(a)}</b><small>${esc(b)}</small></div>`).join("")}</div>
+    <div class="hj-hrow">${P(SI.list, "", 1.9)}<span>${esc(t("Tryk på Rum = overblik over hele huset"))}</span></div>
+    <button class="hj-hrow hj-hlink" data-act="hj-how" data-from="help">${P("M12 3l8 4.5v9L12 21l-8-4.5v-9z", "", 1.9)}<span>${esc(t("Sådan ved den, hvor du er"))}</span></button>
+    <div class="hj-hbtns"><button class="btn" data-act="hj-demo">${esc(t("Vis mig"))}</button><button class="btn soft" data-close>${esc(t("Luk"))}</button></div></div>`;
+}
+
+/* ------------------------------------------------------------------ the list's own events */
 function bind(ctx) {
   const root = ctx.root;
   if (!root || S.bound === root) return;
   S.bound = root;
-  const clear = () => clearTimeout(S.lpT);
-  root.addEventListener("pointerdown", (e) => {
-    const tile = e.target.closest?.("[data-hr-tile]");
-    if (!tile || (e.pointerType === "mouse" && e.button !== 0)) return;
-    S.x = e.clientX;
-    S.y = e.clientY;
-    S.lpAt = 0;
-    clear();
-    S.lpT = setTimeout(() => {
-      S.lpAt = Date.now();
-      openQuick(ctx, tile);
-    }, 480);
-  });
-  root.addEventListener("pointermove", (e) => {
-    if (Math.abs(e.clientX - S.x) > 10 || Math.abs(e.clientY - S.y) > 10) clear();
-  });
-  const up = () => {
-    clear();
-    if (S.lpAt) S.lpUp = Date.now();
+  // Using the list keeps its order (rows don't jump under a finger).
+  const touch = (e) => {
+    if (e.target.closest?.("[data-hj]")) S.touch = Date.now();
   };
-  root.addEventListener("pointerup", up);
-  root.addEventListener("pointercancel", up);
-  root.addEventListener("contextmenu", (e) => {
-    const tile = e.target.closest?.("[data-hr-tile]");
-    if (!tile) return;
-    e.preventDefault();
-    clear();
-    if (!S.quick || S.quick.id !== tile.dataset.id) openQuick(ctx, tile);
-  });
-}
-function openQuick(ctx, tile) {
-  const hr = tile.closest("[data-hr]");
-  if (!hr) return;
-  const R = hr.getBoundingClientRect(), r = tile.getBoundingClientRect();
-  const wide = R.width >= 820, pw = wide ? 400 : Math.min(362, R.width - 28), ph = 170;
-  const below = r.bottom + 8 + ph < (window.innerHeight || 800);
-  const top = below ? r.bottom - R.top + 8 : Math.max(8, r.top - R.top - ph - 8);
-  const left = wide ? Math.max(32, Math.min(r.left - R.left, R.width - pw - 32)) : null;
-  S.quick = { id: tile.dataset.id, top, left };
-  try {
-    navigator.vibrate?.(12);
-  } catch (e) {
-    /* no vibration */
-  }
-  ctx.render(true);
+  root.addEventListener("pointerdown", touch, true);
+  root.addEventListener("wheel", touch, { capture: true, passive: true });
+  ctx.host?.addEventListener?.("scroll", () => ctx.root.querySelector("[data-hj]") && (S.touch = Date.now()), { passive: true });
 }
 
-/* ------------------------------------------------------------------ opening a room: it grows out of the tile */
+/* ------------------------------------------------------------------ opening a room: it grows out of where it was */
 function animateOpen(ctx, rect) {
   if (!rect || reduced()) return;
-  const sc = ctx.host?.scroller || ctx.host;
-  try {
-    sc?.scrollTo?.({ top: 0 });
-  } catch (e) {
-    /* old browser */
-  }
   const v = ctx.$("main")?.querySelector(":scope > .view");
   if (!v?.animate) return;
   const R = v.getBoundingClientRect();
   const vh = window.innerHeight || R.height;
   const tp = Math.max(0, Math.min(rect.top - R.top, vh)), l = Math.max(0, rect.left - R.left), r = Math.max(0, R.right - rect.right), b = Math.max(0, R.height - (tp + rect.height));
-  v.animate([{ clipPath: `inset(${tp}px ${r}px ${b}px ${l}px round 24px)` }, { clipPath: "inset(0px 0px 0px 0px round 0px)" }], { duration: 600, easing: "cubic-bezier(.3,.75,.2,1)" });
+  v.animate([{ clipPath: `inset(${tp}px ${r}px ${b}px ${l}px round 24px)` }, { clipPath: "inset(0px 0px 0px 0px round 0px)" }], { duration: 560, easing: "cubic-bezier(.3,.75,.2,1)" });
 }
-function openRoom(ctx, id, el) {
-  const rect = el?.getBoundingClientRect?.();
+function openRoom(ctx, id, rect) {
   const m = model(ctx);
   if (m) storeOrder(m.order);
   countOpen(id);
-  S.quick = null;
+  S.refresh = true;
   ctx.go("rum:" + id);
   animateOpen(ctx, rect);
 }
 
-/* ------------------------------------------------------------------ saving a pin */
-async function setPin(ctx, room, v) {
-  if (ctx.me) {
-    const all = { ...(ctx.me.room_prefs || {}) };
-    all[room.id] = { ...(all[room.id] || {}), pin: v };
-    ctx.me.room_prefs = all;
-    ctx.render();
-    try {
-      await ctx.ws("prefs", { member: ctx.me.id, prefs: { room_prefs: all } });
-    } catch (err) {
-      ctx.toast(String(err?.message || err));
+/* ------------------------------------------------------------------ one tap for a room's light */
+async function toggleLight(ctx, id) {
+  const r = K.allRooms(ctx).find((x) => x.id === id);
+  if (!r) return;
+  const x = info(ctx, r);
+  const ok = x.L.filter((l) => l.s !== -1);
+  if (!ok.length) return;
+  const on = !x.lit;
+  S.touch = Date.now(); // the row stays where it is
+  let ids;
+  if (!on) {
+    // Off: remember what was on, so the next tap brings back just those (Home Assistant keeps their brightness).
+    ids = ok.filter((l) => l.s === 1).map((l) => l.id);
+    S.prev[id] = ids;
+  } else {
+    const prev = (S.prev[id] || []).filter((e) => ok.some((l) => l.id === e));
+    ids = prev.length ? prev : ok.map((l) => l.id);
+    S.prev[id] = null;
+  }
+  const until = Date.now() + 5000;
+  for (const e of ids) S.pend[e] = { on, until };
+  ctx.render();
+  const lights = ids.filter((e) => e.startsWith("light.")), other = ids.filter((e) => !e.startsWith("light."));
+  if (lights.length) await ctx.call("light", on ? "turn_on" : "turn_off", { entity_id: lights });
+  if (other.length) await ctx.call("homeassistant", on ? "turn_on" : "turn_off", { entity_id: other });
+}
+
+/* ------------------------------------------------------------------ the wheel */
+const W = { el: null, ctx: null, g: null, rank: [], by: null, hover: null, sticky: false, demo: [], tab: null };
+const rad = (d) => (d * Math.PI) / 180;
+/* The rings around the tab: as many rooms as fit, the likeliest nearest and in the middle of its ring. The rings,
+   their span and size are fitted to the screen once, so the wheel fits wherever the tab is (bottom on a phone, top
+   on a tablet or PC). */
+function wheelGeo(n, O, Wv, Hv) {
+  const wide = Wv >= 860;
+  const sizes = wide ? [64, 58, 52] : [54, 50, 46];
+  const gap0 = wide ? 88 : 72, bases = wide ? [116, 104] : [96, 86];
+  const caps = [3, 4, 5, 6, 7, 8];
+  const rings = [];
+  for (let i = 0, left = n; left > 0 && i < caps.length; i++) {
+    const c = Math.min(caps[i], left);
+    rings.push(c);
+    left -= c;
+  }
+  const mid0 = (Math.atan2(Hv / 2 - O.y, Wv / 2 - O.x) * 180) / Math.PI;
+  const spans = wide ? [128, 112, 100, 90, 80, 72] : [112, 100, 90, 80, 72, 64];
+  const dms = [0, 10, -10, 20, -20, 30, -30, 40, -40, 50, -50];
+  const top = 8, bot = Hv - 6;
+  const build = (size, base, span, mid) => {
+    const gap = Math.max(size + 16, gap0 - (sizes[0] - size));
+    const radii = rings.map((_, i) => base + i * gap);
+    const pos = [];
+    rings.forEach((c, ri) => {
+      const angs = [];
+      for (let j = 0; j < c; j++) angs.push(c === 1 ? mid : mid - span / 2 + (span * j) / (c - 1));
+      angs
+        .map((a, j) => j)
+        .sort((x, y) => Math.abs(angs[x] - mid) - Math.abs(angs[y] - mid))
+        .forEach((j, q) => pos.push({ x: O.x + radii[ri] * Math.cos(rad(angs[j])), y: O.y + radii[ri] * Math.sin(rad(angs[j])), ring: ri, ang: angs[j], q, step: c > 1 ? span / (c - 1) : span }));
+    });
+    return { size, radii, rings, span, mid, pos, O, wide, a0: mid - span / 2, a1: mid + span / 2 };
+  };
+  const fits = (g) => {
+    const h = g.size / 2;
+    for (const p of g.pos) if (p.x - h < 6 || p.x + h > Wv - 6 || p.y - h < top || p.y + h + 18 > bot) return false;
+    for (let i = 0; i < g.rings.length; i++) if (g.rings[i] > 1 && g.radii[i] * rad(g.span / (g.rings[i] - 1)) < g.size + 8) return false;
+    return true;
+  };
+  let last = null;
+  for (const size of sizes)
+    for (const base of bases)
+      for (const span of spans)
+        for (const dm of dms) {
+          const g = build(size, base, span, mid0 + dm);
+          if (fits(g)) return g;
+          last = g;
+        }
+  // Nothing fits (a very small screen or very many rooms): the smallest wheel, kept on the screen.
+  for (const p of last.pos) {
+    p.x = Math.max(last.size / 2 + 4, Math.min(Wv - last.size / 2 - 4, p.x));
+    p.y = Math.max(last.size / 2 + 4, Math.min(Hv - last.size / 2 - 20, p.y));
+  }
+  return last;
+}
+function hitAt(x, y) {
+  const g = W.g;
+  if (!g) return null;
+  const dx = x - g.O.x, dy = y - g.O.y, d = Math.hypot(dx, dy);
+  if (d < g.radii[0] * 0.55 || d > g.radii[g.radii.length - 1] + g.size) return null;
+  let ri = 0;
+  g.radii.forEach((r, i) => {
+    if (Math.abs(d - r) < Math.abs(d - g.radii[ri])) ri = i;
+  });
+  const a = (Math.atan2(dy, dx) * 180) / Math.PI;
+  let best = null, bd = 1e9, thr = 34;
+  W.rank.forEach((id, k) => {
+    const p = g.pos[k];
+    if (!p || p.ring !== ri) return;
+    const da = Math.abs((((a - p.ang) % 360) + 540) % 360 - 180);
+    if (da < bd) {
+      bd = da;
+      best = id;
+      thr = Math.max(14, Math.min(34, p.step * 0.5 + 10));
     }
+  });
+  return bd > thr ? null : best;
+}
+const isOut = (x, y) => W.g && Math.hypot(x - W.g.O.x, y - W.g.O.y) > W.g.radii[0] * 0.55;
+function bannerHtml(ctx) {
+  const { t } = ctx;
+  const x = W.hover && W.by.get(W.hover);
+  if (x)
+    return `<div class="hj-bn"><span class="hj-bn-n">${esc(x.r.name)}</span>${strip(x.L, "big")}<span class="hj-bn-s"><span>${esc(x.total ? (x.on ? t("{n} af {total} tændt", { n: x.on, total: x.total }) : t("Slukket")) : "")}</span>${statusBits(ctx, x)}</span></div>`;
+  const steps = W.sticky ? [[SI.tap, t("Tryk et rum"), 1]] : [[SI.hold, t("Hold"), W.step === 0 ? 1 : 0.55], [SI.slide, t("Glid"), W.step === 0 ? 0.55 : W.step === 2 ? 0.55 : 1], [SI.lift, t("Slip"), W.step === 2 ? 1 : 0.55]];
+  return `<div class="hj-hint">${steps.map(([d, txt, op]) => `<span style="opacity:${op}">${P(d, "", 2)}${esc(txt)}</span>`).join("")}</div>`;
+}
+function setHover(id) {
+  if (!W.el || id === W.hover) return;
+  W.hover = id;
+  for (const b of W.el.querySelectorAll(".hj-b")) b.classList.toggle("on", b.dataset.id === id);
+  const k = id ? W.rank.indexOf(id) : -1, p = k >= 0 ? W.g.pos[k] : null;
+  const line = W.el.querySelector(".hj-wl");
+  if (line) {
+    line.setAttribute("d", p ? `M${W.g.O.x.toFixed(1)} ${W.g.O.y.toFixed(1)} L${p.x.toFixed(1)} ${p.y.toFixed(1)}` : "M0 0");
+    const x = id && W.by.get(id);
+    line.style.stroke = x?.col ? `rgb(${x.col})` : "";
+  }
+  const bn = W.el.querySelector(".hj-banner");
+  if (bn) {
+    bn.innerHTML = bannerHtml(W.ctx);
+    bn.classList.toggle("hov", !!id);
+  }
+  if (id) buzz(6);
+}
+function setSticky(v) {
+  W.sticky = v;
+  if (!W.el) return;
+  W.el.classList.toggle("sticky", v);
+  const o = W.el.querySelector(".hj-o");
+  if (o) o.innerHTML = P(v ? SI.x : SI.room, "", 2.2);
+  const bn = W.el.querySelector(".hj-banner");
+  if (bn && !W.hover) bn.innerHTML = bannerHtml(W.ctx);
+  if (v) W.el.querySelector(".hj-b button")?.focus({ preventScroll: true });
+}
+function openWheel(ctx, tab, demo = false) {
+  if (W.el) return;
+  const rooms = K.allRooms(ctx);
+  if (!rooms.length || !tab?.isConnected) return;
+  const xs = rooms.map((r) => info(ctx, r));
+  const ranked = wheelRank(xs).slice(0, 33);
+  const ic = tab.querySelector(".hj-tabic") || tab.querySelector("svg") || tab;
+  const tr = ic.getBoundingClientRect();
+  const Wv = window.innerWidth || document.documentElement.clientWidth, Hv = window.innerHeight || document.documentElement.clientHeight;
+  const O = { x: tr.left + tr.width / 2, y: tr.top + tr.height / 2 };
+  const g = wheelGeo(ranked.length, O, Wv, Hv);
+  Object.assign(W, { ctx, g, rank: ranked.map((x) => x.r.id), by: new Map(xs.map((x) => [x.r.id, x])), hover: null, sticky: false, tab, step: 1 });
+  const { t } = ctx;
+  const low = O.y > Hv / 2;
+  const sz = g.size;
+  const arcs = g.radii
+    .map((r) => {
+      const a0 = rad(g.a0 - 9), a1 = rad(g.a1 + 9);
+      return `<path d="M${(O.x + r * Math.cos(a0)).toFixed(1)} ${(O.y + r * Math.sin(a0)).toFixed(1)} A${r} ${r} 0 0 1 ${(O.x + r * Math.cos(a1)).toFixed(1)} ${(O.y + r * Math.sin(a1)).toFixed(1)}" stroke-width="${sz + 4}"/>`;
+    })
+    .join("");
+  const bubbles = ranked
+    .map((x, k) => {
+      const p = g.pos[k];
+      if (!p) return "";
+      return `<div class="hj-b${x.lit ? " lit" : ""}" data-id="${esc(x.r.id)}" style="left:${(p.x - sz / 2).toFixed(1)}px;top:${(p.y - sz / 2).toFixed(1)}px;width:${sz}px;height:${sz}px;--dx:${(O.x - p.x).toFixed(1)}px;--dy:${(O.y - p.y).toFixed(1)}px;animation-delay:${p.ring * 55 + p.q * 16}ms${x.col ? `;--c:${x.col}` : ""}">
+        <button data-hj-b="${esc(x.r.id)}" aria-label="${esc(`${t("Åbn")} ${aria(ctx, x)}`)}">${roomIcon(ctx, x.r)}</button><span class="hj-bl${p.x < 58 ? " l" : p.x > Wv - 58 ? " r" : ""}">${esc(x.r.name)}</span></div>`;
+    })
+    .join("");
+  const el = document.createElement("div");
+  el.className = `hj-wh${g.wide ? " wide" : ""}${low ? " low" : " high"}`;
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-modal", "true");
+  el.setAttribute("aria-label", t("Hurtighjul"));
+  el.innerHTML = `<button class="hj-dim" data-hj-close aria-label="${esc(t("Luk hurtighjul"))}"></button>
+    <svg class="hj-arcs" width="${Wv}" height="${Hv}" viewBox="0 0 ${Wv} ${Hv}" aria-hidden="true">${arcs}<path class="hj-wl" d="M0 0"/></svg>
+    <div class="hj-banner" aria-live="polite">${bannerHtml(ctx)}</div>
+    <span class="hj-o" aria-hidden="true" style="left:${O.x}px;top:${O.y}px">${P(SI.room, "", 2.2)}</span>
+    ${bubbles}`;
+  el.addEventListener("click", (e) => {
+    if (W.demo.length) return stopDemo(true);
+    // iOS synthesises the click that ends a hold at the finger's spot, which is now this overlay's veil: it doesn't close it.
+    if (Date.now() < H.skipUntil && e.target.closest("[data-hj-close]")) return;
+    const b = e.target.closest("[data-hj-b]");
+    if (b) return wheelPick(b.dataset.hjB);
+    if (e.target.closest("[data-hj-close]")) closeWheel();
+  });
+  el.addEventListener("pointerdown", () => W.demo.length && stopDemo(true));
+  (ctx.root.querySelector("#app") || ctx.root).appendChild(el);
+  W.el = el;
+  ctx._busy = true;
+  addEventListener("keydown", onKey, true);
+  if (!demo) buzz(12);
+}
+function onKey(e) {
+  if (e.key === "Escape" && W.el) {
+    e.stopPropagation();
+    closeWheel();
+  }
+}
+function closeWheel() {
+  const ctx = W.ctx;
+  stopDemo(false);
+  removeEventListener("keydown", onKey, true);
+  W.el?.remove();
+  W.el = null;
+  W.hover = null;
+  W.sticky = false;
+  if (ctx) {
+    ctx._busy = false;
+    if (ctx.host?._dirty) ctx.render();
+  }
+}
+function wheelPick(id) {
+  const ctx = W.ctx;
+  if (!ctx || !id) return closeWheel();
+  const b = W.el?.querySelector(`.hj-b[data-id="${CSS.escape(id)}"]`);
+  const rect = b?.getBoundingClientRect();
+  closeWheel();
+  openRoom(ctx, id, rect);
+}
+
+/* ------------------------------------------------------------------ the hold on the Rum tab */
+const H = { press: null, holdT: 0, skipUntil: 0, ctx: null };
+const holdable = (ctx) => !!ctx?.data && !!ctx.hass && !ctx.isKid && ctx.on("house") && K.allRooms(ctx).length > 0;
+const rumTabEl = (ctx) => ctx.root?.querySelector?.('#tabs [data-tab="rum"]');
+function endPress() {
+  clearTimeout(H.holdT);
+  removeEventListener("pointermove", onMove, true);
+  removeEventListener("pointerup", onUp, true);
+  removeEventListener("pointercancel", onCancel, true);
+  H.press?.tab?.classList.remove("hj-pressing");
+  const pr = H.press;
+  H.press = null;
+  return pr;
+}
+function wheelFromPress() {
+  const pr = H.press;
+  if (!pr || W.el) return;
+  clearTimeout(H.holdT);
+  pr.tab.classList.remove("hj-pressing");
+  openWheel(H.ctx, pr.tab);
+  if (!W.el) {
+    endPress();
+    H.ctx._busy = false;
+  }
+}
+function onMove(e) {
+  const pr = H.press;
+  if (!pr || e.pointerId !== pr.id) return;
+  if (!W.el) {
+    // press-and-slide: moving off the tab opens the wheel at once
+    if (Math.hypot(e.clientX - pr.x, e.clientY - pr.y) > 22) wheelFromPress();
+    else return;
+  }
+  if (!W.el) return;
+  if (e.cancelable) e.preventDefault();
+  if (isOut(e.clientX, e.clientY)) pr.moved = true;
+  setHover(hitAt(e.clientX, e.clientY));
+}
+function onUp(e) {
+  const pr = H.press;
+  if (!pr || e.pointerId !== pr.id) return;
+  endPress();
+  const ctx = H.ctx;
+  if (!W.el) {
+    // a tap: the click that follows opens the list
+    ctx._busy = false;
+    S.refresh = true;
     return;
   }
-  // A shared tablet: on this device only.
-  const pins = LS.json(K_PINS, {});
-  if (v) pins[room.id] = 1;
-  else delete pins[room.id];
-  LS.set(K_PINS, pins);
-  ctx.render();
+  H.skipUntil = Date.now() + 600;
+  const h = hitAt(e.clientX, e.clientY);
+  if (h) wheelPick(h);
+  else if (!pr.moved) {
+    setHover(null);
+    setSticky(true);
+  } else closeWheel();
+}
+function onCancel(e) {
+  const pr = H.press;
+  if (!pr || e.pointerId !== pr.id) return;
+  endPress();
+  if (W.el && !W.sticky) closeWheel();
+  else if (!W.el) H.ctx._busy = false;
+}
+export function tabHold(ctx, tabs) {
+  if (!tabs || tabs._hjHold) return;
+  tabs._hjHold = true;
+  H.ctx = ctx;
+  tabs.addEventListener("pointerdown", (e) => {
+    if (!W.el) H.skipUntil = 0; // a new press: the click that follows is its own
+    const tab = e.target.closest?.('[data-tab="rum"]');
+    if (!tab || H.press || W.el || (e.pointerType === "mouse" && e.button !== 0) || !holdable(ctx)) return;
+    stopDemo(true);
+    H.press = { id: e.pointerId, x: e.clientX, y: e.clientY, tab, moved: false };
+    // No redraw of the tabs under the finger.
+    ctx._busy = true;
+    tab.classList.add("hj-pressing");
+    clearTimeout(H.holdT);
+    H.holdT = setTimeout(wheelFromPress, 320);
+    addEventListener("pointermove", onMove, { capture: true, passive: false });
+    addEventListener("pointerup", onUp, true);
+    addEventListener("pointercancel", onCancel, true);
+  });
+  // A long touch would open the browser's menu.
+  tabs.addEventListener("contextmenu", (e) => {
+    if (e.target.closest?.('[data-tab="rum"]') && holdable(ctx)) e.preventDefault();
+  });
+}
+/* The click that ends a hold is not a tap on Rum. */
+export function holdSwallow() {
+  if (Date.now() < H.skipUntil) {
+    H.skipUntil = 0;
+    return true;
+  }
+  return false;
+}
+/* The Rum tab's button: its label tells about the hold; the icon gets the wheel's three dots and a ring that fills
+   while it is held. */
+export function rumTab(ctx, name, icon) {
+  if (!holdable(ctx)) return null;
+  return {
+    attrs: ` data-hold="1" aria-label="${esc(`${name}. ${ctx.t("Tryk for overblik, hold for hurtighjul")}`)}"`,
+    icon: `<span class="hj-tabic">${icon}<svg class="hj-dots" viewBox="0 0 12 12" aria-hidden="true"><circle cx="2" cy="10" r="1.3"/><circle cx="3.5" cy="5" r="1.3" opacity=".75"/><circle cx="7.5" cy="2" r="1.3" opacity=".5"/></svg><svg class="hj-ring" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22"/></svg></span>`,
+  };
+}
+
+/* ------------------------------------------------------------------ "Vis mig": the hold, played */
+function stopDemo(close) {
+  if (!W.demo.length) return;
+  W.demo.forEach(clearTimeout);
+  W.demo = [];
+  W.el?.querySelector(".hj-finger")?.remove();
+  if (close) closeWheel();
+}
+function runDemo(ctx) {
+  const tab = rumTabEl(ctx);
+  if (!tab) return;
+  openWheel(ctx, tab, true);
+  if (!W.el) return;
+  const g = W.g, at = (ms, fn) => W.demo.push(setTimeout(fn, ms));
+  const f = document.createElement("span");
+  f.className = "hj-finger";
+  f.setAttribute("aria-hidden", "true");
+  W.el.appendChild(f);
+  const fs = g.wide ? 54 : 46;
+  const put = (p, down) => (f.style.transform = `translate(${(p.x - fs / 2).toFixed(1)}px,${(p.y - fs / 2).toFixed(1)}px) scale(${down ? 0.8 : 1})`);
+  const step = (s) => {
+    W.step = s;
+    if (!W.hover && W.el) W.el.querySelector(".hj-banner").innerHTML = bannerHtml(ctx);
+  };
+  const a = W.rank[1] ? g.pos[1] : g.pos[0], b = g.pos[0];
+  step(0);
+  put(g.O, false);
+  at(250, () => put(g.O, true));
+  at(700, () => (step(1), put(a, true)));
+  at(1250, () => setHover(W.rank[W.rank[1] ? 1 : 0]));
+  at(1900, () => (setHover(null), put(b, true)));
+  at(2450, () => setHover(W.rank[0]));
+  at(3300, () => (step(2), put(b, false), W.el?.querySelector(`.hj-b[data-id="${CSS.escape(W.rank[0])}"]`)?.classList.add("pop")));
+  at(4300, () => {
+    W.demo = [];
+    closeWheel();
+  });
 }
 
 const acts = {
-  "hr-open": (el, ev, ctx) => {
-    // The click that ends a long-press only opens the quick actions.
-    if (S.lpAt && !el.dataset.q && Date.now() - (S.lpUp || Date.now()) < 450) {
-      S.lpAt = 0;
-      return;
-    }
-    S.lpAt = 0;
+  "hj-open": (el, ev, ctx) => {
     const id = el.dataset.id;
     if (!id) return;
-    const tile = el.dataset.q ? ctx.root.querySelector(`[data-hr-tile][data-id="${CSS.escape(id)}"]`) : el;
-    openRoom(ctx, id, tile || el);
+    openRoom(ctx, id, (el.closest(".hj-row, .hj-tile") || el).getBoundingClientRect());
   },
-  "hr-qclose": (el, ev, ctx) => {
-    S.quick = null;
-    S.lpAt = 0;
-    ctx.render(true);
+  "hj-light": (el, ev, ctx) => toggleLight(ctx, el.dataset.id),
+  "hj-how": (el, ev, ctx) => {
+    if (el.dataset.from === "help") el.closest(".sheet-bg")?.close?.();
+    openHow(ctx);
   },
-  "hr-light": (el, ev, ctx) => {
-    const r = K.allRooms(ctx).find((x) => x.id === el.dataset.id);
-    if (!r) return;
-    const ls = K.roomLights(ctx, r).filter((l) => !l.noent && !l.off);
-    const on = !ls.some((l) => l.on);
-    for (const l of ls) K.lightCall(ctx, l, on);
-    el.setAttribute("aria-pressed", String(on));
-    el.classList.toggle("lit", on);
+  "hj-help": (el, ev, ctx) => ctx.sheet(helpHtml(ctx), { cls: "hj-sheet hj-helps" }),
+  "hj-demo": (el, ev, ctx) => {
+    el.closest(".sheet-bg")?.close?.();
+    setTimeout(() => runDemo(ctx), 120);
   },
-  "hr-pin": (el, ev, ctx) => {
-    const r = K.allRooms(ctx).find((x) => x.id === el.dataset.id);
-    if (!r) return;
-    const x = info(ctx, r);
-    return setPin(ctx, r, !x.pinned);
-  },
-  "hr-how": (el, ev, ctx) => openHow(ctx),
 };
 const inputs = {
-  "hr-screen": (el, ev, ctx) => {
+  "hj-screen": (el, ev, ctx) => {
     if (ev.type !== "change") return;
     LS.set(K_SCREEN, el.value || null);
+    S.refresh = true;
     if (howSheet?.el?.isConnected) howSheet.el.innerHTML = howHtml(ctx);
     ctx.render();
   },
 };
 
 const css = `
-/* main.wrap has margin: 0 auto, so in the bleed grid it shrinks to its content; the picker is a size container. */
-.hv-app.bleed > main:has(> .view > .hr) { margin: 0; width: 100%; box-sizing: border-box; }
-.hr { container-type: inline-size; position: relative; min-height: 100%; background: var(--r5-page); color: var(--ink); padding-bottom: 28px; }
-.hr-top { position: relative; overflow: hidden; border-radius: 0 0 32px 32px; color: #fff; background-color: #1C1730; background-image: radial-gradient(130% 78% at 62% 44%, #3A2C4A 0%, #1C1730 72%); animation: hrup .6s cubic-bezier(.2,.9,.3,1) backwards; }
-.hr-warm { position: absolute; right: -50px; top: 40px; width: 300px; height: 260px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255,181,71,.30), rgba(255,181,71,0)); pointer-events: none; opacity: .25; transition: opacity .8s ease; }
-.hr-warm.on { opacity: 1; }
-.hr-top-in { position: relative; padding: calc(var(--hv-top, 82px) - 12px) 16px 18px; display: flex; flex-direction: column; gap: 8px; }
-.hr-head { min-height: 48px; display: flex; align-items: center; gap: 10px; }
-.hr-head-t { flex: 1; min-width: 0; }
-.hr-when, .hr-eyebrow, .hr-chain-h { font-size: 11.5px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; line-height: 16px; color: #D9D3F5; }
-.hr-head h1 { margin: 0; font-family: var(--font-display); font-size: 28px; line-height: 30px; font-weight: 800; color: #fff; }
-.hr-home { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: #D9D3F5; }
-.hr-avs { display: flex; } .hr-avs .av { width: 32px; height: 32px; font-size: 13px; box-shadow: 0 0 0 2px #1C1730; } .hr-avs .av + .av { margin-left: -8px; }
-.hr-herorow { margin-top: 8px; display: flex; flex-direction: column; gap: 12px; }
-.hr-hero { position: relative; display: block; width: 100%; height: 188px; padding: 0; border: 0; background: transparent; text-align: left; color: #fff; font: inherit; cursor: pointer; transition: transform .25s cubic-bezier(.3,.7,.4,1); -webkit-tap-highlight-color: transparent; }
-.hr-hero:active { transform: scale(.985); }
-.hr-hero:focus-visible, .hr-src:focus-visible, .hr-help:focus-visible { outline: 2.5px solid #fff; outline-offset: 2px; }
-.hr-hero-pic { position: absolute; right: -16px; top: -4px; width: 64%; height: 150px; border-radius: 24px; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 34%); mask-image: linear-gradient(90deg, transparent 0, #000 34%); animation: hrx .6s cubic-bezier(.2,.8,.3,1) both; }
-.hr-hero-pic svg, .hr-thumb svg, .hr-q-pic svg, .hr-card-pic svg { display: block; width: 100%; height: 100%; }
-.hr-hero-pic.off, .hr-thumb.off, .hr-q-pic.off, .hr-card-pic.off { filter: saturate(.8); }
-.hr-hero-txt { position: absolute; left: 0; top: 0; width: 60%; max-width: 230px; display: flex; flex-direction: column; gap: 6px; }
-.hr-eyebrow { display: flex; align-items: center; gap: 8px; }
-.hr-dot { width: 8px; height: 8px; border-radius: 4px; flex: none; }
-.hr-dot.hr-live { animation: hrdot 2.4s ease-out 3; }
-.hr-hero-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.hr-hero-name > span:first-child { font-family: var(--font-display); font-size: 36px; line-height: 40px; font-weight: 800; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 2px 12px rgba(20,16,40,.55); }
-.hr-hero-sub { font-size: 13px; font-weight: 600; line-height: 18px; color: #D9D3F5; }
-.hr-guess { height: 24px; padding: 0 9px; border-radius: 12px; border: 1.5px dashed #FFC46B; color: #FFD58A; font-size: 12px; font-weight: 800; display: inline-flex; align-items: center; flex: none; font-family: var(--font-body); letter-spacing: 0; }
-.hr-facts { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 2px; }
-.hr-fact { height: 26px; max-width: 100%; box-sizing: border-box; padding: 0 10px 0 8px; border-radius: 13px; background: rgba(27,23,48,.55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hr-fact:nth-child(n+3) { display: none; }
-.hr-fact .ic { width: 15px; height: 15px; display: block; stroke-width: 2.2; }
-.hr-go { position: absolute; left: 0; bottom: 0; height: 44px; padding: 0 16px 0 6px; border-radius: 22px; background: #fff; color: #1B1730; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 800; box-shadow: 0 8px 20px -10px rgba(0,0,0,.6); }
-.hr-go-dot { width: 32px; height: 32px; border-radius: 16px; background: #6250d6; color: #fff; display: grid; place-items: center; transition: transform .25s cubic-bezier(.3,.7,.4,1); }
-.hr-go-dot .ic { width: 18px; height: 18px; stroke-width: 2.6; }
-.hr-go-w { display: none; }
-@media (hover: hover) { .hr-hero:hover .hr-go-dot { transform: translateX(3px); } .hr-tile:hover { transform: translateY(-2px); } }
-.hr-chain { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.hr-chain-h { display: flex; align-items: center; gap: 8px; color: #B8B1D9; }
-.hr-help { margin-left: auto; width: 28px; height: 28px; border-radius: 14px; border: 0; background: rgba(255,255,255,.14); color: #fff; font: 800 14px var(--font-body); cursor: pointer; display: grid; place-items: center; letter-spacing: 0; }
-.hr-chain-l { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 6px; }
-.hr-src { height: 56px; min-width: 0; padding: 7px 9px; display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 6px; row-gap: 3px; align-content: center; align-items: center; border: 0; border-radius: 16px; text-align: left; color: #fff; font: inherit; cursor: pointer; background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px rgba(255,255,255,.10); transition: background .3s ease, box-shadow .3s ease; }
-.hr-src.on { background: rgba(255,255,255,.16); box-shadow: inset 0 0 0 1.5px var(--c); }
-.hr-src.on.guess { background: rgba(255,255,255,.14); box-shadow: none; outline: 1.5px dashed var(--c); outline-offset: -1.5px; }
-.hr-src-n { width: 18px; height: 18px; border-radius: 9px; background: rgba(255,255,255,.14); color: #fff; font-size: 11px; font-weight: 800; display: grid; place-items: center; flex: none; }
-.hr-src.on .hr-src-n { background: var(--c); color: #1B1730; }
-.hr-src-ic { display: none; }
-.hr-src-t { display: contents; }
-.hr-src-t b { display: block; font-size: 12.5px; font-weight: 800; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hr-src-t small { grid-column: 1 / -1; display: block; font-size: 11.5px; font-weight: 600; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #B8B1D9; }
-.hr-src.on .hr-src-t small { color: #fff; }
-.hr-sec { display: flex; flex-direction: column; gap: 10px; padding: 14px 14px 0; animation: hrup .6s cubic-bezier(.2,.9,.3,1) .08s backwards; }
-.hr-sec-h { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 0 2px; }
-.hr-sec-h h2 { margin: 0; font-family: var(--font-display); font-size: 22px; line-height: 28px; font-weight: 800; }
-.hr-sec-h span { font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.hr-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.hr-tile { position: relative; display: block; min-width: 0; height: 130px; padding: 4px 4px 8px; border: 0; border-radius: 20px; text-align: left; color: var(--ink); font: inherit; cursor: pointer; background: var(--surface); box-shadow: var(--r5-card-shadow); transition: transform .2s cubic-bezier(.3,.7,.4,1); -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; animation: hrup .5s cubic-bezier(.2,.9,.3,1) backwards; animation-delay: calc(var(--i, 0) * 25ms + .1s); }
-.hr-tile.lit { background: linear-gradient(165deg, color-mix(in srgb, #FFB547 20%, var(--surface)) 0%, var(--surface) 62%); }
-.hr-tile:active { transform: scale(.96); }
-.hr-tile:focus-visible, .hr-q button:focus-visible, .hr-card:focus-visible { outline: 2.5px solid var(--violet); outline-offset: 2px; }
-.hr-thumb { position: relative; display: block; height: 76px; border-radius: 16px; overflow: hidden; }
-.hr-rip { position: absolute; left: 50%; top: 50%; width: 70%; height: 80%; margin: -40% 0 0 -35%; border-radius: 50%; border: 5px solid #2FB57A; animation: hrrip 2.6s cubic-bezier(.25,.6,.4,1) 3 both; pointer-events: none; }
-.hr-ind { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 4px; }
-.hr-i { width: 22px; height: 22px; border-radius: 11px; display: grid; place-items: center; box-shadow: 0 2px 6px rgba(0,0,0,.18); }
-.hr-i .ic { width: 13px; height: 13px; stroke-width: 2.4; }
-.hr-i-lys { background: #FFF0D6; color: #8A5300; } .hr-i-mot { background: #E6F6EE; color: #1C7A4F; }
-.hr-eq { background: #6250d6; display: flex; align-items: flex-end; justify-content: center; gap: 2px; padding-bottom: 6px; box-sizing: border-box; }
-.hr-eq span { display: block; width: 2.5px; height: 9px; border-radius: 2px; background: #fff; transform-origin: bottom; animation: hreq 1.6s ease-in-out infinite; }
-.hr-eq span:nth-child(2) { height: 11px; animation-delay: .4s; } .hr-eq span:nth-child(3) { height: 7px; animation-delay: .8s; }
-.hr-pinb { position: absolute; top: 8px; left: 8px; width: 22px; height: 22px; border-radius: 11px; background: #6250d6; color: #fff; display: grid; place-items: center; }
-.hr-pinb .ic { width: 12px; height: 12px; stroke-width: 2.6; }
-.hr-tn { display: block; margin: 6px 4px 0; font-size: 13px; font-weight: 800; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hr-ts { display: block; margin: 0 4px; font-size: 11.5px; font-weight: 600; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-.hr-ts.mot { color: var(--good); }
-.hr-qbg { position: absolute; inset: 0; z-index: 20; background: rgba(27,23,48,.30); animation: hrfade .3s ease both; }
-.hr-q { position: absolute; z-index: 21; left: 14px; right: 14px; box-sizing: border-box; background: var(--surface); color: var(--ink); border-radius: 24px; padding: 12px 12px 12px 14px; box-shadow: 0 24px 50px -20px rgba(27,23,48,.55); animation: hrpop .32s cubic-bezier(.2,.9,.3,1.1) both; transform-origin: 50% 0; }
-.hr-q-head { display: flex; align-items: center; gap: 10px; }
-.hr-q-pic { width: 74px; height: 50px; border-radius: 12px; overflow: hidden; flex: none; }
-.hr-q-t { flex: 1; min-width: 0; } .hr-q-t b { display: block; font-family: var(--font-display); font-size: 20px; line-height: 24px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hr-q-t small { display: block; font-size: 12.5px; font-weight: 600; color: var(--muted); line-height: 17px; }
-.hr-q-x { width: 44px; height: 44px; flex: none; border: 0; border-radius: 22px; background: var(--surface-2); color: var(--ink); display: grid; place-items: center; cursor: pointer; }
-.hr-q-x .ic { width: 18px; height: 18px; }
-.hr-q-row { margin-top: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.hr-q-b { height: 64px; border: 0; border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: 800 12.5px var(--font-body); background: var(--surface-2); color: var(--ink); cursor: pointer; }
-.hr-q-b .ic { width: 20px; height: 20px; stroke-width: 2.2; }
-.hr-q-b.lit { background: #FFF0D6; color: #8A5300; } .hr-q-b.go { background: #6250d6; color: #fff; } .hr-q-b.pin { background: #EFEBFF; color: #4B3FB0; }
-.hr-q-b:disabled { opacity: .45; cursor: default; }
-/* Tablet and PC (HjemRum layout="wide") */
+/* ---------- Rum: the Hurtighjul list (hj-) ---------- */
+:host { --hj-row: var(--surface); --hj-tile: color-mix(in srgb, var(--surface) 55%, var(--r5-page)); --hj-ring: rgba(27,23,48,.07); --hj-segbase: #EEEAF6; --hj-off: rgba(27,23,48,.16); --hj-na: rgba(27,23,48,.38); --hj-icbg: rgba(27,23,48,.055); --hj-icmix: #2A1E10; --hj-ink2: var(--muted); --hj-glow: .38; --hj-btn: rgba(27,23,48,.06); --hj-btnring: rgba(27,23,48,.12); --hj-tint: .22; }
+:host([data-theme="dark"]) { --hj-row: color-mix(in srgb, var(--surface-2) 82%, #3B2F86); --hj-tile: color-mix(in srgb, var(--surface) 86%, #3B2F86); --hj-ring: rgba(255,255,255,.06); --hj-segbase: #221D3D; --hj-off: rgba(255,255,255,.2); --hj-na: rgba(255,255,255,.42); --hj-icbg: rgba(255,255,255,.06); --hj-icmix: #FFFFFF; --hj-ink2: #A9A3C7; --hj-glow: .55; --hj-btn: rgba(255,255,255,.07); --hj-btnring: rgba(255,255,255,.16); --hj-tint: .26; }
+.hv-app.bleed > main:has(> .view > .hj) { margin: 0; width: 100%; box-sizing: border-box; }
+.hj { container-type: inline-size; position: relative; min-height: 100%; background: var(--r5-page); color: var(--ink); padding-bottom: 28px; -webkit-tap-highlight-color: transparent; }
+.hj button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
+.hj-i { display: block; width: 100%; height: 100%; }
+/* the integrated top, under the page's logo, menu and profile (white ink) */
+.hj-top { position: relative; padding: calc(var(--hv-top, 82px) - 10px) 16px 16px; border-radius: 0 0 28px 28px; color: #fff; background: radial-gradient(120% 90% at 85% 0%, #2E2558 0%, #16122B 70%);
+  --ink: #F4F2FF; --hj-row: rgba(255,255,255,.07); --hj-segbase: #221D3D; --hj-off: rgba(255,255,255,.2); --hj-na: rgba(255,255,255,.42); --hj-icbg: rgba(255,255,255,.08); --hj-icmix: #FFFFFF; --hj-ink2: #B8B1D9; --hj-glow: .55; --hj-btn: rgba(255,255,255,.08); --hj-btnring: rgba(255,255,255,.18); --hj-ring: rgba(255,255,255,.08); --hj-tint: .3; }
+:host([data-theme="dark"]) .hj-top { background: radial-gradient(120% 90% at 85% 0%, #221C44 0%, rgba(15,14,25,0) 70%); }
+.hj-head { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.hj-ht { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.hj-ht h1 { margin: 0; font-family: var(--font-display); font-size: 28px; line-height: 1; font-weight: 800; color: #fff; }
+.hj-sum { font-size: 12px; font-weight: 600; color: #B8B1D9; white-space: nowrap; }
+.hj-home { display: flex; } .hj-home .hj-av { width: 28px; height: 28px; font-size: 12px; box-shadow: 0 0 0 2px #1C1733; } .hj-home .hj-av + .hj-av { margin-left: -7px; }
+.hj-help { width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.1); color: #fff !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); cursor: pointer; }
+.hj-help .hj-i { width: 20px; height: 20px; }
+.hj-here { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; }
+.hj-why { align-self: flex-start; min-height: 32px; margin: -6px 0 -6px -6px; padding: 6px; border: 0; background: none; display: inline-flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 700; color: #CFCBE6 !important; cursor: pointer; letter-spacing: .02em; }
+.hj-why b { font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #fff; }
+.hj-why .hj-q { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.14); font-size: 11px; font-weight: 800; color: #fff; }
+.hj-why.guess span:not(.hj-q):not(.hj-dot) { border-bottom: 1.5px dashed var(--src); }
+.hj-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--src, #B8B1D9); }
+.hj-dot.hj-live { animation: hjpulse 2.6s ease-in-out 4; }
+.hj-here .hj-row { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--src) 70%, transparent); }
+/* sections */
+.hj-cols { display: flex; flex-direction: column; gap: 22px; padding: 16px 16px 0; }
+.hj-sec { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.hj-sec.empty { display: none; }
+.hj-sec h2 { margin: 0; height: 22px; display: flex; align-items: center; gap: 8px; font: 800 12px var(--font-body); letter-spacing: .08em; text-transform: uppercase; color: color-mix(in srgb, var(--ink) 82%, transparent); }
+.hj-cnt { color: var(--hj-ink2); font-weight: 700; }
+.hj-sdot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.hj-sec-nu .hj-sdot { background: #4ADE9A; animation: hjpulse 2.6s ease-in-out 4; }
+.hj-sec-st .hj-sdot { background: #8E88B0; }
+.hj-sec-av .hj-sdot { box-shadow: inset 0 0 0 1.5px #8E88B0; }
+.hj-rows { display: flex; flex-direction: column; gap: 8px; }
+.hj-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+/* a row */
+.hj-row, .hj-tile { position: relative; display: flex; align-items: center; gap: 8px; border-radius: 18px; background: var(--hj-row); box-shadow: inset 0 0 0 1px var(--hj-ring); transition: background .5s ease; }
+:host(:not([data-theme="dark"])) .hj-cols .hj-row, :host(:not([data-theme="dark"])) .hj-cols .hj-tile { box-shadow: inset 0 0 0 1px var(--hj-ring), var(--r5-card-shadow); }
+.hj-row { min-height: 64px; padding-right: 10px; }
+.hj-row.lit, .hj-tile.lit { background: radial-gradient(170px 100px at 0% 0%, rgba(var(--c), var(--hj-tint)), rgba(var(--c), 0) 72%), var(--hj-row); }
+.hj-tile { height: 56px; padding-right: 6px; gap: 4px; background: var(--hj-tile); border-radius: 16px; }
+.hj-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 0 10px 12px; min-height: 64px; box-sizing: border-box; border: 0; background: none; text-align: left; border-radius: 18px; cursor: pointer; transition: transform .15s ease; }
+.hj-main:active { transform: scale(.98); }
+.hj-main:focus-visible, .hj-bulb:focus-visible, .hj-why:focus-visible, .hj-help:focus-visible { outline: 2.5px solid var(--violet); outline-offset: 2px; }
+.hj-ic { width: 40px; height: 40px; flex: none; border-radius: 14px; display: grid; place-items: center; background: var(--hj-icbg); color: color-mix(in srgb, var(--ink) 78%, transparent); transition: background .5s ease, color .5s ease; }
+.lit > .hj-main .hj-ic, .hj-card.lit .hj-ic { background: rgba(var(--c), .2); color: color-mix(in srgb, rgb(var(--c)) 55%, var(--hj-icmix)); }
+.hj-ic > .hj-i { width: 55%; height: 55%; }
+.hj-ic > ha-icon { --mdc-icon-size: 22px; display: grid; place-items: center; width: auto; height: auto; }
+.hj-txt { display: flex; flex-direction: column; gap: 7px; min-width: 0; flex: 1; }
+.hj-l1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hj-nm { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hj-sp { flex: 1; }
+.hj-st { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 11.5px; font-weight: 700; white-space: nowrap; color: var(--hj-ink2); }
+.hj-st .hj-i { width: 15px; height: 15px; }
+.hj-st.mot { color: #1E9E62; } :host([data-theme="dark"]) .hj-st.mot, .hj-top .hj-st.mot { color: #4ADE9A; }
+.hj-st.mus { color: #6E4AFF; } :host([data-theme="dark"]) .hj-st.mus, .hj-top .hj-st.mus { color: #C9BCFF; }
+.hj-st.door { color: #C45F12; } :host([data-theme="dark"]) .hj-st.door, .hj-top .hj-st.door { color: #FFA25C; }
+.hj-l2 { display: flex; align-items: flex-end; gap: 8px; height: 18px; min-width: 0; }
+.hj-n { font-size: 11.5px; font-weight: 700; line-height: 1; color: var(--hj-ink2); }
+/* the light strip */
+.hj-strip { display: flex; align-items: flex-end; gap: 3px; height: 18px; width: auto; max-width: min(150px, 100%); min-width: 0; flex: 0 1 auto; }
+.hj-seg { display: block; width: 14px; flex: 0 1 auto; min-width: 3px; box-sizing: border-box; border-radius: 4px; height: 4px; background: var(--hj-off); transition: height .6s cubic-bezier(.4,0,.2,1), background-color .6s ease, box-shadow .6s ease; }
+.hj-seg.on { height: calc(5px + (100% - 5px) * var(--h) / 100); background: color-mix(in srgb, rgb(var(--c)) var(--f), var(--hj-segbase)); }
+.hj-seg.glow { box-shadow: 0 0 10px rgba(var(--c), var(--hj-glow)); }
+.hj-seg.na { height: 5px; background: transparent; border: 1px dashed var(--hj-na); }
+.hj-strip.sm { height: 10px; max-width: min(110px, 100%); }
+.hj-strip.sm .hj-seg { width: 10px; }
+.hj-strip.big { height: 32px; max-width: 280px; gap: 4px; }
+.hj-strip.big .hj-seg { width: 22px; border-radius: 5px; }
+/* one tap for the light */
+.hj-bulb { width: 44px; height: 44px; flex: none; border: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; background: var(--hj-btn); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hj-btnring); transition: background .45s ease, box-shadow .45s ease, color .45s ease, transform .15s ease; }
+.hj-bulb .hj-i { width: 45%; height: 45%; }
+.hj-bulb.lit { background: radial-gradient(circle at 35% 30%, #FFF6E0, rgb(var(--c, 255,196,107)) 78%); color: #1B1730 !important; box-shadow: 0 0 0 1px rgba(255,255,255,.22), 0 6px 18px -4px rgba(var(--c, 255,196,107), .75); }
+.hj-bulb:active { transform: scale(.92); }
+/* Slukket: compact tiles */
+.hj-tile .hj-main { flex-direction: column; align-items: flex-start; justify-content: center; gap: 7px; height: 100%; min-height: 0; padding: 0 0 0 14px; border-radius: 16px; }
+.hj-tile .hj-nm { font-size: 13.5px; font-weight: 600; max-width: 100%; }
+/* Tablet and PC (VaelgerHjulTablet): three columns, 56 px targets */
 @container (min-width: 820px) {
-  .hr-warm { right: 300px; top: 0; width: 520px; height: 360px; }
-  .hr-top-in { padding: calc(var(--hv-top, 82px) - 14px) 32px 22px; }
-  .hr-head { min-height: 50px; gap: 12px; }
-  .hr-head h1 { font-size: 32px; line-height: 34px; }
-  .hr-avs .av { width: 36px; height: 36px; font-size: 14px; }
-  .hr-herorow { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: stretch; }
-  .hr-hero { height: 220px; }
-  .hr-hero-pic { right: 0; top: -10px; width: 58%; height: 230px; border-radius: 28px; }
-  .hr-hero-txt { top: 2px; width: 52%; max-width: none; gap: 8px; }
-  .hr-hero-name > span:first-child { font-size: 60px; line-height: 64px; letter-spacing: -.015em; }
-  .hr-facts { flex-direction: row; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-  .hr-fact:nth-child(n+3) { display: flex; }
-  .hr-fact { height: 32px; padding: 0 12px 0 10px; border-radius: 16px; gap: 7px; font-size: 14px; }
-  .hr-go { height: 56px; padding: 0 22px 0 8px; border-radius: 28px; gap: 10px; font-size: 16px; }
-  .hr-go-dot { width: 40px; height: 40px; border-radius: 20px; }
-  .hr-go-l { display: none; } .hr-go-w { display: inline; }
-  .hr-chain { gap: 8px; }
-  .hr-chain-l { display: flex; flex-direction: column; gap: 8px; }
-  .hr-src { height: 60px; width: 100%; padding: 0 14px; display: flex; align-items: center; gap: 10px; }
-  .hr-src-n { width: 22px; height: 22px; border-radius: 11px; font-size: 12px; }
-  .hr-src-ic { display: grid; color: #B8B1D9; } .hr-src.on .hr-src-ic { color: var(--c); }
-  .hr-src-ic .ic { width: 20px; height: 20px; stroke-width: 2.2; }
-  .hr-src-t { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-  .hr-src-t b { font-size: 15px; line-height: 19px; } .hr-src-t small { font-size: 12.5px; line-height: 16px; }
-  .hr-sec { padding: 14px 32px 0; }
-  .hr-sec-h h2 { font-size: 24px; }
-  .hr-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-  .hr-tile { height: auto; min-height: 56px; padding: 6px 6px 12px; border-radius: 22px; }
-  .hr-thumb { height: auto; aspect-ratio: 16 / 10; }
-  .hr-i { width: 26px; height: 26px; border-radius: 13px; }
-  .hr-tn { font-size: 15px; line-height: 20px; margin: 6px 6px 0; } .hr-ts { font-size: 12.5px; line-height: 17px; margin: 0 6px; }
-  .hr-q { right: auto; width: 400px; }
+  .hj-top { padding: calc(var(--hv-top, 82px) - 12px) 32px 20px; }
+  .hj-ht h1 { font-size: 34px; }
+  .hj-here { max-width: 760px; }
+  .hj-help { width: 56px; height: 56px; }
+  .hj-cols { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 24px; padding: 18px 32px 0; align-items: start; }
+  .hj-sec.empty { display: flex; }
+  .hj-row { min-height: 74px; border-radius: 20px; }
+  .hj-main { min-height: 74px; }
+  .hj-ic { width: 48px; height: 48px; border-radius: 16px; }
+  .hj-ic > ha-icon { --mdc-icon-size: 26px; }
+  .hj-nm { font-size: 17px; }
+  .hj-l2, .hj-strip { height: 22px; } .hj-strip { max-width: min(210px, 100%); }
+  .hj-bulb { width: 56px; height: 56px; }
+  .hj-tiles { display: flex; flex-direction: column; gap: 8px; }
+  .hj-tile { height: 60px; padding-right: 8px; } .hj-tile .hj-nm { font-size: 15px; } .hj-strip.sm { height: 12px; }
+  .hj-st { font-size: 12.5px; }
 }
-@container (min-width: 820px) and (max-width: 1100px) {
-  .hr-fact:nth-child(n+3) { display: none; }
-  .hr-hero-name > span:first-child { font-size: 48px; line-height: 52px; }
-}
-/* The "Her nu" card on Hjem */
-.hr-card { display: flex; align-items: center; gap: 14px; width: 100%; padding: 10px 14px 10px 10px; border: 0; text-align: left; font: inherit; color: #fff; cursor: pointer; background-color: #1C1730; background-image: radial-gradient(130% 120% at 20% 40%, #3A2C4A 0%, #1C1730 72%); }
-.hr-card-pic { width: 112px; height: 72px; border-radius: 16px; overflow: hidden; flex: none; }
-.hr-card-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.hr-card-t .hr-eyebrow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; } .hr-card-t .hr-dot { display: inline-block; margin-right: 8px; vertical-align: 1px; }
-.hr-card-t b { font-family: var(--font-display); font-size: 24px; line-height: 28px; font-weight: 800; display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden; }
-.hr-card-f { display: flex; gap: 10px; font-size: 12.5px; font-weight: 700; color: #E9E4FF; min-width: 0; overflow: hidden; }
-.hr-card-f > span { display: flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hr-card-f .ic { width: 14px; height: 14px; display: block; stroke-width: 2.2; }
-.hr-card-go { width: 40px; height: 40px; border-radius: 20px; background: #fff; color: #1B1730; display: grid; place-items: center; flex: none; }
-.hr-card-go .ic { width: 18px; height: 18px; stroke-width: 2.6; }
-/* The "Sådan ved den det" sheet */
-.hr-how-l { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.hr-how-l li { display: flex; gap: 10px; padding: 12px; border-radius: 16px; background: var(--surface-2); }
-.hr-how-l li.on { box-shadow: inset 0 0 0 1.5px var(--c); }
-.hr-how-l .hr-src-n { background: var(--line); color: var(--ink); margin-top: 1px; }
-.hr-how-l li.on .hr-src-n { background: var(--c); color: #1B1730; }
-.hr-how-l b { display: block; font-size: 14px; line-height: 19px; } .hr-how-l small { display: block; font-size: 12.5px; line-height: 17px; color: var(--muted); margin-top: 2px; }
-.hr-how-sel { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 12.5px; font-weight: 700; }
-.hr-how-sel select { height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; padding: 0 10px; }
-.hr-up { margin-top: 14px; border-radius: 20px; border: 1.5px dashed #C3BBE3; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
-.hr-up-h { display: flex; align-items: center; gap: 8px; } .hr-up-k { font-size: 11.5px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
-.hr-up-chip { height: 22px; padding: 0 9px; border-radius: 11px; background: var(--surface-2); color: var(--muted); font-size: 11.5px; font-weight: 800; display: flex; align-items: center; }
-.hr-up h3 { margin: 0; font-family: var(--font-display); font-size: 19px; line-height: 24px; }
-.hr-steps { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.hr-steps li { background: var(--surface-2); border-radius: 14px; padding: 10px 9px; display: flex; flex-direction: column; gap: 6px; }
-.hr-steps span { width: 18px; height: 18px; border-radius: 9px; background: var(--line); font-size: 11px; font-weight: 800; display: grid; place-items: center; }
-.hr-steps .ic { width: 18px; height: 18px; color: var(--violet); } .hr-steps b { font-size: 12.5px; line-height: 16px; }
-@keyframes hrup { from { opacity: 0; transform: translateY(10px); } }
-@keyframes hrx { from { opacity: 0; transform: translateY(8px) scale(.97); } }
-@keyframes hrdot { 0% { box-shadow: 0 0 0 0 rgba(110,231,183,.7); } 80%, 100% { box-shadow: 0 0 0 9px rgba(110,231,183,0); } }
-@keyframes hrrip { 0% { transform: scale(.2); opacity: 0; } 15% { opacity: .9; } 100% { transform: scale(1.25); opacity: 0; } }
-@keyframes hreq { 50% { transform: scaleY(.4); } }
-@keyframes hrfade { from { opacity: 0; } }
-@keyframes hrpop { from { opacity: 0; transform: scale(.94) translateY(-6px); } }
+/* the "Her nu" card on Hjem */
+.hj-card { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 84px; padding: 12px 14px 12px 12px; border: 0; text-align: left; font: inherit; color: #fff; cursor: pointer; background: radial-gradient(160px 110px at 0% 0%, rgba(var(--c, 110,74,255), .3), rgba(var(--c, 110,74,255), 0) 72%), radial-gradient(130% 120% at 20% 40%, #2E2558 0%, #16122B 72%);
+  --ink: #F4F2FF; --hj-segbase: #221D3D; --hj-off: rgba(255,255,255,.2); --hj-na: rgba(255,255,255,.42); --hj-icbg: rgba(255,255,255,.08); --hj-icmix: #FFFFFF; --hj-ink2: #B8B1D9; --hj-glow: .55; }
+.hj-card .hj-ic { width: 52px; height: 52px; border-radius: 18px; }
+.hj-card-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.hj-card-e { display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #CFCBE6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hj-card-t b { font-family: var(--font-display); font-size: 24px; line-height: 28px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hj-card .hj-strip { max-width: 120px; }
+.hj-card .hj-st.mot { color: #4ADE9A; } .hj-card .hj-st.mus { color: #C9BCFF; } .hj-card .hj-st.door { color: #FFA25C; }
+.hj-card-go { width: 40px; height: 40px; border-radius: 20px; background: #fff; color: #1B1730; display: grid; place-items: center; flex: none; }
+.hj-card-go .ic { width: 18px; height: 18px; stroke-width: 2.6; }
+/* the Rum tab: three dots (the wheel), a ring that fills while it is held */
+.tab[data-hold] { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.hj-tabic { position: relative; display: inline-grid; place-items: center; }
+.hj-dots { position: absolute; left: -9px; top: -7px; width: 12px; height: 12px; fill: var(--violet); pointer-events: none; }
+.hj-ring { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; opacity: 0; pointer-events: none; overflow: visible; transform: rotate(-90deg); }
+.hj-ring circle { fill: none; stroke: var(--violet); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 139; stroke-dashoffset: 139; }
+.tab.hj-pressing .hj-ring { opacity: 1; }
+.tab.hj-pressing .hj-ring circle { animation: hjhold .32s linear both; }
+/* ---------- the wheel ---------- */
+.hj-wh { position: fixed; inset: 0; z-index: 60; -webkit-user-select: none; user-select: none; touch-action: none; font-family: var(--font-body); color: #fff;
+  --hj-segbase: #221D3D; --hj-off: rgba(255,255,255,.2); --hj-na: rgba(255,255,255,.42); --hj-glow: .55; --hj-ink2: #CFCBE6; --hj-icmix: #FFFFFF; }
+.hj-dim { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; padding: 0; margin: 0; background: rgba(11,9,24,.84); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); cursor: default; animation: hjfade .26s ease-out both; }
+.hj-arcs { position: absolute; left: 0; top: 0; pointer-events: none; animation: hjfade .26s ease-out both; }
+.hj-arcs path { fill: none; stroke: rgba(255,255,255,.055); stroke-linecap: round; }
+.hj-arcs .hj-wl { stroke: #B9A8FF; stroke-width: 2.5; stroke-dasharray: 2 7; opacity: .9; }
+.hj-o { position: absolute; width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; display: grid; place-items: center; pointer-events: none; color: #C9BCFF; background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1.5px rgba(201,188,255,.5), 0 0 0 8px rgba(201,188,255,.06); }
+.hj-o .hj-i { width: 40%; height: 40%; }
+.hj-b { position: absolute; z-index: 2; animation: hjfan .44s cubic-bezier(.2,.8,.25,1) both; }
+.hj-b.on { z-index: 3; }
+.hj-b button { width: 100%; height: 100%; border: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; color: #DAD6EE; background: #2A2547; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.2); transition: transform .2s ease-out, background-color .2s ease, box-shadow .2s ease, color .2s ease; }
+.hj-b.lit button { color: color-mix(in srgb, rgb(var(--c)) 55%, #fff); background: rgba(var(--c), .24); box-shadow: 0 0 16px rgba(var(--c), .42), inset 0 0 0 2px rgba(var(--c), .9); }
+.hj-b.on button { transform: scale(1.24); color: #1B1730; background: #F4F2FF; box-shadow: 0 0 24px rgba(255,255,255,.35); }
+.hj-b.lit.on button { background: rgb(var(--c)); box-shadow: 0 0 30px rgba(var(--c), .8), inset 0 0 0 2px rgba(var(--c), .9); }
+.hj-b.pop button { animation: hjpop .5s ease-out; }
+.hj-b button > .hj-i { width: 46%; height: 46%; }
+.hj-b button > ha-icon { --mdc-icon-size: 46%; display: grid; place-items: center; }
+.hj-wh:not(.wide) .hj-b button > ha-icon { --mdc-icon-size: 24px; } .hj-wh.wide .hj-b button > ha-icon { --mdc-icon-size: 28px; }
+.hj-b button:focus-visible { outline: 2.5px solid #fff; outline-offset: 3px; }
+.hj-bl { position: absolute; left: 50%; top: calc(100% + 4px); transform: translateX(-50%); white-space: nowrap; font-size: 11.5px; font-weight: 700; color: #fff; text-shadow: 0 1px 8px rgba(0,0,0,.95); pointer-events: none; transition: opacity .15s; }
+.hj-wh.wide .hj-bl { font-size: 13px; }
+.hj-bl.l { left: 0; transform: none; } .hj-bl.r { left: auto; right: 0; transform: none; }
+.hj-b.on .hj-bl { opacity: 0; }
+.hj-banner { position: absolute; left: 16px; right: 16px; text-align: center; pointer-events: none; }
+.hj-wh.low .hj-banner { top: calc(56px + env(safe-area-inset-top, 0px)); }
+.hj-wh.low:not(.wide) .hj-banner:not(.hov) { top: calc(120px + env(safe-area-inset-top, 0px)); }
+.hj-wh.high .hj-banner { bottom: 64px; }
+.hj-wh.wide .hj-banner { left: 50%; right: auto; width: 640px; margin-left: -320px; }
+.hj-wh.wide.low .hj-banner { top: 70px; }
+.hj-bn { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.hj-bn-n { font-family: var(--font-display); font-size: 38px; line-height: 1; font-weight: 800; color: #fff; }
+.hj-wh.wide .hj-bn-n { font-size: 48px; }
+.hj-wh.wide .hj-strip.big { height: 40px; max-width: 360px; }
+.hj-bn-s { display: flex; align-items: center; gap: 12px; min-height: 18px; font-size: 13px; font-weight: 700; color: #CFCBE6; }
+.hj-bn-s .hj-st { font-size: 14px; } .hj-bn-s .hj-st.mot { color: #4ADE9A; } .hj-bn-s .hj-st.mus { color: #C9BCFF; } .hj-bn-s .hj-st.door { color: #FFA25C; } .hj-bn-s .hj-st.dim { color: #A9A3C7; }
+.hj-hint { display: flex; align-items: center; justify-content: center; gap: 12px; color: #CFCBE6; font-size: 13px; font-weight: 700; }
+.hj-hint span { display: inline-flex; align-items: center; gap: 6px; transition: opacity .25s; } .hj-hint .hj-i { width: 18px; height: 18px; }
+.hj-finger { position: absolute; left: 0; top: 0; z-index: 9; width: 46px; height: 46px; border-radius: 50%; pointer-events: none; background: radial-gradient(circle at 40% 35%, rgba(255,255,255,.55), rgba(255,255,255,.18)); box-shadow: 0 0 0 2.5px #fff, 0 0 0 5px rgba(27,23,48,.55), 0 10px 26px rgba(0,0,0,.45); transition: transform .55s cubic-bezier(.45,0,.25,1); }
+.hj-wh.wide .hj-finger { width: 54px; height: 54px; }
+/* light mode: a light veil, white bubbles */
+:host(:not([data-theme="dark"])) .hj-wh { color: var(--ink); --hj-segbase: #EEEAF6; --hj-off: rgba(27,23,48,.18); --hj-na: rgba(27,23,48,.4); --hj-glow: .35; --hj-icmix: #2A1E10; }
+:host(:not([data-theme="dark"])) .hj-dim { background: rgba(243,242,247,.86); }
+:host(:not([data-theme="dark"])) .hj-arcs path { stroke: rgba(27,23,48,.05); }
+:host(:not([data-theme="dark"])) .hj-arcs .hj-wl { stroke: #6E4AFF; }
+:host(:not([data-theme="dark"])) .hj-o { color: #6E4AFF; background: #fff; box-shadow: inset 0 0 0 1.5px rgba(110,74,255,.45), 0 0 0 8px rgba(110,74,255,.07); }
+:host(:not([data-theme="dark"])) .hj-b button { color: #3B3556; background: #fff; box-shadow: 0 6px 16px -8px rgba(27,23,48,.45), inset 0 0 0 1px rgba(27,23,48,.08); }
+:host(:not([data-theme="dark"])) .hj-b.lit button { color: color-mix(in srgb, rgb(var(--c)) 55%, #2A1E10); background: color-mix(in srgb, rgb(var(--c)) 26%, #fff); box-shadow: 0 0 16px rgba(var(--c), .45), inset 0 0 0 2px rgba(var(--c), .9); }
+:host(:not([data-theme="dark"])) .hj-b.on button { color: #fff; background: #1B1730; box-shadow: 0 10px 24px -8px rgba(27,23,48,.6); }
+:host(:not([data-theme="dark"])) .hj-b.lit.on button { color: #1B1730; background: rgb(var(--c)); }
+:host(:not([data-theme="dark"])) .hj-bl { color: var(--ink); text-shadow: 0 0 6px #fff, 0 0 2px #fff; }
+:host(:not([data-theme="dark"])) .hj-bn-n { color: var(--ink); }
+:host(:not([data-theme="dark"])) .hj-bn-s, :host(:not([data-theme="dark"])) .hj-hint { color: var(--muted); }
+:host(:not([data-theme="dark"])) .hj-bn-s .hj-st.mot { color: #1E9E62; } :host(:not([data-theme="dark"])) .hj-bn-s .hj-st.mus { color: #6E4AFF; } :host(:not([data-theme="dark"])) .hj-bn-s .hj-st.door { color: #C45F12; }
+/* the sheets */
+.hj-hsteps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.hj-hsteps > div { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 6px; border-radius: 18px; background: var(--surface-2); text-align: center; }
+.hj-hsteps .hj-i { width: 30px; height: 30px; color: var(--violet); }
+.hj-hsteps b { font-size: 14px; } .hj-hsteps small { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.hj-hrow { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin-top: 8px; padding: 10px 14px; box-sizing: border-box; border: 0; border-radius: 16px; background: var(--surface-2); font-size: 13px; font-weight: 600; text-align: left; color: var(--ink); }
+.hj-hrow .hj-i { width: 20px; height: 20px; flex: none; color: var(--violet); }
+.hj-hlink { cursor: pointer; } .hj-hlink span { text-decoration: underline; text-underline-offset: 3px; }
+.hj-hbtns { display: flex; gap: 10px; margin-top: 14px; } .hj-hbtns .btn { flex: 1; min-height: 52px; } .hj-hbtns .btn:not(.soft) { background: #6D4AE0; color: #fff; }
+.hj-how-l { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hj-how-l li { display: flex; gap: 10px; padding: 12px; border-radius: 16px; background: var(--surface-2); }
+.hj-how-l li.on { box-shadow: inset 0 0 0 1.5px var(--src); }
+.hj-src-n { width: 20px; height: 20px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 800; background: var(--line); color: var(--ink); margin-top: 1px; }
+.hj-how-l li.on .hj-src-n { background: var(--src); color: #1B1730; }
+.hj-how-l b { display: block; font-size: 14px; line-height: 19px; } .hj-how-l small { display: block; font-size: 12.5px; line-height: 17px; color: var(--muted); margin-top: 2px; }
+.hj-how-sel { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 12.5px; font-weight: 700; }
+.hj-how-sel select { height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; padding: 0 10px; }
+.hj-up { margin-top: 14px; border-radius: 20px; border: 1.5px dashed var(--line); padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+.hj-up-h { display: flex; align-items: center; gap: 8px; } .hj-up-k { font-size: 11.5px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
+.hj-up-chip { height: 22px; padding: 0 9px; border-radius: 11px; background: var(--surface-2); color: var(--muted); font-size: 11.5px; font-weight: 800; display: flex; align-items: center; }
+.hj-up h3 { margin: 0; font-family: var(--font-display); font-size: 19px; line-height: 24px; }
+.hj-steps { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.hj-steps li { background: var(--surface-2); border-radius: 14px; padding: 10px 9px; display: flex; flex-direction: column; gap: 6px; }
+.hj-steps span { width: 18px; height: 18px; border-radius: 9px; background: var(--line); font-size: 11px; font-weight: 800; display: grid; place-items: center; }
+.hj-steps .ic { width: 18px; height: 18px; color: var(--violet); } .hj-steps b { font-size: 12.5px; line-height: 16px; }
+.hj-helpc h2, .hj-how h2 { margin: 0; font-family: var(--font-display); font-size: 24px; font-weight: 800; }
+@keyframes hjpulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(74,222,154,.55); } 50% { box-shadow: 0 0 0 6px rgba(74,222,154,0); } }
+@keyframes hjhold { from { stroke-dashoffset: 139; } to { stroke-dashoffset: 0; } }
+@keyframes hjfan { from { transform: translate(var(--dx), var(--dy)) scale(.2); opacity: 0; } 55% { opacity: 1; } to { transform: none; opacity: 1; } }
+@keyframes hjfade { from { opacity: 0; } }
+@keyframes hjpop { 40% { transform: scale(1.4); } }
 @media (prefers-reduced-motion: reduce) {
-  .hr-top, .hr-sec, .hr-tile, .hr-hero-pic, .hr-dot.hr-live, .hr-rip, .hr-eq span, .hr-qbg, .hr-q { animation: none; }
-  .hr-rip { opacity: 0; }
-  .hr-tile, .hr-hero, .hr-go-dot, .hr-warm { transition: none; }
+  .hj-dot.hj-live, .hj-sec-nu .hj-sdot, .hj-b, .hj-dim, .hj-arcs, .hj-b.pop button, .tab.hj-pressing .hj-ring circle { animation: none; }
+  .tab.hj-pressing .hj-ring circle { stroke-dashoffset: 0; }
+  .hj-seg, .hj-row, .hj-tile, .hj-main, .hj-ic, .hj-bulb, .hj-b button, .hj-finger, .hj-bl { transition: none; }
 }
 `;
 
 const en = {
   "Bevægelse nu": "Motion now",
-  "{n} min siden": "{n} min ago",
-  "Lys tændt": "Lights on",
-  Slukket: "Off",
-  "Hjemme: {who}": "Home: {who}",
-  Hjemme: "Home",
+  "Bevægelse for {n} min siden": "Motion {n} min ago",
+  "Bevægelse lige nu": "Motion right now",
+  "{n}m": "{n}m",
+  nu: "now",
+  Pause: "Paused",
+  "{name} står åben": "{name} is open",
+  åben: "open",
+  "{n} af {total} lys tændt": "{n} of {total} lights on",
+  "lyset er slukket": "the lights are off",
+  "bevægelse for {n} minutter siden": "motion {n} minutes ago",
+  "bevægelse nu": "motion now",
+  "musik spiller": "music playing",
+  "musik på pause": "music paused",
+  "Sluk lyset i {room}": "Turn off the lights in {room}",
+  "Tænd lyset i {room}": "Turn on the lights in {room}",
+  Åbn: "Open",
+  "Her nu": "Here now",
+  "Denne skærm": "This screen",
+  "Denne skærm · Browser Mod": "This screen · Browser Mod",
+  "Din telefon · Bermuda": "Your phone · Bermuda",
+  "Hverdagsros gæt": "Hverdagsro's guess",
   "Denne skærm hører til {room} (Browser Mod)": "This screen belongs to {room} (Browser Mod)",
   "Denne skærm hører til {room}": "This screen belongs to {room}",
   "Din telefon er i {room} (Bermuda)": "Your phone is in {room} (Bermuda)",
-  "Bevægelse for {n} min siden": "Motion {n} min ago",
-  "Bevægelse lige nu": "Motion right now",
-  "Hverdagsros gæt": "Hverdagsro's guess",
+  "Hjemme: {who}": "Home: {who}",
+  "{n} lys · {m} i brug": "{n} lights · {m} in use",
+  "Hjælp: sådan bruges hurtighjulet": "Help: how to use the quick wheel",
+  "Sådan ved den det": "How it knows",
+  "Nu i brug": "In use",
+  Stille: "Quiet",
+  Slukket: "Off",
+  "Tryk for at åbne": "Tap to open",
   Skærm: "Screen",
   "Intet rum": "No room",
   "Ikke fundet": "Not found",
   Bevægelse: "Motion",
   "{n} min": "{n} min",
-  nu: "now",
   "Stille {n} min": "Quiet {n} min",
-  Stille: "Quiet",
   "Ingen sensor": "No sensor",
   Vane: "Habit",
   gæt: "guess",
   "Ikke brugt": "Not used",
-  "{n} af {total} lys": "{n} of {total} lights",
-  "Lys slukket": "Lights off",
-  "musik: {title}": "music: {title}",
-  "lys tændt": "lights on",
-  "lys slukket": "lights off",
-  "bevægelse for {n} min siden": "motion {n} min ago",
-  "Tryk for at åbne. Hold for genveje": "Tap to open. Hold for shortcuts",
-  "Genveje for {room}": "Shortcuts for {room}",
-  "Sluk lys": "Lights off",
-  "Tænd lys": "Lights on",
-  Åbn: "Open",
-  Fastgjort: "Pinned",
-  Fastgør: "Pin",
-  "Hvor er du?": "Where are you?",
-  "Her nu": "Here now",
-  "Tryk for at åbne": "Tap to open",
-  "Åbn {room}": "Open {room}",
-  "Hvor er du? Vælg denne skærms rum": "Where are you? Choose this screen's room",
-  "Hverdagsro har ikke set bevægelse eller lys endnu.": "Hverdagsro hasn't seen motion or lights yet.",
-  "Vælg rum": "Choose room",
-  "Vælg denne skærms rum": "Choose this screen's room",
-  "Bruges nu": "In use now",
-  "Sådan ved den det, og hvordan den kan vide mere": "How it knows, and how it could know more",
-  "Sådan ved den det": "How it knows",
-  "Mest sandsynlige først · hold for genveje": "Most likely first · hold for shortcuts",
   "Browser Mod siger, at denne skærm står i et område. Det vinder over alt andet.": "Browser Mod says this screen is in an area. That beats everything else.",
   "Hvis skærmen hænger fast i ét rum, så vælg det her. Det gælder kun denne skærm.": "If this screen stays in one room, choose it here. It applies to this screen only.",
   "Bermuda finder din telefon via Bluetooth og ved, hvilket område den er i.": "Bermuda finds your phone over Bluetooth and knows which area it is in.",
@@ -792,6 +1295,20 @@ const en = {
   "Hverdagsro bruger den første kilde, der ved noget.": "Hverdagsro uses the first source that knows something.",
   "Denne skærm hører til": "This screen belongs to",
   Luk: "Close",
+  Hurtighjul: "Quick wheel",
+  Hold: "Hold",
+  Glid: "Slide",
+  Slip: "Release",
+  "Rum-knappen et øjeblik": "the Rooms button for a moment",
+  "hen over rummet": "over the room",
+  "så åbner rummet": "and the room opens",
+  "Tryk på Rum = overblik over hele huset": "Tap Rooms = the whole house at a glance",
+  "Sådan ved den, hvor du er": "How it knows where you are",
+  "Vis mig": "Show me",
+  "Tryk et rum": "Tap a room",
+  "{n} af {total} tændt": "{n} of {total} on",
+  "Luk hurtighjul": "Close the quick wheel",
+  "Tryk for overblik, hold for hurtighjul": "Tap for the overview, hold for the quick wheel",
 };
 
 // Its own English texts also when drawn inside another module's page (hv-text.js own()).

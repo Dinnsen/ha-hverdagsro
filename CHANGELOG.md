@@ -2,6 +2,18 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.33.0] - 2026-12-08
+
+### Changed
+- **Every room is a doll's house.** The top of a room page is now a cut-away isometric room built from the room in Husbyggeren: its shape, doors and windows, furniture at its real size and its lamps where they are placed. A room that isn't fully furnished is filled in from its kind of room (a bed against the wall with nightstands, a sofa with a rug, a desk with a chair, kid rooms by age), never on top of what is placed and never in front of a door or window. Lamps are drawn as their type – pendant, ceiling, spot, floor, table, wall, strip, garland – and glow in their real colour and brightness; off lamps are dashed. The TV shows what it plays, speakers ring while playing, doors open from their sensors and curtains from their position. The layers change the same room: Lys (light pools, a curtain chip), Lyd (sound waves from the real speakers), Tryghed (x-ray with sensors and openings), Luft (heat map, cold windows, humidity haze) and Apparater (the appliances lit). Tilpas can keep the room's own photo or drawing instead.
+- **Rumvælger – hurtighjul.** Tap Rum for a calm overview: *Her nu* first, then *Nu i brug*, *Stille* and *Slukket*, each room with a live strip of its lamps (colour, brightness, off, not answering), motion, music and open doors, and one tap for its light. Hold Rum (or press and slide) for the wheel: every room around your finger, the likeliest nearest; slide to one and let go to open it. "?" explains it and can show you.
+- **Stemninger – rummet oplyst.** Every mood is a picture of the room itself lit by that mood. A big *Lige nu* camera saves the light as it is now as a new mood (for the whole family or just you); tap a mood to set it, with 4 s to undo; hold it to see what it changes, lamp by lamp. The whole album and hiding moods are under *Ret*.
+- **Appliances open with their real animations**: coffee pouring into the cup, the dishwasher's spray arms, the oven's glow and fan, boiling pots on the hob, the hood's fan and steam, fridge and freezer, the washer's and dryer's tumbling drum, the robot vacuum driving its lanes and back into its base, the mower on the lawn, the ventilation's heat exchange and the heat pump's airflow – all following the machine's real state, calm when it is off. The heat pump gets a large target control.
+- **Routines ask what the script asks.** The confirmation reads the routine's own fields from Home Assistant, so *Nat* asks "Er der gæster?" and *Gå* "Støvsuger" – the answers are sent along. On a phone the confirmation comes up from the bottom. The title drops "Rutine -" and the script's description replaces the entity id.
+
+### Added
+- **Hverdagsro remembers how each scene looks.** When a scene is set – from Hverdagsro or anywhere else – its room's lamps are captured a few seconds later, so Hue scenes (which don't list their lamps) can be drawn. Looks are rebuilt from the recorder where it keeps the lamps' colours.
+
 ## [0.32.1] - 2026-12-08
 
 ### Fixed

@@ -1,84 +1,136 @@
-/* Smoke runs for Hjem and the room picker, and the room's Tryghed layer and its Ting, Find and Dag sheets (0.32.0,
-   owner: Agent 4). Run alone: node tests/frontend/smoke.mjs --only hjem
+/* Smoke runs for Hjem and the room picker (0.33.0 Hurtighjul: the list and the wheel on the Rum tab), and the room's
+   Tryghed layer and its Ting, Find and Dag sheets (0.32.0). Run alone: node tests/frontend/smoke.mjs --only hjem
    Calls to Home Assistant are checked in window.__panel.hass.__calls (the fake one records them). */
 const H = "const wait = (ms) => new Promise((r) => setTimeout(r, ms)); for (let i = 0; i < 80 && !(window.__panel && window.__panel.ctx && window.__panel.ctx.data && window.__panel.shadowRoot.querySelector('.view')); i++) await wait(100); const P = window.__panel; const root = P.shadowRoot; const calls = () => P.hass.__calls || []; const must = (c, m) => { if (!c) throw new Error(m); }; const until = async (fn, ms = 3000) => { for (let i = 0; i < ms / 100; i++) { const v = fn(); if (v) return v; await wait(100); } return fn(); };";
 const ev = (body) => `(async () => { ${H} ${body} })()`;
 
-const TAB = ev("await until(() => root.querySelector('[data-tab=rum]')); const tabs = [...root.querySelectorAll('[data-tab]')].map((b) => b.dataset.tab); must(tabs[1] === 'rum', 'the Rum tab is not after Hjem: ' + tabs.join(',')); root.querySelector('[data-tab=rum]').click(); await wait(500); must(P.ctx.view === 'rum', 'did not open Rum'); must(root.querySelector('.hr'), 'no room picker'); return 'tabs ' + tabs.join(',');");
-const NO_TAB = ev("await until(() => root.querySelector('[data-tab]')); await wait(300); must(!root.querySelector('[data-tab=rum]'), 'a child has the Rum tab'); return 'no Rum tab for a child';");
-/* The picker: full-bleed, "Her nu" (motion in the living room a minute ago), the chain, the tiles most likely first. */
+/* Pointer helpers for the hold on the Rum tab: down on the tab, then move/up on the window (as a finger would). */
+const HOLD = "const tabEl = () => root.querySelector('#tabs [data-tab=rum]'); const po = (x, y) => ({ bubbles: true, composed: true, cancelable: true, clientX: x, clientY: y, pointerId: 9, isPrimary: true, button: 0, pointerType: 'touch' }); const centre = (el) => { const r = el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }; const down = () => { const [x, y] = centre(tabEl().querySelector('.hj-tabic') || tabEl()); tabEl().dispatchEvent(new PointerEvent('pointerdown', po(x, y))); return [x, y]; }; const move = (x, y) => window.dispatchEvent(new PointerEvent('pointermove', po(x, y))); const up = (x, y) => window.dispatchEvent(new PointerEvent('pointerup', po(x, y))); const bub = (id) => root.querySelector('.hj-b[data-id=\"' + id + '\"]');";
+const evh = (body) => ev(HOLD + body);
+
+const TAB = ev("await until(() => root.querySelector('[data-tab=rum]')); const tabs = [...root.querySelectorAll('[data-tab]')].map((b) => b.dataset.tab); must(tabs[1] === 'rum', 'the Rum tab is not after Hjem: ' + tabs.join(',')); const t = root.querySelector('[data-tab=rum]'); must(t.dataset.hold === '1' && /hold/i.test(t.getAttribute('aria-label')), 'the Rum tab does not tell about the hold'); must(t.querySelector('.hj-dots'), 'no wheel dots on the Rum tab'); t.click(); await wait(500); must(P.ctx.view === 'rum', 'did not open Rum'); must(root.querySelector('.hj'), 'no room list'); return 'tabs ' + tabs.join(',');");
+const NO_TAB = ev("await until(() => root.querySelector('[data-tab]')); await wait(300); must(!root.querySelector('[data-tab=rum]'), 'a child has the Rum tab'); must(!root.querySelector('[data-hold]'), 'a child has a hold tab'); return 'no Rum tab for a child';");
+/* The list: full-bleed, "Her nu" (motion in the living room now), then Nu i brug / Stille / Slukket, a strip per room. */
 const PICKER = ev(`
-  const hr = await until(() => root.querySelector('.hr')); must(hr, 'no room picker');
-  must(root.querySelector('#app, .hv-app').classList.contains('bleed'), 'the picker is not full-bleed');
-  const hero = root.querySelector('.hr-hero[data-act=hr-open]'); must(hero && hero.dataset.id === 'stue', 'Her nu is not the living room: ' + (hero && hero.dataset.id));
-  must(root.querySelector('.hr-src.on[data-k=motion]'), 'motion is not the source in use');
-  const tiles = [...root.querySelectorAll('[data-hr-tile]')].map((t) => t.dataset.id); must(tiles.length >= 4, 'tiles: ' + tiles.join(','));
-  must(!tiles.includes('stue'), 'the Her nu room is also a tile');
-  must(tiles[0] === 'kokken', 'the kitchen (music, lights, motion 6 min ago) is not first: ' + tiles.join(','));
-  must(root.querySelector('[data-hr-tile] .hr-eq'), 'no music on a tile');
-  must(root.querySelector('.hr-help'), 'no ? for a parent without Bermuda');
-  return 'picker ' + tiles.join(',');`);
-/* Hold a tile: the quick actions; pin it (saved in my prefs), switch its lights, open it from there. */
-const LONGPRESS = ev(`
-  await until(() => root.querySelector('[data-hr-tile]'));
-  const tile = root.querySelector('[data-hr-tile][data-id=oskar]') || root.querySelector('[data-hr-tile]'); const id = tile.dataset.id;
-  const r = tile.getBoundingClientRect(); const o = { bubbles: true, composed: true, clientX: r.x + 20, clientY: r.y + 20, pointerId: 1, isPrimary: true, button: 0, pointerType: 'touch' };
-  tile.dispatchEvent(new PointerEvent('pointerdown', o)); await wait(700); tile.dispatchEvent(new PointerEvent('pointerup', o)); tile.click(); await wait(200);
-  must(P.ctx.view === 'rum' && !P.ctx.arg, 'the long-press opened the room');
-  must(root.querySelector('.hr-q'), 'no quick actions after a long-press');
-  root.querySelector('.hr-q [data-act=hr-pin]').click(); await wait(400);
-  const pin = calls().find((c) => c.type === 'hverdagsro/prefs' && c.prefs && c.prefs.room_prefs && c.prefs.room_prefs[id] && c.prefs.room_prefs[id].pin === true); must(pin, 'the pin was not saved');
-  must(root.querySelector('[data-hr-tile][data-id=' + id + '] .hr-pinb'), 'the tile is not marked pinned');
-  must([...root.querySelectorAll('[data-hr-tile]')][0].dataset.id === id, 'the pinned room is not first');
-  root.querySelector('.hr-q [data-act=hr-light]').click(); await wait(300);
-  must(calls().some((c) => c.type === 'call_service' && c.domain === 'light'), 'the lights were not switched');
-  root.querySelector('.hr-q [data-act=hr-open]').click(); await wait(500);
-  must(P.ctx.view === 'rum' && P.ctx.arg === id, 'did not open ' + id + ': ' + P.ctx.view + ':' + P.ctx.arg);
-  return 'quick actions ok for ' + id;`);
-/* Open "Her nu": the room page, the picker's order kept for previous/next, the habit counted on this device. */
+  const hj = await until(() => root.querySelector('.hj')); must(hj, 'no room list');
+  must(root.querySelector('#app, .hv-app').classList.contains('bleed'), 'the list is not full-bleed');
+  const here = root.querySelector('[data-hj-here]'); must(here && here.dataset.hjHere === 'stue', 'Her nu is not the living room: ' + (here && here.dataset.hjHere));
+  must(here.querySelector('.hj-why .hj-q'), 'no ? behind Her nu');
+  const ids = (k) => [...root.querySelectorAll('[data-hj-sec=' + k + '] [data-hj-room]')].map((r) => r.dataset.hjRoom);
+  const nu = ids('nu'), st = ids('st'), av = ids('av');
+  must(nu[0] === 'kokken' && nu.includes('ida'), 'Nu i brug: ' + nu); must(st.includes('bad'), 'Stille: ' + st); must(av.includes('oskar') && av.includes('sovevaerelse'), 'Slukket: ' + av);
+  must(!nu.concat(st, av).includes('stue'), 'the Her nu room is also in a section');
+  must(root.querySelectorAll('[data-hj-sec=av] .hj-tile').length === av.length, 'Slukket is not tiles');
+  const k = root.querySelector('[data-hj-sec=nu] [data-hj-room=kokken]');
+  must(k.querySelectorAll('.hj-seg').length >= 1 && k.querySelector('.hj-seg.on'), 'no light strip in the kitchen');
+  must(k.classList.contains('lit') && /\\d/.test(k.style.getPropertyValue('--c')), 'the kitchen row is not tinted by its lamps');
+  must(k.querySelector('.hj-st.mus'), 'no music in the kitchen'); must(k.querySelector('.hj-st.mot'), 'no motion in the kitchen');
+  must(root.querySelector('[data-hj-room=bad] .hj-st.door'), 'no open door in the bathroom');
+  must(root.querySelector('[data-hj-room=oskar] .hj-seg.off'), 'an off lamp is not flat');
+  must(root.querySelector('.hj-help'), 'no ? for the wheel');
+  // the area's own icon in Home Assistant, when the frontend can draw it (ha-icon)
+  if (!customElements.get('ha-icon')) customElements.define('ha-icon', class extends HTMLElement {});
+  P.ctx.render(true); await wait(300);
+  must(root.querySelector('[data-hj-here] .hj-ic ha-icon[icon="mdi:sofa"]'), 'the area icon is not used');
+  must(root.querySelector('[data-hj-room=kokken] .hj-ic svg'), 'a room without an area icon has no type icon');
+  return 'list ' + [nu, st, av].map((x) => x.join(',')).join(' | ');`);
+/* One tap for a room's light: off (the lamps that were on), and on again (the same ones). */
+const LIGHT = ev(`
+  const b = await until(() => root.querySelector('[data-hj-room=kokken] .hj-bulb')); must(b.getAttribute('aria-pressed') === 'true', 'the kitchen light is not on');
+  b.click(); await wait(300);
+  const off = calls().find((c) => c.type === 'call_service' && c.domain === 'light' && c.service === 'turn_off'); must(off, 'the lights were not turned off');
+  const ents = [].concat(off.service_data?.entity_id || off.data?.entity_id || []); must(ents.includes('light.kokken'), 'turned off: ' + ents);
+  must(root.querySelector('[data-hj-room=kokken] .hj-bulb').getAttribute('aria-pressed') === 'false', 'the button did not show it at once');
+  must(root.querySelector('[data-hj-sec=nu] [data-hj-room=kokken]'), 'the row jumped under the finger');
+  root.querySelector('[data-hj-room=kokken] .hj-bulb').click(); await wait(300);
+  const on = calls().find((c) => c.type === 'call_service' && c.domain === 'light' && c.service === 'turn_on'); must(on, 'the lights were not turned on again');
+  return 'light off ' + ents.join(',') + ' and on again';`);
+/* Open "Her nu": the room page, the list's order kept for previous/next, the habit counted on this device. */
 const OPEN = ev(`
-  const hero = await until(() => root.querySelector('.hr-hero[data-act=hr-open]')); hero.click(); await wait(600);
+  const row = await until(() => root.querySelector('[data-hj-here] .hj-main')); row.click(); await wait(600);
   must(P.ctx.view === 'rum' && P.ctx.arg === 'stue', 'did not open the living room: ' + P.ctx.arg);
   const order = JSON.parse(sessionStorage.getItem('hverdagsro-room-order') || '[]'); must(order[0] === 'stue' && order.length >= 5, 'order not kept: ' + order);
   const habit = JSON.parse(localStorage.getItem('hverdagsro-room-habit') || '{}'); must(habit.rooms && habit.rooms.stue, 'the habit was not counted');
   const m = await import('/custom_components/hverdagsro/frontend/hv-hjemrum.js'); must(m.roomOrder(P.ctx)[0] === 'stue', 'roomOrder: ' + m.roomOrder(P.ctx));
   return 'opened stue, order ' + order.join(',');`);
+/* Hold the Rum tab: the wheel; slide to a room (the banner shows it), release: the room opens and is counted. */
+const WHEEL = evh(`
+  await until(() => tabEl()); const from = P.ctx.view; const [x0, y0] = down(); await wait(450);
+  const wh = root.querySelector('.hj-wh'); must(wh, 'no wheel after holding the Rum tab'); must(P.ctx._busy, 'the page may redraw under the finger');
+  must(root.querySelectorAll('.hj-b').length === 6, 'bubbles: ' + root.querySelectorAll('.hj-b').length);
+  const near = root.querySelector('.hj-b').dataset.id; must(near === 'stue' || near === 'kokken', 'the likeliest room is not nearest: ' + near);
+  const b = bub('oskar'); const [x, y] = centre(b); move((x0 + x) / 2, (y0 + y) / 2); await wait(60); move(x, y); await wait(150);
+  must(b.classList.contains('on'), 'sliding to the room did not highlight it');
+  must(/Oskar/.test(root.querySelector('.hj-banner').textContent), 'no banner: ' + root.querySelector('.hj-banner').textContent);
+  up(x, y); tabEl()?.click(); await wait(600);
+  must(!root.querySelector('.hj-wh'), 'the wheel stayed'); must(!P.ctx._busy, 'still busy');
+  must(P.ctx.view === 'rum' && P.ctx.arg === 'oskar', 'did not open the room: ' + P.ctx.view + ':' + P.ctx.arg);
+  const habit = JSON.parse(localStorage.getItem('hverdagsro-room-habit') || '{}'); must(habit.rooms && habit.rooms.oskar, 'the habit was not counted');
+  return 'wheel from ' + from + ' opened oskar';`);
+/* Released in the middle without sliding: the wheel stays for taps; a tap opens; Escape/the veil closes. */
+const STICKY = evh(`
+  await until(() => tabEl()); const [x0, y0] = down(); await wait(450); up(x0, y0); tabEl()?.click(); await wait(200);
+  const wh = root.querySelector('.hj-wh.sticky'); must(wh, 'the wheel did not stay open'); must(P.ctx.view === 'hjem', 'the release navigated: ' + P.ctx.view);
+  root.querySelector('.hj-dim').click(); await wait(200); must(!root.querySelector('.hj-wh'), 'the veil did not close it');
+  down(); await wait(450); up(x0, y0); await wait(200);
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(200); must(!root.querySelector('.hj-wh'), 'Escape did not close it');
+  down(); await wait(450); up(x0, y0); await wait(200);
+  root.querySelector('.hj-b[data-id=bad] button').click(); await wait(600);
+  must(P.ctx.view === 'rum' && P.ctx.arg === 'bad', 'the tap did not open the room: ' + P.ctx.arg);
+  return 'sticky wheel ok';`);
+/* Slide away and release on nothing: closed, nothing opened. A quick tap is still a tap (the list). */
+const CANCEL = evh(`
+  await until(() => tabEl()); const [x0, y0] = down(); await wait(80); move(x0 + 40, y0 - 30); await wait(100);
+  must(root.querySelector('.hj-wh'), 'press-and-slide did not open the wheel at once');
+  const W = innerWidth, H = innerHeight; const fx = x0 < W / 2 ? W - 4 : 4, fy = y0 < H / 2 ? H - 4 : 4; move(fx, fy); await wait(100); up(fx, fy); await wait(300);
+  must(!root.querySelector('.hj-wh'), 'the wheel stayed'); must(P.ctx.view === 'hjem', 'something opened: ' + P.ctx.view);
+  down(); await wait(60); up(x0, y0); tabEl().click(); await wait(500);
+  must(!root.querySelector('.hj-wh'), 'a tap opened the wheel'); must(P.ctx.view === 'rum' && !P.ctx.arg, 'a tap did not open the list: ' + P.ctx.view);
+  return 'cancel and tap ok';`);
+/* The wheel's "?": the steps and "Vis mig", which plays the hold and opens nothing. */
+const HELP = ev(`
+  (await until(() => root.querySelector('.hj-help'))).click(); await wait(300);
+  const demo = root.querySelector('.hj-sheet [data-act=hj-demo]'); must(demo, 'no Vis mig'); must(root.querySelectorAll('.hj-hsteps > div').length === 3, 'not three steps');
+  demo.click(); await wait(900); must(root.querySelector('.hj-wh .hj-finger'), 'the demo did not show a finger');
+  await wait(2000); must(root.querySelector('.hj-b.on'), 'the demo highlighted no room');
+  await wait(2400); must(!root.querySelector('.hj-wh'), 'the demo did not end'); must(P.ctx.view === 'rum' && !P.ctx.arg, 'the demo opened a room');
+  return 'help and demo ok';`);
 /* This screen's room: Browser Mod's browser placed in the kitchen wins over motion. */
 const BROWSER_MOD = ev(`
-  localStorage.setItem('browser_mod-browser-id', 'kokken-tablet'); P.ctx.render(true); await wait(300);
-  const hero = root.querySelector('.hr-hero[data-act=hr-open]'); must(hero && hero.dataset.id === 'kokken', 'Browser Mod did not win: ' + (hero && hero.dataset.id));
-  must(root.querySelector('.hr-src.on[data-k=screen]'), 'the screen is not the source in use');
+  localStorage.setItem('browser_mod-browser-id', 'kokken-tablet'); (await until(() => root.querySelector('[data-tab=rum]'))).click(); await wait(500);
+  const here = root.querySelector('[data-hj-here]'); must(here && here.dataset.hjHere === 'kokken', 'Browser Mod did not win: ' + (here && here.dataset.hjHere));
   const m = await import('/custom_components/hverdagsro/frontend/hv-hjemrum.js'); const h = m.hereNow(P.ctx); must(h.why === 'screen' && h.via === 'browser_mod', JSON.stringify({ why: h.why, via: h.via }));
   localStorage.removeItem('browser_mod-browser-id'); return 'browser mod: kitchen';`);
-/* Hverdagsro's own choice for this screen, set in the "Sådan ved den det" sheet. */
+/* Hverdagsro's own choice for this screen, set in the "Sådan ved den det" sheet behind Her nu's "?". */
 const OWN_SCREEN = ev(`
-  (await until(() => root.querySelector('.hr-src[data-k=screen]'))).click(); await wait(400);
-  const sel = root.querySelector('.hr-sheet select[data-in=hr-screen]'); must(sel, 'no room choice for this screen');
-  must(root.querySelector('.hr-sheet .hr-up'), 'no upgrade card for a parent without Bermuda');
+  (await until(() => root.querySelector('[data-hj-here] .hj-why'))).click(); await wait(400);
+  const sel = root.querySelector('.hj-sheet select[data-in=hj-screen]'); must(sel, 'no room choice for this screen');
+  must(root.querySelector('.hj-sheet .hj-how-l li.on[data-k=motion]'), 'motion is not the source in use');
+  must(root.querySelector('.hj-sheet .hj-up'), 'no upgrade card for a parent without Bermuda');
   sel.value = 'sovevaerelse'; sel.dispatchEvent(new Event('change', { bubbles: true })); await wait(400);
-  root.querySelector('.hr-sheet [data-close]').click(); await wait(300);
-  const hero = root.querySelector('.hr-hero[data-act=hr-open]'); must(hero && hero.dataset.id === 'sovevaerelse', 'the screen choice did not win: ' + (hero && hero.dataset.id));
+  root.querySelector('.hj-sheet [data-close]').click(); await wait(400);
+  const here = root.querySelector('[data-hj-here]'); must(here && here.dataset.hjHere === 'sovevaerelse', 'the screen choice did not win: ' + (here && here.dataset.hjHere));
   localStorage.removeItem('hverdagsro-screen-room'); return 'own screen choice ok';`);
-/* A shared screen (an administrator without a member): the picker; a pin stays on this device. */
-const TABLET = ev(`
-  const hr = await until(() => root.querySelector('.hr')); must(hr, 'no picker on the shared screen'); must(!P.ctx.me, 'the screen has a member');
-  const tile = root.querySelector('[data-hr-tile]'); const id = tile.dataset.id; tile.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true })); await wait(300);
-  root.querySelector('.hr-q [data-act=hr-pin]').click(); await wait(300);
-  must(JSON.parse(localStorage.getItem('hverdagsro-room-pins') || '{}')[id], 'the pin was not kept on the device');
-  must(!calls().some((c) => c.type === 'hverdagsro/prefs'), 'a member-less screen saved prefs');
-  return 'shared screen picker, pinned ' + id;`);
+/* A shared screen (an administrator without a member): the list and the wheel. */
+const TABLET = evh(`
+  const hj = await until(() => root.querySelector('.hj')); must(hj, 'no list on the shared screen'); must(!P.ctx.me, 'the screen has a member');
+  const [x0, y0] = down(); await wait(450); must(root.querySelector('.hj-wh'), 'no wheel on the shared screen'); up(x0, y0); await wait(200);
+  root.querySelector('.hj-dim').click(); await wait(200);
+  return 'shared screen ok';`);
 /* A household that hasn't drawn its house: the areas are the rooms (area:<id>), and opening one works. */
 const AREAS = ev(`
   for (let i = 0; i < 30 && !P.ctx.data; i++) await wait(100);
   P.ctx.data.house = { ...P.ctx.data.house, rooms: [], items: [] }; P.ctx.render(true); await wait(500);
-  const hero = root.querySelector('.hr-hero[data-act=hr-open]'); must(hero && hero.dataset.id === 'area:stue', 'Her nu is not the living room area: ' + (hero && hero.dataset.id));
-  const ids = [...root.querySelectorAll('[data-hr-tile]')].map((t) => t.dataset.id); must(ids.length >= 6 && ids.every((x) => x.startsWith('area:')), 'tiles: ' + ids.join(','));
-  root.querySelector('[data-hr-tile][data-id="area:bad"]').click(); await wait(600);
+  (await until(() => root.querySelector('[data-tab=rum]'))).click(); await wait(500);
+  const here = root.querySelector('[data-hj-here]'); must(here && here.dataset.hjHere === 'area:stue', 'Her nu is not the living room area: ' + (here && here.dataset.hjHere));
+  const ids = [...root.querySelectorAll('[data-hj-sec] [data-hj-room]')].map((t) => t.dataset.hjRoom); must(ids.length >= 6 && ids.every((x) => x.startsWith('area:')), 'rooms: ' + ids.join(','));
+  root.querySelector('[data-hj-room="area:bad"] .hj-main').click(); await wait(600);
   must(P.ctx.view === 'rum' && P.ctx.arg === 'area:bad', 'did not open the area: ' + P.ctx.arg);
   return 'areas: ' + ids.length + ' rooms';`);
 /* Hjem's compact "Her nu" card links to the room. */
 const HOME_CARD = ev(`
-  const c = await until(() => root.querySelector('.hr-card')); must(c, 'no Her nu card on Hjem'); must(c.dataset.id === 'stue', 'the card is not the living room');
+  const c = await until(() => root.querySelector('.hj-card')); must(c, 'no Her nu card on Hjem'); must(c.dataset.id === 'stue', 'the card is not the living room');
+  must(c.querySelector('.hj-strip .hj-seg'), 'no light strip on the card');
   c.click(); await wait(600); must(P.ctx.view === 'rum' && P.ctx.arg === 'stue', 'the card did not open the room'); return 'Her nu card ok';`);
 /* The Tryghed layer: the door first (most recent after motion), a row opens today, Ret pins and hides, Tjek nu. */
 const TRYG = ev(`
@@ -145,18 +197,25 @@ const DAG = ev(`
 export const runs = [
   ["--view", "hjem", "--eval", TAB],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", TAB],
-  // children don't get the picker (no tab, and the rum view without a room sends them home)
+  // children don't get the list or the wheel (no tab, and the rum view without a room sends them home)
   ["--user", "ida", "--view", "dag", "--eval", NO_TAB],
   ["--user", "ida", "--view", "rum"],
   ["--user", "anna", "--as", "ida", "--view", "rum", "--eval", NO_TAB],
-  // the picker at 390 and 1280, dark, English
+  // the list at 390 and 1280, dark, English
   ["--view", "rum", "--narrow", "--width", "390", "--eval", PICKER],
   ["--view", "rum", "--width", "1280", "--eval", PICKER],
   ["--view", "rum", "--narrow", "--width", "390", "--dark", "--lang", "en", "--eval", PICKER],
   ["--view", "rum", "--width", "1280", "--dark", "--lang", "en", "--eval", PICKER],
-  ["--view", "rum", "--narrow", "--width", "390", "--eval", LONGPRESS],
-  ["--view", "rum", "--width", "1280", "--eval", LONGPRESS],
+  ["--view", "rum", "--narrow", "--width", "390", "--eval", LIGHT],
   ["--view", "rum", "--narrow", "--width", "390", "--eval", OPEN],
+  // the wheel: from the bottom tab (phone) and the top tab (tablet/PC), light and dark, English
+  ["--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--eval", WHEEL],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--dark", "--lang", "en", "--eval", WHEEL],
+  ["--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--dark", "--eval", STICKY],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--eval", STICKY],
+  ["--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--eval", CANCEL],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--lang", "en", "--eval", CANCEL],
+  ["--view", "rum", "--narrow", "--width", "390", "--height", "844", "--motion", "--eval", HELP],
   ["--view", "rum", "--width", "1280", "--eval", BROWSER_MOD],
   ["--view", "rum", "--narrow", "--width", "390", "--eval", OWN_SCREEN],
   ["--user", "admin", "--view", "rum", "--narrow", "--width", "390", "--eval", TABLET],

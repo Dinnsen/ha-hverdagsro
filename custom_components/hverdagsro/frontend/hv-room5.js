@@ -40,6 +40,7 @@ import * as Board from "./hv-appboard.js";
 import { roomOrder } from "./hv-hjemrum.js";
 import { allRooms, findRoom, meta, roomLights, roomMedia, roomAir, roomClimate, roomSafety, careItems, alertLevel, personsHome, undoScene, roomEnts, roomToday } from "./hv-roomkit.js";
 import { scene, setLight, repaint, typeName, placing, dedupePlayers, tvLike, tvShow, playerName, paintPics } from "./hv-rooms.js";
+import { isoRoom, isoHas } from "./hv-iso.js";
 import { appliancesInRoom, status as applStatus } from "./hv-appliances.js";
 import { own } from "./hv-text.js";
 
@@ -49,7 +50,7 @@ const MODS = { lys: Lys, lyd: Lyd, tryg: Tryg, luft: Luft, app: App };
 const ORDER = ["lys", "lyd", "tryg", "luft", "app"];
 
 /* What the page remembers while it is open: the layer per room, the flash line, the last Sluk alt, the hooks. */
-const UI = { layer: {}, flash: null, flashT: 0, undo: {}, after: [], wide: null, n: 0, cordSkip: false };
+const UI = { layer: {}, flash: null, flashT: 0, undo: {}, after: [], wide: null, n: 0, cordSkip: false, box: {} };
 
 const BAD = new Set(["unavailable", "unknown"]);
 const isWide = (ctx) => (ctx.host?.clientWidth || window.innerWidth || 0) >= 860;
@@ -217,15 +218,32 @@ export function roomShell(ctx, roomId) {
   const lights = roomLights(ctx, room);
   const real = lights.filter((l) => !l.noent && l.ent);
   const anyOn = real.some((l) => l.on);
-  const sc = scene(ctx, room, lights, "t", { split: true });
-  // the room, and over it (not greyed by the other layers) what shines in it: a TV that is on, a speaker that plays
-  const svg = (sc.svg + (sc.lit || "")).replace(/<svg class="rm-svg/g, `<svg preserveAspectRatio="xMidYMid ${wide ? "meet" : "slice"}" class="rm-svg`);
+  // 0.33.0: the room as a doll's house (hv-iso.js), drawn from Husbyggeren; a family photo or hand-drawn picture
+  // that the family keeps (Tilpas) is drawn as before.
+  const iso = isoHas(ctx, room);
+  const hostW = ctx.host?.clientWidth || window.innerWidth || 390, hostH = ctx.host?.clientHeight || window.innerHeight || 800;
+  const rh = Math.round(Math.max(300, Math.min(460, hostW * 0.84)));
+  // the drawing's size: the room box as measured after the last render (afterShell), else an estimate
+  const seen = UI.box[wide ? "wide" : "narrow"];
+  const isoW = seen ? seen[0] : wide ? Math.max(360, hostW - Math.max(420, Math.min(620, hostW * 0.42)) - 160) : hostW;
+  const isoH = seen ? seen[1] : wide ? Math.max(340, hostH - 82 - 58 - 12 - 150) : rh;
+  const placingLamp = placing(ctx, room);
+  let isoAfter = null, svg = "";
+  if (iso) {
+    const r = isoRoom(ctx, room, { layer, w: isoW, h: isoH, prefix: "t", interactive: !placingLamp });
+    svg = r.svg;
+    isoAfter = r.after || null;
+  } else {
+    const sc = scene(ctx, room, lights, "t", { split: true });
+    // the room, and over it (not greyed by the other layers) what shines in it: a TV that is on, a speaker that plays
+    svg = (sc.svg + (sc.lit || "")).replace(/<svg class="rm-svg/g, `<svg preserveAspectRatio="xMidYMid ${wide ? "meet" : "slice"}" class="rm-svg`);
+  }
   const xray = layer !== "lys";
   const open = (key, arg) => openKey(ctx, room, arg != null && arg !== "" ? (key === "app" ? `app:${arg}` : `${key}:${arg}`) : key);
   const opts = { layout: wide ? "wide" : "narrow", open };
 
   // The chosen layer's panel and the Nu strip; every part keeps its own after().
-  UI.after = [];
+  UI.after = isoAfter ? [isoAfter] : [];
   const part = (mod, fn, ...args) => {
     try {
       const r = fn(...args) || { html: "" };
@@ -288,12 +306,11 @@ export function roomShell(ctx, roomId) {
     : "";
 
   const color = (room.kid && ctx.member(room.kid)?.color) || "var(--violet)";
-  const placingLamp = placing(ctx, room);
   var placer = placingLamp ? `<div class="r5-placer" data-act="room-place-at" data-id="${esc(room.id)}" role="button" aria-label="${esc(t("Tryk der, hvor {name} skal sidde", { name: placingLamp.name }))}"><span>${esc(t("Tryk der, hvor {name} skal sidde", { name: placingLamp.name }))}</span><button class="r5-pd" data-act="room-place-stop">${esc(t("Færdig"))}</button></div>` : "";
-  return `<div class="r5${wide ? " wide" : ""} ly-${layer}" data-room="${esc(room.id)}" style="--pc:${color};--c:var(--ly-${layer});--clt:var(--ly-${layer}-lt)">
+  return `<div class="r5${wide ? " wide" : ""}${iso ? " iso3" : ""} ly-${layer}" data-room="${esc(room.id)}" style="--pc:${color};--c:var(--ly-${layer});--clt:var(--ly-${layer}-lt)${iso && !wide ? `;--r5-rh:${rh}px` : ""}">
   <section class="r5-top${xray ? " xray" : ""}" aria-label="${esc(room.name)}">
     <div class="r5-stage">
-      <div class="r5-room${layer === "lys" ? " lys" : ""}${placer ? " placing" : ""}" role="group" aria-label="${esc(t("{name}, lag {layer}. Stryg til siden for at skifte lag.", { name: room.name, layer: t(NAMES[layer]) }))}">${svg}<span class="r5-fade" aria-hidden="true"></span>${placer ? "" : overlay(ctx, room, layer)}<span class="r5-scan" data-n="${UI.n}" aria-hidden="true"></span>${placer}</div>
+      <div class="r5-room${layer === "lys" ? " lys" : ""}${placer ? " placing" : ""}" role="group" aria-label="${esc(t("{name}, lag {layer}. Stryg til siden for at skifte lag.", { name: room.name, layer: t(NAMES[layer]) }))}">${svg}${iso ? "" : `<span class="r5-fade" aria-hidden="true"></span>`}${placer || iso ? "" : overlay(ctx, room, layer)}<span class="r5-scan" data-n="${UI.n}" aria-hidden="true"></span>${placer}</div>
       <div class="r5-bar">
         <div class="r5-tt" aria-live="polite"><h1>${esc(room.name)}</h1><div class="r5-st">${esc(statusLine(ctx, room, layer, lights))}${people}</div></div>
         <button class="r5-ib r5-ting ${level}" data-act="r5-open" data-k="ting" aria-label="${esc(tingAria)}"><span class="r5-halo"></span>${ico(BELL, 22, "r5-bell", 2.1)}${level === "calm" ? `<span class="r5-ok">${ico(CHECK, 10, "", 3.4)}</span>` : `<span class="r5-badge">${esc(badge)}</span>`}</button>
@@ -327,6 +344,16 @@ export function afterShell(ctx) {
         void el.offsetWidth;
         el.style.animation = "";
       }
+  }
+  // The doll's house is drawn at the room box's real size: measure it, and draw again when it differs.
+  const box = root.querySelector(".r5-room"), isoEl = box?.querySelector("svg.iso");
+  if (box && isoEl) {
+    const bw = Math.round(box.clientWidth), bh = Math.round(box.clientHeight), vb = isoEl.viewBox?.baseVal;
+    const key = root.classList.contains("wide") ? "wide" : "narrow";
+    if (bw > 100 && bh > 100 && vb && (Math.abs(vb.width - bw) > 6 || Math.abs(vb.height - bh) > 6)) {
+      UI.box[key] = [bw, bh];
+      setTimeout(() => ctx.render(true), 0);
+    }
   }
   // TVs that are on get the colours of what they show (read once per picture)
   try {
@@ -624,9 +651,21 @@ function bindGestures(ctx) {
   root.addEventListener("touchend", pend);
   root.addEventListener("touchcancel", pend);
   // Narrow ↔ wide: draw again when the page crosses the line.
+  let rsT = 0;
   window.addEventListener("resize", () => {
     if (UI.wide == null || !ctx.root.querySelector(".r5")) return;
-    if (isWide(ctx) !== UI.wide) ctx.render(true);
+    if (isWide(ctx) !== UI.wide) return ctx.render(true);
+    // the doll's house follows the room box's size
+    clearTimeout(rsT);
+    rsT = setTimeout(() => {
+      const box = ctx.root.querySelector(".r5-room"), vb = box?.querySelector("svg.iso")?.viewBox?.baseVal;
+      if (!box || !vb) return;
+      const bw = Math.round(box.clientWidth), bh = Math.round(box.clientHeight);
+      if (Math.abs(vb.width - bw) > 6 || Math.abs(vb.height - bh) > 6) {
+        UI.box[UI.wide ? "wide" : "narrow"] = [bw, bh];
+        ctx.render(true);
+      }
+    }, 200);
   });
 }
 
@@ -665,6 +704,12 @@ const acts = {
   "r5-room": (el, ev, ctx) => stepRoom(ctx, +el.dataset.d || 1),
   "r5-more": (el, ev, ctx) => moreInfo(ctx, el.dataset.id),
   "r5-media": (el, ev, ctx) => ctx.call("media_player", "media_play_pause", { entity_id: el.dataset.id }),
+  // the doll's house's curtain chip: open or close the room's curtains
+  "r5-cover": (el, ev, ctx) => {
+    const ids = String(el.dataset.ids || "").split(",").filter((id) => ctx.hass.states[id]);
+    if (!ids.length) return;
+    return ctx.call("cover", el.dataset.v === "close" ? "close_cover" : "open_cover", { entity_id: ids });
+  },
   "r5-tv": (el, ev, ctx) => {
     const id = el.dataset.id, on = !["off", "standby"].includes(ctx.hass.states[id]?.state);
     return ctx.call("media_player", on ? "turn_off" : "turn_on", { entity_id: id });
@@ -679,6 +724,9 @@ const css = `
 .r5-stage { position: relative; height: calc(var(--r5-rt) + var(--r5-rh) + 82px); }
 .r5-room { position: absolute; left: 0; right: 0; top: var(--r5-rt); height: var(--r5-rh); touch-action: pan-y; isolation: isolate; }
 .r5-room .rm-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transition: filter .8s ease; }
+.r5.iso3 { --r5-rt: calc(var(--hv-top, 82px) + 44px); }
+.r5-room svg.iso { position: absolute; inset: 0; width: 100%; height: 100%; }
+.r5.wide.iso3 .r5-room { top: calc(var(--hv-top, 82px) + 62px); }
 .r5-top.xray .r5-room .rm-svg:not(.rm-lit) { filter: grayscale(.85) brightness(.56) contrast(.95); }
 .r5-room .rm-svg [data-act="room-lamp"] { cursor: pointer; }
 .r5-room:not(.lys) .rm-svg [data-act="room-lamp"] { pointer-events: none; }

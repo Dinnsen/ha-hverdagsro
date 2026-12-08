@@ -202,183 +202,39 @@ export function summary(ctx, a, m) {
   return { tone: "idle", sub, extra: "", pct: null };
 }
 
-/* ------------------------------------------------------------------ the hero scenes (340 × 210 stage) */
-const W = 340, H = 210;
-const svgOpen = `<svg class="apb-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">`;
-const moon = (x, y, bg) => `<g class="apb-moon"><circle cx="${x}" cy="${y}" r="15" fill="#F5E7B8"/><circle cx="${x + 8}" cy="${y - 6}" r="13" fill="${bg}"/></g><g fill="#fff" opacity=".7"><circle cx="${x - 40}" cy="${y + 6}" r="1.2"/><circle cx="${x - 70}" cy="${y + 30}" r="1"/><circle cx="${x + 2}" cy="${y + 52}" r="1.1"/></g>`;
-const dim = (o = 0.55) => `<rect x="0" y="0" width="${W}" height="${H}" fill="#0E1326" opacity="${o}"/>`;
-const steam = (xs, y, col = "#E6EEF8", cls = "apb-steam") => xs.map((x, i) => `<path class="${cls}" style="animation-delay:${(i * 1.6).toFixed(1)}s" d="M${x} ${y} q-6 -10 0 -20 q6 -10 0 -20" fill="none" stroke="${col}" stroke-width="3" stroke-linecap="round"/>`).join("");
-
-function drumMachine(m, dry) {
-  const run = m.mode === "run", planned = m.mode === "planned";
-  const cx = 170, cy = 122;
-  const clothes = dry
-    ? `<g class="apb-tumble"><path d="M140 168 q14 -20 32 -8 q12 10 -4 20 q-18 8 -28 -12z" fill="#7FA8D9"/><path d="M174 172 q14 -14 28 -2 q4 12 -12 14 q-12 0 -16 -12z" fill="#F7F3EA"/></g><g class="apb-tumble apb-tumble2"><path d="M154 178 q12 -16 28 -6 q8 10 -8 16 q-14 4 -20 -10z" fill="#E9A23B"/><path d="M136 156 q8 -10 20 -4 q6 8 -6 12 q-10 2 -14 -8z" fill="#E4568C"/></g>`
-    : `<g class="${run ? "apb-wdrum" : ""}" style="transform-origin:${cx}px ${cy}px"><circle cx="152" cy="112" r="13" fill="#E5484D" opacity=".92"/><circle cx="186" cy="134" r="15" fill="#F2B01E" opacity=".92"/><circle cx="180" cy="104" r="11" fill="#6C8CFF" opacity=".92"/><circle cx="156" cy="140" r="10" fill="#3CCB83" opacity=".88"/></g>`;
-  const water = !dry && run ? `<path class="apb-water" d="M96 142 q12 -6 24 0 t24 0 t24 0 t24 0 t24 0 t24 0 v40 h-144z" fill="#5BA8F0" opacity=".5"/><g fill="#fff" opacity=".7"><circle class="apb-bubble" cx="150" cy="150" r="3"/><circle class="apb-bubble" style="animation-delay:1.1s" cx="176" cy="154" r="2.4"/><circle class="apb-bubble" style="animation-delay:2s" cx="194" cy="148" r="2"/></g>` : "";
-  const warm = dry && run ? `<circle class="apb-glowp" cx="${cx}" cy="${cy}" r="56" fill="#FFB27A" opacity=".28"/>${steam([150, 190], 172, "#F4A56F", "apb-heat")}` : "";
-  const ring = m.progress != null && run ? `<circle cx="${cx}" cy="${cy}" r="72" fill="none" stroke="${dry ? "#E4572E" : "#2a78d6"}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${((2 * Math.PI * 72 * m.progress) / 100).toFixed(1)} 999" transform="rotate(-90 ${cx} ${cy})"/>` : "";
-  return `${svgOpen}<rect x="76" y="6" width="188" height="230" rx="20" fill="#FBFBFD" stroke="#D9DEE7" stroke-width="1.5"/><rect x="76" y="6" width="188" height="36" rx="20" fill="#F2F4F8"/><circle cx="104" cy="24" r="10" fill="#fff" stroke="#CFD5DF" stroke-width="2"/><path d="M104 17v6" stroke="#8C93A6" stroke-width="2" stroke-linecap="round"/><rect x="134" y="14" width="96" height="20" rx="6" fill="#1B1730"/><circle cx="${cx}" cy="${cy}" r="72" fill="#EEF1F5" stroke="#D3D9E2" stroke-width="2"/>${ring}<circle cx="${cx}" cy="${cy}" r="60" fill="#C9CDD3" stroke="#AEB3BA" stroke-width="4"/><clipPath id="apb-clip-${dry ? "d" : "w"}"><circle cx="${cx}" cy="${cy}" r="54"/></clipPath><g clip-path="url(#apb-clip-${dry ? "d" : "w"})"><rect x="100" y="60" width="140" height="130" fill="${dry ? "#8E96A8" : "#2C3550"}"/>${water}<g class="${run ? (dry ? "apb-ddrum" : "") : ""}" style="transform-origin:${cx}px ${cy}px"><circle cx="${cx}" cy="${cy}" r="46" fill="none" stroke="${dry ? "#B8C0CF" : "#4A5672"}" stroke-width="1.5" stroke-dasharray="1 7"/><path d="M${cx} 70 l7 14 h-14z" fill="${dry ? "#B8C0CF" : "#56627F"}"/><path d="M${cx} 70 l7 14 h-14z" fill="${dry ? "#B8C0CF" : "#56627F"}" transform="rotate(120 ${cx} ${cy})"/><path d="M${cx} 70 l7 14 h-14z" fill="${dry ? "#B8C0CF" : "#56627F"}" transform="rotate(240 ${cx} ${cy})"/></g>${clothes}${warm}</g><path d="M128 88 A54 54 0 0 1 184 70" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".45"/>${planned ? dim(0.45) + moon(300, 40, "#232B4A") : ""}</svg>`;
-}
-
-function scene(ctx, a, m) {
-  const run = m.mode === "run" || m.mode === "back", planned = m.mode === "planned", k = a.kind;
-  let bg = "linear-gradient(180deg,#2B2650,#1B1730)", body = "", movers = "";
-  switch (k) {
-    case "washer":
-    case "dryer": {
-      const dry = k === "dryer";
-      bg = planned ? "linear-gradient(180deg,#1D2346,#2B3466)" : dry ? (m.mode === "off" ? "#F1EEEB" : "linear-gradient(180deg,#FFF3EA,#FBE3D3)") : "linear-gradient(180deg,#EAF2FB,#D7E6F6)";
-      body = drumMachine(m, dry);
-      // The machine's own display: the time left while it runs, the start time when planned.
-      const disp = (run || m.mode === "paused") && m.left != null ? `${Math.floor(m.left / 60)}:${pad(m.left % 60)}` : planned && m.planStart ? ctx.fmt.time(m.planStart) : m.mode === "done" ? "End" : "";
-      if (disp) movers = `<span class="apb-disp" style="left:134px;top:14px;width:96px;height:20px;color:${dry ? "#FFC08A" : "#7FD1FF"}">${esc(disp)}</span>`;
-      break;
-    }
-    case "dish": {
-      bg = "linear-gradient(180deg,#26314F 0%,#1A2238 100%)";
-      const wash = run && (m.progress == null || m.progress < 85), drying = (run && !wash) || m.mode === "done";
-      body = `${svgOpen}<defs><linearGradient id="apb-dw" x1="0" x2="1"><stop offset="0" stop-color="#3A4566"/><stop offset=".5" stop-color="#2C3656"/><stop offset="1" stop-color="#3A4566"/></linearGradient></defs><g transform="translate(36 4) scale(.75)"><rect x="40" y="18" width="278" height="232" rx="10" fill="url(#apb-dw)"/><ellipse cx="179" cy="26" rx="90" ry="8" fill="#FFF3D6" opacity="${run ? 0.5 : m.mode === "off" ? 0 : 0.15}"/>${
-        wash ? `<rect class="apb-mist" x="44" y="22" width="270" height="224" rx="8" fill="#9CC8F5" opacity=".14"/>` : ""
-      }<path d="M58 104 H300 M58 104 V96 M300 104 V96" stroke="#8C97B8" stroke-width="3" fill="none"/><g fill="#C9D9EE" opacity=".85"><path d="M74 62 h22 l-4 40 h-14z"/><path d="M104 62 h22 l-4 40 h-14z"/><path d="M134 62 h22 l-4 40 h-14z"/></g><g fill="#E9E4F2"><rect x="176" y="72" width="28" height="30" rx="5"/><rect x="212" y="72" width="28" height="30" rx="5"/><rect x="248" y="72" width="28" height="30" rx="5"/></g><g transform="translate(179 112) scale(1 .22)"><g class="${wash ? "apb-spin" : ""}" style="--d:2.6s"><rect x="-92" y="-6" width="184" height="12" rx="6" fill="#8C97B8"/></g></g><path d="M56 216 H302" stroke="#8C97B8" stroke-width="3"/><g fill="#F4F1FA" stroke="#C9C3DA" stroke-width="1.5"><ellipse cx="80" cy="178" rx="9" ry="34"/><ellipse cx="104" cy="178" rx="9" ry="34"/><ellipse cx="128" cy="178" rx="9" ry="34"/><ellipse cx="152" cy="178" rx="9" ry="34"/><ellipse cx="176" cy="182" rx="8" ry="30"/><ellipse cx="198" cy="182" rx="8" ry="30"/></g><rect x="226" y="166" width="56" height="44" rx="8" fill="#DCD6E8"/><g transform="translate(179 228) scale(1 .22)"><g class="${wash ? "apb-spin" : ""}" style="--d:2.2s"><rect x="-104" y="-7" width="208" height="14" rx="7" fill="#9AA6C8"/><circle r="11" fill="#7F8AAE"/></g></g>${
-        wash ? [[96, 224, -6, 0], [140, 224, 4, 0.4], [214, 224, -4, 0.8], [262, 224, 6, 1.1], [120, 114, -5, 0.2], [240, 114, 5, 0.9]].map(([x, y, dx, d]) => `<circle class="apb-drop" cx="${x}" cy="${y}" r="2.2" fill="#9CC8F5" style="--dx:${dx}px;animation-delay:${d}s"/>`).join("") : ""
-      }${drying ? steam([110, 190, 260], 60) : ""}${m.mode === "off" ? `<rect x="40" y="18" width="278" height="232" rx="10" fill="#0E1326" opacity=".6"/>` : ""}</g>${planned ? dim(0.5) + `<path class="apb-moon" d="M190 92 a26 26 0 1 1 -22 -40 a20 20 0 0 0 22 40z" fill="#F7E7B0"/>` : ""}</svg>`;
-      break;
-    }
-    case "oven": {
-      bg = "radial-gradient(110% 90% at 50% 100%,#3A2A3E 0%,#1B1730 70%)";
-      const hot = run;
-      body = `${svgOpen}<rect x="56" y="10" width="228" height="196" rx="14" fill="#1C1E24"/><rect x="56" y="10" width="228" height="30" rx="14" fill="#26292F"/><rect x="132" y="16" width="76" height="18" rx="5" fill="#0D0F13"/><circle cx="84" cy="25" r="7" fill="#3A3E47"/><circle cx="256" cy="25" r="7" fill="#3A3E47"/><rect x="76" y="52" width="188" height="122" rx="12" fill="#0D0F13"/>${
-        hot ? `<rect class="apb-glowp" x="76" y="52" width="188" height="122" rx="12" fill="#FF8A2B" opacity=".45"/>` : ""
-      }<circle cx="170" cy="100" r="24" fill="none" stroke="#3A3E47" stroke-width="2"/><g class="${hot ? "apb-spin" : ""}" style="--d:1.6s">${[0, 90, 180, 270].map((r) => `<path d="M170 100 q12 -6 18 -20 q-12 0 -18 20z" fill="#5B5F68" transform="rotate(${r} 170 100)"/>`).join("")}</g><path d="M90 140 H250" stroke="#5B5F68" stroke-width="2"/><path d="M128 140 q0 -16 42 -16 q42 0 42 16z" fill="#8A4B2A"/><rect x="124" y="138" width="92" height="6" rx="3" fill="#6B3A22"/>${
-        hot ? `<path d="M90 166 H250" stroke="#FF5A1F" stroke-width="3" class="apb-glowp"/>${steam([140, 200], 120, "#FFB35C", "apb-heat")}` : ""
-      }<rect x="76" y="186" width="188" height="6" rx="3" fill="#4A4E57"/></svg>`;
-      const t = m.temp;
-      if (t != null) movers = `<span class="apb-disp" style="left:132px;top:16px;width:76px;height:18px;color:${hot ? "#FFB35C" : "#8A8F99"}">${esc(deg(ctx, t))}</span>`;
-      break;
-    }
-    case "hob": {
-      bg = "#2A2638";
-      body = `${svgOpen}<rect x="22" y="18" width="296" height="176" rx="16" fill="#16181D"/>${[[96, 74, 38], [244, 74, 32], [96, 146, 32], [244, 146, 38]]
-        .map(([cx, cy, r], i) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${run && i === 0 ? "rgba(255,70,40,.28)" : "none"}" stroke="${run && i === 0 ? "#FF5A3C" : "#3A3E47"}" stroke-width="${run && i === 0 ? 3 : 1.6}" class="${run && i === 0 ? "apb-glowp" : ""}"/>`)
-        .join("")}${
-        run ? `<circle cx="96" cy="74" r="30" fill="#8E96A3" stroke="#C9CFD8" stroke-width="3"/><circle cx="96" cy="74" r="24" fill="#5E86B5"/><g fill="#D6E6F7">${[[86, 70, 0], [102, 80, 0.7], [96, 64, 1.4], [108, 68, 2.1]].map(([x, y, d]) => `<circle class="apb-boil" cx="${x}" cy="${y}" r="2.6" style="animation-delay:${d}s"/>`).join("")}</g>${steam([84, 108], 40)}` : ""
-      }<rect x="146" y="176" width="48" height="6" rx="3" fill="#2A2D34"/></svg>`;
-      break;
-    }
-    case "hood": {
-      bg = "linear-gradient(180deg,#2B2440,#3B2F48)";
-      const on = (m.fanPct || 0) > 0;
-      const dur = on ? Math.max(1.6, 4.2 - (m.fanPct / 100) * 2.6).toFixed(1) : 0;
-      body = `${svgOpen}<rect x="150" y="0" width="40" height="54" fill="#DEDBD4"/><rect x="150" y="0" width="6" height="54" fill="#CFCBC3"/><path d="M84 54 H256 L298 96 H42 Z" fill="#EDEBE6" stroke="#D6D2CA" stroke-width="2" stroke-linejoin="round"/><rect x="42" y="96" width="256" height="8" rx="3" fill="#CFCBC3"/>${
-        m.lightOn ? `<path d="M70 104 H270 L310 196 H30 Z" fill="#FFE7B0" opacity=".16"/><rect x="90" y="104" width="160" height="3" fill="#FFE7B0"/>` : ""
-      }<rect x="30" y="184" width="280" height="10" rx="3" fill="#1C1E24"/><path d="M130 184 v-22 h80 v22" fill="#8E96A3"/><rect x="126" y="158" width="88" height="6" rx="3" fill="#C9CFD8"/>${
-        on ? [0, 1, 2, 3, 4].map((i) => `<circle class="apb-suck" cx="${150 + (i % 3) * 20}" cy="150" r="${5 + (i % 2) * 2}" fill="#E6EEF8" style="--d:${dur}s;animation-delay:${(i * dur) / 5}s"/>`).join("") : ""
-      }<g class="${on ? "apb-spin" : ""}" style="--d:${on ? (dur / 2).toFixed(1) : 2}s"><circle cx="170" cy="30" r="12" fill="#C9C5BD"/><path d="M170 30 l0 -10 M170 30 l9 5 M170 30 l-9 5" stroke="#8E8A82" stroke-width="3" stroke-linecap="round"/></g></svg>`;
-      break;
-    }
-    case "coffee": {
-      bg = "radial-gradient(110% 90% at 50% 100%,#5A3424 0%,#2A1A14 72%)";
-      const ready = ["ready", "on", "run", "prep"].includes(m.mode);
-      body = `${svgOpen}<rect x="92" y="8" width="156" height="200" rx="12" fill="#1C1E24"/><rect x="106" y="20" width="128" height="24" rx="6" fill="#2A2D34"/><circle cx="222" cy="32" r="3.5" fill="${ready ? "#3CCB83" : "#555B66"}" class="${ready && !run ? "apb-breathe" : ""}"/><rect x="118" y="56" width="104" height="140" rx="8" fill="#101216"/><rect x="156" y="56" width="28" height="18" rx="4" fill="#5B5F68"/>${
-        run ? `<rect class="apb-pour" x="167.5" y="74" width="5" height="88" rx="2" fill="#6B3E1F"/>` : ""
-      }<clipPath id="apb-cup"><path d="M146 150 h48 l-5 38 h-38z"/></clipPath><path d="M146 150 h48 l-5 38 h-38z" fill="#F4F1EC"/>${
-        run ? `<g clip-path="url(#apb-cup)"><rect class="apb-fill" x="146" y="150" width="48" height="38" fill="#6B3E1F"/><rect class="apb-fill" x="146" y="150" width="48" height="5" fill="#C9955E"/></g>${steam([160, 180], 146, "#F4EDE4")}` : ""
-      }<path d="M194 156 q12 3 0 16" stroke="#F4F1EC" stroke-width="4" fill="none"/><rect x="128" y="188" width="84" height="6" rx="2" fill="#3A3E47"/></svg>`;
-      break;
-    }
-    case "fridge":
-    case "freezer": {
-      const fz = k === "freezer";
-      bg = fz ? "linear-gradient(170deg,#24415F 0%,#16283D 100%)" : "linear-gradient(160deg,#EEF5FC 0%,#D3E4F5 100%)";
-      const open = m.door;
-      body = `${svgOpen}${
-        open
-          ? `<rect x="118" y="8" width="112" height="200" rx="6" fill="#FFF6D6"/><g stroke="#E5DCC0" stroke-width="3"><path d="M124 64 H224 M124 112 H224 M124 160 H224"/></g><g fill="${fz ? "#BFD9F2" : "#BFE6D2"}"><rect x="134" y="40" width="26" height="22" rx="4"/><rect x="176" y="88" width="34" height="22" rx="4"/><circle cx="150" cy="144" r="12"/></g><path d="M118 8 L72 22 V196 L118 208 Z" fill="#F7F8FA" stroke="#D9DEE7" stroke-width="1.5"/><rect class="apb-alarm" x="118" y="8" width="112" height="200" rx="6" fill="#FFE9A8" opacity=".35"/>`
-          : `<rect x="110" y="8" width="120" height="200" rx="8" fill="${fz ? "#E9EEF4" : "#F7F8FA"}" stroke="#D9DEE7" stroke-width="1.5"/><rect x="210" y="70" width="5" height="60" rx="2.5" fill="#B9B4AC"/>${fz ? `<path d="M110 92 H230 M110 150 H230" stroke="#D3DAE4" stroke-width="2"/>` : ""}`
-      }<rect x="124" y="20" width="56" height="24" rx="6" fill="#1D2027"/>${
-        fz
-          ? [[70, 60], [270, 46], [290, 150], [52, 170], [250, 190]].map(([x, y], i) => `<path class="apb-twinkle" style="animation-delay:${i * 0.9}s" d="M${x} ${y - 7} V${y + 7} M${x - 7} ${y} H${x + 7} M${x - 5} ${y - 5} L${x + 5} ${y + 5} M${x - 5} ${y + 5} L${x + 5} ${y - 5}" stroke="#CFE6FF" stroke-width="1.6" stroke-linecap="round"/>`).join("")
-          : `<g stroke="#A9CBEA" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".7">${[0, 1, 2].map((i) => `<path class="apb-cold" style="animation-delay:${i * 2}s" d="M${130 + i * 30} 198 q6 -10 0 -20 q-6 -10 0 -20"/>`).join("")}</g>`
-      }</svg>`;
-      const t = m.temp;
-      if (t != null) movers = `<span class="apb-disp" style="left:124px;top:20px;width:56px;height:24px;color:${fz ? "#7FC4FF" : "#7FE0B0"}">${esc(deg(ctx, t))}</span>`;
-      break;
-    }
-    case "vacuum": {
-      bg = "#EFE4D5";
-      // The living room from above: the robot cleans the edge, then calm parallel lanes, and reverses into its base.
-      body = `${svgOpen}<rect x="8" y="10" width="300" height="192" rx="8" fill="#E3CDAE"/><path d="M8 42 H308 M8 74 H308 M8 106 H308 M8 138 H308 M8 170 H308" stroke="#D2B994" stroke-width="1"/><ellipse cx="140" cy="112" rx="78" ry="44" fill="#D8C6E8" opacity=".75"/><rect x="40" y="14" width="140" height="22" rx="8" fill="#9C8B7A"/><rect x="104" y="96" width="70" height="34" rx="6" fill="#B79C7D" opacity=".9"/><path class="${run ? "apb-lanes" : ""}" d="${VAC_PATH}" pathLength="1" fill="none" stroke="#F3E6D2" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" opacity="${run ? 0.55 : 0}"/><rect x="312" y="92" width="22" height="52" rx="6" fill="#2A2731"/><circle class="${m.mode === "dock" ? "apb-breathe" : ""}" cx="323" cy="104" r="3" fill="${m.mode === "dock" ? "#3CCB83" : "#5C5970"}"/></svg>`;
-      const where = run && m.mode !== "back" ? "apb-clean" : m.mode === "back" ? "apb-home" : m.mode === "paused" ? "apb-clean apb-hold" : "apb-docked";
-      movers = `<i class="apb-bot ${where}" style="offset-path:path('${m.mode === "back" ? VAC_HOME : VAC_PATH}')">${BOT}</i>`;
-      break;
-    }
-    case "mower": {
-      bg = "#A9C99A";
-      body = `${svgOpen}<rect x="6" y="8" width="328" height="196" rx="14" fill="#5DAA4F"/>${Array.from({ length: 8 }, (_, i) => `<rect x="${44 + i * 36}" y="8" width="18" height="196" fill="#6BB85C" opacity=".6"/>`).join("")}<circle cx="290" cy="50" r="26" fill="#3F7E39"/><circle cx="282" cy="42" r="12" fill="#4C9444"/><path d="M40 182 V30 H300" stroke="#F2E7A6" stroke-width="1.5" stroke-dasharray="4 6" fill="none" opacity=".7"/><path d="M14 168 l22 -14 22 14 v26 h-44z" fill="#5E6B5B"/><circle class="${m.mode === "dock" ? "apb-breathe" : ""}" cx="36" cy="176" r="3" fill="${m.mode === "dock" ? "#3CCB83" : "#7C8290"}"/></svg>`;
-      const where = run && m.mode !== "back" ? "apb-mow" : m.mode === "back" ? "apb-mhome" : m.mode === "paused" ? "apb-mow apb-hold" : "apb-mdock";
-      movers = `<i class="apb-mower ${where}" style="offset-path:path('${m.mode === "back" ? MOW_HOME : MOW_PATH}')">${MOWER}</i>`;
-      break;
-    }
-    case "vent": {
-      bg = "radial-gradient(120% 100% at 50% 50%,#263257 0%,#1B1730 75%)";
-      const sp = run ? Math.max(1.4, 4.2 - ((m.fanPct ?? 40) / 100) * 2.8).toFixed(1) : 0;
-      const flow = (d, col, rev) => `<path d="${d}" stroke="${col}" stroke-width="10" stroke-linecap="round" fill="none" opacity=".35"/><path class="${run ? "apb-flow" : ""}" style="--d:${sp}s${rev ? ";animation-direction:reverse" : ""}" d="${d}" stroke="${col}" stroke-width="4" stroke-linecap="round" stroke-dasharray="6 14" fill="none"/>`;
-      body = `${svgOpen}${flow("M12 58 H118", "#5BA8E6")}${flow("M222 58 H328", "#F7B267")}${flow("M328 152 H222", "#F59E0B")}${flow("M118 152 H12", "#8C97B8")}<rect x="118" y="30" width="104" height="150" rx="12" fill="#ECE9F4"/><path d="M170 50 L206 105 L170 160 L134 105 Z" fill="#D8D5E4" stroke="#B9B5CC"/><g stroke="#B9B5CC" stroke-width="1">${[0, 1, 2, 3, 4].map((i) => `<path d="M${146 + i * 6} ${86 + i * 0} L${194 - i * 0} ${124 - i * 0}"/>`).join("")}</g>${flow("M134 105 Q170 70 206 58", "#5BA8E6")}${flow("M206 152 Q170 140 134 105", "#F59E0B")}${[[140, 58], [200, 152]]
-        .map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="13" fill="#D8D5E4"/><g class="${run ? "apb-spin" : ""}" style="--d:${(sp / 2 || 1).toFixed(1)}s">${[0, 90, 180, 270].map((r) => `<path d="M${cx} ${cy} q8 -9 2 -12 q-5 3 -2 12" fill="#8E95A3" transform="rotate(${r} ${cx} ${cy})"/>`).join("")}</g>`)
-        .join("")}</svg>`;
-      movers = ventLabels(ctx, m);
-      break;
-    }
-    case "heatpump": {
-      bg = "linear-gradient(180deg,#FFF5EE 0%,#FCE9DD 64%,#E4EEF8 64%)";
-      const act = String(m.cs?.attributes?.hvac_action || m.cs?.state || "");
-      const cool = /cool/.test(act), col = cool ? "#5BA8E6" : "#F59E0B";
-      const blowing = run && !/idle|off/.test(act);
-      body = `${svgOpen}<rect x="50" y="26" width="240" height="70" rx="18" fill="#FBFBFA" stroke="#E2DED7" stroke-width="2"/><path d="M70 44 H220" stroke="#ECE8E1" stroke-width="3" stroke-linecap="round"/><circle cx="270" cy="42" r="3.4" fill="${run ? "#3CCB83" : "#B9B4AC"}"/><rect x="62" y="80" width="216" height="10" rx="5" fill="#2A2D34"/><g class="${run ? "apb-vane" : ""}" style="transform-origin:66px 86px"><rect x="64" y="84" width="212" height="7" rx="3.5" fill="#CFCBC3"/></g>${
-        blowing ? [0, 1, 2].map((i) => `<path class="apb-warm" style="animation-delay:${i * 1.6}s" d="M${90 + i * 70} 112 q10 -7 20 0 t20 0 t20 0" stroke="${col}" stroke-width="4" fill="none" stroke-linecap="round"/>`).join("") : ""
-      }</svg>`;
-      break;
-    }
-    default:
-      bg = "linear-gradient(180deg,#ECE8FA,#F6F4FB)";
-      body = `${svgOpen}<circle cx="170" cy="105" r="62" fill="#fff"/>${run ? `<circle class="apb-ping" cx="170" cy="105" r="62" fill="none" stroke="#6250D6" stroke-width="3"/>` : ""}<g transform="translate(134 69) scale(3)" fill="none" stroke="#6250D6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></g></svg>`;
-  }
-  return { bg, body, movers };
-}
-
-/* The robot's day: out of the base, along the wall, then calm lanes (U-turns of 12 px radius), and back in (reversing). */
-const VAC_PATH = "M322 118 L290 118 Q266 118 266 100 L266 34 Q266 24 256 24 L44 24 A12 12 0 0 0 44 48 L236 48 A12 12 0 0 1 236 72 L44 72 A12 12 0 0 0 44 96 L236 96 A12 12 0 0 1 236 120 L44 120 A12 12 0 0 0 44 144 L236 144 A12 12 0 0 1 236 168 L44 168 A12 12 0 0 0 44 192 L250 192 Q290 192 290 150 Q290 118 322 118";
-const VAC_HOME = "M150 132 L250 132 Q290 132 300 122 Q306 118 322 118";
-const BOT = `<svg viewBox="0 0 30 30" width="30" height="30" aria-hidden="true"><circle cx="15" cy="15" r="14" fill="#34373F"/><circle cx="15" cy="15" r="8.5" fill="#4A4E57"/><circle cx="25" cy="15" r="2.2" fill="#7FD1FF"/><path d="M27 8 l3 -2 M27 22 l3 2" stroke="#9AA3AE" stroke-width="1.6" stroke-linecap="round"/></svg>`;
-const MOW_PATH = "M36 176 L36 150 Q36 138 50 138 L300 138 A10 10 0 0 0 300 118 L60 118 A10 10 0 0 1 60 98 L300 98 A10 10 0 0 0 300 78 L60 78 A10 10 0 0 1 60 58 L250 58 Q270 58 270 80 L270 186 Q270 196 250 196 L60 196 Q36 196 36 176";
-const MOW_HOME = "M200 98 L60 98 Q40 98 40 120 L40 150 Q40 168 36 176";
-const MOWER = `<svg viewBox="0 0 34 26" width="34" height="26" aria-hidden="true"><rect x="1" y="2" width="32" height="22" rx="7" fill="#3E4A3C"/><rect x="5" y="5" width="24" height="16" rx="6" fill="#E3E6E0"/><rect x="12" y="8" width="11" height="10" rx="3" fill="#F28C1B"/></svg>`;
-
-/* Ventilation: the four air streams named, with the device's own temperatures where it has sensors for them. */
-function ventLabels(ctx, m) {
-  const find = (re) => m.sibs.find((id) => domOf(id) === "sensor" && stOf(ctx, id)?.attributes?.device_class === "temperature" && re.test(`${id} ${tkOf(ctx, id)} ${ctx.name(id)}`.toLowerCase()));
-  const L = [
-    [/outdoor|outside|ude|fresh/, "Udeluft", 12, 32],
-    [/supply|indblæs|indblaes|tilluft/, "Indblæsning", 232, 32],
-    [/extract|udsug|return|fraluft/, "Udsugning", 232, 166],
-    [/exhaust|afkast/, "Afkast", 12, 166],
-  ];
-  return L.map(([re, name, x, y]) => {
-    const id = find(re), v = id ? num(stOf(ctx, id)?.state) : null;
-    return `<span class="apb-lbl" style="left:${x}px;top:${y}px">${esc(ctx.t(name))}${v != null ? ` <b>${esc(deg(ctx, v))}</b>` : ""}</span>`;
-  }).join("");
-}
-
-/* The hero: the scene, the state pill, a chip (programme, target) and the time/progress bar. */
-export function heroHtml(ctx, a, m, { card = false } = {}) {
-  const sc = scene(ctx, a, m);
-  const still = !(m.mode === "run" || m.mode === "back") || m.offline;
-  const DOT = { prep: "#7FC4FF", run: "#5BA8E6", back: "#5BA8E6", planned: "#B9A8FF", paused: "#F59E0B", done: "#2FB57A", ready: "#2FB57A", dock: "#2FB57A", on: "#2FB57A", off: "#8C87A3", idle: "#8C87A3", error: "#E5484D", offline: "#F59E0B" };
-  let chip = "";
-  if (m.progName && ["run", "planned", "paused", "ready", "done"].includes(m.mode)) chip = m.progName;
-  else if (m.target != null && m.mode !== "off") chip = ctx.t("Mål {t}", { t: deg(ctx, m.target) });
-  else if (m.fanPct != null && m.fanPct > 0 && ["hood", "vent"].includes(a.kind)) chip = `${Math.round(m.fanPct)} %`;
+/* ------------------------------------------------------------------ the hero scenes (0.33.0: the prototypes' own) */
+/* Each appliance's hero is the scene from its board in the design (rumdesign/project/<Board>.dc.html), drawn 1:1 on a
+   358 px wide stage and driven by the real state. A scene is { h, bg, tone, body, txt, over, strip, foot }:
+   body  – the moving picture (the stage; kept in place while only words change, so the animations run on),
+   txt   – words drawn in the picture's own coordinates (a machine's display),
+   over  – the pill, the chips and the time over the picture, strip – the band under it (phases, the robot's line),
+   foot  – the bar the room's small card shows instead of the strip.
+   Time-dependent bits of the body (where a robot is on its route, how full the cup is) are wrapped in ⟦ ⟧: they are
+   left out when the scene is compared, so a new tick doesn't restart a running scene. */
+const SW = 358;
+const svgO = (h, cls = "") => `<svg class="apb-svg${cls ? " " + cls : ""}" width="${SW}" height="${h}" viewBox="0 0 ${SW} ${h}" aria-hidden="true">`;
+const hm = (d) => (d ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : "");
+const hmm = (min) => `${Math.floor(Math.max(0, min) / 60)}:${pad(Math.round(Math.max(0, min)) % 60)}`;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const sibBy = (ctx, m, dom, re) => m.sibs.find((id) => (!dom || domOf(id) === dom) && re.test(`${id} ${tkOf(ctx, id)}`.toLowerCase()) && !BAD.has(String(stOf(ctx, id)?.state)));
+const sibNum = (ctx, m, dom, re) => {
+  const id = sibBy(ctx, m, dom, re);
+  return id ? num(stOf(ctx, id)?.state) : null;
+};
+const sibOn = (ctx, m, dom, re) => {
+  const id = sibBy(ctx, m, dom, re);
+  return id ? stOf(ctx, id)?.state === "on" : false;
+};
+/* The glass pill (dark scenes) or the white one (light scenes), with the state's colour as an inset edge. */
+const pillEl = (txt, col, light, pos = "left:14px;top:12px") => `<span class="apb-pill${light ? " lt" : ""}" style="${pos};--dot:${col}">${esc(txt)}</span>`;
+const sinceSec = (ctx, m) => {
+  const t = m.s?.last_changed ? +new Date(m.s.last_changed) : NaN;
+  return Number.isFinite(t) ? Math.max(0, (Date.now() - t) / 1000) : 0;
+};
+const finishOf = (m) => m.finish || (m.left != null ? new Date(Date.now() + m.left * 60000) : null);
+/* The plain bottom bar (the room's card, and kinds whose design has one): words left and right, a track. */
+const barEl = (l, r, pct, cls = "") => (l || r || pct != null ? `<div class="apb-bar${cls ? " " + cls : ""}"><div><span>${esc(l)}</span><span>${esc(r)}</span></div>${pct != null ? `<span class="apb-track"><i style="width:${clamp(pct, 2, 100)}%"></i></span>` : ""}</div>` : "");
+function genericFoot(ctx, a, m) {
   let l = "", r = "", pct = null;
   if (m.offline) l = seenText(ctx, m.seen);
   else if (m.mode === "planned") {
@@ -386,16 +242,549 @@ export function heroHtml(ctx, a, m, { card = false } = {}) {
     r = m.planEnd ? ctx.t("færdig {time}", { time: ctx.fmt.time(m.planEnd) }) : "";
   } else if (m.running || m.mode === "paused") {
     if (m.left != null) l = leftWords(ctx, m.left);
-    const f = m.finish || (m.left != null ? new Date(Date.now() + m.left * 60000) : null);
+    const f = finishOf(m);
     if (f) r = ctx.t("færdig {time}", { time: ctx.fmt.time(f) });
     pct = m.progress;
   } else if (m.mode === "done") l = ctx.t("Færdig – tøm den gerne");
   if ((a.kind === "vacuum" || a.kind === "mower") && m.battery != null) r = r || ctx.t("Batteri {n} %", { n: Math.round(m.battery) });
-  if (m.cs && m.temp != null && !m.offline && !l) l = ctx.t("Nu {t}", { t: deg(ctx, m.temp) });
-  const bottom = l || r || pct != null;
-  return `<div class="apb-hero${card ? " apb-card" : ""}${m.offline ? " apb-off" : ""}${still ? " apb-still" : ""}" style="background:${sc.bg}"><div class="apb-stage">${sc.body}${sc.movers}</div>
-    <span class="apb-pill" style="--dot:${DOT[m.mode] || "#8C87A3"}"><i></i>${esc(pillText(ctx, a, m))}</span>${chip ? `<span class="apb-chip">${esc(chip)}</span>` : ""}
-    ${bottom ? `<div class="apb-bar"><div><span>${esc(l)}</span><span>${esc(r)}</span></div>${pct != null ? `<span class="apb-track"><i style="width:${Math.max(2, pct)}%"></i></span>` : ""}</div>` : ""}</div>`;
+  return barEl(l, r, pct);
+}
+const DOT = { prep: "#5BA8E6", run: "#2FB57A", back: "#7FB4FF", planned: "#B9A8FF", paused: "#F59E0B", done: "#2FB57A", ready: "#2FB57A", dock: "#2FB57A", on: "#2FB57A", off: "#8C87A3", idle: "#8C87A3", error: "#E5484D", offline: "#8C87A3" };
+const dotOf = (m, run) => (m.mode === "run" && run ? run : DOT[m.mode] || "#8C87A3");
+
+/* ---- Kaffemaskine: the cup under the spout; rinsing, the stream, the cup filling with crema, steam when it is done. */
+function coffeeScene(ctx, a, m) {
+  const key = String(m.progKey || "").toLowerCase();
+  const water = /water|vand/.test(key), milk = !water && /cappu|latte|milk|flat_white|cortado|macchiato|au_lait|melange|mælk/.test(key);
+  const heating = m.mode === "prep", brewing = m.mode === "run", done = m.mode === "done", off = m.mode === "off" || m.offline;
+  const h = /ristretto/.test(key) ? -16 : /espresso_macchiato/.test(key) ? -24 : /espresso/.test(key) ? -20 : /latte/.test(key) ? -60 : /cappu|froth|milk/.test(key) ? -54 : water ? -56 : /flat_white/.test(key) ? -50 : /cortado/.test(key) ? -40 : -42;
+  const liquid = water ? "#D9E6EF" : milk ? "#B98A62" : "#5A2F17", crema = water ? "#E8F1F7" : milk ? "#F3EBDD" : "#C8894E", stream = water ? "#CFE2EE" : "#6A3A1C";
+  // How long the drink takes and how far it is: the machine's own remaining time and progress where it tells them.
+  const p = m.progress != null ? m.progress / 100 : 0;
+  const total = m.left != null && m.left > 0 && p < 0.98 ? Math.round((m.left * 60) / Math.max(0.05, 1 - p)) : 45;
+  const off0 = Math.round(total * p);
+  const t1 = `⟦--t:${total}s;animation-delay:-${off0}s⟧`, t2 = `⟦--t:${total}s;animation-delay:${(0.35 - off0).toFixed(2)}s⟧`;
+  const two = sibOn(ctx, m, "switch", /multiple_beverages|two_cups|2_kopper/);
+  const name = (two ? "2 × " : "") + (m.progName || "");
+  const body = `${svgO(230)}<defs><clipPath id="apb-kf-cup"><path d="M145 140 H213 L207 197 Q206 205 197 205 H161 Q152 205 151 197 Z"/></clipPath><linearGradient id="apb-kf-steel" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3B3532"/><stop offset=".5" stop-color="#7A716B"/><stop offset="1" stop-color="#3B3532"/></linearGradient><radialGradient id="apb-kf-lamp" cx=".5" cy=".3" r=".6"><stop offset="0" stop-color="#FFD9A0" stop-opacity=".45"/><stop offset="1" stop-color="#FFD9A0" stop-opacity="0"/></radialGradient></defs>
+<ellipse cx="179" cy="120" rx="120" ry="110" fill="url(#apb-kf-lamp)" opacity="${brewing || done ? 1 : 0}"/><rect x="-200" y="0" width="758" height="34" fill="#140D0A"/><rect x="114" y="9" width="130" height="17" rx="4" fill="#070504"/><rect x="148" y="34" width="62" height="30" rx="9" fill="url(#apb-kf-steel)"/><rect x="167" y="62" width="8" height="10" rx="2.5" fill="#24201E"/><rect x="183" y="62" width="8" height="10" rx="2.5" fill="#24201E"/>${
+    heating ? `<path class="apb-kf-flow" d="M171 72 L171 214" stroke="#BFD6E8" stroke-width="2" fill="none" opacity=".7"/><path class="apb-kf-flow" d="M187 72 L187 214" stroke="#BFD6E8" stroke-width="2" fill="none" opacity=".7" style="animation-delay:.3s"/>` : ""
+  }${
+    brewing ? `<path class="${milk ? "apb-kf-milk" : "apb-kf-flow"}" d="M171 72 Q172 120 176 196" stroke="${stream}" stroke-width="2.6" stroke-linecap="round" fill="none" style="${t1}"/><path class="${milk ? "apb-kf-milk" : "apb-kf-flow"}" d="M187 72 Q186 120 182 196" stroke="${stream}" stroke-width="2.6" stroke-linecap="round" fill="none" style="${t2}"/>` : ""
+  }<rect x="92" y="208" width="174" height="14" rx="3" fill="#3A302C"/><path d="M100 213 H258 M100 217 H258" stroke="#251E1B" stroke-width="1.5"/>${
+    heating ? "" : `<ellipse cx="179" cy="207" rx="50" ry="5" fill="#E9E2DA"/><path d="M213 152 Q236 152 234 170 Q232 186 209 186" fill="none" stroke="#F4EFEA" stroke-width="6"/><path d="M145 140 H213 L207 197 Q206 205 197 205 H161 Q152 205 151 197 Z" fill="#FBF8F5"/><g clip-path="url(#apb-kf-cup)"><rect x="140" y="140" width="80" height="70" fill="#E8E1D9"/>${
+      brewing ? `<g class="apb-kf-rise" style="--h:${h}px;${t1}"><rect x="140" y="204" width="80" height="80" fill="${liquid}"/><ellipse class="apb-kf-crema" cx="179" cy="205" rx="36" ry="4" fill="${crema}" style="${t1}"/></g>` : ""
+    }${done ? `<g transform="translate(0 ${h})"><rect x="140" y="204" width="80" height="80" fill="${liquid}"/><ellipse cx="179" cy="205" rx="36" ry="4" fill="${crema}"/></g>` : ""}</g><path d="M145 140 H213" stroke="#fff" stroke-width="2"/>`
+  }${
+    done ? `<circle class="apb-kf-drip" cx="171" cy="75" r="2.2" fill="${stream}" style="--dy:${125 + h}px"/><circle class="apb-kf-drip" cx="187" cy="75" r="2.2" fill="${stream}" style="--dy:${125 + h}px;animation-delay:.9s"/><path class="apb-kf-steam" d="M168 132 q-6 -10 0 -20 q6 -10 0 -20" fill="none" stroke="#F4EFEA" stroke-width="2.5" stroke-linecap="round"/><path class="apb-kf-steam" d="M186 130 q-6 -10 0 -20 q6 -10 0 -20" fill="none" stroke="#F4EFEA" stroke-width="2.5" stroke-linecap="round" style="animation-delay:1.6s"/><path class="apb-kf-steam" d="M177 134 q-5 -8 0 -16 q5 -8 0 -16" fill="none" stroke="#F4EFEA" stroke-width="2" stroke-linecap="round" style="animation-delay:3.1s"/>` : ""
+  }</svg>`;
+  const disp = off ? "" : heating ? ctx.t("Skyller …") : brewing || done ? name : m.progName ? name : ctx.t("Vælg drik");
+  const txt = disp ? `<span class="apb-disp" style="left:114px;top:9px;width:130px;height:17px;font-size:9.5px;font-weight:700;color:#F2C48B">${esc(disp)}</span>` : "";
+  let over = pillEl(pillText(ctx, a, m), dotOf(m, "#F59E0B"), false, "left:14px;top:44px");
+  if (heating || brewing) {
+    const phase = heating ? ctx.t("Varmer op") : milk && p < 0.42 ? ctx.t("Mælkeskum") : name;
+    const pr = m.progress != null && (brewing || m.progress > 0) ? m.progress : null;
+    const left = m.left != null && m.left > 0 ? (m.left < 2 ? ctx.t("{n} s", { n: Math.max(1, Math.round(m.left * 60)) }) : ctx.t("{m} min", { m: Math.round(m.left) })) : pr != null ? `${Math.round(pr)} %` : "";
+    over += `<div class="apb-kf-busy"><span>${esc(phase)}</span>${left ? `<b>${esc(left)}</b>` : ""}${pr != null ? `<span class="apb-kf-bar"><i style="width:${clamp(pr, 2, 100)}%"></i></span>` : ""}</div>`;
+  }
+  return { h: 230, bg: "radial-gradient(110% 90% at 50% 100%,#5A3424 0%,#2A1A14 72%)", body, txt, over };
+}
+
+/* ---- Opvaskemaskine: inside the machine; spray arms and droplets while it washes, steam while it dries, the moon
+   when it waits for the night. */
+const DISH_PHASES = ["Forvask", "Vask", "Skyl", "Tørring"];
+function dishScene(ctx, a, m) {
+  const busy = m.running || m.mode === "paused", planned = m.mode === "planned", off = m.mode === "off" || m.offline;
+  const p = m.progress;
+  const idx = m.mode === "done" ? 4 : busy ? (p == null ? 1 : p < 10 ? 0 : p < 55 ? 1 : p < 80 ? 2 : 3) : -1;
+  const washing = m.mode === "run" && idx < 3, drying = (m.mode === "run" && idx === 3) || m.mode === "done";
+  const drop = (x, y, r, dx, d) => `<circle class="apb-op-drop" cx="${x}" cy="${y}" r="${r}" style="--dx:${dx}px;animation-delay:${d}s"/>`;
+  const steamP = (x, d) => `<path class="apb-op-steam" d="M${x} 60 q-6 -10 0 -20 q6 -10 0 -20" fill="none" stroke="#E6EEF8" stroke-width="3" stroke-linecap="round" style="animation-delay:${d}s"/>`;
+  const body = `${svgO(230, washing ? "" : "apb-op-off")}<defs><linearGradient id="apb-op-wall" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3A4566"/><stop offset=".5" stop-color="#2C3656"/><stop offset="1" stop-color="#3A4566"/></linearGradient></defs><g transform="translate(39 6) scale(.78)">
+<rect x="40" y="18" width="278" height="206" rx="10" fill="url(#apb-op-wall)"/><ellipse cx="179" cy="26" rx="90" ry="8" fill="#FFF3D6" opacity="${busy ? 0.5 : off ? 0 : 0.15}"/>${washing ? `<rect class="apb-op-mist" x="44" y="22" width="270" height="198" rx="8" fill="#9CC8F5" opacity=".14"/>` : ""}
+<path d="M58 104 H300" stroke="#8C97B8" stroke-width="3"/><path d="M58 104 V96 M300 104 V96" stroke="#8C97B8" stroke-width="3"/><g fill="#C9D9EE" opacity=".85"><path d="M74 62 h22 l-4 40 h-14z"/><path d="M104 62 h22 l-4 40 h-14z"/><path d="M134 62 h22 l-4 40 h-14z"/></g><g fill="#E9E4F2"><rect x="176" y="72" width="28" height="30" rx="5"/><rect x="212" y="72" width="28" height="30" rx="5"/><rect x="248" y="72" width="28" height="30" rx="5"/></g>
+<g transform="translate(179 112) scale(1 .22)"><g class="apb-op-spin" style="animation-duration:2.6s"><rect x="-92" y="-6" width="184" height="12" rx="6" fill="#8C97B8"/></g></g>
+<path d="M56 196 H302" stroke="#8C97B8" stroke-width="3"/><g fill="#F4F1FA" stroke="#C9C3DA" stroke-width="1.5"><ellipse cx="80" cy="160" rx="9" ry="34"/><ellipse cx="104" cy="160" rx="9" ry="34"/><ellipse cx="128" cy="160" rx="9" ry="34"/><ellipse cx="152" cy="160" rx="9" ry="34"/><ellipse cx="176" cy="164" rx="8" ry="30"/><ellipse cx="198" cy="164" rx="8" ry="30"/></g><g fill="#DCD6E8"><rect x="226" y="146" width="56" height="44" rx="8"/></g>
+<g transform="translate(179 208) scale(1 .22)"><g class="apb-op-spin"><rect x="-104" y="-7" width="208" height="14" rx="7" fill="#9AA6C8"/><circle r="11" fill="#7F8AAE"/></g></g>${
+    washing ? `<g fill="#9CC8F5">${drop(96, 204, 2.2, -6, 0)}${drop(140, 204, 2, 4, 0.4)}${drop(214, 204, 2.2, -4, 0.8)}${drop(262, 204, 2, 6, 1.1)}${drop(120, 114, 1.8, -5, 0.2)}${drop(240, 114, 1.8, 5, 0.9)}</g>` : ""
+  }${drying ? steamP(110, 0) + steamP(190, 1.7) + steamP(260, 3.2) : ""}${planned ? `<rect x="40" y="18" width="278" height="206" rx="10" fill="#0E1326" opacity=".55"/><path class="apb-op-moon" d="M196 98 a26 26 0 1 1 -22 -40 a20 20 0 0 0 22 40z" fill="#F7E7B0"/>` : ""}${off && !planned ? `<rect x="40" y="18" width="278" height="206" rx="10" fill="#0E1326" opacity=".6"/>` : ""}</g></svg>`;
+  const stateTxt = m.mode === "run" && idx >= 0 && idx < 4 && p != null ? ctx.t(DISH_PHASES[idx]) : m.mode === "done" ? ctx.t("Færdig og tør") : pillText(ctx, a, m);
+  let over = pillEl(stateTxt, dotOf(m, "#5BA8E6"), false);
+  if (m.progName && !off) over += `<span class="apb-chip">${esc(m.progName)}</span>`;
+  const info = Cheap.progInfo(a, m.progKey || "");
+  let l = "", r = "";
+  if (m.offline) l = seenText(ctx, m.seen);
+  else if (busy) {
+    if (m.left != null) l = leftWords(ctx, m.left);
+    const f = finishOf(m);
+    if (f) r = ctx.t("færdig {time}", { time: ctx.fmt.time(f) });
+  } else if (planned) {
+    l = m.planStart ? ctx.t("Starter {time}", { time: ctx.fmt.time(m.planStart) }) + (m.planEnd ? " · " + ctx.t("færdig {time}", { time: ctx.fmt.time(m.planEnd) }) : "") : ctx.t("Starter senere");
+  } else if (m.mode === "done") l = ctx.t("Døren kan åbnes");
+  else if (off) l = ctx.t("Tænd for at vælge program");
+  else if (m.progKey && info?.min) {
+    l = `${info.est ? ctx.t("ca.") + " " : ""}${info.min >= 60 ? ctx.t("{h} t {m} min", { h: Math.floor(info.min / 60), m: info.min % 60 }) : ctx.t("{m} min", { m: info.min })}`;
+    r = ctx.t("færdig {time} ved start nu", { time: ctx.fmt.time(new Date(Date.now() + info.min * 60000)) });
+  }
+  const seg = (i) => `<i style="background:${m.mode === "done" || (busy && i < idx) ? "#9CC8F5" : busy && i === idx ? "#fff" : "rgba(255,255,255,.2)"}"></i>`;
+  over += `<div class="apb-bar apb-op-bar"><div><span>${esc(l)}</span><span>${esc(r)}</span></div><span class="apb-op-seg">${[0, 1, 2, 3].map(seg).join("")}</span></div>`;
+  return { h: 230, bg: "linear-gradient(180deg,#26314F 0%,#1A2238 100%)", body, over };
+}
+
+/* ---- Ovn: through the door glass; the cavity glows with its real temperature, the fan turns with hot air, heat and
+   steam rise. */
+function ovenScene(ctx, a, m) {
+  const run = m.mode === "run", off = m.mode === "off" || m.offline || m.mode === "planned";
+  const t = m.temp, set = sibNum(ctx, m, "number", /setpoint_temperature|target_temperature|ønsket/) ?? sibNum(ctx, m, "sensor", /setpoint_temperature/);
+  const key = String(m.progKey || "").toLowerCase();
+  const fan = run && !/top_bottom|bottom_heating|grill|over_?under/.test(key);
+  const steam = run && /steam|damp/.test(key);
+  const ready = run && t != null && set != null && t >= set - 2;
+  const glow = t != null ? clamp((t - 23) / 200, 0.04, 1) : run ? 0.6 : 0.04;
+  const heatP = (x, y, d) => `<path class="apb-ov-heat" d="M${x} ${y} q-4 -6 0 -12 q4 -6 0 -12" fill="none" stroke="#FFC46B" stroke-width="2" stroke-linecap="round" style="animation-delay:${d}s"/>`;
+  const body = `${svgO(240, (run ? "" : "apb-ov-off") + (fan ? "" : " apb-ov-nofan"))}<defs><radialGradient id="apb-ov-int" cx="50%" cy="40%" r="70%"><stop offset="0" stop-color="#FFB547"/><stop offset=".55" stop-color="#C2410C" stop-opacity=".55"/><stop offset="1" stop-color="#1A1222" stop-opacity="0"/></radialGradient></defs>
+<rect x="30" y="44" width="298" height="158" rx="16" fill="#2A2740" stroke="#3D3858" stroke-width="2"/><circle cx="54" cy="57" r="7" fill="#3D3858"/><circle cx="304" cy="57" r="7" fill="#3D3858"/><rect x="136" y="49" width="86" height="16" rx="4" fill="#120F1F"/><rect x="90" y="71" width="178" height="4" rx="2" fill="#8C87A3"/><rect x="46" y="80" width="266" height="112" rx="10" fill="#1A1222"/>
+<g opacity="${glow.toFixed(2)}"><rect class="apb-ov-glow" x="46" y="80" width="266" height="112" rx="10" fill="url(#apb-ov-int)"/></g>
+<g class="apb-ov-fan" opacity=".35"><circle cx="179" cy="122" r="26" fill="none" stroke="#B9A8C9" stroke-width="2"/><path d="M179 122 L179 99 M179 122 L202 122 M179 122 L179 145 M179 122 L156 122" stroke="#B9A8C9" stroke-width="5" stroke-linecap="round"/></g>
+<ellipse cx="179" cy="86" rx="24" ry="3" fill="#FFE2A8" opacity="${off ? 0.08 : 0.55}"/><line x1="56" y1="166" x2="302" y2="166" stroke="#6B5A7A" stroke-width="2"/><rect x="108" y="160" width="142" height="6" rx="2" fill="#7A6A80"/><ellipse cx="179" cy="153" rx="40" ry="11" fill="#8B4A2B"/><ellipse cx="172" cy="149" rx="22" ry="4" fill="#B5683D" opacity=".8"/>${
+    sibBy(ctx, m, "sensor", /meat_probe|probe|stegetermometer|kernetemp/) ? `<path d="M204 147 Q 258 118 310 104" fill="none" stroke="#C9C3D6" stroke-width="2" stroke-linecap="round"/>` : ""
+  }${
+    run ? heatP(156, 138, 0) + heatP(180, 136, 1.1) + heatP(204, 138, 2.2) : ""
+  }${steam ? `<g><circle class="apb-ov-steam" cx="140" cy="112" r="9" fill="#F3EEF8"/><circle class="apb-ov-steam" cx="222" cy="108" r="11" fill="#F3EEF8" style="animation-delay:1.8s"/><circle class="apb-ov-steam" cx="184" cy="104" r="8" fill="#F3EEF8" style="animation-delay:3.4s"/></g>` : ""}<path d="M60 186 L120 84" stroke="#fff" stroke-width="10" opacity=".05"/></svg>`;
+  const txt = !off && t != null ? `<span class="apb-disp" style="left:136px;top:49px;width:86px;height:16px;font-size:11px;font-weight:700;color:#FFB547">${esc(deg(ctx, Math.round(t)))}</span>` : `<span class="apb-disp" style="left:136px;top:49px;width:86px;height:16px"></span>`;
+  const stateTxt = run && set != null && t != null ? (ready ? ctx.t("Steger") : ctx.t("Forvarmer")) : pillText(ctx, a, m);
+  const col = m.mode === "off" ? "#8C87A3" : m.mode === "paused" ? "#F59E0B" : run ? (ready || set == null ? "#2FB57A" : "#FFB547") : dotOf(m);
+  let over = `<div class="apb-top">${pillEl(stateTxt, col, false, "position:static")}${!off && m.progName ? `<span class="apb-ov-prog">${esc(m.progName)}</span>` : ""}</div>`;
+  let line = "", right = "";
+  if (m.offline) line = seenText(ctx, m.seen);
+  else if (t != null) line = off || !run ? (t > 25 ? ctx.t("Køler af · {t}", { t: deg(ctx, Math.round(t)) }) : ctx.t("Kold · {t}", { t: deg(ctx, Math.round(t)) })) : set != null ? ctx.t("{t} af {s}", { t: deg(ctx, Math.round(t)), s: deg(ctx, set) }) : deg(ctx, Math.round(t));
+  if (m.mode === "planned") right = m.planStart ? ctx.t("Starter {time}", { time: ctx.fmt.time(m.planStart) }) : "";
+  else if (run || m.mode === "paused") {
+    const f = finishOf(m);
+    right = f ? ctx.t("færdig {time}", { time: ctx.fmt.time(f) }) : run && set != null && !ready ? ctx.t("tiden starter, når den er varm") : "";
+  }
+  const pct = run || m.mode === "paused" ? (set != null && t != null ? ((t - 23) / Math.max(1, set - 23)) * 100 : m.progress) : null;
+  over += `<div class="apb-ov-foot"><div><span>${esc(line)}</span><span>${esc(right)}</span></div><span class="apb-ov-track"><i style="width:${pct != null ? clamp(pct, 0, 100).toFixed(0) : 0}%"></i></span></div>`;
+  return { h: 240, bg: "radial-gradient(110% 90% at 50% 100%,#3A2A3E 0%,#1B1730 70%)", body, txt, over };
+}
+
+/* ---- Kogeplade: seen from above; the zones glow with their level, the pot boils, the pan sizzles, steam rises. */
+function hobScene(ctx, a, m) {
+  const on = m.mode === "run" || m.mode === "paused";
+  // The zones' real levels where the hob tells them (power level sensors/selects), else an even glow while it is on.
+  const lv = m.sibs.filter((id) => /power_?level|effekt_?trin|heat_?level/.test(`${id} ${tkOf(ctx, id)}`.toLowerCase())).map((id) => {
+    const s = String(stOf(ctx, id)?.state || ""), v = num(s.replace(/^.*?(\d+)$/, "$1"));
+    return v != null ? clamp(v, 0, 9) : /off|inactive/.test(s) ? 0 : null;
+  }).filter((v) => v != null);
+  const known = lv.length > 0;
+  const L = !on ? { F: 0, M: 0, R: 0, RR: 0 } : known ? { F: lv[0] || 0, M: Math.round((lv[0] || 0) * 0.55), R: Math.round((lv[0] || 0) * 0.12), RR: lv[1] || 0 } : { F: 7, M: 4, R: 1, RR: 5 };
+  const op = (l) => `opacity:${(l / 9).toFixed(2)}`;
+  const bub = (x, y, r, d, f = "#BFD6F2") => `<circle class="apb-kp-bub" cx="${x}" cy="${y}" r="${r}" fill="${f}" style="animation-delay:${d}s"/>`;
+  const st = (x, y, w, d) => `<path class="apb-kp-steam" d="M${x} ${y} q-6 -10 0 -20 q6 -10 0 -20" fill="none" stroke="#F3EEF8" stroke-width="${w}" stroke-linecap="round" style="animation-delay:${d}s"/>`;
+  const body = `${svgO(236, on ? "" : "apb-kp-off")}<defs><radialGradient id="apb-kp-heat"><stop offset=".55" stop-color="#FF7A3D"/><stop offset=".8" stop-color="#E4572E" stop-opacity=".6"/><stop offset="1" stop-color="#E4572E" stop-opacity="0"/></radialGradient><linearGradient id="apb-kp-band" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#E4572E" stop-opacity="0"/><stop offset=".5" stop-color="#FF7A3D"/><stop offset="1" stop-color="#E4572E" stop-opacity="0"/></linearGradient></defs>
+<rect x="12" y="44" width="334" height="182" rx="14" fill="#141220" stroke="#3A3550" stroke-width="2"/><rect x="30" y="58" width="120" height="154" rx="14" fill="none" stroke="#3A3550" stroke-width="2"/>
+<rect class="apb-kp-z" x="34" y="160" width="112" height="48" rx="10" fill="url(#apb-kp-band)" style="${op(L.F)}"/><rect class="apb-kp-z" x="34" y="111" width="112" height="48" rx="6" fill="url(#apb-kp-band)" style="${op(L.M)}"/><rect class="apb-kp-z" x="34" y="62" width="112" height="48" rx="10" fill="url(#apb-kp-band)" style="${op(L.R)}"/>
+<circle class="apb-kp-z" cx="262" cy="98" r="56" fill="url(#apb-kp-heat)" style="${op(L.RR)}"/><circle cx="262" cy="98" r="44" fill="none" stroke="#3A3550" stroke-width="2"/><circle class="apb-kp-z" cx="262" cy="98" r="44" fill="none" stroke="#FF7A3D" stroke-width="3" style="${op(L.RR)}"/><circle cx="262" cy="176" r="30" fill="none" stroke="#3A3550" stroke-width="2"/>
+<circle cx="90" cy="170" r="40" fill="#9AA0B5"/><circle cx="90" cy="170" r="35" fill="#4E6E9E"/>${bub(76, 160, 5, 0)}${bub(102, 176, 4, 0.3)}${bub(92, 156, 5.5, 0.6)}${bub(72, 182, 4, 0.9)}${bub(88, 186, 4.5, 0.15)}${bub(108, 160, 3.5, 0.75)}${bub(84, 170, 6, 1.05, "#D6E6F8")}${bub(104, 190, 3, 0.45)}
+<rect x="40" y="166" width="10" height="8" rx="3" fill="#7C8296"/><rect x="130" y="166" width="10" height="8" rx="3" fill="#7C8296"/><circle cx="262" cy="98" r="38" fill="#2E2A3A" stroke="#5A5470" stroke-width="4"/><rect x="298" y="93" width="44" height="10" rx="5" fill="#3D3858"/><ellipse class="apb-kp-oil" cx="254" cy="92" rx="18" ry="9" fill="#F2C46B" opacity=".45"/><circle cx="270" cy="104" r="9" fill="#8B4A2B"/><circle cx="248" cy="106" r="7" fill="#8B4A2B"/>${st(80, 128, 4, 0)}${st(98, 128, 4, 1.9)}${st(89, 132, 3, 3.7)}</svg>`;
+  const lbl = (top, v, hot) => `<span class="apb-kp-lv" style="top:${top}px;color:${hot ? "#FFB08A" : "#C9B8D6"}">${v}</span>`;
+  const txt = on && known ? lbl(178, L.F, true) + lbl(128, L.M, false) + lbl(78, L.R, false) : "";
+  const zones = known ? lv.filter((v) => v > 0).length : 0;
+  let over = `<div class="apb-top">${pillEl(on && zones > 1 ? ctx.t("{n} zoner i brug", { n: zones }) : pillText(ctx, a, m), on ? "#FF7A3D" : dotOf(m), false, "position:static")}`;
+  // The cooker hood above it, when the family has one: its own state.
+  const hood = (ctx.data?.appliances || []).find((x) => x && x.kind === "hood" && x.entity);
+  if (hood) {
+    const hm2 = boardModel(ctx, hood, { watch: false });
+    const step = hm2.fanPct ? Math.max(1, Math.round(hm2.fanPct / (num(hm2.fs?.attributes?.percentage_step) || 25))) : 0;
+    const w = hm2.offline ? ctx.t("Emhætte svarer ikke") : step ? ctx.t("Emhætte trin {n}", { n: step }) : ctx.t("Emhætte slukket");
+    over += `<span class="apb-kp-hood"><svg class="${step && !hm2.offline ? "apb-kp-fan" : ""}" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 12c0-5 2-8 5-8 2 0 3 2 2 4-1 3-4 4-7 4zM12 12c5 0 8 2 8 5 0 2-2 3-4 2-3-1-4-4-4-7zM12 12c0 5-2 8-5 8-2 0-3-2-2-4 1-3 4-4 7-4zM12 12c-5 0-8-2-8-5 0-2 2-3 4-2 3 1 4 4 4 7z"/></svg>${esc(w)}</span>`;
+  }
+  over += "</div>";
+  return { h: 236, bg: "#2A2638", body, txt, over };
+}
+
+/* ---- Emhætte: the hood over the hob; the fan turns with its step, steam is drawn up (or drifts when it is off), the
+   light falls on the hob. */
+function hoodScene(ctx, a, m) {
+  const dead = m.offline;
+  const stepW = num(m.fs?.attributes?.percentage_step) || 25;
+  const step = m.fanPct ? clamp(Math.round(m.fanPct / stepW), 1, 4) : 0;
+  const fanD = { 0: 2, 1: 2.6, 2: 1.6, 3: 1.0, 4: 0.7 }[step], rise = { 0: 7, 1: 5, 2: 4, 3: 3.2, 4: 2.6 }[step];
+  const hob = (ctx.data?.appliances || []).find((x) => x && x.kind === "hob" && x.entity);
+  const cooking = !!hob && AP.status(ctx, hob).key === "run";
+  const steamOn = !dead && (step > 0 || cooking);
+  const ls = stOf(ctx, m.light);
+  const k = num(ls?.attributes?.color_temp_kelvin);
+  const tt = k != null ? clamp((k - 2700) / 3800, 0, 1) : 0.3;
+  const mix = (x, y) => Math.round(x + (y - x) * tt);
+  const lc = `rgb(${mix(255, 207)},${mix(196, 228)},${mix(107, 255)})`;
+  const sensor = m.sibs.some((id) => domOf(id) === "sensor" && catOf(ctx, id) !== "diagnostic");
+  const puff = (x, y, r, dx, d) => `<circle class="apb-eh-steam" cx="${x}" cy="${y}" r="${r}" fill="url(#apb-eh-puff)" style="--dx:${dx}px;animation-delay:${d}s"/>`;
+  const body = `${svgO(240, dead ? "apb-eh-dead" : step ? "" : "apb-eh-nofan")}<defs><radialGradient id="apb-eh-puff"><stop offset="0" stop-color="#F6F2FA" stop-opacity=".95"/><stop offset=".6" stop-color="#F6F2FA" stop-opacity=".45"/><stop offset="1" stop-color="#F6F2FA" stop-opacity="0"/></radialGradient><linearGradient id="apb-eh-light" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${lc}" stop-opacity=".55"/><stop offset="1" stop-color="${lc}" stop-opacity="0"/></linearGradient></defs>
+<g style="--f:${fanD}s;--d:${rise}s"><path d="M-200 60 H558 M-200 100 H558 M-200 140 H558 M60 40 V196 M140 40 V196 M220 40 V196 M300 40 V196" stroke="rgba(255,255,255,.04)"/><polygon points="112,88 246,88 292,198 66,198" fill="url(#apb-eh-light)" opacity="${m.lightOn ? 1 : 0}"/>
+<rect x="154" y="0" width="50" height="44" fill="#9A95AE"/><path d="M100 42 H258 L284 80 H74 Z" fill="#C3BED3" stroke="#8C87A3" stroke-width="2"/><rect x="74" y="80" width="210" height="8" rx="2" fill="#6B6685"/><circle cx="179" cy="60" r="15" fill="#2E2A40"/><g class="apb-eh-fan"><path d="M179 60 l0 -12 a5 5 0 0 1 5 5z M179 60 l12 0 a5 5 0 0 1 -5 5z M179 60 l0 12 a5 5 0 0 1 -5 -5z M179 60 l-12 0 a5 5 0 0 1 5 -5z" fill="#B9B4C9"/></g>
+<rect x="120" y="84" width="40" height="3" rx="1.5" fill="${lc}" opacity="${m.lightOn ? 1 : 0.15}"/><rect x="198" y="84" width="40" height="3" rx="1.5" fill="${lc}" opacity="${m.lightOn ? 1 : 0.15}"/>${
+    sensor ? `<rect x="300" y="110" width="22" height="22" rx="6" fill="#E9E6F2"/><circle cx="311" cy="121" r="4" fill="${dead ? "#8C87A3" : "#2FB57A"}"/>${dead ? "" : `<circle class="apb-eh-ping" cx="311" cy="121" r="6" fill="none" stroke="#2FB57A" stroke-width="2"/><polygon points="311,121 150,150 236,186" fill="#2FB57A" opacity=".07"/>`}` : ""
+  }<rect x="-200" y="198" width="758" height="42" fill="#4A3F55"/><rect x="84" y="194" width="192" height="5" rx="2" fill="#141220"/><rect x="116" y="150" width="74" height="44" rx="6" fill="#9AA0B5"/><rect x="112" y="148" width="82" height="6" rx="3" fill="#7C8296"/><rect x="210" y="184" width="58" height="10" rx="4" fill="#3D3858"/><rect x="266" y="186" width="34" height="5" rx="2.5" fill="#3D3858"/>${
+    steamOn ? puff(134, 140, 15, 34, 0) + puff(152, 138, 17, 22, 0.5) + puff(170, 140, 14, 8, 1) + puff(186, 142, 13, -4, 1.5) + puff(144, 144, 12, 28, 2) + puff(164, 146, 16, 14, 2.5) + puff(232, 176, 12, -46, 1.2) + puff(246, 178, 10, -58, 3) : ""
+  }</g></svg>`;
+  const auto = sibOn(ctx, m, "switch", /auto/);
+  const stateTxt = dead ? `${ctx.t("Svarer ikke")} · ${seenText(ctx, m.seen).replace(/^./, (c) => c.toLowerCase())}` : step ? (auto ? ctx.t("Automatik · trin {n}", { n: step }) : ctx.t("Trin {n}", { n: step })) : ctx.t("Suget er slukket");
+  const panId = sibBy(ctx, m, "sensor", /pan|pande/), aqId = sibBy(ctx, m, "sensor", /air_?quality|luftkvalitet|aqi/);
+  const chip = dead ? ctx.t("Ingen målinger") : panId ? ctx.t("Pande {t}", { t: deg(ctx, Math.round(num(stOf(ctx, panId).state))) }) : aqId ? ctx.t("Luft {v}", { v: AP.fmtState(ctx, stOf(ctx, aqId)) }) : "";
+  const over = `<div class="apb-top">${pillEl(stateTxt, step ? "#B9A8FF" : "#8C87A3", false, "position:static")}${chip ? `<span class="apb-glass">${esc(chip)}</span>` : ""}</div>`;
+  return { h: 240, bg: "linear-gradient(180deg,#2B2440,#3B2F48)", body, over, self: true };
+}
+
+/* ---- Køleskab / Fryser: calm and cold; air and mist move faster with super cooling/freezing, the light is on while
+   the door is open. */
+/* The door: the appliance's own door sensor (its main entity or one of its device's). */
+function doorOpen(ctx, m) {
+  if (m.door) return true;
+  const main = stOf(ctx, m.a.entity);
+  if (domOf(m.a.entity) === "binary_sensor" && /door|opening/.test(String(main?.attributes?.device_class || "")) && main.state === "on") return true;
+  return sibOn(ctx, m, "binary_sensor", /door|dør/);
+}
+function fridgeScene(ctx, a, m) {
+  const sup = sibOn(ctx, m, "switch", /super/);
+  const open = doorOpen(ctx, m);
+  const setId = sibBy(ctx, m, "number", /setpoint|target|ønsket/);
+  const shown = setId ? num(stOf(ctx, setId).state) : m.temp;
+  const d = sup ? 3.6 : 7;
+  const air = (dd, x) => `<path class="apb-ks-air" d="${x}" style="--d:${d}s;animation-delay:${dd}s"/>`;
+  const spark = (p, dl) => `<path class="apb-ks-spark" d="${p}"${dl ? ` style="animation-delay:${dl}s"` : ""}/>`;
+  const body = `${svgO(230)}<defs><linearGradient id="apb-ks-grad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#E4EEF8"/></linearGradient></defs>
+<rect x="22" y="14" width="212" height="206" rx="14" fill="#C2D3E6"/><rect x="30" y="22" width="196" height="190" rx="9" fill="url(#apb-ks-grad)"/><g transform="translate(128 36)"><circle r="10" fill="#E1EAF4" stroke="#B5C6DA" stroke-width="2"/><g class="apb-ks-fan" style="--f:${sup ? "1.4s" : "3.2s"}"><path d="M0 -7 L2 0 L0 7 L-2 0Z M-7 0 L0 -2 L7 0 L0 2Z" fill="#8FA6C2"/></g></g>
+<g fill="none" stroke="#9CC8F5" stroke-width="2" stroke-linecap="round">${air(0, "M70 52 q6 10 0 20")}${air(d * 0.35, "M120 54 q-6 10 0 20")}${air(d * 0.7, "M176 52 q6 10 0 20")}${air(d * 0.2, "M96 104 q-5 9 0 18")}${air(d * 0.55, "M196 104 q5 9 0 18")}</g>
+<path d="M32 92 H224 M32 140 H224" stroke="#B9D0E8" stroke-width="3"/><rect x="46" y="64" width="22" height="28" rx="4" fill="#F2C48B"/><rect x="46" y="60" width="22" height="6" rx="2" fill="#C88A55"/><path d="M78 92 V62 l10 -8 l10 8 V92z" fill="#FFFFFF" stroke="#C9D9EE" stroke-width="1.5"/><rect x="80" y="72" width="16" height="8" fill="#5BA8E6"/><rect x="150" y="70" width="40" height="22" rx="6" fill="#FCE7B0"/><path d="M150 76 h40" stroke="#E8C56A" stroke-width="2"/>
+<ellipse cx="66" cy="128" rx="18" ry="11" fill="#FFF7E0" stroke="#E8DDC0" stroke-width="1.5"/><path d="M100 140 l26 -22 v22z" fill="#F7D774"/><rect x="146" y="104" width="12" height="36" rx="5" fill="#9DD0B6"/><rect x="164" y="110" width="12" height="30" rx="5" fill="#E89A8A"/><rect x="182" y="100" width="12" height="40" rx="5" fill="#B9D7F2"/>
+<rect x="34" y="150" width="188" height="58" rx="8" fill="#DCEAF7" stroke="#B9D0E8" stroke-width="2"/><ellipse cx="72" cy="182" rx="20" ry="13" fill="#7CC38E"/><ellipse cx="104" cy="186" rx="14" ry="11" fill="#E4572E" opacity=".85"/><path d="M138 196 q24 -26 50 -8 q-20 18 -50 8z" fill="#F59E0B" opacity=".85"/><ellipse cx="196" cy="184" rx="12" ry="14" fill="#8BC34A" opacity=".9"/><rect x="34" y="150" width="188" height="20" rx="8" fill="#fff" opacity=".35"/>
+<rect x="30" y="22" width="196" height="190" rx="9" fill="#1E3550" opacity="${open ? 0 : 0.22}"/><ellipse cx="128" cy="26" rx="80" ry="10" fill="#FFF6DA" opacity="${open ? 0.9 : 0}"/>
+<g fill="#fff">${spark("M60 30 l1.5 4 l4 1.5 l-4 1.5 l-1.5 4 l-1.5 -4 l-4 -1.5 l4 -1.5z")}${spark("M206 96 l1.2 3 l3 1.2 l-3 1.2 l-1.2 3 l-1.2 -3 l-3 -1.2 l3 -1.2z", 2.2)}${spark("M150 158 l1.2 3 l3 1.2 l-3 1.2 l-1.2 3 l-1.2 -3 l-3 -1.2 l3 -1.2z", 3.8)}</g></svg>`;
+  let over = `<div class="apb-ks-card"><span class="apb-ks-mode">${esc(sup ? ctx.t("Super-køl") : setId ? ctx.t("Indstillet") : ctx.t("Nu"))}</span><b>${esc(shown != null ? deg(ctx, shown) : "–")}</b><span class="apb-ks-sub">${esc(sup ? ctx.t("køler hårdt nu · slukker selv igen") : ctx.t("køler stille"))}</span></div>`;
+  if (open) over += `<span class="apb-door">${esc(doorWords(ctx, m))}</span>`;
+  if (m.offline) over += pillEl(`${ctx.t("Svarer ikke")} · ${seenText(ctx, m.seen).replace(/^./, (c) => c.toLowerCase())}`, "#8C87A3", true, "left:12px;top:12px");
+  return { h: 230, bg: "linear-gradient(160deg,#EEF5FC 0%,#D3E4F5 100%)", body, over, tone: "light" };
+}
+function doorWords(ctx, m) {
+  const id = sibBy(ctx, m, "binary_sensor", /door|dør/) || (domOf(m.a.entity) === "binary_sensor" ? m.a.entity : null);
+  const lc = id ? +new Date(stOf(ctx, id)?.last_changed || "") : NaN;
+  const min = Number.isFinite(lc) ? Math.floor((Date.now() - lc) / 60000) : null;
+  return min != null && min >= 1 ? ctx.t("Dør åben {m} min", { m: min }) : ctx.t("Døren står åben");
+}
+function freezerScene(ctx, a, m) {
+  const sup = sibOn(ctx, m, "switch", /super/), open = doorOpen(ctx, m);
+  const setId = sibBy(ctx, m, "number", /setpoint|target|ønsket/);
+  const shown = setId ? num(stOf(ctx, setId).state) : m.temp;
+  const d = sup ? 5 : 9;
+  const mist = (p, dl, x) => `<path class="apb-fr-mist" d="${p}" style="--d:${d}s;--x:${x}px;animation-delay:${dl}s"/>`;
+  const spark = (p, dl) => `<path class="apb-fr-spark" d="${p}"${dl ? ` style="animation-delay:${dl}s"` : ""}/>`;
+  const body = `${svgO(230)}<g transform="translate(-122 0)"><rect x="138" y="12" width="204" height="208" rx="14" fill="#C7D8EA"/><rect x="146" y="20" width="188" height="192" rx="9" fill="#EEF5FC"/>
+<rect x="152" y="28" width="176" height="56" rx="8" fill="#D8E7F5"/><rect x="166" y="40" width="44" height="36" rx="6" fill="#F7F1E4"/><rect x="166" y="40" width="44" height="9" rx="4" fill="#E89A8A"/><path d="M222 76 q4 -28 24 -30 q20 2 22 30z" fill="#7CC38E" opacity=".9"/><path d="M276 76 l6 -32 h30 l4 32z" fill="#B9D7F2"/><rect x="152" y="28" width="176" height="56" rx="8" fill="#fff" opacity=".28"/>
+<rect x="152" y="90" width="176" height="56" rx="8" fill="#D8E7F5"/><path d="M164 138 q2 -30 30 -32 q28 2 30 32z" fill="#F3C9A6"/><rect x="234" y="106" width="78" height="32" rx="6" fill="#E9E2F7"/><path d="M242 114 h62 M242 122 h50" stroke="#B9A8FF" stroke-width="3" stroke-linecap="round"/><rect x="152" y="90" width="176" height="56" rx="8" fill="#fff" opacity=".28"/>
+<rect x="152" y="152" width="176" height="54" rx="8" fill="#D8E7F5"/><g fill="#9DD0B6"><circle cx="176" cy="190" r="6"/><circle cx="188" cy="186" r="6"/><circle cx="200" cy="191" r="6"/><circle cx="186" cy="196" r="6"/></g><rect x="222" y="166" width="94" height="32" rx="6" fill="#F6E3B0"/><rect x="152" y="152" width="176" height="54" rx="8" fill="#fff" opacity=".28"/>
+<g stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" opacity=".9"><path d="M156 29 l4 4 M162 29 l-2 5 M300 29 l4 4 M318 29 l-3 5 M156 91 l4 4 M314 91 l-3 5 M170 153 l3 4 M322 153 l-3 4"/></g>
+<g fill="#fff">${spark("M168 30 l1.4 3.6 l3.6 1.4 l-3.6 1.4 l-1.4 3.6 l-1.4 -3.6 l-3.6 -1.4 l3.6 -1.4z")}${spark("M308 92 l1.4 3.6 l3.6 1.4 l-3.6 1.4 l-1.4 3.6 l-1.4 -3.6 l-3.6 -1.4 l3.6 -1.4z", 2.4)}${spark("M246 154 l1.2 3 l3 1.2 l-3 1.2 l-1.2 3 l-1.2 -3 l-3 -1.2 l3 -1.2z", 4.1)}</g>
+<g fill="none" stroke="#DCEBFA" stroke-width="3" stroke-linecap="round">${mist("M176 84 q8 6 18 4", 0, 6)}${mist("M250 84 q8 6 18 4", d * 0.4, -5)}${mist("M206 146 q8 6 18 4", d * 0.2, 4)}${mist("M286 146 q8 6 18 4", d * 0.65, -6)}</g>${
+    open ? `<rect x="146" y="20" width="188" height="192" rx="9" fill="#FFF6DA" opacity=".35"/>` : ""
+  }</g></svg>`;
+  let over = `<div class="apb-fr-card"><span class="apb-fr-mode">${esc(sup ? ctx.t("Super-frys") : setId ? ctx.t("Indstillet") : ctx.t("Nu"))}${sup ? `<svg class="apb-fr-flake" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#BFE0FF" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M20.7 7L3.3 17M9 3.5l3 2 3-2M9 20.5l3-2 3 2"/></svg>` : ""}</span><b>${esc(shown != null ? deg(ctx, shown) : "–")}</b><span class="apb-fr-sub">${esc(sup ? ctx.t("fryser hårdt nu · slukker selv igen") : ctx.t("fryser roligt"))}</span></div>`;
+  if (open) over += `<span class="apb-door" style="right:14px">${esc(doorWords(ctx, m))}</span>`;
+  if (m.offline) over += pillEl(`${ctx.t("Svarer ikke")} · ${seenText(ctx, m.seen).replace(/^./, (c) => c.toLowerCase())}`, "#8C87A3", false, "left:12px;top:12px");
+  return { h: 230, bg: "linear-gradient(170deg,#24415F 0%,#16283D 100%)", body, over };
+}
+
+/* ---- Vaskemaskine / Tørretumbler: the drum turns at ~50 rpm and reverses, the laundry is lifted and falls; water and
+   suds while washing, a fast spin; warm air while drying. The phase from the machine where it tells it. */
+function laundryPhase(ctx, a, m, dry) {
+  if (m.mode === "done") return 3;
+  if (!(m.running || m.mode === "paused")) return -1;
+  const id = sibBy(ctx, m, "sensor", /process_phase|program_phase|phase|fase/);
+  const s = id ? String(stOf(ctx, id).state).toLowerCase() : "";
+  if (s) {
+    if (dry) return /cool|køl/.test(s) ? 1 : /crease|wrinkle|knæk|anti/.test(s) ? 2 : /finish|end|færdig/.test(s) ? 3 : 0;
+    return /spin|centrif|slyng/.test(s) ? 2 : /rinse|skyl/.test(s) ? 1 : /finish|end|færdig/.test(s) ? 3 : 0;
+  }
+  const p = m.progress;
+  if (p == null) return 0;
+  return dry ? (p < 92 ? 0 : 1) : p < 60 ? 0 : p < 85 ? 1 : 2;
+}
+const WASH_PH = ["Vask", "Skyl", "Centrifuger", "Færdig"], DRY_PH = ["Tørrer", "Køler af", "Knækbeskyttelse", "Færdig"];
+function washerScene(ctx, a, m, card) {
+  const running = m.running || m.mode === "paused", planned = m.mode === "planned", off = m.mode === "off" || m.offline;
+  const ph = laundryPhase(ctx, a, m, false);
+  const spin = m.mode === "run" && ph === 2;
+  const water = running && ph < 2, suds = running && ph === 0;
+  const bub = (x, y, r, d) => `<circle class="apb-vm-bub" cx="${x}" cy="${y}" r="${r}" fill="#fff"${d ? ` style="animation-delay:${d}s"` : ` opacity=".8"`}/>`;
+  const body = `${svgO(230, (m.mode === "run" ? "" : "apb-vm-still") + (spin ? " apb-vm-spin" : ""))}<defs><clipPath id="apb-vm-clip"><circle cx="179" cy="140" r="64"/></clipPath><radialGradient id="apb-vm-in" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="#4A5B80"/><stop offset="1" stop-color="#232C44"/></radialGradient></defs>
+<rect x="69" y="12" width="220" height="240" rx="20" fill="#FBFBFD" stroke="#D7DCE6" stroke-width="1.5"/><rect x="69" y="12" width="220" height="40" rx="20" fill="#F0F2F7"/><circle cx="96" cy="32" r="11" fill="#fff" stroke="#C7CDD9" stroke-width="2"/><path d="M96 24v6" stroke="#8C93A6" stroke-width="2" stroke-linecap="round"/><rect x="140" y="21" width="110" height="22" rx="6" fill="#1B1730"/><rect x="262" y="24" width="16" height="16" rx="4" fill="#E4E8F0"/>
+<circle cx="179" cy="140" r="80" fill="#E9ECF2" stroke="#C7CDD9" stroke-width="2"/><circle cx="179" cy="140" r="68" fill="#C9D2E0"/><g clip-path="url(#apb-vm-clip)"><rect x="110" y="70" width="140" height="140" fill="url(#apb-vm-in)"/>
+<g class="apb-vm-drum"><circle cx="179" cy="140" r="52" fill="none" stroke="#5E6F94" stroke-width="2" stroke-dasharray="2 9"/><circle cx="179" cy="140" r="38" fill="none" stroke="#5E6F94" stroke-width="2" stroke-dasharray="2 9"/><rect x="173" y="76" width="12" height="16" rx="5" fill="#7D8DB0"/><rect x="173" y="76" width="12" height="16" rx="5" fill="#7D8DB0" transform="rotate(120 179 140)"/><rect x="173" y="76" width="12" height="16" rx="5" fill="#7D8DB0" transform="rotate(240 179 140)"/></g>
+<g class="apb-vm-tumble"><path d="M150 186 q14 -20 32 -8 q12 10 -4 20 q-18 8 -28 -12z" fill="#E4568C"/><path d="M176 194 q18 -18 34 -4 q6 12 -12 16 q-16 2 -22 -12z" fill="#F5F1E6"/><path d="M160 172 q10 -12 24 -4 q8 8 -6 14 q-12 2 -18 -10z" fill="#5BA8E6"/><path d="M190 176 q12 -10 22 0 q4 10 -10 12 q-10 0 -12 -12z" fill="#F59E0B"/></g>${
+    water ? `<path class="apb-vm-wave" d="M100 184 q12 -6 24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 V220 H100z" fill="${ph === 1 ? "#A9D3F5" : "#6FB3EC"}" opacity=".5"/>` : ""
+  }${suds ? bub(160, 196, 3, 0) + bub(196, 200, 2.4, 1.7) + bub(178, 204, 2, 3.1) : ""}</g><path d="M128 104 A64 64 0 0 1 200 78" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".45"/><rect x="256" y="128" width="10" height="26" rx="5" fill="#D7DCE6"/>${
+    planned ? `<g class="apb-moon"><circle cx="322" cy="40" r="15" fill="#F5E7B8"/><circle cx="330" cy="34" r="13" fill="#1D2346"/></g><circle cx="30" cy="30" r="1.4" fill="#fff"/><circle cx="46" cy="70" r="1" fill="#fff"/><circle cx="312" cy="96" r="1.2" fill="#fff"/>` : ""
+  }</svg>`;
+  const info = Cheap.progInfo(a, m.progKey || "");
+  const disp = running && m.left != null ? hmm(m.left) : planned && m.planStart ? ctx.t("START {time}", { time: hm(m.planStart) }) : off || running || m.mode === "done" ? "" : m.progKey && info?.min ? hmm(info.min) : "";
+  const txt = `<span class="apb-disp" style="left:140px;top:21px;width:110px;height:22px;font-size:13px;color:#7FE0A8;letter-spacing:.04em">${esc(disp)}</span>`;
+  const col = m.mode === "run" ? "#2FB57A" : m.mode === "paused" ? "#F59E0B" : planned ? "#B9A8FF" : dotOf(m);
+  const over = pillEl(m.mode === "run" ? ctx.t("Vasker") : planned ? ctx.t("Planlagt") : pillText(ctx, a, m), col, true, "left:12px;top:12px");
+  let strip = "";
+  if (!card) {
+    const inPh = m.progress != null ? clamp(ph === 0 ? m.progress / 60 : ph === 1 ? (m.progress - 60) / 25 : (m.progress - 85) / 15, 0.08, 1) : 0.5;
+    const phs = WASH_PH.map((n, i) => `<span class="apb-ph${i === ph ? " on" : ""}"><i style="background:${i === ph && running ? `linear-gradient(90deg,#1F64B8 ${Math.round(inPh * 100)}%,#B7CFF5 ${Math.round(inPh * 100)}%)` : (running && i < ph) || m.mode === "done" ? "#1F64B8" : planned ? "rgba(255,255,255,.25)" : "#B7CFF5"}"></i><b>${esc(ctx.t(n))}</b></span>`).join("");
+    let line = "";
+    if (m.offline) line = seenText(ctx, m.seen);
+    else if (running) line = [m.left != null ? leftWords(ctx, m.left) : "", finishOf(m) ? ctx.t("færdig {time}", { time: ctx.fmt.time(finishOf(m)) }) : ""].filter(Boolean).join(" · ");
+    else if (planned) line = [m.planStart ? ctx.t("Starter {time}", { time: ctx.fmt.time(m.planStart) }) : "", m.planEnd ? ctx.t("færdig {time}", { time: ctx.fmt.time(m.planEnd) }) : ""].filter(Boolean).join(" · ");
+    else if (m.mode === "done") line = ctx.t("Færdig – tøm den gerne");
+    else if (m.progName) line = m.progName;
+    strip = `<div class="apb-vm-ph${planned ? " dark" : ""}">${phs}</div><div class="apb-vm-line${planned ? " dark" : ""}">${esc(line)}</div>`;
+  }
+  const bg = planned ? "linear-gradient(180deg,#1D2346,#2B3466)" : off ? "#EEF0F4" : "linear-gradient(180deg,#E8F1FD,#D6E5F7)";
+  return { h: 230, bg, body, txt, over, strip, tone: planned ? "" : "light" };
+}
+function dryerScene(ctx, a, m, card) {
+  const running = m.running || m.mode === "paused", planned = m.mode === "planned", off = m.mode === "off" || m.offline;
+  const ph = laundryPhase(ctx, a, m, true);
+  const heat = (x, y, d) => `<path class="apb-tt-heat" d="M${x} ${y} q6 -8 0 -16 q-6 -8 0 -16" fill="none" stroke="#F4A56F" stroke-width="2.5" stroke-linecap="round"${d ? ` style="animation-delay:${d}s"` : ""}/>`;
+  const body = `${svgO(230, m.mode === "run" ? "" : "apb-tt-still")}<defs><clipPath id="apb-tt-clip"><circle cx="179" cy="136" r="66"/></clipPath><radialGradient id="apb-tt-in" cx="50%" cy="38%" r="62%"><stop offset="0" stop-color="#E6E9EF"/><stop offset="1" stop-color="#8E96A8"/></radialGradient><radialGradient id="apb-tt-warm" cx="50%" cy="70%" r="60%"><stop offset="0" stop-color="#FFB27A" stop-opacity=".55"/><stop offset="1" stop-color="#FFB27A" stop-opacity="0"/></radialGradient></defs>
+<rect x="69" y="12" width="220" height="240" rx="20" fill="#FBFBFD" stroke="#E2D6CC" stroke-width="1.5"/><rect x="69" y="12" width="220" height="40" rx="20" fill="#F4EEE9"/><circle cx="96" cy="32" r="11" fill="#fff" stroke="#D3C8BE" stroke-width="2"/><path d="M96 24v6" stroke="#8C93A6" stroke-width="2" stroke-linecap="round"/><rect x="140" y="21" width="110" height="22" rx="6" fill="#1B1730"/>
+<circle cx="179" cy="136" r="82" fill="#EEE8E2" stroke="#D3C8BE" stroke-width="2"/><circle cx="179" cy="136" r="70" fill="#D9D2CB"/><g clip-path="url(#apb-tt-clip)"><rect x="110" y="66" width="140" height="140" fill="url(#apb-tt-in)"/>
+<g class="apb-tt-drum"><path d="M179 72 l7 14 h-14z" fill="#B8C0CF"/><path d="M179 72 l7 14 h-14z" fill="#B8C0CF" transform="rotate(120 179 136)"/><path d="M179 72 l7 14 h-14z" fill="#B8C0CF" transform="rotate(240 179 136)"/><circle cx="179" cy="136" r="48" fill="none" stroke="#A2AABB" stroke-width="1.5" stroke-dasharray="1 7"/></g>
+<g class="apb-tt-tumble"><path d="M150 182 q14 -20 32 -8 q12 10 -4 20 q-18 8 -28 -12z" fill="#7FA8D9"/><path d="M184 186 q14 -14 28 -2 q4 12 -12 14 q-12 0 -16 -12z" fill="#F7F3EA"/></g><g class="apb-tt-tumble apb-tt-tumble2"><path d="M164 192 q12 -16 28 -6 q8 10 -8 16 q-14 4 -20 -10z" fill="#E9A23B"/><path d="M146 170 q8 -10 20 -4 q6 8 -6 12 q-10 2 -14 -8z" fill="#E4568C"/></g>${heat(150, 170, 0)}${heat(206, 176, 2.1)}</g>
+<circle class="apb-tt-glow" cx="179" cy="136" r="68" fill="url(#apb-tt-warm)"/><path d="M128 100 A66 66 0 0 1 200 72" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".5"/>${
+    planned ? `<g class="apb-moon"><circle cx="322" cy="40" r="15" fill="#F5E7B8"/><circle cx="330" cy="34" r="13" fill="#1D2346"/></g><circle cx="30" cy="30" r="1.4" fill="#fff"/><circle cx="46" cy="70" r="1" fill="#fff"/><circle cx="312" cy="96" r="1.2" fill="#fff"/>` : ""
+  }</svg>`;
+  const info = Cheap.progInfo(a, m.progKey || "");
+  const disp = running && m.left != null ? hmm(m.left) : planned && m.planStart ? ctx.t("START {time}", { time: hm(m.planStart) }) : off || running || m.mode === "done" ? "" : m.progKey && info?.min ? hmm(info.min) : "";
+  const txt = `<span class="apb-disp" style="left:140px;top:21px;width:110px;height:22px;font-size:13px;color:#FFC08A;letter-spacing:.04em">${esc(disp)}</span>`;
+  const col = m.mode === "run" ? "#2FB57A" : m.mode === "paused" ? "#F59E0B" : planned ? "#B9A8FF" : dotOf(m);
+  const over = pillEl(m.mode === "run" ? ctx.t("Tørrer") : planned ? ctx.t("Planlagt") : pillText(ctx, a, m), col, true, "left:12px;top:12px");
+  let strip = "";
+  if (!card) {
+    const tid = sibBy(ctx, m, "select", /drying_target|tørremål|tørhed/);
+    const target = tid ? optLabel(ctx, tid, stOf(ctx, tid).state).toLowerCase() : "";
+    const name = [m.progName, target].filter(Boolean).join(" ");
+    const pct = m.progress != null ? Math.round(m.progress) : null;
+    let title = "", sub = "";
+    if (m.offline) title = seenText(ctx, m.seen);
+    else if (running) {
+      title = [pct != null ? `${pct} %` : "", name].filter(Boolean).join(" · ");
+      const f = finishOf(m);
+      sub = [m.left != null ? leftWords(ctx, m.left) : "", f ? ctx.t("færdig {time}", { time: ctx.fmt.time(f) }) : ""].filter(Boolean).join(" · ");
+    } else if (planned) {
+      title = m.planStart ? ctx.t("Starter {time}", { time: ctx.fmt.time(m.planStart) }) : ctx.t("Starter senere");
+      sub = m.planEnd ? ctx.t("Færdig {time}", { time: ctx.fmt.time(m.planEnd) }) : "";
+    } else if (m.mode === "done") title = ctx.t("Færdig – tøm den gerne");
+    else if (off) title = pillText(ctx, a, m);
+    else {
+      title = [m.progName, target].filter(Boolean).join(" · ");
+      sub = m.progKey && info?.min ? `${info.est ? ctx.t("ca.") + " " : ""}${info.min >= 60 ? ctx.t("{h} t {m} min", { h: Math.floor(info.min / 60), m: info.min % 60 }) : ctx.t("{m} min", { m: info.min })}` : "";
+    }
+    const phs = DRY_PH.map((n, i) => `<span class="${i === ph ? "on" : ""}">${esc(ctx.t(n))}</span>`).join("");
+    strip = `<div class="apb-tt-panel${planned ? " dark" : ""}"><div class="apb-tt-head"><b>${esc(title)}</b><span>${esc(sub)}</span></div><span class="apb-track apb-tt-track"><i style="width:${running && pct != null ? clamp(pct, 0, 100) : 0}%"></i></span><div class="apb-tt-phs">${phs}</div></div>`;
+  }
+  const bg = planned ? "linear-gradient(180deg,#1D2346,#2B3466)" : off ? "#F1EEEB" : "linear-gradient(180deg,#FFF3EA,#FBE3D3)";
+  return { h: 230, bg, body, txt, over, strip, tone: planned ? "" : "light" };
+}
+
+/* ---- Robotstøvsuger: the living room from above; edges first, then calm lanes (~22 px/s) leaving a clean stripe,
+   home along the shortest way, a turn and a slow reverse onto the contacts; the charging light breathes. */
+const VS_P = "M40 170 C40 150 19 150 19 130 L19 38 A19 19 0 0 1 38 19 L320 19 A19 19 0 0 1 339 38 L339 182 A19 19 0 0 1 320 201 L70 201 A10 10 0 0 1 70 181 L318 181 A10 10 0 0 0 318 161 L40 161 A10 10 0 0 1 40 141 L318 141 A10 10 0 0 0 318 121 L40 121 A10 10 0 0 1 40 101 L318 101 A10 10 0 0 0 318 81 L40 81 A10 10 0 0 1 40 61 L318 61 A10 10 0 0 0 318 41 L40 41 A10 10 0 0 0 30 51 L30 150 C30 165 40 160 40 175 L40 192";
+const VS_L = 3509.2, VS_T = 185.3;
+const VS_HOME = "M200 121 L52 121 A12 12 0 0 0 40 133 L40 150 L40 192";
+function vacuumScene(ctx, a, m, card) {
+  const mode = m.offline ? "dock" : m.mode === "back" ? "home" : m.mode === "run" ? "clean" : m.mode === "paused" || m.mode === "idle" ? "hold" : "dock";
+  const docked = mode === "dock";
+  const col = m.offline ? "#8C87A3" : docked ? "#2FB57A" : mode === "hold" ? "#F59E0B" : mode === "clean" ? "#2FB57A" : "#7FB4FF";
+  const el = sinceSec(ctx, m);
+  const at = mode === "clean" ? el % VS_T : 80;
+  const trail = mode === "dock" ? `stroke-dasharray:${VS_L} ${VS_L + 20};stroke-dashoffset:${VS_L}` : `stroke-dasharray:${VS_L} ${VS_L + 20};stroke-dashoffset:${VS_L};animation:apb-vs-trail ${VS_T}s linear infinite;⟦animation-delay:-${at.toFixed(1)}s⟧${mode === "clean" ? "" : ";animation-play-state:paused"}`;
+  const bot = mode === "clean" ? `offset-path:path('${VS_P}');animation:apb-vs-clean ${VS_T}s linear infinite;⟦animation-delay:-${at.toFixed(1)}s⟧`
+    : mode === "hold" ? `offset-path:path('${VS_P}');animation:apb-vs-clean ${VS_T}s linear infinite;animation-delay:-80s;animation-play-state:paused`
+    : mode === "home" ? `offset-path:path('${VS_HOME}');animation:apb-vs-home 14s linear 1 both;⟦animation-delay:-${Math.min(13.9, el).toFixed(1)}s⟧`
+    : `offset-path:path('M40 192 L40 170');offset-distance:0%`;
+  const body = `${svgO(220, mode === "clean" || mode === "home" ? "" : "apb-vs-still")}<defs><pattern id="apb-vs-dust" width="37" height="29" patternUnits="userSpaceOnUse"><circle cx="5" cy="6" r=".9" fill="#A8916F"/><circle cx="22" cy="18" r=".7" fill="#A8916F"/><circle cx="31" cy="4" r="1.1" fill="#B9A27E"/><circle cx="13" cy="25" r=".8" fill="#A8916F"/></pattern><pattern id="apb-vs-plank" width="358" height="22" patternUnits="userSpaceOnUse"><path d="M0 21.5H358M70 0V22M190 0V22M300 0V22" stroke="#D9C7A8" stroke-width="1"/></pattern><pattern id="apb-vs-plank2" width="358" height="44" patternUnits="userSpaceOnUse"><path d="M130 22V44M250 22V44M20 22V44" stroke="#D9C7A8" stroke-width="1"/></pattern></defs>
+<rect x="0" y="0" width="358" height="220" fill="#E6D5B8"/><rect x="0" y="0" width="358" height="220" fill="url(#apb-vs-dust)"/><path d="${VS_P}" fill="none" stroke="#F5ECDC" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" style="${trail}"/><rect x="0" y="0" width="358" height="220" fill="url(#apb-vs-plank)"/><rect x="0" y="0" width="358" height="220" fill="url(#apb-vs-plank2)"/>
+<rect x="28" y="204" width="24" height="12" rx="4" fill="#3A3552"/><rect x="34" y="202" width="12" height="3" rx="1.5" fill="#9AA6C8"/><circle class="${docked && !m.offline ? "apb-vs-led" : ""}" cx="40" cy="211" r="1.6" fill="${m.offline ? "#8C87A3" : "#2FB57A"}"/><rect x="4" y="4" width="350" height="212" fill="none" stroke="#8C7B6B" stroke-width="8"/><rect x="130" y="0" width="90" height="8" fill="#BFD8F2"/><rect x="350" y="120" width="8" height="54" fill="#E6D5B8"/></svg>
+<div class="apb-vs-bot" style="${bot}"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="10" fill="#2B2838" stroke="#56506E" stroke-width="1.4"/><path d="M15.5 3.6 A9 9 0 0 1 15.5 18.4" fill="none" stroke="#8A84A3" stroke-width="2" stroke-linecap="round"/><circle cx="18.2" cy="11" r="1.2" fill="#7FB4FF"/><circle class="apb-vs-led" cx="10" cy="11" r="2.6" fill="${col}"/><g class="${mode === "clean" || mode === "home" ? "apb-vs-brush" : ""}"><path d="M16 17 l3.5 1.6 M16 17 l-1 3.7 M16 17 l-2.6 -2.6" stroke="#C9CFE0" stroke-width=".9" stroke-linecap="round"/></g></svg></div>
+<svg class="apb-svg" width="358" height="220" viewBox="0 0 358 220" aria-hidden="true" style="pointer-events:none"><g opacity=".8"><rect x="70" y="8" width="160" height="40" rx="8" fill="#7C7896"/><rect x="74" y="12" width="74" height="30" rx="6" fill="#8E8AA8"/><rect x="152" y="12" width="74" height="30" rx="6" fill="#8E8AA8"/></g><g opacity=".55"><rect x="138" y="92" width="88" height="44" rx="6" fill="#C9E2F2" stroke="#9DBBD0" stroke-width="2"/></g><circle cx="142" cy="96" r="2" fill="#6B5A4A"/><circle cx="222" cy="96" r="2" fill="#6B5A4A"/><circle cx="142" cy="132" r="2" fill="#6B5A4A"/><circle cx="222" cy="132" r="2" fill="#6B5A4A"/><g opacity=".8"><rect x="296" y="56" width="46" height="46" rx="10" fill="#C98F5E"/><rect x="302" y="62" width="34" height="34" rx="7" fill="#D9A574"/></g><rect x="230" y="207" width="96" height="7" rx="2" fill="#5B4E44" opacity=".85"/></svg>`;
+  const pillTxt = m.offline ? `${ctx.t("Svarer ikke")} · ${seenText(ctx, m.seen).replace(/^./, (c) => c.toLowerCase())}` : pillText(ctx, a, m);
+  const over = pillEl(pillTxt, col, true, "left:12px;top:12px");
+  let strip = "";
+  if (!card) {
+    let line = "";
+    if (m.offline) line = ctx.t("Står i stationen");
+    else if (docked) {
+      const t = runsToday(ctx, a);
+      line = m.battery != null && m.battery < 99 ? ctx.t("Lader op") : t ? runsText(ctx, a, t) : ctx.t("I stationen");
+    } else line = mode === "clean" ? ctx.t("Kanterne først, derefter i baner") : mode === "home" ? ctx.t("Kører hjem til stationen") : ctx.t("Holder stille, hvor den er");
+    strip = `<div class="apb-strip"><span><i style="background:${col}"></i>${esc(line)}</span><span class="apb-leg"><i class="apb-vs-leg"></i>${esc(ctx.t("Illustration"))}</span></div>`;
+  }
+  return { h: 220, bg: "#FBF7F0", body, over, strip, tone: "light" };
+}
+
+/* ---- Robotplæneklipper: the garden from above; random runs leaving cut stripes at ~12 px/s, home along the guide wire
+   into its station. */
+const PK_D = "M40 112 L55.8 201.7 Q56.5 205.6 54.4 202.2 L28.2 160.7 Q26.1 157.3 30.0 158.3 L220.3 204.9 Q224.2 205.9 220.8 203.7 L36.0 84.6 Q32.6 82.4 35.8 84.8 L190.8 203.1 Q194.0 205.5 190.3 204.1 L30.0 144.5 Q26.3 143.1 29.6 140.8 L108.6 84.7 Q111.9 82.4 108.6 84.7 L29.4 138.8 Q26.1 141.1 29.0 138.4 L87.1 84.8 Q90.0 82.1 90.5 86.1 L104.5 201.2 Q105.0 205.2 101.6 203.1 L29.9 159.3 Q26.5 157.2 30.2 158.7 L143.4 204.2 Q147.1 205.7 145.3 202.1 L86.6 86.2 Q84.8 82.6 88.7 83.7 L329.2 151.4 Q333.1 152.5 329.3 153.8 L283.1 169.9 Q279.3 171.2 283.3 171.0 L329.2 168.5 Q333.2 168.3 330.8 165.1 L299.2 122.6";
+const PK_T = 209.2;
+const PK_HOME = "M299.2 122.6 C299 140 300 178 300 196 L110 196 L40 128 L40 92 L40 80";
+function mowerScene(ctx, a, m, card) {
+  const mode = m.offline ? "dock" : m.mode === "back" ? "home" : m.mode === "run" ? "mow" : m.mode === "paused" || m.mode === "idle" ? "hold" : "dock";
+  const docked = mode === "dock";
+  const col = m.offline ? "#8C87A3" : docked ? "#2FB57A" : mode === "hold" ? "#F59E0B" : mode === "home" ? "#1F64B8" : "#2FB57A";
+  const el = sinceSec(ctx, m);
+  const at = mode === "mow" ? el % PK_T : 100;
+  const trail = docked ? "stroke-dasharray:1000 1010;stroke-dashoffset:1000" : `stroke-dasharray:1000 1010;stroke-dashoffset:1000;animation:apb-pk-trail ${PK_T}s linear infinite;⟦animation-delay:-${at.toFixed(1)}s⟧${mode === "mow" ? "" : ";animation-play-state:paused"}`;
+  const bot = mode === "mow" ? `offset-path:path('${PK_D}');animation:apb-pk-mow ${PK_T}s linear infinite;⟦animation-delay:-${at.toFixed(1)}s⟧`
+    : mode === "hold" ? `offset-path:path('${PK_D}');animation:apb-pk-mow ${PK_T}s linear infinite;animation-delay:-100s;animation-play-state:paused`
+    : mode === "home" ? `offset-path:path('${PK_HOME}');animation:apb-pk-home 32s linear 1 both;⟦animation-delay:-${Math.min(31.9, el).toFixed(1)}s⟧`
+    : `offset-path:path('M40 112 L40 80');offset-distance:100%`;
+  const body = `${svgO(226)}<defs><pattern id="apb-pk-grass" width="14" height="12" patternUnits="userSpaceOnUse"><path d="M2 10 l1 -4 M7 6 l1 -4 M11 11 l-1 -4" stroke="#4E8834" stroke-width="1.2" stroke-linecap="round"/></pattern></defs>
+<rect x="0" y="0" width="358" height="226" fill="#7A6E62"/><rect x="0" y="0" width="358" height="34" fill="#E9E3DA"/><path d="M0 34 H358" stroke="#CFC5B8" stroke-width="2"/><rect x="0" y="34" width="236" height="26" fill="#C9A27A"/><path d="M0 42 H236 M0 51 H236" stroke="#B48C63" stroke-width="1"/>
+<path d="M14 66 Q14 60 22 60 H236 V60 L246 60 Q340 60 344 70 V208 Q344 218 334 218 H24 Q14 218 14 208 Z" fill="#5E9A3F"/><rect x="14" y="60" width="330" height="158" fill="url(#apb-pk-grass)" opacity=".7"/>
+<path d="${PK_D}" pathLength="1000" fill="none" stroke="#9CD06F" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" opacity=".6" style="${trail}"/>
+<path d="M244 60 H344 V118 Q300 128 252 120 Q244 118 244 108 Z" fill="#6B4E3A"/><circle cx="262" cy="84" r="9" fill="#E4568C"/><circle cx="290" cy="96" r="8" fill="#F59E0B"/><circle cx="318" cy="80" r="9" fill="#B9A8FF"/><circle cx="300" cy="106" r="6" fill="#E4568C"/>
+<path d="M40 92 L40 128 L110 196 L300 196" fill="none" stroke="#F2D04A" stroke-width="1.6" stroke-dasharray="4 4" opacity=".9"/><rect x="27" y="60" width="26" height="22" rx="6" fill="#3E434B"/><rect x="31" y="62" width="18" height="6" rx="3" fill="#F28C00"/><circle class="${docked && !m.offline ? "apb-pk-led" : ""}" cx="40" cy="74" r="2" fill="${m.offline ? "#8C87A3" : "#7FE0A8"}"/></svg>
+<div class="apb-pk-bot" style="${bot}"><svg width="28" height="22" viewBox="0 0 28 22" aria-hidden="true"><rect x="2" y="1" width="6" height="5" rx="2" fill="#23262B"/><rect x="2" y="16" width="6" height="5" rx="2" fill="#23262B"/><rect x="3" y="3" width="23" height="16" rx="7" fill="#5A606A"/><rect x="6" y="5" width="17" height="12" rx="5" fill="#D9DDE3"/><circle cx="17" cy="11" r="2.6" fill="#E4572E"/><circle class="apb-pk-led" cx="9" cy="11" r="1.6" fill="${col}"/></svg></div>
+<svg class="apb-svg" width="358" height="226" viewBox="0 0 358 226" aria-hidden="true" style="pointer-events:none"><g class="apb-pk-sway"><circle cx="250" cy="162" r="27" fill="#3F7A2E" opacity=".92"/><circle cx="242" cy="155" r="17" fill="#4E8F38"/><circle cx="244" cy="170" r="3" fill="#D24C3C"/><circle cx="262" cy="152" r="3" fill="#D24C3C"/></g></svg>`;
+  const pillTxt = m.offline ? `${ctx.t("Svarer ikke")} · ${seenText(ctx, m.seen).replace(/^./, (c) => c.toLowerCase())}` : docked ? (m.battery != null && m.battery < 99 ? ctx.t("Lader") : pillText(ctx, a, m)) : pillText(ctx, a, m);
+  const over = pillEl(pillTxt, col, true, "left:12px;top:8px");
+  let strip = "";
+  if (!card) {
+    const line = m.offline ? ctx.t("Står i stationen") : docked ? (m.battery != null && m.battery < 99 ? ctx.t("Lader op") : ctx.t("Står klar i stationen")) : mode === "home" ? ctx.t("Følger kablet hjem til stationen") : mode === "hold" ? ctx.t("Står stille på plænen") : ctx.t("Stopper ved kanten, drejer og kører videre");
+    strip = `<div class="apb-strip apb-pk-strip"><span><i style="background:${col}"></i>${esc(line)}</span><span class="apb-leg"><i class="apb-pk-leg"></i>${esc(ctx.t("Kabel hjem"))}</span></div>`;
+  }
+  return { h: 226, bg: "#F2F7EC", body, over, strip, tone: "light", gray: m.offline ? "scene" : "", self: true };
+}
+
+/* ---- Ventilation: the counterflow exchanger; outside air in, warmed by the air leaving the house, slow; the bypass
+   arc when it cools with outside air. */
+function ventScene(ctx, a, m) {
+  const on = m.mode === "run" && !m.offline;
+  const pct = m.fanPct || 0;
+  const flowD = on ? clamp(6 - ((pct - 21) / 76) * 3.8, 2.2, 6).toFixed(1) : 6, fanD = on ? clamp(2.4 - ((pct - 21) / 76) * 1.7, 0.7, 2.4) : 2.4;
+  const bp = on && sibOn(ctx, m, "binary_sensor", /bypass/);
+  const stepW = num(m.fs?.attributes?.percentage_step) || 25;
+  const level = pct ? clamp(Math.round(pct / stepW), 1, Math.round(100 / stepW)) : 0;
+  const flow = (d) => `<path class="apb-nv-flow" d="${d}" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".55" style="animation-duration:${flowD}s"/>`;
+  const body = `${svgO(240, on ? "" : "apb-nv-still")}${flow("M14 82 H344")}${flow("M344 162 H14")}<path d="M110 82 C110 44 248 44 248 82" fill="none" stroke="#9CCBF2" stroke-width="12" stroke-linecap="round" opacity="${bp ? 0.85 : 0}"/><path class="apb-nv-flow" d="M110 82 C110 44 248 44 248 82" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity="${bp ? 0.6 : 0}" style="animation-duration:${flowD}s"/>
+<rect x="129" y="56" width="100" height="132" rx="14" fill="rgba(255,255,255,.07)" stroke="rgba(255,255,255,.3)" stroke-width="1.5"/><path d="M141 66 L217 178 M155 66 L217 158 M141 86 L203 178 M169 66 L217 138 M141 106 L189 178 M183 66 L217 118 M141 126 L175 178" stroke="rgba(255,255,255,.14)" stroke-width="1.5"/>
+<g fill="none" stroke="#F59E0B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="${bp || !on ? 0 : 1}"><path class="apb-nv-heat" d="M135 150 l6 -6 l6 6"/><path class="apb-nv-heat" d="M211 150 l6 -6 l6 6" style="animation-delay:1.8s"/></g>
+<circle cx="290" cy="82" r="15" fill="#1B1730" stroke="rgba(255,255,255,.5)" stroke-width="2"/><g class="apb-nv-fan" style="transform-origin:290px 82px;animation-duration:${fanD.toFixed(2)}s"><path d="M290 82 L290 70 A5 5 0 0 1 297 75Z M290 82 L301 88 A5 5 0 0 1 294 93Z M290 82 L279 88 A5 5 0 0 1 280 77Z" fill="#fff"/></g>
+<circle cx="68" cy="162" r="15" fill="#1B1730" stroke="rgba(255,255,255,.5)" stroke-width="2"/><g class="apb-nv-fan" style="transform-origin:68px 162px;animation-duration:${(fanD * 0.9).toFixed(2)}s"><path d="M68 162 L68 150 A5 5 0 0 1 75 155Z M68 162 L79 168 A5 5 0 0 1 72 173Z M68 162 L57 168 A5 5 0 0 1 58 157Z" fill="#fff"/></g></svg>`;
+  // The four air temperatures where the unit has sensors for them.
+  const tOf = (re) => {
+    const id = m.sibs.find((x) => domOf(x) === "sensor" && stOf(ctx, x)?.attributes?.device_class === "temperature" && re.test(`${x} ${tkOf(ctx, x)} ${ctx.name(x)}`.toLowerCase()));
+    return id ? num(stOf(ctx, id)?.state) : null;
+  };
+  const C = [
+    [/outdoor|outside|ude|fresh/, "Udeluft ind", "left:14px;top:12px", "#9CCBF2", false],
+    [/supply|indblæs|indblaes|tilluft/, "Til huset", "right:14px;top:12px;align-items:flex-end", "#FFC46B", false],
+    [/extract|udsug|return|fraluft/, "Fra huset", "right:14px;bottom:12px;align-items:flex-end", "#FFB08A", true],
+    [/exhaust|afkast/, "Afkast ud", "left:14px;bottom:12px", "#B7D6F2", true],
+  ];
+  let over = C.map(([re, name, pos, col, below]) => {
+    const v = tOf(re);
+    if (v == null) return "";
+    const b = `<b style="color:${col}">${esc(deg(ctx, Math.round(v * 10) / 10))}</b>`, s = `<span>${esc(ctx.t(name))}</span>`;
+    return `<div class="apb-nv-t" style="${pos}">${below ? b + s : s + b}</div>`;
+  }).join("");
+  const auto = /auto/i.test(String(m.fs?.attributes?.preset_mode || "")) || m.cs?.state === "auto";
+  const pill = m.offline ? `${ctx.t("Svarer ikke")} · ${seenText(ctx, m.seen).replace(/^./, (c) => c.toLowerCase())}` : !on ? pillText(ctx, a, m) : bp ? ctx.t("Bypass · trin {n}", { n: level }) : auto ? ctx.t("Auto · trin {n}", { n: level }) : ctx.t("Trin {n}", { n: level });
+  over += `<span class="apb-pill apb-nv-pill" style="--dot:${m.offline || !on ? "#8C87A3" : bp ? "#5BA8E6" : "#2FB57A"}">${esc(pill)}</span>`;
+  const effId = m.sibs.find((x) => domOf(x) === "sensor" && /efficien|genvind|recovery/.test(`${x} ${tkOf(ctx, x)}`.toLowerCase()) && !BAD.has(String(stOf(ctx, x)?.state)));
+  const eff = effId ? num(stOf(ctx, effId).state) : null;
+  if (bp) over += `<div class="apb-nv-core"><b>${esc(ctx.t("Bypass"))}</b><span>${esc(ctx.t("køler med udeluft"))}</span></div>`;
+  else if (eff != null && !m.offline) over += `<div class="apb-nv-core"><b>${esc(`${Math.round(eff)} %`)}</b><span>${esc(ctx.t("genvundet"))}</span></div>`;
+  return { h: 240, bg: "radial-gradient(120% 100% at 50% 50%,#263257 0%,#1B1730 75%)", body, over, gray: m.offline ? "all" : "", self: true };
+}
+
+/* ---- Varmepumpe: the indoor unit from the side, its flap aims the air (swinging 7 s a sweep), warm or cool air
+   waves; the outdoor unit's fan turns with the compressor. */
+function heatpumpScene(ctx, a, m) {
+  const cs = m.cs, mode = String(cs?.state || "off"), act = String(cs?.attributes?.hvac_action || "");
+  const on = mode !== "off" && !m.offline && m.mode !== "off";
+  const hzId = m.sibs.find((x) => domOf(x) === "sensor" && (stOf(ctx, x)?.attributes?.unit_of_measurement === "Hz" || /compressor|kompressor/.test(`${x} ${tkOf(ctx, x)}`.toLowerCase())) && !BAD.has(String(stOf(ctx, x)?.state)));
+  const hzS = hzId ? num(stOf(ctx, hzId).state) : null;
+  const idle = /idle|off/.test(act);
+  const hz = !on ? 0 : hzS != null ? hzS : idle ? 0 : 30;
+  const col = { heat: "#F2894B", cool: "#5BA8E6", dry: "#5FB7AE", fan_only: "#9AA6C8", auto: "#B48CE0", heat_cool: "#B48CE0", off: "#B8B2C8" }[mode] || "#F2894B";
+  const blowing = on && (hz > 0 || mode === "fan_only") && !idle;
+  const sw = String(cs?.attributes?.swing_mode || "").toLowerCase();
+  const swing = on && /vertical|both|on|swing|^auto$/.test(sw) && !/horizontal/.test(sw);
+  const eye = m.sibs.some((x) => /i_?see|eye|presence|occupancy/.test(`${x} ${tkOf(ctx, x)}`.toLowerCase()));
+  const pivot = !on ? "transform:rotate(-8deg)" : swing ? "" : "transform:rotate(30deg)";
+  const wave = (y, d) => `<path class="apb-hp-wave" d="M142 ${y} q6 -7 12 0 q6 7 12 0"${d ? ` style="animation-delay:${d}s"` : ""}/>`;
+  const body = `${svgO(240)}<defs><clipPath id="apb-hp-in"><rect x="-200" y="0" width="758" height="148"/></clipPath></defs><rect x="-200" y="0" width="212" height="150" fill="#EAD9CC"/>
+${eye && on ? `<path class="apb-hp-scan" d="M116 66 L268 42 L268 112 Z" fill="#7FD1A8" opacity=".16"/>` : ""}<path d="M12 30 H96 Q120 30 120 54 V70 Q120 88 100 92 H12 Z" fill="#fff" stroke="#E2D3C9" stroke-width="2"/><path d="M12 44 H104" stroke="#F1E6DF" stroke-width="2"/><circle cx="116" cy="66" r="5" fill="#1B1730"/><circle cx="116" cy="66" r="2" fill="${on ? "#7FD1A8" : "#55506E"}"/><circle cx="28" cy="80" r="3" fill="${on ? "#2FB57A" : "#C9C3D6"}"/>
+<g clip-path="url(#apb-hp-in)"><g class="apb-hp-pivot${swing ? " apb-hp-swing" : ""}" style="${pivot}"><g fill="none" stroke-width="3" stroke-linecap="round" style="stroke:${col};opacity:${blowing ? 1 : 0}">${wave(92, 0)}${wave(104, 1.3)}${wave(80, 2.5)}</g><rect x="98" y="89" width="38" height="6" rx="3" fill="#F4ECE6" stroke="#CDBBAE" stroke-width="1.5"/></g></g>
+<rect x="-200" y="150" width="758" height="90" fill="#DCE8F5"/><rect x="214" y="156" width="128" height="72" rx="10" fill="#EDEAF2" stroke="#C9C3D6" stroke-width="2"/><path d="M312 166 v52 M320 166 v52 M328 166 v52" stroke="#C9C3D6" stroke-width="2"/><circle cx="268" cy="190" r="27" fill="#fff" stroke="#C9C3D6" stroke-width="2"/>
+<g class="apb-hp-fan" style="${hz > 0 ? `animation-duration:${(60 / (hz * 1.4)).toFixed(2)}s` : "animation-play-state:paused"}" fill="#6B6685"><path d="M268 190 L262 166 A12 12 0 0 1 276 168 Z"/><path d="M268 190 L262 166 A12 12 0 0 1 276 168 Z" transform="rotate(120 268 190)"/><path d="M268 190 L262 166 A12 12 0 0 1 276 168 Z" transform="rotate(240 268 190)"/><circle cx="268" cy="190" r="4" fill="#1B1730"/></g>
+<path d="M244 190 H292 M268 166 V214 M251 173 L285 207 M285 173 L251 207" stroke="rgba(27,23,48,.18)" stroke-width="1.5"/><path d="M-200 228 H558" stroke="#B8CDE4" stroke-width="2"/></svg>`;
+  const tgt = m.target;
+  let st;
+  if (m.offline) st = `${ctx.t("Svarer ikke")} · ${seenText(ctx, m.seen).replace(/^./, (c) => c.toLowerCase())}`;
+  else if (!on) st = ctx.t("Slukket");
+  else if (mode === "fan_only") st = ctx.t("Blæser");
+  else if (idle) st = ctx.t("Venter · varmt nok");
+  else if (hz > 30 || (hzS == null && /heating|cooling/.test(act))) st = /cool/.test(act) || mode === "cool" ? ctx.t("Køler ned") : mode === "dry" ? ctx.t("Affugter") : ctx.t("Varmer op");
+  else st = mode === "dry" ? ctx.t("Affugter") : tgt != null ? ctx.t("Holder {t}", { t: deg(ctx, tgt) }) : pillText(ctx, a, m);
+  let over = `<span class="apb-pill lt" style="left:128px;top:12px;--dot:${on ? col : "#8C87A3"}">${esc(st)}</span>`;
+  const room = AP.applianceRoom(ctx, a);
+  const rn = room ? Roomkit.findRoom(ctx, room)?.name || ctx.hass?.areas?.[String(room).replace(/^area:/, "")]?.name || "" : "";
+  if (m.temp != null) over += `<div class="apb-hp-room"><span>${esc(rn || ctx.t("Inde"))}</span><b>${esc(deg(ctx, Math.round(m.temp * 10) / 10))}</b></div>`;
+  const outId = m.sibs.find((x) => domOf(x) === "sensor" && stOf(ctx, x)?.attributes?.device_class === "temperature" && /outdoor|outside|ude/.test(`${x} ${tkOf(ctx, x)} ${ctx.name(x)}`.toLowerCase()) && !BAD.has(String(stOf(ctx, x)?.state)));
+  const out = outId ? num(stOf(ctx, outId).state) : null;
+  const facts = [hzId ? [ctx.t("Kompressor"), m.offline ? "–" : `${Math.round(hz)} Hz`] : null, out != null ? [ctx.t("Ude"), deg(ctx, Math.round(out * 10) / 10)] : null].filter(Boolean);
+  if (facts.length) over += `<div class="apb-hp-facts">${facts.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div>`;
+  return { h: 240, bg: "linear-gradient(180deg,#FFF5EE 0%,#FCE9DD 62%,#E4EEF8 62%)", body, over, tone: "light", gray: m.offline ? "all" : "", self: true };
+}
+
+function otherScene(ctx, a, m) {
+  const run = m.running;
+  const body = `${svgO(230)}<circle cx="179" cy="115" r="62" fill="#fff"/>${run ? `<circle class="apb-ping" cx="179" cy="115" r="62" fill="none" stroke="#6250D6" stroke-width="3"/>` : ""}<g transform="translate(143 79) scale(3)" fill="none" stroke="#6250D6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></g></svg>`;
+  return { h: 230, bg: "linear-gradient(180deg,#ECE8FA,#F6F4FB)", body, over: pillEl(pillText(ctx, a, m), dotOf(m), true), tone: "light" };
+}
+
+function scene(ctx, a, m, card) {
+  switch (a.kind) {
+    case "coffee": return coffeeScene(ctx, a, m);
+    case "dish": return dishScene(ctx, a, m);
+    case "oven": return ovenScene(ctx, a, m);
+    case "hob": return hobScene(ctx, a, m);
+    case "hood": return hoodScene(ctx, a, m);
+    case "fridge": return fridgeScene(ctx, a, m);
+    case "freezer": return freezerScene(ctx, a, m);
+    case "washer": return washerScene(ctx, a, m, card);
+    case "dryer": return dryerScene(ctx, a, m, card);
+    case "vacuum": return vacuumScene(ctx, a, m, card);
+    case "mower": return mowerScene(ctx, a, m, card);
+    case "vent": return ventScene(ctx, a, m);
+    case "heatpump": return heatpumpScene(ctx, a, m);
+    default: return otherScene(ctx, a, m);
+  }
+}
+
+/* A short, stable key of a scene's picture without its time-dependent bits (the stage is kept while it is the same). */
+const vkOf = (s) => {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36) + s.length.toString(36);
+};
+
+/* The hero: the scene, the state pill, the chips and the time/progress as the appliance's board in the design. */
+export function heroHtml(ctx, a, m, { card = false } = {}) {
+  const sc = scene(ctx, a, m, card);
+  const still = !(m.mode === "run" || m.mode === "back") || m.offline;
+  const vk = vkOf(`${a.kind}|${sc.body.replace(/⟦[^⟧]*⟧/g, "")}`);
+  const body = sc.body.replace(/[⟦⟧]/g, "");
+  const ch = card ? 190 : sc.h;
+  const cls = `apb-hero apb-k-${a.kind}${card ? " apb-card" : ""}${m.offline ? " apb-off" : ""}${still ? " apb-still" : ""}${sc.gray ? ` apb-gray-${sc.gray}` : ""}${sc.self ? " apb-self" : ""}${sc.tone === "light" ? " apb-lt" : ""}`;
+  const foot = card && (sc.strip || a.kind === "washer" || a.kind === "dryer") ? genericFoot(ctx, a, m) : "";
+  return `<div class="${cls}" style="background:${sc.bg};--sh:${sc.h}px;--cs:${(ch / sc.h).toFixed(4)}"><div class="apb-scene"><div class="apb-stage" data-vk="${vk}">${body}</div><div class="apb-txt">${sc.txt || ""}</div>${card && sc.self && !sc.strip ? `<div class="apb-txt">${sc.over || ""}</div>` : sc.over || ""}${foot}</div>${card ? "" : sc.strip || ""}</div>`;
 }
 
 /* ------------------------------------------------------------------ controls */
@@ -451,7 +840,7 @@ export function primaryButtons(ctx, a, m) {
   }
   if (m.climate && !out.length) {
     const on = m.cs?.state !== "off";
-    out.push(B(on ? ctx.t("Sluk") : ctx.t("{_}Tænd", { _: "" }), I.power, { act: "apb-call", d: "climate", s: on ? "turn_off" : "turn_on", e: m.climate, main: true }));
+    out.push(B(on ? ctx.t("Sluk") : ctx.t("{_}Tænd", { _: "" }), I.power, { act: "apb-call", d: "climate", s: on ? "turn_off" : "turn_on", e: m.climate, main: a.kind !== "heatpump" }));
   }
   if (m.dom === "button" && !out.length) out.push(B(ctx.t("Start"), I.play, { act: "apb-call", d: "button", s: "press", e: a.entity, main: true }));
   return out.slice(0, 3);
@@ -509,7 +898,7 @@ function settingsHtml(ctx, a, m) {
     const W = { off: "Slukket", heat: "Varme", cool: "Køl", auto: "Auto", heat_cool: "Auto", dry: "Affugt", fan_only: "Blæser" };
     const modes = (at.hvac_modes || []).filter((x) => x !== "off");
     if (modes.length > 1) out.push(chips(ctx, ctx.t("Tilstand"), modes.slice(0, 6).map((h) => ({ t: ctx.t(W[h] || h), on: m.cs.state === h, d: "climate", s: "set_hvac_mode", e: m.climate, x: { hvac_mode: h } }))));
-    if (at.temperature != null) out.push(stepper(ctx, ctx.t("Ønsket temperatur"), { v: num(at.temperature), min: num(at.min_temp), max: num(at.max_temp), step: num(at.target_temp_step) || 0.5, unit: "°", d: "climate", s: "set_temperature", e: m.climate, key: "temperature" }));
+    if (at.temperature != null && a.kind !== "heatpump") out.push(stepper(ctx, ctx.t("Ønsket temperatur"), { v: num(at.temperature), min: num(at.min_temp), max: num(at.max_temp), step: num(at.target_temp_step) || 0.5, unit: "°", d: "climate", s: "set_temperature", e: m.climate, key: "temperature" }));
     for (const [list, cur, svc, key, label] of [[at.fan_modes, at.fan_mode, "set_fan_mode", "fan_mode", "Blæser"], [at.swing_modes, at.swing_mode, "set_swing_mode", "swing_mode", "Lameller"], [at.preset_modes, at.preset_mode, "set_preset_mode", "preset_mode", "Forvalg"]])
       if (Array.isArray(list) && list.length > 1 && list.length <= 6) out.push(chips(ctx, ctx.t(label), list.map((v) => ({ t: optLabel(ctx, m.climate, v, key), on: v === cur, d: "climate", s: svc, e: m.climate, x: { [key]: v } }))));
     used.add(m.climate);
@@ -739,8 +1128,20 @@ function eyebrow(ctx, a) {
   }
   return [rn, AP.modelOf(ctx, a.entity)].filter(Boolean).join(" · ");
 }
+/* The heat pump's target as its board in the design: − [Mål 18°] + in the mode's colour, right under the scene. */
+function targetHtml(ctx, a, m) {
+  const at = m.cs?.attributes || {};
+  if (a.kind !== "heatpump" || !m.climate || at.temperature == null) return "";
+  const v = num(at.temperature), st = num(at.target_temp_step) || 0.5, min = num(at.min_temp) ?? -Infinity, max = num(at.max_temp) ?? Infinity;
+  const mode = String(m.cs.state), on = mode !== "off" && !m.offline;
+  const bg = m.offline ? "#6B6685" : { heat: "#C2410C", cool: "#1F64B8", dry: "#2F7F77", fan_only: "#55506E", auto: "#6250D6", heat_cool: "#6250D6" }[mode] || "#6B6685";
+  const to = (x) => Math.min(max, Math.max(min, Math.round(x / st) * st));
+  const b = (x, sign, lab) => `<button class="apb-tb" data-act="apb-num" data-d="climate" data-s="set_temperature" data-e="${esc(m.climate)}" data-k="temperature" data-v="${x}" aria-label="${esc(lab)}"${m.offline || x === v ? " disabled" : ""}>${sign}</button>`;
+  const word = m.offline ? ctx.t("Svarer ikke") : !on ? ctx.t("Slukket") : mode === "fan_only" ? ctx.t("Kun blæser") : ctx.t("Mål");
+  return `<div class="apb-tgt">${b(to(v - st), "−", ctx.t("Koldere"))}<div class="apb-tgtv" style="background:${bg}"><span>${esc(word)}</span><b>${esc(on && mode !== "fan_only" ? deg(ctx, v) : "–")}</b></div>${b(to(v + st), "+", ctx.t("Varmere"))}</div>`;
+}
 function liveHtml(ctx, a, m) {
-  return `${notices(ctx, a, m)}${buttonsHtml(ctx, primaryButtons(ctx, a, m), { offline: m.offline })}${settingsHtml(ctx, a, m)}${insightHtml(ctx, a, m)}${tilesHtml(ctx, a, m)}${
+  return `${notices(ctx, a, m)}${targetHtml(ctx, a, m)}${buttonsHtml(ctx, primaryButtons(ctx, a, m), { offline: m.offline })}${settingsHtml(ctx, a, m)}${insightHtml(ctx, a, m)}${tilesHtml(ctx, a, m)}${
     ctx.isParent ? `<div class="apb-foot"><button class="btn soft sm" data-act="ap-edit" data-id="${esc(a.id)}">${svg("edit")}${esc(ctx.t("Ret"))}</button></div>` : ""
   }`;
 }
@@ -791,14 +1192,20 @@ function refresh(ctx, me, force = false) {
   const hero = heroHtml(ctx, a, m);
   if (hero !== me.hero) {
     const slot = el.querySelector(".apb-heroslot");
-    // Keep the moving scene when only the words over it changed.
+    // Keep the moving picture (the stage stays in the page, so its animations run on) while it shows the same thing –
+    // its key leaves out where a robot is on its route or how full the cup is – and swap only the words around it.
     const tmp = document.createElement("div");
     tmp.innerHTML = hero;
-    const oldStage = slot.querySelector(".apb-stage"), newStage = tmp.querySelector(".apb-stage");
     const oldHero = slot.firstElementChild, newHero = tmp.firstElementChild;
-    if (oldStage && newStage && oldStage.innerHTML === newStage.innerHTML && oldHero && oldHero.className === newHero.className && oldHero.getAttribute("style") === newHero.getAttribute("style")) {
-      [...oldHero.children].filter((c) => !c.classList.contains("apb-stage")).forEach((c) => c.remove());
-      [...newHero.children].filter((c) => !c.classList.contains("apb-stage")).forEach((c) => oldHero.appendChild(c));
+    const oldStage = oldHero?.querySelector(".apb-stage"), newStage = newHero?.querySelector(".apb-stage");
+    if (oldStage && newStage && oldStage.dataset.vk === newStage.dataset.vk && oldStage.parentElement.parentElement === oldHero) {
+      oldHero.className = newHero.className;
+      oldHero.setAttribute("style", newHero.getAttribute("style") || "");
+      const oldScene = oldStage.parentElement, newScene = newStage.parentElement;
+      [...oldScene.children].filter((c) => c !== oldStage).forEach((c) => c.remove());
+      [...newScene.children].filter((c) => c !== newStage).forEach((c) => oldScene.appendChild(c));
+      [...oldHero.children].filter((c) => c !== oldScene).forEach((c) => c.remove());
+      [...newHero.children].filter((c) => c !== newScene).forEach((c) => oldHero.appendChild(c));
     } else slot.innerHTML = hero;
     me.hero = hero;
   }
@@ -865,6 +1272,166 @@ const inputs = {
   },
 };
 
+/* The robots' routes (from Stovsuger/Plaeneklipper.dc.html): stops "percent,distance,easing" (i ease-in, l linear,
+   o ease-out, b ease-in-out); the clean stripe is drawn by the same stops. */
+const VS_STOPS = "0,0,i 0.22,4.4,l 1.15,42.4,o 1.36,46.8,i 1.58,51.2,l 3.62,134.4,o 3.84,138.8,b 5.23,168.6,i 5.44,173,l 12.15,446.2,o 12.36,450.6,b 13.75,480.5,i 13.97,484.9,l 17.28,620.1,o 17.5,624.5,b 18.89,654.3,i 19.11,658.7,l 25.02,899.9,o 25.24,904.3,l 25.51,904.3,b 26.97,935.7,i 27.19,940.1,l 33.06,1179.3,o 33.27,1183.7,l 33.54,1183.7,b 35.01,1215.1,i 35.22,1219.5,l 41.83,1488.7,o 42.04,1493.1,l 42.31,1493.1,b 43.78,1524.6,i 43.99,1529,l 50.6,1798.2,o 50.81,1802.6,l 51.08,1802.6,b 52.55,1834,i 52.76,1838.4,l 59.37,2107.6,o 59.58,2112,l 59.85,2112,b 61.32,2143.4,i 61.53,2147.8,l 68.14,2417,o 68.35,2421.4,l 68.62,2421.4,b 70.09,2452.8,i 70.3,2457.2,l 76.91,2726.4,o 77.12,2730.8,l 77.39,2730.8,b 78.86,2762.2,i 79.07,2766.6,l 85.68,3035.8,o 85.89,3040.2,l 86.16,3040.2,b 87.63,3071.6,i 87.84,3076,l 94.45,3345.2,o 94.66,3349.6,l 94.93,3349.6,b 95.66,3365.4,i 95.88,3369.8,l 98.09,3460,o 98.31,3464.4,i 98.52,3468.8,l 98.99,3487.8,o 99.21,3492.2,b 100,3509.2,l";
+const PK_STOPS = "0,0,i 0.24,0.14,l 3.63,4.07,o 3.87,4.21,l 4.15,4.21,b 4.77,4.55,i 5.01,4.69,l 6.73,6.68,o 6.97,6.82,l 7.25,6.82,b 7.88,7.16,i 8.11,7.3,l 15.68,16.09,o 15.92,16.23,l 16.21,16.23,b 16.83,16.57,i 17.07,16.71,l 25.59,26.61,o 25.83,26.75,l 26.12,26.75,b 26.74,27.09,i 26.98,27.23,l 34.5,35.97,o 34.74,36.11,l 35.03,36.11,b 35.65,36.45,i 35.89,36.59,l 42.46,44.22,o 42.7,44.36,l 42.99,44.36,b 43.61,44.7,i 43.85,44.84,l 47.47,49.04,o 47.71,49.18,l 48,49.18,b 48.62,49.52,i 48.86,49.66,l 52.44,53.82,o 52.68,53.96,l 52.96,53.96,b 53.59,54.3,i 53.83,54.44,l 56.73,57.82,o 56.97,57.96,l 57.26,57.96,b 57.88,58.3,i 58.12,58.44,l 62.5,63.53,o 62.74,63.67,l 63.03,63.67,b 63.65,64.01,i 63.89,64.15,l 66.99,67.75,o 67.23,67.89,l 67.52,67.89,b 68.14,68.23,i 68.38,68.37,l 73,73.74,o 73.24,73.88,l 73.53,73.88,b 74.15,74.22,i 74.39,74.36,l 79.32,80.09,o 79.56,80.23,l 79.85,80.23,b 80.47,80.57,i 80.71,80.71,l 90.43,92,o 90.67,92.14,l 90.95,92.14,b 91.58,92.48,i 91.81,92.62,l 93.53,94.6,o 93.76,94.74,l 94.05,94.74,b 94.67,95.08,i 94.91,95.22,l 96.5,97.07,o 96.74,97.21,l 97.03,97.21,b 97.65,97.55,i 97.89,97.69,l 99.76,99.86,o 100,100,l";
+const EASE = { i: "ease-in", l: "linear", o: "ease-out", b: "ease-in-out" };
+const kf = (name, stops, prop) => `@keyframes ${name}{${stops.split(" ").map((s) => { const [p, d, e] = s.split(","); return `${p}%{${prop(+d)};animation-timing-function:${EASE[e]}}`; }).join("")}}`;
+const ROUTES = [
+  kf("apb-vs-clean", VS_STOPS, (d) => `offset-distance:${d}px`),
+  kf("apb-vs-trail", VS_STOPS, (d) => `stroke-dashoffset:${(3509.2 - d).toFixed(1)}`),
+  kf("apb-pk-mow", PK_STOPS, (d) => `offset-distance:${d}%`),
+  kf("apb-pk-trail", PK_STOPS, (d) => `stroke-dashoffset:${(1000 - d * 10).toFixed(1)}`),
+].join("\n");
+
+const heroCss = `
+.apb-hero { position: relative; border-radius: 24px; overflow: hidden; transition: filter .6s; }
+.apb-scene { position: relative; height: var(--sh); overflow: hidden; }
+.apb-stage, .apb-txt { position: absolute; left: 50%; top: 0; width: 358px; height: var(--sh); margin-left: -179px; }
+.apb-txt { pointer-events: none; }
+.apb-hero.apb-card { border-radius: 18px; } .apb-card .apb-scene { height: 190px; }
+.apb-card .apb-stage, .apb-card .apb-txt { transform: scale(var(--cs)); transform-origin: 50% 0; }
+.apb-hero.apb-off:not(.apb-self) .apb-stage { filter: saturate(.35) brightness(.94); opacity: .82; }
+.apb-hero.apb-gray-scene .apb-stage { filter: grayscale(.65) brightness(.95); }
+.apb-hero.apb-gray-all { filter: grayscale(.85) opacity(.6); }
+.apb-svg { position: absolute; left: 0; top: 0; display: block; overflow: visible; }
+.apb-disp { position: absolute; display: flex; align-items: center; justify-content: center; font: 800 13px/1 var(--font-body, Inter, sans-serif); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+.apb-pill { position: absolute; padding: 6px 11px; border-radius: 12px; font-size: 13px; font-weight: 800; line-height: 1.25; color: #fff; background: rgba(255,255,255,.14); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: inset 3px 0 0 var(--dot); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100% - 28px); box-sizing: border-box; }
+.apb-pill.lt { color: #1B1730; background: rgba(255,255,255,.9); box-shadow: inset 3px 0 0 var(--dot), 0 4px 12px -6px rgba(0,0,0,.3); }
+.apb-top { position: absolute; left: 14px; right: 14px; top: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; color: #fff; }
+.apb-top .apb-pill { max-width: 62%; flex: 0 1 auto; white-space: normal; }
+.apb-chip { position: absolute; right: 14px; top: 12px; max-width: 44%; padding: 5px 9px; border-radius: 10px; background: rgba(14,19,38,.55); color: #fff; font-size: 12.5px; font-weight: 700; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.apb-glass { padding: 6px 10px; border-radius: 12px; background: rgba(255,255,255,.12); font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.apb-bar { position: absolute; left: 14px; right: 14px; bottom: 8px; padding: 5px 10px 6px; border-radius: 12px; background: rgba(14,19,38,.62); color: #fff; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 700; }
+.apb-bar > div { display: flex; justify-content: space-between; gap: 8px; } .apb-bar > div span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.apb-track { display: block; height: 4px; border-radius: 2px; background: rgba(255,255,255,.22); overflow: hidden; } .apb-track i { display: block; height: 100%; background: #9CC8F5; border-radius: 2px; transition: width .6s; }
+.apb-op-bar { bottom: 6px; } .apb-op-seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; } .apb-op-seg i { height: 4px; border-radius: 2px; transition: background .4s; }
+.apb-strip { height: 44px; box-sizing: border-box; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; font-weight: 700; color: #1B1730; }
+.apb-strip > span:first-child { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.apb-strip > span:first-child i { width: 8px; height: 8px; border-radius: 4px; flex: none; }
+.apb-leg { display: flex; align-items: center; gap: 6px; color: #6B5A3E; font-weight: 600; white-space: nowrap; flex: none; }
+.apb-vs-leg { width: 16px; height: 8px; border-radius: 4px; background: #F5ECDC; box-shadow: inset 0 0 0 1px #D9C7A8; }
+.apb-pk-strip { height: 42px; color: #1F3B1A; } .apb-pk-strip .apb-leg { color: #3D5A2C; font-weight: 700; }
+.apb-pk-leg { width: 16px; height: 4px; border-radius: 2px; background: repeating-linear-gradient(90deg,#C9A400 0 3px,transparent 3px 6px); }
+.apb-door { position: absolute; right: 14px; bottom: 14px; width: 104px; box-sizing: border-box; padding: 7px 8px; border-radius: 12px; font-size: 12.5px; font-weight: 800; text-align: center; background: #FFF1E6; color: #9A3412; box-shadow: inset 3px 0 0 #C2410C; }
+.apb-moon { animation: apb-moon 5s ease-in-out infinite; } @keyframes apb-moon { 50% { opacity: .75; } }
+.apb-ping { transform-box: fill-box; transform-origin: center; animation: apb-ping 2.4s ease-out infinite; } @keyframes apb-ping { from { transform: scale(1); opacity: .8; } to { transform: scale(1.35); opacity: 0; } }
+/* Kaffemaskine */
+.apb-kf-flow { animation: apb-kf-wob 1.7s ease-in-out infinite; } @keyframes apb-kf-wob { 50% { stroke-width: 1.9; } }
+.apb-kf-drip { opacity: 0; transform-box: fill-box; animation: apb-kf-drip 2.6s cubic-bezier(.55,0,1,.7) 3 both; } @keyframes apb-kf-drip { 0% { opacity: 0; transform: translateY(0); } 6% { opacity: 1; transform: translateY(0); } 32% { opacity: 1; transform: translateY(var(--dy)); } 33%, 100% { opacity: 0; transform: translateY(var(--dy)); } }
+.apb-kf-milk { animation: apb-kf-wob 1.7s ease-in-out infinite, apb-kf-milk var(--t) linear forwards; } @keyframes apb-kf-milk { 0%, 40% { stroke: #F1E7D6; } 46%, 100% { stroke: #6A3A1C; } }
+.apb-kf-rise { animation: apb-kf-rise var(--t) cubic-bezier(.3,.15,.35,1) forwards; } @keyframes apb-kf-rise { to { transform: translateY(var(--h)); } }
+.apb-kf-crema { opacity: 0; animation: apb-kf-crema var(--t) ease-in forwards; } @keyframes apb-kf-crema { 0%, 25% { opacity: 0; } 100% { opacity: 1; } }
+.apb-kf-steam { opacity: 0; transform-box: fill-box; animation: apb-kf-steam 4.8s ease-in-out infinite; } @keyframes apb-kf-steam { 0% { opacity: 0; transform: translateY(6px); } 40% { opacity: .5; } 100% { opacity: 0; transform: translateY(-24px); } }
+.apb-kf-busy { position: absolute; left: 14px; bottom: 14px; width: 112px; color: #fff; display: flex; flex-direction: column; gap: 6px; }
+.apb-kf-busy span:first-child { font-size: 12.5px; font-weight: 700; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.apb-kf-busy b { font: 800 28px/1 var(--font-display); white-space: nowrap; }
+.apb-kf-bar { height: 5px; border-radius: 3px; background: rgba(255,255,255,.16); overflow: hidden; } .apb-kf-bar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg,#E8A15A,#F2C48B); transition: width 1s linear; }
+/* Opvaskemaskine */
+.apb-op-spin { transform-origin: 0 0; animation: apb-op-spin 2.2s linear infinite; } @keyframes apb-op-spin { to { transform: rotate(360deg); } }
+.apb-op-drop { opacity: 0; transform-box: fill-box; animation: apb-op-drop 1.6s infinite; } @keyframes apb-op-drop { 0% { opacity: 0; transform: translate(0,0); animation-timing-function: cubic-bezier(.2,.7,.4,1); } 12% { opacity: .9; } 60% { opacity: .85; transform: translate(var(--dx),-46px); animation-timing-function: cubic-bezier(.5,0,.85,.45); } 100% { opacity: 0; transform: translate(calc(var(--dx) * 1.4),-30px); } }
+.apb-op-mist { animation: apb-op-mist 3.4s ease-in-out infinite; } @keyframes apb-op-mist { 50% { opacity: .28; } }
+.apb-op-steam { opacity: 0; transform-box: fill-box; animation: apb-op-steam 5s ease-in-out infinite; } @keyframes apb-op-steam { 0% { opacity: 0; transform: translateY(8px); } 45% { opacity: .45; } 100% { opacity: 0; transform: translateY(-26px); } }
+.apb-op-off .apb-op-spin { animation-play-state: paused; }
+.apb-op-moon { animation: apb-op-moon 6s ease-in-out infinite; } @keyframes apb-op-moon { 50% { opacity: .55; } }
+/* Ovn */
+.apb-ov-fan { transform-box: fill-box; transform-origin: center; animation: apb-ov-spin 1.2s linear infinite; } @keyframes apb-ov-spin { to { transform: rotate(360deg); } }
+.apb-ov-heat { opacity: 0; animation: apb-ov-heat 3.4s ease-in-out infinite; } @keyframes apb-ov-heat { 0% { opacity: 0; transform: translateY(6px); } 40% { opacity: .75; } 100% { opacity: 0; transform: translateY(-24px); } }
+.apb-ov-steam { opacity: 0; animation: apb-ov-steam 5.5s ease-out infinite; } @keyframes apb-ov-steam { 0% { opacity: 0; transform: translate(0,6px) scale(.7); } 30% { opacity: .5; } 100% { opacity: 0; transform: translate(8px,-28px) scale(1.35); } }
+.apb-ov-glow { animation: apb-ov-glow 4.5s ease-in-out infinite; } @keyframes apb-ov-glow { 50% { opacity: .82; } }
+.apb-ov-off .apb-ov-fan, .apb-ov-off .apb-ov-glow, .apb-ov-nofan .apb-ov-fan { animation-play-state: paused; }
+.apb-ov-prog { font-size: 12.5px; font-weight: 700; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.apb-ov-foot { position: absolute; left: 14px; right: 14px; bottom: 10px; color: #fff; display: flex; flex-direction: column; gap: 5px; }
+.apb-ov-foot > div { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; font-weight: 700; } .apb-ov-foot > div span:last-child { opacity: .8; text-align: right; }
+.apb-ov-track { height: 5px; border-radius: 3px; background: rgba(255,255,255,.15); overflow: hidden; } .apb-ov-track i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg,#FFB547,#E4572E); transition: width 1s cubic-bezier(.4,0,.2,1); }
+/* Kogeplade */
+.apb-kp-steam { opacity: 0; animation: apb-kp-steam 5.6s ease-out infinite; } @keyframes apb-kp-steam { 0% { opacity: 0; transform: translateY(8px) scaleX(.8); } 25% { opacity: .55; } 100% { opacity: 0; transform: translateY(-70px) scaleX(1.4); } }
+.apb-kp-bub { opacity: 0; transform-box: fill-box; transform-origin: center; animation: apb-kp-bub 1.3s ease-in-out infinite; } @keyframes apb-kp-bub { 0% { transform: scale(.2); opacity: 0; } 45% { opacity: .95; } 100% { transform: scale(1.15); opacity: 0; } }
+.apb-kp-oil { animation: apb-kp-oil 2.8s ease-in-out infinite; } @keyframes apb-kp-oil { 50% { opacity: .25; } }
+.apb-kp-fan { transform-box: fill-box; transform-origin: center; animation: apb-kp-spin 1.4s linear infinite; } @keyframes apb-kp-spin { to { transform: rotate(360deg); } }
+.apb-kp-off .apb-kp-steam, .apb-kp-off .apb-kp-bub, .apb-kp-off .apb-kp-oil { animation: none; opacity: 0; }
+.apb-kp-z { transition: opacity 2.4s ease; }
+.apb-kp-lv { position: absolute; left: 153px; font-size: 11px; font-weight: 800; }
+.apb-kp-hood { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 12px; background: rgba(255,255,255,.12); font-size: 12.5px; font-weight: 700; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .apb-kp-hood svg { flex: none; }
+/* Emhætte */
+.apb-eh-fan { transform-box: fill-box; transform-origin: center; animation: apb-eh-spin var(--f, 1.6s) linear infinite; } @keyframes apb-eh-spin { to { transform: rotate(360deg); } }
+.apb-eh-steam { opacity: 0; transform-box: fill-box; transform-origin: center; animation: apb-eh-up var(--d, 4s) cubic-bezier(.4,0,.6,1) infinite; } @keyframes apb-eh-up { 0% { opacity: 0; transform: translate(0,0) scale(.6); } 25% { opacity: .75; transform: translate(calc(var(--dx) * .2),-12px) scale(1.1,1); } 80% { opacity: .4; } 100% { opacity: 0; transform: translate(var(--dx),-56px) scale(.3,1.5); } }
+.apb-eh-nofan .apb-eh-fan { animation-play-state: paused; } .apb-eh-nofan .apb-eh-steam { animation: apb-eh-drift 7s ease-out infinite; } @keyframes apb-eh-drift { 0% { opacity: 0; transform: translate(0,0) scale(.6); } 25% { opacity: .55; } 100% { opacity: 0; transform: translate(calc(var(--dx) * -1.6),-58px) scale(1.9); } }
+.apb-eh-ping { transform-box: fill-box; transform-origin: center; animation: apb-eh-ping 2.8s ease-out infinite; } @keyframes apb-eh-ping { 0% { transform: scale(.6); opacity: .8; } 100% { transform: scale(2.2); opacity: 0; } }
+.apb-eh-dead .apb-eh-fan { animation-play-state: paused; } .apb-eh-dead { filter: grayscale(.7); opacity: .55; }
+/* Køleskab / Fryser */
+.apb-ks-air { opacity: 0; transform-box: fill-box; animation: apb-ks-air var(--d, 7s) ease-in-out infinite; } @keyframes apb-ks-air { 0% { opacity: 0; transform: translateY(-6px); } 35% { opacity: .55; } 100% { opacity: 0; transform: translateY(34px); } }
+.apb-ks-spark { opacity: 0; transform-box: fill-box; transform-origin: center; animation: apb-ks-spark 5.5s ease-in-out infinite; } @keyframes apb-ks-spark { 0%, 70%, 100% { opacity: 0; transform: scale(.6); } 82% { opacity: .85; transform: scale(1); } }
+.apb-ks-fan { transform-box: fill-box; transform-origin: center; animation: apb-ks-fan var(--f, 3s) linear infinite; } @keyframes apb-ks-fan { to { transform: rotate(360deg); } }
+.apb-ks-card, .apb-fr-card { position: absolute; right: 14px; top: 16px; box-sizing: border-box; padding: 12px 10px; border-radius: 20px; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.apb-ks-card { width: 104px; background: rgba(255,255,255,.72); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 10px 24px -16px rgba(31,100,184,.6); color: #1B1730; }
+.apb-ks-card b, .apb-fr-card b { font: 800 46px/1 var(--font-display); white-space: nowrap; }
+.apb-ks-mode { font-size: 11.5px; font-weight: 800; color: #1F64B8; letter-spacing: .06em; text-transform: uppercase; } .apb-ks-sub { font-size: 11.5px; font-weight: 600; color: #4E4868; }
+.apb-fr-card { width: 116px; gap: 4px; color: #fff; background: rgba(255,255,255,.12); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); }
+.apb-fr-mode { display: flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #BFE0FF; } .apb-fr-sub { font-size: 11.5px; font-weight: 600; color: #D6E6F5; line-height: 1.35; }
+.apb-fr-mist { opacity: 0; transform-box: fill-box; animation: apb-fr-mist var(--d, 9s) ease-in-out infinite; } @keyframes apb-fr-mist { 0% { opacity: 0; transform: translate(0,-4px); } 40% { opacity: .4; } 100% { opacity: 0; transform: translate(var(--x, 6px),26px); } }
+.apb-fr-spark { opacity: 0; transform-box: fill-box; transform-origin: center; animation: apb-fr-spark 6s ease-in-out infinite; } @keyframes apb-fr-spark { 0%, 72%, 100% { opacity: 0; transform: scale(.5) rotate(0); } 84% { opacity: .9; transform: scale(1) rotate(20deg); } }
+.apb-fr-flake { transform-box: fill-box; transform-origin: center; animation: apb-fr-flake 14s linear infinite; } @keyframes apb-fr-flake { to { transform: rotate(360deg); } }
+/* Vaskemaskine: ~50 rpm with a 1 s ramp, reverses every 10 s; the laundry is lifted and falls */
+.apb-vm-drum { transform-box: view-box; transform-origin: 179px 140px; animation: apb-vm-drum 20s infinite; }
+@keyframes apb-vm-drum { 0% { transform: rotate(0deg); animation-timing-function: ease-in; } 5% { transform: rotate(150deg); animation-timing-function: linear; } 35% { transform: rotate(1950deg); animation-timing-function: ease-out; } 40% { transform: rotate(2100deg); } 50% { transform: rotate(2100deg); animation-timing-function: ease-in; } 55% { transform: rotate(1950deg); animation-timing-function: linear; } 85% { transform: rotate(150deg); animation-timing-function: ease-out; } 90% { transform: rotate(0deg); } 100% { transform: rotate(0deg); } }
+.apb-vm-tumble { transform-box: view-box; transform-origin: 179px 140px; animation: apb-vm-tumble 20s infinite; }
+@keyframes apb-vm-tumble { 0% { transform: rotate(0deg); animation-timing-function: linear; } ${[5, 11, 17, 23, 29].map((p) => `${p}% { transform: rotate(0deg); animation-timing-function: ease-out; } ${p + 2.5}% { transform: rotate(90deg); animation-timing-function: ease-in; } ${p + 4.5}% { transform: rotate(0deg); animation-timing-function: linear; }`).join(" ")} ${[55, 61, 67, 73, 79].map((p) => `${p}% { transform: rotate(0deg); animation-timing-function: ease-out; } ${p + 2.5}% { transform: rotate(-90deg); animation-timing-function: ease-in; } ${p + 4.5}% { transform: rotate(0deg); animation-timing-function: linear; }`).join(" ")} 100% { transform: rotate(0deg); } }
+.apb-vm-spin .apb-vm-drum, .apb-vm-spin .apb-vm-tumble { animation: apb-vm-fast .11s linear infinite; } @keyframes apb-vm-fast { to { transform: rotate(360deg); } }
+.apb-vm-wave { animation: apb-vm-wave 4s ease-in-out infinite alternate; } @keyframes apb-vm-wave { to { transform: translateX(-36px); } }
+.apb-vm-bub { opacity: 0; transform-box: fill-box; animation: apb-vm-bub 5s ease-in infinite; } @keyframes apb-vm-bub { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: .9; } 100% { transform: translateY(-34px); opacity: 0; } }
+.apb-vm-still .apb-vm-drum, .apb-vm-still .apb-vm-tumble, .apb-vm-still .apb-vm-wave, .apb-vm-still .apb-vm-bub { animation-play-state: paused; }
+.apb-vm-ph { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 10px 10px 4px; }
+.apb-ph { display: flex; flex-direction: column; align-items: center; gap: 5px; min-height: 30px; justify-content: center; }
+.apb-ph i { width: 100%; height: 5px; border-radius: 3px; } .apb-ph b { font-size: 11.5px; font-weight: 600; color: #3E4E6C; white-space: nowrap; } .apb-ph.on b { font-weight: 800; color: #123A70; }
+.apb-vm-ph.dark .apb-ph b { color: #D9DEF5; }
+.apb-vm-line { font-size: 11.5px; font-weight: 600; color: #3E4E6C; text-align: center; padding: 0 10px 10px; min-height: 14px; } .apb-vm-line.dark { color: #D9DEF5; }
+/* Tørretumbler: 2,6 s a turn, reverses every 20 s; dry laundry lifts high and falls; mild warmth */
+.apb-tt-drum { transform-box: view-box; transform-origin: 179px 136px; animation: apb-tt-drum 40s infinite; }
+@keyframes apb-tt-drum { 0% { transform: rotate(0deg); animation-timing-function: ease-in; } 2.5% { transform: rotate(69deg); animation-timing-function: linear; } 42.5% { transform: rotate(2284deg); animation-timing-function: ease-out; } 45% { transform: rotate(2353deg); } 50% { transform: rotate(2353deg); animation-timing-function: ease-in; } 52.5% { transform: rotate(2284deg); animation-timing-function: linear; } 92.5% { transform: rotate(69deg); animation-timing-function: ease-out; } 95% { transform: rotate(0deg); } 100% { transform: rotate(0deg); } }
+.apb-tt-tumble { transform-box: view-box; transform-origin: 179px 136px; animation: apb-tt-tumble 40s infinite; } .apb-tt-tumble2 { animation-delay: -1.2s; }
+@keyframes apb-tt-tumble { 0% { transform: rotate(0deg); animation-timing-function: linear; } ${[2.5, 9, 15.5, 22, 28.5, 35].map((p) => `${p}% { transform: rotate(0deg); animation-timing-function: ease-out; } ${p + 4}% { transform: rotate(100deg); animation-timing-function: ease-in; } ${p + 5.5}% { transform: rotate(0deg); animation-timing-function: linear; }`).join(" ")} ${[52.5, 59, 65.5, 72, 78.5, 85].map((p) => `${p}% { transform: rotate(0deg); animation-timing-function: ease-out; } ${p + 4}% { transform: rotate(-100deg); animation-timing-function: ease-in; } ${p + 5.5}% { transform: rotate(0deg); animation-timing-function: linear; }`).join(" ")} 100% { transform: rotate(0deg); } }
+.apb-tt-heat { animation: apb-tt-heat 4.2s ease-in-out infinite; } @keyframes apb-tt-heat { 0% { transform: translateY(8px); opacity: 0; } 40% { opacity: .5; } 100% { transform: translateY(-26px); opacity: 0; } }
+.apb-tt-glow { animation: apb-tt-glow 7s ease-in-out infinite; } @keyframes apb-tt-glow { 50% { opacity: .55; } }
+.apb-tt-still .apb-tt-drum, .apb-tt-still .apb-tt-tumble, .apb-tt-still .apb-tt-heat, .apb-tt-still .apb-tt-glow { animation-play-state: paused; } .apb-tt-still .apb-tt-heat, .apb-tt-still .apb-tt-glow { opacity: 0; }
+.apb-tt-panel { padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 8px; color: #1B1730; }
+.apb-tt-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; } .apb-tt-head b { font-size: 15px; } .apb-tt-head span { font-size: 12.5px; font-weight: 700; color: #7A3A1E; text-align: right; }
+.apb-tt-track { height: 8px; border-radius: 4px; background: #F6C9B6; } .apb-tt-track i { background: #C2410C; border-radius: 4px; }
+.apb-tt-phs { display: grid; grid-template-columns: 1fr 1fr 1.6fr 1fr; gap: 6px; } .apb-tt-phs span { text-align: center; font-size: 11px; font-weight: 600; color: #7A5A4E; white-space: nowrap; } .apb-tt-phs span.on { font-weight: 800; color: #8A2A12; }
+.apb-tt-panel.dark { color: #fff; } .apb-tt-panel.dark .apb-tt-head span, .apb-tt-panel.dark .apb-tt-phs span { color: #D9DEF5; } .apb-tt-panel.dark .apb-tt-track { background: rgba(255,255,255,.2); }
+/* Robotstøvsuger and Robotplæneklipper: real speeds along their routes */
+.apb-vs-bot, .apb-pk-bot { position: absolute; left: 0; top: 0; offset-anchor: center; offset-rotate: auto; }
+.apb-vs-bot { width: 22px; height: 22px; } .apb-pk-bot { width: 28px; height: 22px; } .apb-vs-bot svg, .apb-pk-bot svg { display: block; }
+.apb-vs-brush { transform-box: fill-box; transform-origin: center; animation: apb-vs-spin .7s linear infinite; } @keyframes apb-vs-spin { to { transform: rotate(-360deg); } }
+.apb-vs-led { animation: apb-vs-breathe 3.2s ease-in-out infinite; } @keyframes apb-vs-breathe { 50% { opacity: .25; } }
+.apb-vs-still .apb-vs-led { animation: none; }
+@keyframes apb-vs-home { 0% { offset-distance: 0px; offset-rotate: auto; animation-timing-function: cubic-bezier(.45,0,.55,1); } 60% { offset-distance: 183.85px; offset-rotate: auto; animation-timing-function: ease-in-out; } 68% { offset-distance: 183.85px; offset-rotate: auto 180deg; animation-timing-function: ease-in-out; } 100% { offset-distance: 225.85px; offset-rotate: auto 180deg; } }
+@keyframes apb-pk-home { 0% { offset-distance: 0%; animation-timing-function: cubic-bezier(.4,0,.6,1); } 86% { offset-distance: calc(100% - 14px); animation-timing-function: cubic-bezier(.15,0,.35,1); } 100% { offset-distance: 100%; } }
+.apb-pk-led { animation: apb-pk-breathe 3.4s ease-in-out infinite; } @keyframes apb-pk-breathe { 50% { opacity: .25; } }
+.apb-pk-sway { transform-box: fill-box; transform-origin: center; animation: apb-pk-sway 6s ease-in-out infinite alternate; } @keyframes apb-pk-sway { to { transform: rotate(4deg) scale(1.02); } }
+${ROUTES}
+/* Ventilation */
+.apb-nv-flow { stroke-dasharray: 3 15; animation: apb-nv-flow 6s linear infinite; } @keyframes apb-nv-flow { to { stroke-dashoffset: -72; } }
+.apb-nv-fan { transform-box: view-box; animation: apb-nv-fan 2.4s linear infinite; } @keyframes apb-nv-fan { to { transform: rotate(360deg); } }
+.apb-nv-heat { opacity: 0; animation: apb-nv-heat 3.6s ease-in-out infinite; } @keyframes apb-nv-heat { 0% { opacity: 0; transform: translateY(0); } 30% { opacity: .9; } 100% { opacity: 0; transform: translateY(-52px); } }
+.apb-nv-still, .apb-nv-still * { animation-play-state: paused !important; }
+.apb-nv-t { position: absolute; display: flex; flex-direction: column; line-height: 1.15; color: #fff; } .apb-nv-t span { font-size: 11px; font-weight: 700; opacity: .75; } .apb-nv-t b { font: 800 22px/1.15 var(--font-display); }
+.apb-nv-pill { left: 50%; top: 12px; transform: translateX(-50%); font-size: 12.5px; max-width: 46%; }
+.apb-nv-core { position: absolute; left: 50%; top: 102px; width: 100px; margin-left: -50px; text-align: center; line-height: 1; color: #fff; } .apb-nv-core b { font: 800 26px/1 var(--font-display); } .apb-nv-core span { display: block; font-size: 10.5px; font-weight: 700; opacity: .85; margin-top: 3px; }
+/* Varmepumpe */
+.apb-hp-pivot { transform-box: view-box; transform-origin: 100px 92px; transition: transform 1.8s cubic-bezier(.45,0,.55,1); }
+.apb-hp-swing { animation: apb-hp-swing 7s cubic-bezier(.45,0,.55,1) infinite alternate; } @keyframes apb-hp-swing { from { transform: rotate(4deg); } to { transform: rotate(58deg); } }
+.apb-hp-wave { opacity: 0; animation: apb-hp-wave 3.8s ease-out infinite; } @keyframes apb-hp-wave { 0% { opacity: 0; transform: translateX(0); } 25% { opacity: .9; } 100% { opacity: 0; transform: translateX(74px); } }
+.apb-hp-scan { transform-box: view-box; transform-origin: 116px 66px; animation: apb-hp-scan 6s cubic-bezier(.45,0,.55,1) infinite alternate; } @keyframes apb-hp-scan { from { transform: rotate(-14deg); } to { transform: rotate(22deg); } }
+.apb-hp-fan { transform-box: view-box; transform-origin: 268px 190px; animation: apb-hp-fan 1s linear infinite; } @keyframes apb-hp-fan { to { transform: rotate(360deg); } }
+.apb-hp-room { position: absolute; right: 14px; top: 100px; text-align: right; line-height: 1.1; color: #1B1730; } .apb-hp-room span { font-size: 11px; font-weight: 700; color: #7A3A12; } .apb-hp-room b { display: block; font: 800 20px/1.1 var(--font-display); }
+.apb-hp-facts { position: absolute; left: 14px; bottom: 14px; display: flex; gap: 16px; color: #1B3F7A; line-height: 1.1; } .apb-hp-facts span { font-size: 11px; font-weight: 700; } .apb-hp-facts b { display: block; font: 800 22px/1.1 var(--font-display); }
+/* Calm when the appliance doesn't answer; a still frame for reduced motion. */
+.apb-off .apb-stage *, .apb-off .apb-stage { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) { .apb-stage, .apb-stage * { animation-play-state: paused !important; transition: none !important; } .apb-g { animation: none !important; } }
+`;
+
 const css = `
 .sheet.apb-sheet { padding: 8px max(14px, env(safe-area-inset-right, 0px)) calc(22px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px)); width: min(520px, 100%); }
 .apb { --apb-track: color-mix(in srgb, var(--acc) 16%, var(--surface-2)); display: flex; flex-direction: column; gap: 14px; color: var(--ink); }
@@ -875,22 +1442,12 @@ const css = `
 .apb-head h2 { margin: 2px 0 0; font-family: var(--font-display); font-size: 26px; line-height: 1.1; }
 .apb-x { width: 44px; height: 44px; border: 0; border-radius: 22px; background: var(--surface-2); color: var(--ink); display: grid; place-items: center; flex: none; cursor: pointer; }
 .apb-x .ic { width: 18px; height: 18px; }
-.apb-hero { position: relative; height: 222px; border-radius: 24px; overflow: hidden; display: grid; place-items: center; transition: filter .6s; }
-.apb-hero.apb-card { height: 190px; border-radius: 18px; }
-.apb-hero.apb-card .apb-stage { transform: scale(.9); }
-.apb-hero.apb-off .apb-stage { filter: saturate(.35) brightness(.94); opacity: .82; }
-.apb-hero.apb-off .apb-pill { background: rgba(255,255,255,.94); }
-.apb-stage { position: relative; width: 340px; height: 210px; flex: none; }
-.apb-svg { position: absolute; inset: 0; display: block; }
-.apb-disp { position: absolute; display: flex; align-items: center; justify-content: center; font: 800 13px/1 var(--font-body, Inter, sans-serif); font-variant-numeric: tabular-nums; letter-spacing: .03em; }
-.apb-lbl { position: absolute; font-size: 11px; font-weight: 700; color: #DCD8F2; white-space: nowrap; } .apb-lbl b { color: #fff; }
-.apb-pill { position: absolute; left: 12px; top: 12px; height: 28px; padding: 0 11px 0 9px; border-radius: 14px; background: rgba(255,255,255,.88); color: #1B1730; display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 800; box-shadow: 0 4px 14px -8px rgba(27,23,48,.5); }
-.apb-pill i { width: 8px; height: 8px; border-radius: 4px; background: var(--dot); }
-.apb-chip { position: absolute; right: 12px; top: 12px; max-width: 46%; height: 28px; padding: 0 10px; border-radius: 10px; background: rgba(14,19,38,.6); color: #fff; font-size: 12.5px; font-weight: 700; display: flex; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.apb-bar { position: absolute; left: 12px; right: 12px; bottom: 8px; padding: 6px 10px 7px; border-radius: 12px; background: rgba(14,19,38,.64); color: #fff; display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 700; }
-.apb-bar > div { display: flex; justify-content: space-between; gap: 8px; }
-.apb-track { height: 4px; border-radius: 2px; background: rgba(255,255,255,.22); overflow: hidden; } .apb-track i { display: block; height: 100%; background: #9CC8F5; border-radius: 2px; transition: width .6s; }
 .apb-ctl { display: grid; gap: 8px; }
+.apb-live { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.apb-tgt { display: grid; grid-template-columns: 64px minmax(0, 1fr) 64px; gap: 8px; align-items: center; }
+.apb-tb { height: 64px; border: 0; border-radius: 20px; background: color-mix(in srgb, #C2410C 10%, var(--surface)); color: color-mix(in oklab, #7A3A12 80%, var(--ink)); font: 700 30px/1 var(--font-body, inherit); cursor: pointer; } .apb-tb:disabled { opacity: .45; cursor: default; }
+.apb-tgtv { height: 64px; border-radius: 20px; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: background .3s; }
+.apb-tgtv span { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; } .apb-tgtv b { font: 800 28px/1 var(--font-display); }
 .apb-b { height: 64px; min-width: 0; border: 0; border-radius: 20px; background: var(--surface-2); color: var(--ink); font: 800 15px/1.1 var(--font-body, inherit); display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; transition: transform .18s ease-out, opacity .2s; -webkit-tap-highlight-color: transparent; padding: 0 10px; }
 .apb-b span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .apb-b .ic { width: 18px; height: 18px; flex: none; }
@@ -927,47 +1484,7 @@ const css = `
 .apb-notice.bad { background: color-mix(in srgb, #E5484D 12%, var(--surface)); } .apb-notice .ic { width: 18px; height: 18px; flex: none; }
 .apb-foot { display: flex; justify-content: flex-end; }
 @keyframes apb-in { from { opacity: 0; transform: translateY(8px); } }
-/* The scenes: realistic speeds, eased; paused when the appliance is (apb-still). */
-.apb-spin { transform-box: fill-box; transform-origin: center; animation: apb-rot var(--d, 2.2s) linear infinite; }
-@keyframes apb-rot { to { transform: rotate(360deg); } }
-.apb-wdrum { transform-box: view-box; animation: apb-wtumble 10s ease-in-out infinite; }
-@keyframes apb-wtumble { 0% { transform: rotate(0); } 42% { transform: rotate(1000deg); } 50% { transform: rotate(1000deg); } 92% { transform: rotate(0); } 100% { transform: rotate(0); } }
-.apb-ddrum { transform-box: view-box; animation: apb-rot 2.6s linear infinite; }
-.apb-tumble { transform-box: view-box; transform-origin: 170px 122px; animation: apb-tumbl 2.6s ease-in-out infinite; } .apb-tumble2 { animation-delay: -1.2s; }
-@keyframes apb-tumbl { 0% { transform: rotate(0); } 45% { transform: rotate(110deg); } 60% { transform: rotate(10deg); } 100% { transform: rotate(0); } }
-.apb-water { animation: apb-wave 2.4s ease-in-out infinite alternate; } @keyframes apb-wave { to { transform: translateX(-24px); } }
-.apb-bubble { animation: apb-bub 3s ease-in infinite; } @keyframes apb-bub { 0% { opacity: 0; transform: translateY(6px); } 30% { opacity: .8; } 100% { opacity: 0; transform: translateY(-22px); } }
-.apb-drop { opacity: 0; animation: apb-drop 1.6s infinite; transform-box: fill-box; } @keyframes apb-drop { 0% { opacity: 0; transform: translate(0,0); animation-timing-function: cubic-bezier(.2,.7,.4,1); } 12% { opacity: .9; } 60% { opacity: .85; transform: translate(var(--dx), -46px); animation-timing-function: cubic-bezier(.5,0,.85,.45); } 100% { opacity: 0; transform: translate(calc(var(--dx) * 1.4), -30px); } }
-.apb-mist { animation: apb-mist 3.4s ease-in-out infinite; } @keyframes apb-mist { 50% { opacity: .28; } }
-.apb-steam, .apb-heat { animation: apb-steam 5s ease-in-out infinite; transform-box: fill-box; opacity: 0; } @keyframes apb-steam { 0% { opacity: 0; transform: translateY(8px); } 45% { opacity: .5; } 100% { opacity: 0; transform: translateY(-26px); } }
-.apb-glowp { animation: apb-glow 3.6s ease-in-out infinite alternate; } @keyframes apb-glow { to { opacity: .2; } }
-.apb-boil { animation: apb-boil 2.4s ease-in infinite; opacity: 0; } @keyframes apb-boil { 0% { opacity: 0; transform: scale(.4); } 40% { opacity: .9; } 100% { opacity: 0; transform: scale(1.3) translateY(-3px); } }
-.apb-suck { transform-box: fill-box; transform-origin: center; animation: apb-suck var(--d, 3s) ease-in infinite; opacity: 0; } @keyframes apb-suck { 0% { opacity: 0; transform: translateY(0) scale(1); } 20% { opacity: .7; } 100% { opacity: 0; transform: translateY(-62px) scale(.45); } }
-.apb-pour { animation: apb-pour .9s ease-in-out infinite alternate; } @keyframes apb-pour { to { opacity: .65; } }
-.apb-fill { transform-box: fill-box; transform-origin: bottom; animation: apb-fill 9s ease-out both; } @keyframes apb-fill { from { transform: scaleY(0); } }
-.apb-breathe { animation: apb-breathe 3.2s ease-in-out infinite; } @keyframes apb-breathe { 50% { opacity: .25; } }
-.apb-alarm { animation: apb-breathe 1.6s ease-in-out infinite; }
-.apb-twinkle { animation: apb-tw 4s ease-in-out infinite; opacity: .2; } @keyframes apb-tw { 50% { opacity: .9; } }
-.apb-cold { animation: apb-steam 6s ease-in-out infinite; transform-box: fill-box; opacity: 0; }
-.apb-moon { animation: apb-breathe 6s ease-in-out infinite; }
-.apb-flow { animation: apb-flow var(--d, 3s) linear infinite; } @keyframes apb-flow { to { stroke-dashoffset: -40; } }
-.apb-vane { transform-box: view-box; animation: apb-vane 7s ease-in-out infinite alternate; } @keyframes apb-vane { from { transform: rotate(-3deg); } to { transform: rotate(9deg); } }
-.apb-warm { animation: apb-warm 4.8s ease-in-out infinite both; opacity: 0; } @keyframes apb-warm { 0% { transform: translateY(-4px); opacity: 0; } 35% { opacity: .9; } 100% { transform: translateY(54px); opacity: 0; } }
-.apb-ping { transform-box: fill-box; transform-origin: center; animation: apb-ping 2.4s ease-out infinite; } @keyframes apb-ping { from { transform: scale(1); opacity: .8; } to { transform: scale(1.35); opacity: 0; } }
-.apb-lanes { stroke-dasharray: 1 1; animation: apb-lanes 75s linear infinite; } @keyframes apb-lanes { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-/* The robot and the mower drive along their path at real speed (~30 and ~20 px/s), turning with the path. */
-.apb-bot, .apb-mower { position: absolute; left: 0; top: 0; display: block; offset-anchor: center; offset-rotate: auto; offset-distance: 100%; }
-.apb-bot { width: 30px; height: 30px; } .apb-mower { width: 34px; height: 26px; }
-.apb-bot svg, .apb-mower svg { display: block; }
-.apb-clean { animation: apb-path 75s linear infinite; } .apb-mow { animation: apb-path 110s linear infinite; }
-.apb-home, .apb-mhome { animation: apb-path 7s cubic-bezier(.45,0,.55,1) both; }
-.apb-hold { animation-delay: -21s; animation-play-state: paused; }
-@keyframes apb-path { from { offset-distance: 0%; } to { offset-distance: 100%; } }
-.apb-docked { offset-rotate: 0deg; } .apb-mdock { offset-rotate: -90deg; }
-.apb-still .apb-stage * { animation-play-state: paused !important; }
-.apb-still .apb-breathe, .apb-still .apb-moon, .apb-still .apb-twinkle, .apb-still .apb-cold, .apb-still .apb-alarm, .apb-still .apb-steam { animation-play-state: running !important; }
-.apb-off .apb-stage * { animation-play-state: paused !important; }
-@media (prefers-reduced-motion: reduce) { .apb-stage *, .apb-g { animation: none !important; } .apb-clean, .apb-mow { offset-distance: 30%; } .apb-steam, .apb-heat, .apb-suck, .apb-warm, .apb-cold, .apb-drop, .apb-boil, .apb-bubble { opacity: .5; } }
+${heroCss}
 `;
 
 const en = {
@@ -982,6 +1499,17 @@ const en = {
   "Billigst {span} · ca. {kr} (nu {now})": "Cheapest {span} · approx. {kr} (now {now})", "Billigst {span} · {p} kr/kWh i snit": "Cheapest {span} · {p} kr/kWh on average", "Start billigst · færdig før {time}": "Start cheapest · done by {time}", "Varm op, når strømmen er billig": "Warm up while power is cheap", "{prog} billigst": "{prog} at the cheapest",
   "I gang siden {time}": "Running since {time}", "Fuldt opladet": "Fully charged", Lader: "Charging", "Sidste tur": "Last run", "I dag {time}": "Today {time}", "I gang": "Running", Beholder: "Bin", Fuld: "Full", "Tøm den": "Empty it", "Ikke fuld": "Not full", "Kørte i dag {from}–{to}": "Ran today {from}–{to}", "Klippede i dag {from}–{to}": "Mowed today {from}–{to}", "{n} ture": "{n} runs", "Har ikke kørt i dag": "Hasn't run today", "I dag": "Today",
   "Filteret skal skiftes eller renses": "The filter needs changing or cleaning", "Skift filter": "Change the filter", "Færdig {time}": "Done {time}", "Holder {t}": "Holding {t}", lukket: "closed", Ret: "Edit", Luk: "Close",
+  "Skyller …": "Rinsing …", "Vælg drik": "Choose a drink", "Varmer op": "Heating up", Mælkeskum: "Milk foam", "{n} s": "{n} s",
+  Forvask: "Pre-wash", Vask: "Wash", Skyl: "Rinse", Tørring: "Drying", "Færdig og tør": "Finished and dry", "Døren kan åbnes": "The door can be opened", "Tænd for at vælge program": "Turn on to choose a programme", "{h} t {m} min": "{h} h {m} min", "færdig {time} ved start nu": "done {time} if started now",
+  Steger: "Cooking", Forvarmer: "Preheating", "Kold · {t}": "Cold · {t}", "Køler af · {t}": "Cooling down · {t}", "{t} af {s}": "{t} of {s}", "tiden starter, når den er varm": "the timer starts when it is hot",
+  "{n} zoner i brug": "{n} zones in use", "Emhætte trin {n}": "Hood step {n}", "Emhætte svarer ikke": "Hood not responding", "Emhætte slukket": "Hood off",
+  "Suget er slukket": "Extraction is off", "Automatik · trin {n}": "Automatic · step {n}", "Trin {n}": "Step {n}", "Ingen målinger": "No readings", "Pande {t}": "Pan {t}", "Luft {v}": "Air {v}",
+  "Super-køl": "Super cool", "Super-frys": "Super freeze", Indstillet: "Set to", "køler hårdt nu": "cooling hard now", "køler stille": "cooling quietly", "fryser hårdt nu": "freezing hard now", "fryser roligt": "freezing calmly", "Dør åben {m} min": "Door open {m} min",
+  Centrifuger: "Spin", Planlagt: "Planned", "Køler af": "Cooling down", Knækbeskyttelse: "Wrinkle guard", "START {time}": "START {time}",
+  "Kanterne først, derefter i baner": "Edges first, then in lanes", "Kører hjem til stationen": "Driving home to its base", "Holder stille, hvor den er": "Standing still where it is", "Lader op": "Charging", Illustration: "Illustration", "Står i stationen": "In its station",
+  "Står klar i stationen": "Ready in its station", "Følger kablet hjem til stationen": "Following the wire home", "Står stille på plænen": "Standing still on the lawn", "Stopper ved kanten, drejer og kører videre": "Stops at the edge, turns and carries on", "Kabel hjem": "Wire home",
+  "Udeluft ind": "Outdoor air in", "Til huset": "To the house", "Fra huset": "From the house", "Afkast ud": "Exhaust out", "Bypass · trin {n}": "Bypass · step {n}", "Auto · trin {n}": "Auto · step {n}", Bypass: "Bypass", "køler med udeluft": "cooling with outdoor air", genvundet: "recovered",
+  Kompressor: "Compressor", Mål: "Target", "Kun blæser": "Fan only", Koldere: "Colder", Varmere: "Warmer", Ude: "Outdoor", Inde: "Indoors", "Venter · varmt nok": "Waiting · warm enough", "Køler ned": "Cooling down",
   "{name} går i gang": "{name} is starting", "{name} kører hjem": "{name} is heading home", "{name} bipper": "{name} is beeping", "{name} kunne ikke startes": "{name} couldn't be started", "Planen er fortrudt": "The plan is cancelled",
 };
 

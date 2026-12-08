@@ -10,6 +10,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, PLATFORMS, STORAGE_KEY, STORAGE_VERSION
 from .family import Family, HverdagsroConfigEntry
+from .looks import Looks
 from .messages import Notifier
 from .osky import Osky
 from .panel import async_register_panel, async_unregister_panel
@@ -36,6 +37,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HverdagsroConfigEntry) -
     family.notifier.async_start()
     family.planner = Planner(hass, family, family.notifier)
     family.planner.async_start()
+    family.looks = Looks(hass, family)
+    family.looks.async_start()
     entry.runtime_data = family
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
@@ -54,6 +57,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: HverdagsroConfigEntry) 
         family = entry.runtime_data
         family.notifier.async_stop()
         family.planner.async_stop()
+        family.looks.async_stop()
         family.osky.async_stop()
         await family.async_shutdown()
         if not [other for other in hass.config_entries.async_loaded_entries(DOMAIN) if other is not entry]:
