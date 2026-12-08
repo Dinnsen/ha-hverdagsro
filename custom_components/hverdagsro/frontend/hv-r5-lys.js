@@ -62,10 +62,20 @@ function rgbHs([r, g, b]) {
 }
 
 /* ------------------------------------------------------------------ the lamps, as the wheel sees them */
+/* A group of lights (a light group, a Hue room/zone) next to its own lamps would be the same light twice: it goes. */
+function singles(ctx, list) {
+  const ents = new Set(list.map((l) => l.ent));
+  const names = new Set(list.map((l) => ctx.hass.states[l.ent]?.attributes?.friendly_name).filter(Boolean));
+  return list.filter((l) => {
+    const a = ctx.hass.states[l.ent]?.attributes || {};
+    if (Array.isArray(a.entity_id)) return !a.entity_id.some((x) => x !== l.ent && ents.has(x));
+    // A Hue room names its lamps (by their names) rather than listing their entities.
+    return !(a.is_hue_group && Array.isArray(a.lights) && a.lights.some((n) => n !== a.friendly_name && names.has(n)));
+  });
+}
 function lampsOf(ctx, room) {
   const now = Date.now();
-  return roomLights(ctx, room)
-    .filter((l) => !l.noent && l.ent)
+  return singles(ctx, roomLights(ctx, room).filter((l) => !l.noent && l.ent))
     .map((l) => {
       const a = ctx.hass.states[l.ent]?.attributes || {};
       const kind = l.dom !== "light" || l.type === "onoff" ? "plug" : l.type === "color" ? "color" : l.type === "ct" ? "white" : "dim";
@@ -174,6 +184,18 @@ function sendAll(ctx, room, next, before) {
   }
   repaint(ctx, room);
   return Promise.all(jobs);
+}
+
+/* Turn one lamp on from its tile: in Fri (or alone) it comes back with its own last light from Home Assistant;
+   with a harmony it lines up with the lamps that are already on. */
+function tileOn(ctx, room, lamps, L) {
+  const hidden = S.hid[room.id] || {}, harm = S.harm[room.id] || "fri";
+  const ld = leadOf(lamps, S.sel[room.id], hidden);
+  if (harm !== "fri" && ld && L.kind !== "plug" && !hidden[L.id]) return sendAll(ctx, room, arrange(lamps.map((l) => (l.id === L.id ? { ...l, on: true } : l)), ld, harm, hidden), lamps);
+  S.local[L.ent] = { v: { on: true }, until: Date.now() + 6000 };
+  setLight(L.model, { on: true, bri: L.bri, col: toHex(lampRgb(L)) });
+  repaint(ctx, room);
+  return L.dom === "light" ? ctx.call("light", "turn_on", { entity_id: L.ent }) : ctx.call("homeassistant", "turn_on", { entity_id: L.ent });
 }
 
 /* The room's lamps changed from outside the panel (Sluk alt, Tænd igen): forget what this panel last sent. */
@@ -326,9 +348,35 @@ function lysView(ctx, room, lamps, moods, cur, opts) {
   return `<div class="v5l-view">${chipsRow(ctx, room, lamps, moods, cur)}${whole}${dims.length ? prism(ctx, room, lamps, harm, hidden) : ""}${!dims.length && plugs.length ? `<div class="v5l-card">${plugRows(ctx, room, plugs)}</div>` : ""}</div>`;
 }
 
+/* The lamps on the wheel, one tile each (name, on/off and %, a dot in its colour), most used first. Tap = on/off;
+   hold (or right-click) = pick it on the wheel. A lamp that doesn't answer is dashed, "Svarer ikke". */
+function lampTiles(ctx, room, dims, hidden, sel) {
+  const { t, esc } = ctx;
+  const list = dims.filter((l) => !hidden[l.id]);
+  if (!list.length) return "";
+  const u = usage(ctx, list.map((l) => l.ent), 30);
+  const eve = new Date().getHours() >= 17;
+  const key = (l) => (u?.[l.ent] ? (eve ? u[l.ent].evenings * 1000 : 0) + u[l.ent].n : 0);
+  const order = new Map(list.map((l, i) => [l.id, i]));
+  const sorted = [...list].sort((a, b) => !!a.off - !!b.off || key(b) - key(a) || order.get(a.id) - order.get(b.id));
+  const used = u && list.some((l) => u[l.ent]?.n);
+  const hint = used ? (eve ? t("Hverdagsro: mest brugt om aftenen først") : t("Hverdagsro: mest brugt først")) : "";
+  const tiles = sorted
+    .map((l) => {
+      const on = l.on && !l.off, isSel = sel?.id === l.id;
+      const val = l.kind !== "color" || l.mode === "ct" ? `${l.ct} K` : `${hueName(ctx, l.hue)} ${Math.round(l.sat * 100)} %`;
+      const label = l.off
+        ? `${l.name}, ${t("svarer ikke")}`
+        : (on ? t("Sluk {name}, nu {bri} procent, {val}", { name: l.name, bri: l.bri, val }) : t("Tænd {name}", { name: l.name })) + ". " + t("Hold for at justere den på hjulet");
+      return `<button class="v5l-tile${on ? " on" : ""}${l.off ? " na" : ""}${isSel ? " sel" : ""}" data-act="v5l-tile" data-v5l-tile="1" data-id="${esc(l.id)}" aria-pressed="${on}" aria-label="${esc(label)}" style="--tc:${rgbS(lampRgb(l))}"${l.off ? " disabled" : ""}><span class="v5l-tn">${esc(l.name)}</span><span class="v5l-tv"><span class="v5l-td" aria-hidden="true"></span>${esc(l.off ? t("Svarer ikke") : on ? `${l.bri} %` : t("Fra"))}</span></button>`;
+    })
+    .join("");
+  return `<div class="v5l-lamps"><div class="v5l-lh"><b>${esc(t("Lamperne"))}</b>${hint ? `<span>${esc(hint)}</span>` : ""}</div><div class="v5l-tiles" role="group" aria-label="${esc(t("Lamperne"))}">${tiles}</div></div>`;
+}
+
 function plugRows(ctx, room, plugs) {
   const { t, esc } = ctx;
-  return plugs.map((p) => `<button class="v5l-plug${p.on ? " on" : ""}" data-act="v5l-lamp" data-id="${esc(p.id)}" aria-pressed="${p.on}" aria-label="${esc(`${p.name}, ${t("stik, kun tænd og sluk")}. ${p.on ? t("Tændt") : t("Slukket")}`)}"${p.off ? " disabled" : ""}>${ic(PLUG, 20)}<span class="v5l-pt"><b>${esc(p.name)}</b><span>${esc(p.off ? t("Svarer ikke") : t("Stik · kun tænd/sluk"))}</span></span><span class="v5l-sw2" aria-hidden="true"><i></i></span></button>`).join("");
+  return plugs.map((p) => `<button class="v5l-plug${p.on && !p.off ? " on" : ""}${p.off ? " na" : ""}" data-act="v5l-lamp" data-id="${esc(p.id)}" aria-pressed="${p.on && !p.off}" aria-label="${esc(`${p.name}, ${t("stik, kun tænd og sluk")}. ${p.off ? t("Svarer ikke") : p.on ? t("Tændt") : t("Slukket")}`)}"${p.off ? " disabled" : ""}>${ic(PLUG, 20)}<span class="v5l-pt"><b>${esc(p.name)}</b><span>${esc(p.off ? t("Svarer ikke") : `${t("Stik · kun tænd/sluk")} · ${p.on ? t("Til") : t("Fra")}`)}</span></span><span class="v5l-sw2" aria-hidden="true"><i></i></span></button>`).join("");
 }
 
 function prism(ctx, room, lamps, harm, hidden) {
@@ -416,7 +464,7 @@ function prism(ctx, room, lamps, harm, hidden) {
       <button class="v5l-sb warm" data-act="v5l-lamp" data-id="${esc(sel.id)}" aria-label="${esc(t("Sluk {name}", { name: sel.name }))}">${ic(POWER, 19, 2.4)}</button>
       <button class="v5l-sb" data-act="v5l-hide" data-id="${esc(sel.id)}" aria-label="${esc(t("Skjul {name} på hjulet", { name: sel.name }))}">${ic(EYE_OFF, 18, 2.2)}</button>
       <button class="v5l-all" data-act="v5l-sel" data-id="" aria-label="${esc(t("Tilbage til hele rummet"))}">${esc(t("Alle"))}</button></div>`
-    : plugRows(ctx, room, plugs);
+    : "";
   const hid = dims.filter((l) => hidden[l.id]);
   return `<div class="v5l-card v5l-prism">${harmRow}
     <div class="v5l-wheel" data-room="${esc(room.id)}" style="--glow:${glowA.toFixed(2)};--cg:${rgbS(cRgb, 0.9)};--cg2:${rgbS(cRgb, 0.45)};--cg0:${rgbS(cRgb, 0)}">
@@ -434,6 +482,8 @@ function prism(ctx, room, lamps, harm, hidden) {
       <div class="v5l-knob" style="left:${pc(150 * Math.cos(kTh * PI))};top:${pc(150 * Math.sin(kTh * PI))}"><button data-drag="1" role="slider" aria-label="${esc(sel ? t("Lysstyrke for {name}", { name: sel.name }) : t("Lysstyrke for hele rummet"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${tVal}" aria-valuetext="${esc(tVal ? t("{n} procent", { n: tVal }) : t("slukket"))}" class="${tVal > 0 ? "lit" : ""}"></button></div>
     </div>
     ${selRow}
+    ${lampTiles(ctx, room, dims, hidden, sel)}
+    ${plugs.length ? plugRows(ctx, room, plugs) : ""}
     ${hid.length ? `<div class="v5l-hid">${esc(t("Skjult"))} ${hid.map((l) => `<button data-act="v5l-show" data-id="${esc(l.id)}" aria-label="${esc(t("Vis {name} på hjulet igen", { name: l.name }))}">${esc(l.name)} · ${esc(t("vis"))}</button>`).join("")}</div>` : ""}
   </div>`;
 }
@@ -659,6 +709,23 @@ const acts = {
     repaint(ctx, room);
     ctx.render(true);
   },
+  // A lamp's tile under the wheel: on/off (the click that ends a hold only picks it).
+  "v5l-tile": async (el, ev, ctx) => {
+    if (S.held && Date.now() - S.held < 700) {
+      S.held = 0;
+      return;
+    }
+    const room = roomFrom(ctx, el);
+    if (!room) return;
+    const lamps = lampsOf(ctx, room), L = lamps.find((l) => l.id === el.dataset.id);
+    if (!L || L.off) return;
+    delete S.picked[room.id];
+    if (L.on) {
+      if (S.sel[room.id] === L.id) delete S.sel[room.id];
+      await sendAll(ctx, room, lamps.map((l) => (l.id === L.id ? { ...l, on: false } : l)), lamps);
+    } else await tileOn(ctx, room, lamps, L);
+    ctx.render(true);
+  },
   "v5l-sel": (el, ev, ctx) => {
     const room = roomFrom(ctx, el);
     if (!room) return;
@@ -880,6 +947,54 @@ function bindWheel(ctx) {
   };
   root.addEventListener("pointerup", up);
   root.addEventListener("pointercancel", up);
+  // Hold a lamp's tile (or right-click it): pick that lamp on the wheel (an off lamp turns on first).
+  let hold = null;
+  const pick = (tile) => {
+    const room = roomOf(ctx, tile.closest("[data-room]")?.dataset.room);
+    if (!room) return;
+    const lamps = lampsOf(ctx, room), L = lamps.find((l) => l.id === tile.dataset.id);
+    if (!L || L.off || L.kind === "plug") return;
+    S.held = Date.now();
+    delete S.hid[room.id]?.[L.id];
+    S.sel[room.id] = L.id;
+    try {
+      navigator.vibrate?.(12);
+    } catch (err) {
+      /* no vibration */
+    }
+    if (!L.on) {
+      delete S.picked[room.id];
+      return Promise.resolve(tileOn(ctx, room, lamps, L)).then(() => ctx.render(true));
+    }
+    ctx.render(true);
+  };
+  root.addEventListener("pointerdown", (e) => {
+    const tile = e.target.closest?.("[data-v5l-tile]");
+    clearTimeout(hold?.t);
+    hold = null;
+    if (!tile || tile.disabled || (e.pointerType === "mouse" && e.button !== 0)) return;
+    hold = { x: e.clientX, y: e.clientY, t: setTimeout(() => pick(tile), 480) };
+  });
+  root.addEventListener("pointermove", (e) => {
+    if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10) {
+      clearTimeout(hold.t);
+      hold = null;
+    }
+  });
+  const stop = () => {
+    clearTimeout(hold?.t);
+    hold = null;
+  };
+  root.addEventListener("pointerup", stop);
+  root.addEventListener("pointercancel", stop);
+  root.addEventListener("contextmenu", (e) => {
+    const tile = e.target.closest?.("[data-v5l-tile]");
+    if (!tile || tile.disabled) return;
+    e.preventDefault();
+    stop();
+    pick(tile);
+    S.held = 0;
+  });
   // Keys on a lamp's handle: arrows move its colour; on the knob: brightness.
   root.addEventListener("keydown", (e) => {
     const btn = e.target.closest?.(".v5l-wheel button");
@@ -980,6 +1095,27 @@ const css = `
 .v5l-sw2 { width: 40px; height: 24px; flex: none; border-radius: 12px; background: var(--line); position: relative; transition: background .3s ease; }
 .v5l-sw2 i { position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 9px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .3s ease; }
 .v5l-plug.on .v5l-sw2 { background: #F59E0B; } .v5l-plug.on .v5l-sw2 i { transform: translateX(16px); }
+.v5l-plug.na, .v5l-plug:disabled { background: transparent; box-shadow: none; border: 1.5px dashed var(--muted); cursor: default; }
+.v5l-plug.na .v5l-sw2 { opacity: .45; }
+.v5l-lamps { display: flex; flex-direction: column; gap: 8px; }
+.v5l-lh { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-height: 16px; font-size: 12px; line-height: 16px; }
+.v5l-lh b { flex: none; font-size: 13px; color: var(--ink); }
+.v5l-lh span { min-width: 0; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v5l-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.v5l-root.wide .v5l-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.v5l-tile { height: 48px; min-width: 0; border: 0; border-radius: 14px; padding: 6px 10px; box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; text-align: left; font: inherit; color: var(--ink); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; transition: background .35s ease, box-shadow .35s ease, transform .15s ease; }
+.v5l-tile:active { transform: scale(.97); }
+.v5l-tile.on { background: color-mix(in srgb, var(--tc) 30%, var(--surface)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tc) 75%, transparent); }
+.v5l-tile.sel { box-shadow: inset 0 0 0 2.5px var(--ink); }
+.v5l-tile.na { background: transparent; box-shadow: none; border: 1.5px dashed var(--muted); cursor: default; }
+.v5l-tile.na .v5l-tn { color: var(--muted); }
+.v5l-tile:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+.v5l-tn { display: block; max-width: 100%; font-size: 12px; line-height: 17px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v5l-tv { display: flex; align-items: center; gap: 5px; max-width: 100%; font-size: 11.5px; line-height: 15px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.v5l-tile.on .v5l-tv { color: var(--ink); }
+.v5l-td { width: 9px; height: 9px; flex: none; border-radius: 50%; box-sizing: border-box; border: 1.5px solid #8C87A3; }
+.v5l-tile.on .v5l-td { border: 0; background: var(--tc); box-shadow: inset 0 0 0 1px rgba(27,23,48,.25); }
+.v5l-tile.na .v5l-td { border-style: dashed; }
 .v5l-sel { display: flex; align-items: center; gap: 6px; min-height: 48px; }
 .v5l-sd { width: 14px; height: 14px; flex: none; border-radius: 7px; margin: 0 4px; }
 .v5l-sel > div { flex: 1; min-width: 0; } .v5l-sel b { display: block; font-size: 14.5px; line-height: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .v5l-sel span { display: block; font-size: 11.5px; line-height: 16px; font-weight: 600; color: var(--muted); }
@@ -1051,7 +1187,7 @@ const css = `
 .v5l-more { height: 44px; border: 0; border-radius: 14px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
 .v5l-empty { margin: 0; color: var(--muted); font-size: 14px; }
 .v5l-root.wide .v5l-g4 { gap: 10px; }
-@media (prefers-reduced-motion: reduce) { .v5l-view, .v5l-toast, .v5l-pol.dev, .v5l-flash { animation: none; } .v5l-h, .v5l-knob, .v5l-ind, .v5l-chip, .v5l-pow { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .v5l-view, .v5l-toast, .v5l-pol.dev, .v5l-flash { animation: none; } .v5l-h, .v5l-knob, .v5l-ind, .v5l-chip, .v5l-pow, .v5l-tile { transition: none; } }
 `;
 
 const en = {
@@ -1076,6 +1212,8 @@ const en = {
   "Ingen stemninger endnu. Tag et billede af lyset, når det er som du vil have det.": "No moods yet. Take a picture of the light when it is just how you like it.",
   "{name} · sat": "{name} · set", Fortryd: "Undo", "Sluk alt · Hverdagsro": "All off · Hverdagsro", "Rummet findes ikke i Husbyggeren": "The room isn't in the House builder", "Vælg hvem du er for at gemme": "Choose who you are to save",
   "{name} er gemt": "{name} is saved", "{name} er slettet": "{name} is deleted",
+  Lamperne: "The lamps", "Hverdagsro: mest brugt om aftenen først": "Hverdagsro: most used in the evening first", "Hverdagsro: mest brugt først": "Hverdagsro: most used first",
+  "svarer ikke": "not responding", "Sluk {name}, nu {bri} procent, {val}": "Turn off {name}, now {bri} percent, {val}", "Tænd {name}": "Turn on {name}", "Hold for at justere den på hjulet": "Hold to adjust it on the wheel",
 };
 
 // Its own English texts also when drawn inside another module's page (hv-text.js own()).

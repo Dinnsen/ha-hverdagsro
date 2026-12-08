@@ -67,9 +67,11 @@ export function boardModel(ctx, a, { watch = true } = {}) {
   let finish = x.finish || (E.finish && !BAD.has(String(val(E.finish))) ? new Date(val(E.finish)) : null);
   if (finish && Number.isNaN(+finish)) finish = null;
   let left = x.left != null ? x.left : finish ? Math.max(0, Math.round((finish - Date.now()) / 60000)) : null;
-  const MODE = { offline: "offline", run: "run", scheduled: "planned", paused: "paused", done: "done", docked: "dock", error: "error", ready: "ready", off: "off", standby: "off", on: "on", value: "on", other: "on" };
+  const MODE = { offline: "offline", run: "run", scheduled: "planned", paused: "paused", done: "done", docked: "dock", error: "error", ready: "ready", off: "off", standby: "off", on: "on", value: "on", other: "on", prep: "prep", stopping: "on" };
   let mode = MODE[st.key] || "on";
-  const raw = String(s?.state || "").toLowerCase();
+  // The state that tells the status (the device's operation state when the main entity is another of its entities).
+  const sid = AP.stateEntity(ctx, a) || a.entity, ss = stOf(ctx, sid) || s;
+  const raw = String(ss?.state || "").toLowerCase();
   if (mode === "run" && /return/.test(raw)) mode = "back";
   if (dom === "vacuum" && /^(idle|paused)$/.test(raw)) mode = raw === "paused" ? "paused" : "idle";
   const now = Date.now();
@@ -101,7 +103,7 @@ export function boardModel(ctx, a, { watch = true } = {}) {
     target: num(cs?.attributes?.temperature) ?? null,
     battery: x.battery != null && !Number.isNaN(x.battery) ? x.battery : num(s?.attributes?.battery_level),
     door: !!x.door,
-    seen: s?.last_changed ? new Date(s.last_changed) : null,
+    seen: ss?.last_changed ? new Date(ss.last_changed) : s?.last_changed ? new Date(s.last_changed) : null,
   };
 }
 
@@ -116,6 +118,7 @@ const RUNWORD = { washer: "Vasker", dryer: "Tørrer", dish: "Vasker op", oven: "
 export function pillText(ctx, a, m) {
   switch (m.mode) {
     case "offline": return ctx.t("Svarer ikke");
+    case "prep": return ctx.t("Gør klar");
     case "back": return ctx.t("Kører hjem");
     case "planned": return m.planStart ? ctx.t("Starter {time}", { time: ctx.fmt.time(m.planStart) }) : ctx.t("Starter senere");
     case "paused": return ctx.t("På pause");
@@ -151,18 +154,21 @@ const deg = (ctx, v) => (v == null ? "" : `${v < 0 ? "−" : ""}${ctx.fmt.num(Ma
    → "Iron dry". */
 export function optLabel(ctx, entity, key, attr = null) {
   const st = stOf(ctx, entity), h = ctx.hass;
+  if (/_program_/.test(key)) return progWords(Cheap.progLabel(ctx, key, entity));
+  const own = Cheap.optWord(ctx, key);
+  if (own) return own;
   try {
     if (st && attr && typeof h.formatEntityAttributeValue === "function") {
-      const v = h.formatEntityAttributeValue(st, attr, key);
-      if (v != null && v !== "" && String(v) !== String(key) && String(v) !== String(st.attributes?.[attr])) return String(v);
-    } else if (st && !attr && typeof h.formatEntityState === "function") {
-      const v = h.formatEntityState(st, key);
-      if (v && v !== key && (v !== st.state || key === st.state)) return v;
+      const v = h.formatEntityAttributeValue({ ...st, attributes: { ...st.attributes, [attr]: key } }, attr, key);
+      if (v != null && v !== "" && String(v) !== String(key) && !/^[a-z0-9_.]+$/.test(String(v))) return String(v);
+    } else if (st && !attr) {
+      // As if the option were the state (some Home Assistant versions ignore formatEntityState's second argument).
+      const v = Cheap.formatAs(ctx, st, key);
+      if (v) return v;
     }
   } catch (e) {
     /* older Home Assistant */
   }
-  if (/_program_/.test(key)) return progWords(Cheap.progLabel(ctx, key));
   let tail = String(key).replace(/^.*?(enum_type_|_option_)/, "");
   const tk = tkOf(ctx, entity);
   if (tk && tail.startsWith(tk + "_")) tail = tail.slice(tk.length + 1);
@@ -273,7 +279,7 @@ function scene(ctx, a, m) {
     }
     case "coffee": {
       bg = "radial-gradient(110% 90% at 50% 100%,#5A3424 0%,#2A1A14 72%)";
-      const ready = ["ready", "on", "run"].includes(m.mode);
+      const ready = ["ready", "on", "run", "prep"].includes(m.mode);
       body = `${svgOpen}<rect x="92" y="8" width="156" height="200" rx="12" fill="#1C1E24"/><rect x="106" y="20" width="128" height="24" rx="6" fill="#2A2D34"/><circle cx="222" cy="32" r="3.5" fill="${ready ? "#3CCB83" : "#555B66"}" class="${ready && !run ? "apb-breathe" : ""}"/><rect x="118" y="56" width="104" height="140" rx="8" fill="#101216"/><rect x="156" y="56" width="28" height="18" rx="4" fill="#5B5F68"/>${
         run ? `<rect class="apb-pour" x="167.5" y="74" width="5" height="88" rx="2" fill="#6B3E1F"/>` : ""
       }<clipPath id="apb-cup"><path d="M146 150 h48 l-5 38 h-38z"/></clipPath><path d="M146 150 h48 l-5 38 h-38z" fill="#F4F1EC"/>${
@@ -368,7 +374,7 @@ function ventLabels(ctx, m) {
 export function heroHtml(ctx, a, m, { card = false } = {}) {
   const sc = scene(ctx, a, m);
   const still = !(m.mode === "run" || m.mode === "back") || m.offline;
-  const DOT = { run: "#5BA8E6", back: "#5BA8E6", planned: "#B9A8FF", paused: "#F59E0B", done: "#2FB57A", ready: "#2FB57A", dock: "#2FB57A", on: "#2FB57A", off: "#8C87A3", idle: "#8C87A3", error: "#E5484D", offline: "#F59E0B" };
+  const DOT = { prep: "#7FC4FF", run: "#5BA8E6", back: "#5BA8E6", planned: "#B9A8FF", paused: "#F59E0B", done: "#2FB57A", ready: "#2FB57A", dock: "#2FB57A", on: "#2FB57A", off: "#8C87A3", idle: "#8C87A3", error: "#E5484D", offline: "#F59E0B" };
   let chip = "";
   if (m.progName && ["run", "planned", "paused", "ready", "done"].includes(m.mode)) chip = m.progName;
   else if (m.target != null && m.mode !== "off") chip = ctx.t("Mål {t}", { t: deg(ctx, m.target) });
@@ -393,6 +399,14 @@ export function heroHtml(ctx, a, m, { card = false } = {}) {
 }
 
 /* ------------------------------------------------------------------ controls */
+/* Stop only when there is a programme the machine lets go of: not while it gets ready (no active programme), never a
+   coffee machine's drink (Home Connect answers WrongProgramState), and not again after the machine refused (0.32.1). */
+function canStop(ctx, a, m) {
+  const E = m.E;
+  if (!E.stop || a.kind === "coffee" || AP.noAbort(E.stop)) return false;
+  if (E.active && BAD.has(String(stOf(ctx, E.active)?.state ?? "unknown")) && m.mode !== "planned") return false;
+  return true;
+}
 const I = { play: "play", pause: "pause", stop: "x", home: "home", find: "speaker", power: "power", moon: "moon", bolt: "bolt" };
 const B = (t, icon, o = {}) => ({ t, icon, ...o });
 /* The main controls, from the appliance's real entities. Each is { t, icon, act, d, s, e, x, main, off, aria }. */
@@ -414,13 +428,14 @@ export function primaryButtons(ctx, a, m) {
     return out;
   }
   const press = (id, t, icon, main) => B(t, icon, { act: "apb-call", d: "button", s: "press", e: id, main });
+  const stop = canStop(ctx, a, m) ? E.stop : null;
   if (m.mode === "planned") out.push(B(ctx.t("Fortryd planen"), "undo", { act: "apb-cancel", main: true }));
   else if (m.mode === "run") {
     if (E.pause) out.push(press(E.pause, ctx.t("{_}Pause", { _: "" }), I.pause, true));
-    if (E.stop) out.push(press(E.stop, ctx.t("Stop"), I.stop, !E.pause));
+    if (stop) out.push(press(stop, ctx.t("Stop"), I.stop, !E.pause));
   } else if (m.mode === "paused") {
     if (E.resume) out.push(press(E.resume, ctx.t("Fortsæt"), I.play, true));
-    if (E.stop) out.push(press(E.stop, ctx.t("Stop"), I.stop, !E.resume));
+    if (stop) out.push(press(stop, ctx.t("Stop"), I.stop, !E.resume));
   } else if (LAUNDRY.includes(a.kind) && m.cap.mode === "hc" && !m.offline) {
     out.push(B(ctx.t("Start nu"), I.play, { act: "apb-start", main: true, off: m.cap.remote === false || !m.progKey, aria: m.cap.remote === false ? ctx.t("Tryk Fjernstart på maskinen først") : "" }));
   }
@@ -474,14 +489,16 @@ function settingsHtml(ctx, a, m) {
   const locked = m.running || m.mode === "planned" || m.mode === "paused";
   // Programmes (Home Connect's selected programme): chips with the length and energy ("ca." until the family edits them).
   const sel = E.selected;
-  if (sel && m.cap.programs?.length) {
+  if (sel && m.cap.programs?.length && stOf(ctx, sel)?.state !== "unavailable" && !m.offline) {
     const list = m.cap.programs.slice();
     const cur = m.progKey && list.find((p) => p.key === m.progKey);
-    const first = (cur ? [cur] : []).concat(list.filter((p) => p !== cur)).slice(0, 6);
+    const first = (cur ? [cur] : []).concat(list.filter((p) => p !== cur)).filter((p) => p.label).slice(0, 6);
     const info = (key) => {
       const p = Cheap.progInfo(a, key);
       const h = Math.floor(p.min / 60), mm = p.min % 60;
-      return `${p.est ? ctx.t("ca.") + " " : ""}${h ? `${h}:${pad(mm)}` : ctx.t("{m} min", { m: mm })}${LAUNDRY.includes(a.kind) || a.kind === "oven" ? ` · ${ctx.fmt.num(p.kwh, 2)} kWh` : ""}`;
+      // Lengths and energy only where they mean something (a coffee is not "ca. 2 min").
+      if (!LAUNDRY.includes(a.kind) && a.kind !== "oven") return "";
+      return `${p.est ? ctx.t("ca.") + " " : ""}${h ? `${h}:${pad(mm)}` : ctx.t("{m} min", { m: mm })} · ${ctx.fmt.num(p.kwh, 2)} kWh`;
     };
     const more = list.length > first.length ? `<label class="apb-more"><span>${esc(ctx.t("Flere programmer"))}</span><select data-in="apb-sel" data-e="${esc(sel)}"${locked ? " disabled" : ""}><option value="">…</option>${list.filter((p) => !first.includes(p)).map((p) => `<option value="${esc(p.key)}">${esc(progWords(p.label))}</option>`).join("")}</select></label>` : "";
     out.push(chips(ctx, ctx.t("Program"), first.map((p) => ({ t: progWords(p.label), sub: info(p.key), on: p.key === m.progKey, d: "select", s: "select_option", e: sel, x: { option: p.key } })), { locked, note: locked ? (m.mode === "planned" ? ctx.t("Fortryd planen for at skifte program.") : ctx.t("Programmet kan ikke skiftes, mens den kører.")) : "" }) + more);
@@ -517,9 +534,10 @@ function settingsHtml(ctx, a, m) {
   for (const id of m.sibs) {
     if (n >= 8 || used.has(id) || id === m.E.power) continue;
     const d = domOf(id), s = stOf(ctx, id), c = catOf(ctx, id), tk = tkOf(ctx, id);
-    if (!s || c === "diagnostic" || BAD.has(String(s.state)) && d !== "select") continue;
+    // Settings that don't answer right now are left out (0.32.1: "Bean amount: Unavailable").
+    if (!s || c === "diagnostic" || BAD.has(String(s.state))) continue;
     if (/(^|_)(start_in|finish_in|active_program|selected_program|program_progress|remote_start)/.test(`${tk} ${id}`)) continue;
-    const label = AP.shortName(ctx, id, a);
+    const label = AP.entLabel(ctx, id, a);
     if (d === "select" || d === "input_select") {
       const opts = s.attributes.options || [];
       if (opts.length < 2) continue;
@@ -540,9 +558,16 @@ function gauge(ctx, a, id) {
   const s = stOf(ctx, id);
   if (!s || BAD.has(String(s.state))) return "";
   const d = domOf(id), at = s.attributes || {}, dc = at.device_class, u = at.unit_of_measurement || "";
-  const label = AP.shortName(ctx, id, a);
+  const label = AP.entLabel(ctx, id, a);
   const v = num(s.state);
   let pic = "", val = "", tone = "";
+  // Known Home Connect states in words: "OK" / "Fuld" for the drip tray, the door's "Lukket"; noise is left out.
+  const fact = AP.entFact(ctx, id);
+  if (fact?.hide) return "";
+  if (fact) {
+    tone = fact.tone === "warn" ? "warn" : "";
+    return `<div class="apb-g ${tone}" role="group" aria-label="${esc(label + ": " + fact.val)}"><span class="apb-gi ${fact.tone || ""}">${svg(fact.icon || "more")}</span><b>${esc(fact.val)}</b><small>${esc(label)}</small></div>`;
+  }
   if (d === "binary_sensor") {
     const on = s.state === "on";
     const bad = ["problem", "safety", "smoke", "moisture", "gas", "heat", "tamper"].includes(dc) || /alarm|empty|full|tom|fuld|filter|salt|rinse|afspæn|descal|afkalk|nearly/i.test(`${id} ${label}`);
@@ -800,7 +825,7 @@ const acts = {
     }
     if (!d || !s) return;
     el.classList.add("busy");
-    const ok = await ctx.call(d, s, ent ? { entity_id: ent, ...x } : x);
+    const ok = await AP.callNice(ctx, d, s, ent ? { entity_id: ent, ...x } : x);
     el.classList.remove("busy");
     if (ok && /^(start|start_mowing|return_to_base|dock|locate)$/.test(s)) {
       const a = appOf(ctx, el), nm = a ? a.name || ctx.name(a.entity) : ctx.name(ent);
@@ -811,7 +836,7 @@ const acts = {
   "apb-num": async (el, e, ctx) => {
     const { d, s, e: ent, k, v } = el.dataset;
     if (!d || !s || v == null) return;
-    await ctx.call(d, s, { entity_id: ent, [k || "value"]: Number(v) });
+    await AP.callNice(ctx, d, s, { entity_id: ent, [k || "value"]: Number(v) });
     redraw(ctx);
   },
   "apb-start": async (el, e, ctx) => {
@@ -836,7 +861,7 @@ const inputs = {
   "apb-sel": (el, e, ctx) => {
     if (e.type !== "change" || !el.value) return;
     const id = el.dataset.e, d = domOf(id);
-    ctx.call(d === "input_select" ? "input_select" : "select", "select_option", { entity_id: id, option: el.value }).then(() => redraw(ctx));
+    AP.callNice(ctx, d === "input_select" ? "input_select" : "select", "select_option", { entity_id: id, option: el.value }).then(() => redraw(ctx));
   },
 };
 
@@ -853,7 +878,8 @@ const css = `
 .apb-hero { position: relative; height: 222px; border-radius: 24px; overflow: hidden; display: grid; place-items: center; transition: filter .6s; }
 .apb-hero.apb-card { height: 190px; border-radius: 18px; }
 .apb-hero.apb-card .apb-stage { transform: scale(.9); }
-.apb-hero.apb-off { filter: grayscale(.85) opacity(.62); }
+.apb-hero.apb-off .apb-stage { filter: saturate(.35) brightness(.94); opacity: .82; }
+.apb-hero.apb-off .apb-pill { background: rgba(255,255,255,.94); }
 .apb-stage { position: relative; width: 340px; height: 210px; flex: none; }
 .apb-svg { position: absolute; inset: 0; display: block; }
 .apb-disp { position: absolute; display: flex; align-items: center; justify-content: center; font: 800 13px/1 var(--font-body, Inter, sans-serif); font-variant-numeric: tabular-nums; letter-spacing: .03em; }
@@ -946,7 +972,7 @@ const css = `
 
 const en = {
   Vasker: "Washing", Tørrer: "Drying", "Vasker op": "Washing up", Varmer: "Heating", Suger: "Extracting", Brygger: "Brewing", Støvsuger: "Cleaning", Klipper: "Mowing", Køler: "Cooling", "{_}Fryser": "{_}Freezing", Affugter: "Drying", Blæser: "Fan", "Holder temperaturen": "Holding the temperature",
-  "Svarer ikke": "Not responding", "Sidst set {when}": "Last seen {when}", "Svarer ikke · {seen}": "Not responding · {seen}", "Kører hjem": "Heading home", "Starter {time}": "Starts {time}", "Starter senere": "Starts later", "På pause": "Paused", Færdig: "Finished", "{_}Klar": "{_}Ready", "Holder pause": "Idle", "I ladestation": "Docked", "I stationen": "In its base", Standby: "Standby", Slukket: "Off", Kører: "Running", "Døren står åben": "The door is open",
+  "Svarer ikke": "Not responding", "Gør klar": "Getting ready", "Sidst set {when}": "Last seen {when}", "Svarer ikke · {seen}": "Not responding · {seen}", "Kører hjem": "Heading home", "Starter {time}": "Starts {time}", "Starter senere": "Starts later", "På pause": "Paused", Færdig: "Finished", "{_}Klar": "{_}Ready", "Holder pause": "Idle", "I ladestation": "Docked", "I stationen": "In its base", Standby: "Standby", Slukket: "Off", Kører: "Running", "Døren står åben": "The door is open",
   "{h} t {m} min tilbage": "{h} h {m} min left", "{m} min tilbage": "{m} min left", "{v} kr": "{v} kr", "Mål {t}": "Target {t}", "færdig {time}": "done {time}", "Færdig – tøm den gerne": "Finished – ready to empty", "Batteri {n} %": "Battery {n} %", "Nu {t}": "Now {t}", Nu: "Now",
   Udeluft: "Outdoor air", Indblæsning: "Supply", Udsugning: "Extract", Afkast: "Exhaust",
   "{_}Pause": "{_}Pause", Fortsæt: "Resume", Start: "Start", Hjem: "Home", Find: "Find", Klip: "Mow", "Fortryd planen": "Cancel the plan", Stop: "Stop", "Start nu": "Start now", "Tryk Fjernstart på maskinen først": "Press Remote start on the machine first", Sluk: "Turn off", "{_}Tænd": "{_}Turn on",

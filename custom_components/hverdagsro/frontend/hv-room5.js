@@ -39,7 +39,7 @@ import * as Elpris from "./hv-elpris.js";
 import * as Board from "./hv-appboard.js";
 import { roomOrder } from "./hv-hjemrum.js";
 import { allRooms, findRoom, meta, roomLights, roomMedia, roomAir, roomClimate, roomSafety, careItems, alertLevel, personsHome, undoScene, roomEnts, roomToday } from "./hv-roomkit.js";
-import { scene, setLight, repaint, typeName, placing } from "./hv-rooms.js";
+import { scene, setLight, repaint, typeName, placing, dedupePlayers, tvLike, tvShow, playerName, paintPics } from "./hv-rooms.js";
 import { appliancesInRoom, status as applStatus } from "./hv-appliances.js";
 import { own } from "./hv-text.js";
 
@@ -109,7 +109,11 @@ function statusLine(ctx, room, layer, lights) {
   const air = roomAir(ctx, room);
   const temp = air.temp != null ? `${fmtT(ctx, air.temp)}°` : "";
   if (layer === "lyd") {
-    const mp = roomMedia(ctx, room)[0], s = mp && ctx.hass.states[mp];
+    const all = dedupePlayers(ctx, roomMedia(ctx, room)).list.filter((id) => !BAD.has(ctx.hass.states[id]?.state));
+    const tvs = all.filter((id) => tvLike(ctx, id)), spk = all.find((id) => !tvs.includes(id));
+    const show = tvs.length ? tvShow(ctx, tvs) : null;
+    if (show?.on && (!spk || ctx.hass.states[spk].state !== "playing" || /tv|hdmi|optical/i.test(String(ctx.hass.states[spk].attributes.source || "")))) return [t("Tv"), show.title || show.app].filter(Boolean).join(" · ");
+    const mp = spk || all[0], s = mp && ctx.hass.states[mp];
     if (!s || BAD.has(s.state)) return t("Ingen lyd");
     const vol = s.attributes.volume_level != null ? Math.round(s.attributes.volume_level * 100) : null;
     if (s.state === "playing") return [s.attributes.media_title || t("Spiller"), vol != null ? vol : ""].filter((x) => x !== "").join(" · ");
@@ -155,19 +159,22 @@ function overlay(ctx, room, layer) {
   const { t, esc } = ctx;
   const out = [];
   if (layer === "lyd") {
-    const media = roomMedia(ctx, room).filter((id) => !BAD.has(ctx.hass.states[id]?.state));
-    const tv = media.find((id) => ctx.hass.states[id].attributes.device_class === "tv" || /tv/i.test(id));
-    const spk = media.find((id) => id !== tv);
+    const media = dedupePlayers(ctx, roomMedia(ctx, room)).list.filter((id) => !BAD.has(ctx.hass.states[id]?.state));
+    const tvs = media.filter((id) => tvLike(ctx, id));
+    const show = tvs.length ? tvShow(ctx, tvs) : null;
+    const tv = show?.screen || null;
+    const spk = media.find((id) => !tvs.includes(id));
     const playing = media.some((id) => ctx.hass.states[id].state === "playing");
     out.push(`<div class="r5-waves${playing ? "" : " still"}" aria-hidden="true"><i></i><i></i><i></i></div>`);
     if (spk) {
       const s = ctx.hass.states[spk], p = s.state === "playing";
       const vol = s.attributes.volume_level != null ? Math.round(s.attributes.volume_level * 100) : "";
-      out.push(chip(ctx, 1, `${ico(p ? PAUSE : PLAY, 14)}${esc(ctx.name(spk))}${p && vol !== "" ? ` · ${vol}` : ""}`, `data-act="r5-media" data-id="${esc(spk)}"`, p ? t("{name} spiller. Tryk for pause", { name: ctx.name(spk) }) : t("{name} er stille. Tryk for at spille", { name: ctx.name(spk) }), ` aria-pressed="${p}"`));
+      const nm = playerName(ctx, spk);
+      out.push(chip(ctx, 1, `${ico(p ? PAUSE : PLAY, 14)}${esc(nm)}${p && vol !== "" ? ` · ${vol}` : ""}`, `data-act="r5-media" data-id="${esc(spk)}"`, p ? t("{name} spiller. Tryk for pause", { name: nm }) : t("{name} er stille. Tryk for at spille", { name: nm }), ` aria-pressed="${p}"`));
     }
     if (tv) {
-      const on = !["off", "standby"].includes(ctx.hass.states[tv].state);
-      out.push(chip(ctx, 0, `${ico(TV, 14)}${esc(t("Tv"))} · ${esc(on ? t("tændt") : t("slukket"))}`, `data-act="r5-tv" data-id="${esc(tv)}"`, on ? t("Fjernsynet er tændt. Tryk for at slukke") : t("Fjernsynet er slukket. Tryk for at tænde"), ` aria-pressed="${on}"`));
+      const on = !!show?.on;
+      out.push(chip(ctx, 0, `${ico(TV, 14)}${esc(t("Tv"))} · ${esc(on ? show.app || t("tændt") : t("slukket"))}`, `data-act="r5-tv" data-id="${esc(tv)}"`, on ? t("Fjernsynet er tændt. Tryk for at slukke") : t("Fjernsynet er slukket. Tryk for at tænde"), ` aria-pressed="${on}"`));
     }
   } else if (layer === "tryg") {
     const sf = roomSafety(ctx, room).filter((x) => x.kind !== "camera").slice(0, 3);
@@ -210,8 +217,9 @@ export function roomShell(ctx, roomId) {
   const lights = roomLights(ctx, room);
   const real = lights.filter((l) => !l.noent && l.ent);
   const anyOn = real.some((l) => l.on);
-  const sc = scene(ctx, room, lights, "t");
-  const svg = sc.svg.replace('class="rm-svg"', `class="rm-svg" preserveAspectRatio="xMidYMid ${wide ? "meet" : "slice"}"`);
+  const sc = scene(ctx, room, lights, "t", { split: true });
+  // the room, and over it (not greyed by the other layers) what shines in it: a TV that is on, a speaker that plays
+  const svg = (sc.svg + (sc.lit || "")).replace(/<svg class="rm-svg/g, `<svg preserveAspectRatio="xMidYMid ${wide ? "meet" : "slice"}" class="rm-svg`);
   const xray = layer !== "lys";
   const open = (key, arg) => openKey(ctx, room, arg != null && arg !== "" ? (key === "app" ? `app:${arg}` : `${key}:${arg}`) : key);
   const opts = { layout: wide ? "wide" : "narrow", open };
@@ -319,6 +327,12 @@ export function afterShell(ctx) {
         void el.offsetWidth;
         el.style.animation = "";
       }
+  }
+  // TVs that are on get the colours of what they show (read once per picture)
+  try {
+    paintPics(ctx);
+  } catch (err) {
+    console.error("Hverdagsro:", err);
   }
   for (const fn of UI.after) {
     try {
@@ -665,7 +679,7 @@ const css = `
 .r5-stage { position: relative; height: calc(var(--r5-rt) + var(--r5-rh) + 82px); }
 .r5-room { position: absolute; left: 0; right: 0; top: var(--r5-rt); height: var(--r5-rh); touch-action: pan-y; isolation: isolate; }
 .r5-room .rm-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transition: filter .8s ease; }
-.r5-top.xray .r5-room .rm-svg { filter: grayscale(.85) brightness(.56) contrast(.95); }
+.r5-top.xray .r5-room .rm-svg:not(.rm-lit) { filter: grayscale(.85) brightness(.56) contrast(.95); }
 .r5-room .rm-svg [data-act="room-lamp"] { cursor: pointer; }
 .r5-room:not(.lys) .rm-svg [data-act="room-lamp"] { pointer-events: none; }
 .r5-room.lys .rm-lamp.is-off > circle:first-child { stroke: rgba(255,255,255,.62); stroke-width: 1.6; stroke-dasharray: 4 3; }

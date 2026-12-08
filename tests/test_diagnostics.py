@@ -13,6 +13,8 @@ async def test_diagnostics(hass: HomeAssistant, init_integration: MockConfigEntr
     assert result["setup_done"] is True
     assert result["missions"] == 3
     assert result["house"] == {"rooms": 0, "walls": 0, "areas": 0, "items": 0}
+    assert result["house_drawing"].get("rooms", []) == []
+    assert result["appliance_list"] == []
     names = [member["name"] for member in result["family"]]
     assert names == ["**REDACTED**"] * 3
     assert result["family"][1]["birthday"] == "**REDACTED**"

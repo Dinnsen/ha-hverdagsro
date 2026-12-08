@@ -26,7 +26,7 @@
    personsHome(ctx)                    → [member] home now (house level)
    undoScene(room)                     → "hv_undo_<room>": the scene Sluk alt snapshots the lamps into */
 import * as House from "./hv-house.js";
-import { meta, roomLights, areaEntities, roomEntities, scene, lightCall, PRESETS, roomCfg, findRoom, areaRoom } from "./hv-rooms.js";
+import { meta, roomLights, areaEntities, roomEntities, scene, lightCall, PRESETS, roomCfg, findRoom, areaRoom, dedupePlayers } from "./hv-rooms.js";
 import { appliancesInRoom, details } from "./hv-appliances.js";
 
 export { meta, roomLights, areaEntities, roomEntities, scene, lightCall, PRESETS, roomCfg, findRoom, areaRoom };
@@ -104,7 +104,7 @@ export function roomScenes(ctx, room) {
 
 export function roomMedia(ctx, room) {
   const rank = (id) => ({ playing: 0, paused: 1, on: 2, idle: 3 })[ctx.hass.states[id]?.state] ?? 4;
-  return roomEnts(ctx, room, { domains: ["media_player"] }).sort((a, b) => rank(a) - rank(b));
+  return dedupePlayers(ctx, roomEnts(ctx, room, { domains: ["media_player"] })).list.sort((a, b) => rank(a) - rank(b));
 }
 
 export function roomClimate(ctx, room) {

@@ -53,10 +53,87 @@ export function guessKind(entity, name = "") {
   return "other";
 }
 
+/* ------------------------------------------------------------------ the machine behind the main entity (0.32.1)
+   A family may have picked any of the device's entities as the main one (0.32.0's suggestions could pick Home
+   Connect's "Program progress", which is unavailable whenever no programme runs: the dishwasher and the oven said
+   "Ikke forbundet" while they were fine). The device's own operation state tells the status; the power switch and the
+   connectivity sensor tell whether it answers. */
+const BADV = (v) => v == null || v === "unavailable" || v === "unknown" || v === "";
+const devMemo = new WeakMap();
+/* The registry entries of a device (memoised per registry object). */
+export function deviceEnts(ctx, dev) {
+  const reg = ctx.hass?.entities;
+  if (!reg || !dev) return [];
+  let m = devMemo.get(reg);
+  if (!m) {
+    m = new Map();
+    for (const e of Object.values(reg)) if (e && e.device_id) (m.get(e.device_id) || m.set(e.device_id, []).get(e.device_id)).push(e);
+    devMemo.set(reg, m);
+  }
+  return m.get(dev) || [];
+}
+const OWN_STATE = /^(vacuum|lawn_mower|climate|fan|water_heater|humidifier|light|media_player)\./;
+/* The device's operation state, power switch, connectivity sensor, active programme and progress. */
+export function machineEnts(ctx, a) {
+  const reg = ctx.hass?.entities || {}, S = ctx.hass?.states || {};
+  const dev = a?.entity ? reg[a.entity]?.device_id : null;
+  const list = dev ? deviceEnts(ctx, dev).filter((e) => S[e.entity_id] && !e.disabled_by) : [];
+  const f = (dom, tks, re) => (list.find((e) => e.entity_id.startsWith(dom + ".") && tks.includes(e.translation_key)) || list.find((e) => e.entity_id.startsWith(dom + ".") && re.test(e.entity_id)))?.entity_id || null;
+  return {
+    dev,
+    op: f("sensor", ["operation_state"], /_operation_?state$/),
+    power: f("switch", ["power", "power_state"], /_power(_state)?$/),
+    conn: list.find((e) => e.entity_id.startsWith("binary_sensor.") && (S[e.entity_id]?.attributes?.device_class === "connectivity" || /_connectivity$/.test(e.entity_id)))?.entity_id || null,
+    active: f("select", ["active_program"], /_active_program$/),
+    progress: f("sensor", ["program_progress"], /_program_progress$/),
+  };
+}
+/* The entity whose state is the appliance's status: the main entity, or – for a Home Connect-style machine – its
+   device's operation state when the main entity is another of its entities or doesn't answer. */
+export function stateEntity(ctx, a) {
+  if (!a?.entity || OWN_STATE.test(a.entity)) return a?.entity;
+  const m = machineEnts(ctx, a), S = ctx.hass?.states || {};
+  if (m.op && m.op !== a.entity && !BADV(S[m.op]?.state) && (ctx.platform(a.entity) === "home_connect" || BADV(S[a.entity]?.state))) return m.op;
+  return a.entity;
+}
+/* The main entity doesn't answer, but the machine does (its power switch or its connectivity sensor): not offline. */
+function aliveStatus(ctx, a) {
+  const m = machineEnts(ctx, a), S = ctx.hass?.states || {};
+  const p = m.power && S[m.power]?.state, c = m.conn && S[m.conn]?.state;
+  if (p === "off") return { txt: ctx.t("Slukket"), cls: "", key: "off" };
+  if (p === "on") return { txt: ctx.t("Tændt"), cls: "ok", key: "on" };
+  if (c === "on") return { txt: ctx.t("Forbundet"), cls: "ok", key: "on" };
+  return null;
+}
+
+/* Home Connect's operation state, in the family's words. "run" without an active programme is the machine getting
+   ready (a coffee machine rinses and heats up when it is switched on) – not brewing, and nothing to stop. */
+function hcStatus(ctx, a, v) {
+  if (v === "inactive") return { txt: ctx.t("Slukket"), cls: "", key: "off" };
+  if (v === "aborting") return { txt: ctx.t("Stopper"), cls: "warn", key: "stopping" };
+  if (v === "run") {
+    const m = machineEnts(ctx, a), S = ctx.hass?.states || {};
+    const noProg = m.active && BADV(S[m.active]?.state);
+    const prog = m.progress ? parseFloat(S[m.progress]?.state) : NaN;
+    if (noProg && (a.kind === "coffee" || !(prog > 0))) return { txt: ctx.t("Gør klar"), cls: "ok", key: "prep" };
+  }
+  return null;
+}
+const isOpState = (ctx, id) => ctx.hass?.entities?.[id]?.translation_key === "operation_state" || /^sensor\..*_operation_?state$/.test(id);
+
 export function status(ctx, a) {
-  const s = ctx.st(a.entity);
-  if (!s || s.state === "unavailable" || s.state === "unknown") return { txt: ctx.t("Ikke forbundet"), cls: "bad", key: "offline" };
-  const d = a.entity.split(".")[0];
+  const sid = stateEntity(ctx, a);
+  const s = ctx.st(sid);
+  if (!s || s.state === "unavailable" || s.state === "unknown") {
+    const alive = s ? aliveStatus(ctx, a) : null;
+    if (!alive) return { txt: ctx.t("Ikke forbundet"), cls: "bad", key: "offline" };
+    if (a.kind !== "fridge" && a.kind !== "freezer") return alive;
+  }
+  if (isOpState(ctx, sid)) {
+    const hc = hcStatus(ctx, a, String(s.state).toLowerCase());
+    if (hc) return hc;
+  }
+  const d = sid.split(".")[0];
   const v = String(s.state).toLowerCase().replace(/\s+/g, "_");
   const num = parseFloat(s.state);
   // A fridge or freezer is on unless its power switch says otherwise; the main entity is often its door.
@@ -90,7 +167,9 @@ export function status(ctx, a) {
   if (READY.test(v)) return { txt: ctx.t("{_}Klar", { _: "" }), cls: "ok", key: "ready" };
   if (v === "on" || v === "true" || v === "heat" || v === "cool" || v === "auto") {
     const always = ["fridge", "freezer", "vent"].includes(a.kind);
-    return { txt: ctx.t("Kører"), cls: always || a.kind === "coffee" ? "ok" : "run", key: always ? "on" : "run" };
+    // A coffee machine (or a Home Connect power switch) that is on is switched on – not brewing (0.32.1).
+    if (a.kind === "coffee" || (d === "switch" && ctx.platform(sid) === "home_connect")) return { txt: ctx.t("Tændt"), cls: "ok", key: "on" };
+    return { txt: ctx.t("Kører"), cls: always ? "ok" : "run", key: always ? "on" : "run" };
   }
   // A Home Connect power switch that is off means the machine is in standby.
   if (d === "switch" && v === "off" && ctx.platform(a.entity) === "home_connect") return { txt: ctx.t("Standby"), cls: "", key: "standby" };
@@ -116,6 +195,96 @@ export function fmtState(ctx, s) {
     return `${sign}${n}${u ? (u === "%" ? " %" : ` ${u}`) : ""}`;
   }
   return ctx.hass.formatEntityState ? ctx.hass.formatEntityState(s) : `${s.state}${u ? " " + u : ""}`;
+}
+
+/* ------------------------------------------------------------------ Home Connect's own entities in the family's words (0.32.1)
+   Home Assistant names them in its own language ("Child lock", "Bean amount") and some states are raw keys ("present",
+   "off"). Known translation keys (Home Connect's, and the same keys of other integrations) get Danish names, and the
+   event sensors (bean container empty, drip tray full …: off / present / confirmed) a meaningful status. */
+const ENT_NAME = {
+  child_lock: "Børnesikring", childlock: "Børnesikring", bean_amount: "Kaffestyrke", coffee_temperature: "Kaffetemperatur", fill_quantity: "Mængde", multiple_beverages: "Flere kopper ad gangen",
+  cup_warmer: "Kopvarmer", power: "Strøm", local_control: "Betjenes ved maskinen", remote_control: "Fjernbetjening", remote_start: "Fjernstart", interior_illumination_active: "Lys indvendig",
+  bean_container_empty: "Bønner", water_tank_empty: "Vandtank", drip_tray_full: "Drypbakke", device_should_be_descaled: "Afkalkning", device_should_be_cleaned: "Rengøring", device_should_be_calc_n_cleaned: "Afkalk og rens",
+  milk_tubes_should_be_cleaned: "Mælkeslange", empty_milk_tank: "Mælkebeholder", keep_milk_tank_cool: "Mælk på køl", door: "Låge", salt_nearly_empty: "Salt", rinse_aid_nearly_empty: "Afspændingsmiddel",
+  program_finished: "Program færdigt", program_aborted: "Program afbrudt", vario_speed_plus: "VarioSpeed", vario_speed: "VarioSpeed", intensive_zone: "Intensivzone", extra_dry: "Ekstra tørring", silence_on_demand: "Stille nu",
+  half_load: "Halv fyldning", hygiene_plus: "Hygiejne+", brilliance_dry: "Glans-tørring", zeolite_dry: "Zeolit-tørring", fast_pre_heat: "Hurtig opvarmning", sabbath_mode: "Sabbat", alarm_clock: "Æggeur",
+  setpoint_temperature: "Temperatur", duration: "Varighed", current_oven_cavity_temperature: "Ovnrum", meat_probe_temperature: "Stegetermometer", spin_speed: "Centrifugering", temperature: "Temperatur", drying_target: "Tørregrad",
+  freezer_setpoint_temperature: "Temperatur", refrigerator_setpoint_temperature: "Temperatur", freezer_temperature: "Temperatur", refrigerator_temperature: "Temperatur", refrigerator_super_mode: "Superkøl", freezer_super_mode: "Superfrys",
+  supermode_refrigerator: "Superkøl", supermode_freezer: "Superfrys", eco_mode: "Eco", vacation_mode: "Ferie", fresh_mode: "Frisk", energy_forecast: "Energiforbrug", water_forecast: "Vandforbrug", operation_state: "Tilstand",
+  coffee_counter: "Kopper kaffe", coffees: "Kopper kaffe", door_alarm_freezer: "Dør-alarm", door_alarm_refrigerator: "Dør-alarm", temperature_alarm_freezer: "Temperatur-alarm", buttons_debounced: "Knapper",
+};
+/* The problem word of an event sensor (shown when it is present/confirmed); "OK" otherwise. */
+const EVENT_BAD = {
+  bean_container_empty: "Tom", water_tank_empty: "Tom", drip_tray_full: "Fuld", device_should_be_descaled: "Afkalk nu", device_should_be_cleaned: "Rens nu", device_should_be_calc_n_cleaned: "Nu",
+  milk_tubes_should_be_cleaned: "Rens nu", empty_milk_tank: "Tøm den", salt_nearly_empty: "Næsten tom", rinse_aid_nearly_empty: "Næsten tom", door_alarm_freezer: "Alarm", door_alarm_refrigerator: "Alarm", temperature_alarm_freezer: "Alarm",
+};
+/* Events that only matter while they happen (hidden when off). */
+const EVENT_ONCE = /^(program_finished|program_aborted|alarm_clock_elapsed|preheat_finished|regular_preheat_finished|drying_process_finished|wrinkle_guard|.*_finished)$/;
+const keyOf = (ctx, id) => {
+  const tk = ctx.hass?.entities?.[id]?.translation_key;
+  if (tk) return tk;
+  if (ctx.platform(id) !== "home_connect") return "";
+  const tail = String(id).split(".")[1] || "";
+  return Object.keys(ENT_NAME).filter((k) => tail.endsWith("_" + k)).sort((p, q) => q.length - p.length)[0] || "";
+};
+/* An entity of the appliance's device, named for the family: their own name for it, a Danish name for a known key,
+   else Home Assistant's name without the device's. */
+export function entLabel(ctx, id, a) {
+  const reg = ctx.hass?.entities?.[id];
+  const k = keyOf(ctx, id);
+  if (!reg?.name && k && ENT_NAME[k]) return ctx.t(ENT_NAME[k]);
+  return shortName(ctx, id, a);
+}
+/* A sensor's or binary sensor's status in words for a tile: { val, tone: "ok" | "warn" | "", icon } | { hide: true } |
+   null (nothing special; the caller shows the state). */
+export function entFact(ctx, id) {
+  const s = ctx.hass?.states?.[id];
+  if (!s || BADV(s.state)) return { hide: true };
+  const d = id.split(".")[0], k = keyOf(ctx, id), v = String(s.state).toLowerCase(), opts = s.attributes?.options;
+  if (d === "sensor" && Array.isArray(opts) && opts.includes("present") && opts.includes("off")) {
+    if (v === "off") return EVENT_ONCE.test(k) ? { hide: true } : { val: ctx.t("OK"), tone: "ok", icon: "check" };
+    if (EVENT_ONCE.test(k)) return { val: ctx.t("Nu"), tone: "ok", icon: "check" };
+    return { val: ctx.t(EVENT_BAD[k] || "Se efter"), tone: "warn", icon: "bell" };
+  }
+  if (d === "sensor" && Array.isArray(opts) && opts.includes("closed") && opts.includes("open")) {
+    const open = v === "open";
+    return { val: open ? ctx.t("Åben") : v === "locked" ? ctx.t("Låst") : ctx.t("Lukket"), tone: open ? "warn" : "ok", icon: "door" };
+  }
+  if (d === "binary_sensor") {
+    if (k === "local_control") return v === "on" ? { val: ctx.t("Nu"), tone: "", icon: "user" } : { hide: true };
+    if (k === "interior_illumination_active") return v === "on" ? { val: ctx.t("Tændt"), tone: "", icon: "bulb" } : { hide: true };
+    if (k === "remote_control") return { val: v === "on" ? ctx.t("Tilladt") : ctx.t("Slået fra"), tone: v === "on" ? "ok" : "", icon: v === "on" ? "check" : "x" };
+  }
+  return null;
+}
+
+/* Calls on the appliance with the machine's refusals said shortly in Danish (0.32.1: "Kunne ikke button.press: Error
+   stopping program: Program cannot be aborted (SDK.Error.WrongProgramState)" was shown raw). A Stop the machine refuses
+   is hidden for the rest of that run (noAbort). */
+const refused = new Map();
+export const noAbort = (id) => !!id && refused.has(id) && Date.now() - refused.get(id) < 20 * 60000;
+export function friendlyError(ctx, msg, service = "") {
+  const m = String(msg || "");
+  if (/WrongProgramState|cannot be aborted|can ?not be (stopped|aborted)/i.test(m)) return service === "press" ? ctx.t("Programmet kan ikke stoppes herfra – brug knappen på maskinen") : ctx.t("Det kan maskinen ikke lige nu");
+  if (/RemoteControlStartNotAllowed|remote ?start/i.test(m)) return ctx.t("Tryk Fjernstart på maskinen først");
+  if (/RemoteControl|remote control/i.test(m)) return ctx.t("Fjernbetjening er slået fra på maskinen");
+  if (/LocalControlActive|local control/i.test(m)) return ctx.t("Nogen bruger maskinen lige nu – prøv igen om lidt");
+  if (/door/i.test(m)) return ctx.t("Lågen er åben");
+  if (/offline|not connected|disconnected|unavailable|connection|timed? ?out/i.test(m)) return ctx.t("Maskinen svarer ikke lige nu");
+  if (/not.?supported|unsupported|InvalidProgram|ProgramNotAvailable|not available/i.test(m)) return ctx.t("Det kan maskinen ikke lige nu");
+  return ctx.t("Det lykkedes ikke – prøv på maskinen");
+}
+export async function callNice(ctx, domain, service, data = {}) {
+  try {
+    await ctx.hass.callService(domain, service, data);
+    return true;
+  } catch (err) {
+    const msg = String(err?.message || err || "");
+    console.info("Hverdagsro:", `${domain}.${service}`, msg);
+    if (domain === "button" && /WrongProgramState|cannot be aborted|can ?not be (stopped|aborted)/i.test(msg)) for (const id of [].concat(data.entity_id || [])) refused.set(id, Date.now());
+    ctx.toast(friendlyError(ctx, msg, service));
+    return false;
+  }
 }
 
 /* The room an appliance stands in: the room chosen for it (a.room), where it is drawn in Husbyggeren, the house room
@@ -172,7 +341,7 @@ export function details(ctx, a) {
   for (const id of a.controls || []) {
     const s = ctx.st(id);
     if (!s) continue;
-    const d = id.split(".")[0], dc = s.attributes.device_class, nm = shortName(ctx, id, a), n = `${id} ${nm}`.toLowerCase();
+    const d = id.split(".")[0], dc = s.attributes.device_class, nm = entLabel(ctx, id, a), n = `${id} ${shortName(ctx, id, a)}`.toLowerCase();
     const bad = s.state === "unavailable" || s.state === "unknown";
     if (/filter/.test(n) && (d === "binary_sensor" || d === "sensor")) {
       // A filter that needs changing: a problem sensor that is on, or days/percent left at zero.
@@ -418,8 +587,9 @@ function suggest(ctx) {
   const rank = (id) => {
     const d = id.split(".")[0], s = ctx.hass.states[id], n = `${id} ${ctx.name(id)}`.toLowerCase();
     if (d === "vacuum" || d === "lawn_mower") return 1;
-    if (d === "sensor" && /operation_?state|operationstate|program_?progress|machine_?state|appliance_?state/.test(n)) return 2;
-    if (d === "sensor" && s?.attributes?.device_class === "enum" && guessKind(id, ctx.name(id)) !== "other") return 3;
+    // The machine's state, never its programme progress (unavailable whenever no programme runs; 0.32.1).
+    if (d === "sensor" && /operation_?state|operationstate|machine_?state|appliance_?state/.test(n)) return 2;
+    if (d === "sensor" && s?.attributes?.device_class === "enum" && !/door|dør|alarm|empty|full|finished|nearly/.test(n) && guessKind(id, ctx.name(id)) !== "other") return 3;
     if ((d === "sensor" || d === "binary_sensor") && /door|dør/.test(n) && ["fridge", "freezer"].includes(guessKind(id, ctx.name(id)))) return 4;
     if (d === "switch" && /power|strøm|tænd/.test(n) && guessKind(id, ctx.name(id)) !== "other") return 5;
     return 0;
@@ -800,7 +970,7 @@ const acts = {
     const a = find(ctx, el.dataset.id);
     if (!a) return;
     const d = a.entity.split(".")[0], s = el.dataset.s;
-    if (await ctx.call(d, s, { entity_id: a.entity }))
+    if (await callNice(ctx, d, s, { entity_id: a.entity }))
       ctx.toast(
         { start: ctx.t("{name} går i gang", { name: a.name }), start_mowing: ctx.t("{name} går i gang", { name: a.name }), pause: ctx.t("{name} holder pause", { name: a.name }), return_to_base: ctx.t("{name} kører hjem", { name: a.name }), dock: ctx.t("{name} kører hjem", { name: a.name }) }[s] || a.name
       );
@@ -826,7 +996,7 @@ const acts = {
       else if (r.reason === "remote") ctx.toast(ctx.t("Tryk Fjernstart på maskinen først"));
       return;
     }
-    if (x.start && (await ctx.call("button", "press", { entity_id: x.start }))) ctx.toast(ctx.t("{name} går i gang", { name: nm }));
+    if (x.start && (await callNice(ctx, "button", "press", { entity_id: x.start }))) ctx.toast(ctx.t("{name} går i gang", { name: nm }));
   },
   "ap-dishcheap": async (el, e, ctx) => {
     const a = find(ctx, el.dataset.id);
@@ -850,7 +1020,7 @@ const acts = {
   "ap-dishstop": async (el, e, ctx) => {
     const a = find(ctx, el.dataset.id), x = a && details(ctx, a);
     if (!x?.stop) return;
-    const r = Cheap.planOf(ctx, a) ? await Cheap.cancelPlan(ctx, a) : { ok: await ctx.call("button", "press", { entity_id: x.stop }) };
+    const r = Cheap.planOf(ctx, a) ? await Cheap.cancelPlan(ctx, a) : { ok: await callNice(ctx, "button", "press", { entity_id: x.stop }) };
     if (r.ok) {
       delete sched[a.id];
       ctx.toast(ctx.t("{name} er stoppet", { name: a.name || ctx.name(a.entity) }));
@@ -860,14 +1030,14 @@ const acts = {
     const a = find(ctx, el.dataset.id);
     if (!a) return;
     const on = ctx.hass.states[a.entity]?.state === "on";
-    if (await ctx.call("homeassistant", on ? "turn_off" : "turn_on", { entity_id: a.entity })) ctx.toast(on ? ctx.t("{name} er slukket", { name: a.name }) : ctx.t("{name} er tændt", { name: a.name }));
+    if (await callNice(ctx, "homeassistant", on ? "turn_off" : "turn_on", { entity_id: a.entity })) ctx.toast(on ? ctx.t("{name} er slukket", { name: a.name }) : ctx.t("{name} er tændt", { name: a.name }));
   },
   "ap-switch": (el, e, ctx) => {
     const on = el.getAttribute("aria-pressed") === "true";
-    return ctx.call("homeassistant", on ? "turn_off" : "turn_on", { entity_id: el.dataset.id });
+    return callNice(ctx, "homeassistant", on ? "turn_off" : "turn_on", { entity_id: el.dataset.id });
   },
   "ap-press": async (el, e, ctx) => {
-    if (await ctx.call("button", "press", { entity_id: el.dataset.id })) ctx.toast(ctx.t("Sendt: {name}", { name: el.textContent.trim() }));
+    if (await callNice(ctx, "button", "press", { entity_id: el.dataset.id })) ctx.toast(ctx.t("Sendt: {name}", { name: el.textContent.trim() }));
   },
 };
 
@@ -875,7 +1045,7 @@ const inputs = {
   "ap-select": (el, e, ctx) => {
     if (e.type !== "change") return;
     const d = el.dataset.id.split(".")[0];
-    ctx.call(d, "select_option", { entity_id: el.dataset.id, option: el.value });
+    callNice(ctx, d, "select_option", { entity_id: el.dataset.id, option: el.value });
   },
   // Picking the main entity: guess the kind and name, and list the other entities of the same device.
   "ap-ent": (el, e, ctx) => {
@@ -1171,6 +1341,84 @@ const en = {
   "{name} er tændt": "{name} is on",
   "Sendt: {name}": "Sent: {name}",
   "Rækkefølgen er gemt": "The order is saved",
+  // 0.32.1
+  "Forbundet": "Connected",
+  "Stopper": "Stopping",
+  "Gør klar": "Getting ready",
+  "Børnesikring": "Child lock",
+  "Kaffestyrke": "Coffee strength",
+  "Kaffetemperatur": "Coffee temperature",
+  "Mængde": "Amount",
+  "Flere kopper ad gangen": "Several cups at once",
+  "Kopvarmer": "Cup warmer",
+  "Strøm": "Power",
+  "Betjenes ved maskinen": "Used at the machine",
+  "Fjernbetjening": "Remote control",
+  "Fjernstart": "Remote start",
+  "Lys indvendig": "Interior light",
+  "Bønner": "Beans",
+  "Vandtank": "Water tank",
+  "Drypbakke": "Drip tray",
+  "Afkalkning": "Descaling",
+  "Rengøring": "Cleaning",
+  "Afkalk og rens": "Calc'n'Clean",
+  "Mælkeslange": "Milk tube",
+  "Mælkebeholder": "Milk container",
+  "Mælk på køl": "Keep milk cool",
+  "Låge": "Door",
+  "Salt": "Salt",
+  "Afspændingsmiddel": "Rinse aid",
+  "Program færdigt": "Programme finished",
+  "Program afbrudt": "Programme aborted",
+  "VarioSpeed": "VarioSpeed",
+  "Intensivzone": "Intensive zone",
+  "Ekstra tørring": "Extra dry",
+  "Stille nu": "Silence on demand",
+  "Halv fyldning": "Half load",
+  "Hygiejne+": "Hygiene+",
+  "Glans-tørring": "Brilliance dry",
+  "Zeolit-tørring": "Zeolite dry",
+  "Hurtig opvarmning": "Fast preheat",
+  "Sabbat": "Sabbath",
+  "Æggeur": "Alarm clock",
+  "Temperatur": "Temperature",
+  "Varighed": "Duration",
+  "Ovnrum": "Oven cavity",
+  "Stegetermometer": "Meat probe",
+  "Centrifugering": "Spin speed",
+  "Tørregrad": "Drying target",
+  "Superkøl": "Super cool",
+  "Superfrys": "Super freeze",
+  "Eco": "Eco",
+  "Ferie": "Vacation",
+  "Frisk": "Fresh",
+  "Energiforbrug": "Energy use",
+  "Vandforbrug": "Water use",
+  "Tilstand": "State",
+  "Kopper kaffe": "Coffees",
+  "Dør-alarm": "Door alarm",
+  "Temperatur-alarm": "Temperature alarm",
+  "Knapper": "Buttons",
+  "Tom": "Empty",
+  "Fuld": "Full",
+  "Afkalk nu": "Descale now",
+  "Rens nu": "Clean now",
+  "Nu": "Now",
+  "Tøm den": "Empty it",
+  "Næsten tom": "Nearly empty",
+  "Alarm": "Alarm",
+  "Se efter": "Check",
+  "OK": "OK",
+  "Låst": "Locked",
+  "Tilladt": "Allowed",
+  "Slået fra": "Off",
+  "Programmet kan ikke stoppes herfra – brug knappen på maskinen": "The programme can't be stopped from here – use the button on the machine",
+  "Det kan maskinen ikke lige nu": "The machine can't do that right now",
+  "Fjernbetjening er slået fra på maskinen": "Remote control is off on the machine",
+  "Nogen bruger maskinen lige nu – prøv igen om lidt": "Someone is using the machine – try again in a moment",
+  "Lågen er åben": "The door is open",
+  "Maskinen svarer ikke lige nu": "The machine isn't answering right now",
+  "Det lykkedes ikke – prøv på maskinen": "That didn't work – try on the machine",
 };
 
 export default {

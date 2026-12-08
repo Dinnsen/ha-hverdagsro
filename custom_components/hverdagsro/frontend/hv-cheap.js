@@ -298,25 +298,90 @@ export function progInfo(a, key = "", ctx = null) {
   if (got && got.min > 0) return { min: +got.min, kwh: def.kwh, est: true, learned: true };
   return def;
 }
-/* A programme key in words: dishcare_dishwasher_program_eco_50 → "Eco 50". */
-export function progLabel(ctx, key, selectId = null) {
-  if (!key) return "";
-  const st = selectId && ctx?.hass?.states?.[selectId];
-  if (st && typeof ctx.hass.formatEntityState === "function") {
-    try {
-      const s = ctx.hass.formatEntityState(st, key);
-      // Without a translation Home Assistant gives the key back (or, in old versions, the current state).
-      if (s && s !== key && s !== st.state && !/^[a-z0-9_.]+$/.test(s)) return s;
-    } catch (e) {
-      /* older Home Assistant */
-    }
+/* Home Assistant's own words for a value of an entity (a select's option, an enum sensor's state), or null.
+   The value is formatted as if it were the entity's state – a copy of the state object with that state – because some
+   Home Assistant versions ignore formatEntityState's second argument and format the current state instead (0.32.1:
+   every programme chip said "Unknown", every option "Unavailable"). Untranslated keys and the words for unknown/
+   unavailable are refused, so the caller falls back to its own words. */
+export function formatAs(ctx, st, value) {
+  const f = ctx?.hass?.formatEntityState;
+  if (!st || typeof f !== "function" || value == null) return null;
+  const v = String(value);
+  try {
+    const out = f({ ...st, state: v });
+    const s = out == null ? "" : String(out).trim();
+    if (!s || s === v || /^[a-z0-9_.+-]+$/.test(s)) return null;
+    if (!/^(unknown|unavailable)$/.test(v) && /^(unknown|unavailable|ukendt|utilgængelig|ikke tilgængelig|none|ingen)$/i.test(s)) return null;
+    return s;
+  } catch (e) {
+    return null;
   }
+}
+const isEn = (ctx) => (typeof ctx?.lang === "function" ? ctx.lang() : "da") === "en";
+/* Home Connect's programmes in plain words [da, en] (the part after the group words). */
+const PW = {
+  ristretto: ["Ristretto"], espresso: ["Espresso"], espresso_macchiato: ["Espresso macchiato"], coffee: ["Kaffe", "Coffee"], x_l_coffee: ["Stor kaffe", "XL coffee"], caffe_grande: ["Caffè grande"],
+  cappuccino: ["Cappuccino"], latte_macchiato: ["Latte macchiato"], caffe_latte: ["Caffè latte"], milk_froth: ["Mælkeskum", "Milk froth"], warm_milk: ["Varm mælk", "Warm milk"], hot_water: ["Varmt vand", "Hot water"],
+  espresso_doppio: ["Espresso doppio"], kleiner_brauner: ["Kleiner Brauner"], grosser_brauner: ["Großer Brauner"], verlaengerter: ["Verlängerter"], verlaengerter_braun: ["Verlängerter braun"], wiener_melange: ["Wiener Melange"],
+  flat_white: ["Flat white"], cortado: ["Cortado"], cafe_cortado: ["Café cortado"], cafe_con_leche: ["Café con leche"], cafe_au_lait: ["Café au lait"], doppio: ["Doppio"], kaapi: ["Kaapi"], koffie_verkeerd: ["Koffie verkeerd"],
+  galao: ["Galão"], garoto: ["Garoto"], americano: ["Americano"], red_eye: ["Red eye"], black_eye: ["Black eye"], dead_eye: ["Dead eye"],
+  eco_50: ["Eco 50°"], auto_1: ["Auto 35–45°"], auto_2: ["Auto 45–65°"], auto_3: ["Auto 65–75°"], intensiv_70: ["Intensiv 70°", "Intensive 70°"], intensiv_45: ["Intensiv 45°", "Intensive 45°"], intensiv_power: ["Intensiv", "Intensive"],
+  glas_40: ["Glas 40°", "Glass 40°"], glass_care: ["Glas", "Glass"], quick_45: ["Hurtig 45°", "Quick 45°"], quick_65: ["Hurtig 65°", "Quick 65°"], kurz_60: ["Kort 60°", "Short 60°"], pre_rinse: ["Forskyl", "Pre-rinse"],
+  night_wash: ["Nat", "Night"], machine_care: ["Maskinpleje", "Machine care"], express_sparkle_65: ["Express 65°"], steam_fresh: ["Damp", "Steam fresh"], maximum_cleaning: ["Maks. rengøring", "Maximum cleaning"], mixed_load: ["Blandet", "Mixed load"],
+  hot_air: ["Varmluft", "Hot air"], hot_air_eco: ["Varmluft eco", "Hot air eco"], top_bottom_heating: ["Over-/undervarme", "Top/bottom heat"], top_bottom_heating_eco: ["Over-/undervarme eco", "Top/bottom heat eco"], pizza_setting: ["Pizza"],
+  slow_cook: ["Langtidsstegning", "Slow cook"], hot_air_grilling: ["Varmluftgrill", "Hot air grill"], intensive_heat: ["Intensiv varme", "Intensive heat"], grill_large_area: ["Grill, stor", "Grill, large"], grill_small_area: ["Grill, lille", "Grill, small"],
+  bottom_heating: ["Undervarme", "Bottom heat"], defrost: ["Optøning", "Defrost"], preheat_ovenware: ["Forvarm service", "Warm dishes"], sabbath_programme: ["Sabbat", "Sabbath"], desiccation: ["Tørring", "Drying"], keep_warm: ["Hold varm", "Keep warm"],
+  pyrolysis: ["Pyrolyse", "Pyrolysis"], cleaning_pyrolysis: ["Pyrolyse", "Pyrolysis"], hot_air_30_steam: ["Varmluft + damp", "Hot air + steam"], microwave: ["Mikroovn", "Microwave"],
+  cotton: ["Bomuld", "Cotton"], cotton_eco_4060: ["Eco 40-60"], cotton_cotton_eco: ["Bomuld eco", "Cotton eco"], easy_care: ["Strygelet", "Easy care"], mix: ["Mix"], wool: ["Uld", "Wool"], wool_finish: ["Uld", "Wool"],
+  delicates_silk: ["Fint/silke", "Delicates/silk"], sensitive: ["Skånsom", "Sensitive"], synthetic: ["Syntetisk", "Synthetics"], time_cold: ["Tid, kold", "Time, cold"], time_warm: ["Tid, varm", "Time, warm"], shirts_blouses: ["Skjorter", "Shirts"],
+  super_153045_super_15: ["Super 15"], super_153045_super_1530: ["Super 15/30"], drum_clean: ["Tromlerens", "Drum clean"], rinse: ["Skyl", "Rinse"], spin_spin_drain: ["Centrifugering", "Spin"], towels: ["Håndklæder", "Towels"],
+};
+function progTail(key) {
   let tail = String(key).split(/_program_/).pop().replace(/^(dishcare|laundry_care|cooking|consumer_products)_\w+?_/, "");
-  // Home Connect's group words: beverage_espresso → Espresso, dishcare_dishwasher_eco_50 → Eco 50.
-  const GROUP = /^(beverage|dishcare|dishwasher|laundry|care|washer|dryer|washer_dryer|cooking|oven|heating|mode|common|coffee_maker|consumer_products)_/;
+  // Home Connect's group words: beverage_espresso → espresso, coffee_world_cortado → cortado, heating_mode_hot_air → hot_air.
+  const GROUP = /^(beverage|coffee_world|dishcare|dishwasher|laundry|care|washer|dryer|washer_dryer|cooking|oven|heating|mode|common|coffee_maker|consumer_products)_/;
   while (GROUP.test(tail) && tail.replace(GROUP, "")) tail = tail.replace(GROUP, "");
-  const words = tail.replace(/_/g, " ").trim();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : String(key);
+  return tail;
+}
+const pretty = (s) => {
+  const w = String(s || "").replace(/_/g, " ").trim();
+  return w ? w.charAt(0).toUpperCase() + w.slice(1) : "";
+};
+/* A programme key in words: dishcare_dishwasher_program_eco_50 → "Eco 50°", …_beverage_coffee → "Kaffe". Hverdagsro's
+   own words first (in the panel's language), then Home Assistant's translation, else the key in words. Never "Unknown". */
+export function progLabel(ctx, key, selectId = null) {
+  if (!key || /^(unknown|unavailable|none)$/.test(String(key))) return "";
+  const tail = progTail(key);
+  const w = PW[tail];
+  if (w) return isEn(ctx) ? w[1] || w[0] : w[0];
+  const st = selectId && ctx?.hass?.states?.[selectId];
+  const ha = formatAs(ctx, st, key);
+  if (ha) return ha;
+  const words = pretty(tail);
+  return words ? (/dishcare|laundry_care/.test(key) && /\d{2}$/.test(words) ? words + "°" : words) : String(key);
+}
+/* Home Connect's option values in words [da, en] (the part after enum_type_). */
+const OW = {
+  bean_amount_very_mild: ["Meget mild", "Very mild"], bean_amount_mild: ["Mild"], bean_amount_mild_plus: ["Mild+"], bean_amount_normal: ["Normal"], bean_amount_normal_plus: ["Normal+"], bean_amount_strong: ["Stærk", "Strong"],
+  bean_amount_strong_plus: ["Stærk+", "Strong+"], bean_amount_very_strong: ["Meget stærk", "Very strong"], bean_amount_very_strong_plus: ["Meget stærk+", "Very strong+"], bean_amount_extra_strong: ["Ekstra stærk", "Extra strong"],
+  bean_amount_double_shot: ["Dobbelt shot", "Double shot"], bean_amount_double_shot_plus: ["Dobbelt shot+", "Double shot+"], bean_amount_double_shot_plus_plus: ["Dobbelt shot++", "Double shot++"], bean_amount_triple_shot: ["Tredobbelt shot", "Triple shot"],
+  bean_amount_triple_shot_plus: ["Tredobbelt shot+", "Triple shot+"], bean_amount_coffee_ground: ["Formalet kaffe", "Ground coffee"],
+  drying_target_iron_dry: ["Strygetørt", "Iron dry"], drying_target_gentle_dry: ["Skånsomt tørt", "Gentle dry"], drying_target_cupboard_dry: ["Skabstørt", "Cupboard dry"], drying_target_cupboard_dry_plus: ["Skabstørt+", "Cupboard dry+"], drying_target_extra_dry: ["Ekstra tørt", "Extra dry"],
+  spin_speed_off: ["Ingen", "None"], temperature_cold: ["Koldt", "Cold"], temperature_ul_cold: ["Koldt", "Cold"], temperature_ul_warm: ["Varmt", "Warm"], temperature_ul_hot: ["Hedt", "Hot"], temperature_ul_extra_hot: ["Meget hedt", "Extra hot"],
+};
+/* A Home Connect option value (consumer_products_coffee_maker_enum_type_bean_amount_strong) in words, or null when it
+   isn't one Hverdagsro knows. */
+export function optWord(ctx, key) {
+  const k = String(key || "");
+  if (!/enum_type_/.test(k)) return null;
+  const tail = k.replace(/^.*?enum_type_/, "");
+  const w = OW[tail];
+  if (w) return isEn(ctx) ? w[1] || w[0] : w[0];
+  let m = tail.match(/(?:^|_)(?:g_c_)?(\d{2,3})_?c$/) || tail.match(/_g_c_(\d{2,3})$/);
+  if (m) return `${m[1]}°`;
+  m = tail.match(/_r_p_m_(\d{3,4})$/);
+  if (m) return isEn(ctx) ? `${m[1]} rpm` : `${m[1]} omdr.`;
+  return null;
 }
 
 /* ------------------------------------------------------------------ what can start the appliance

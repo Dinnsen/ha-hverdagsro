@@ -220,7 +220,7 @@ test("progDefaults and progInfo: estimates until the family knows better", () =>
   assert.deepEqual(C.progDefaults("spaceship", "x"), { min: 60, kwh: 1, est: true });
   assert.deepEqual(C.progInfo({ kind: "dish", progs: { eco: { min: 200, kwh: 0.7 } } }, "eco"), { min: 200, kwh: 0.7, est: false });
   assert.equal(C.progInfo({ kind: "dish", progs: {} }, "eco").est, true);
-  assert.equal(C.progLabel({ hass: {} }, "dishcare_dishwasher_program_eco_50"), "Eco 50");
+  assert.equal(C.progLabel({ hass: {} }, "dishcare_dishwasher_program_eco_50"), "Eco 50°");
 });
 
 test("progInfo: a length learned from the machine beats the estimate, the family's own beats both", () => {
@@ -291,7 +291,7 @@ test("startCapability: the Home Connect dishwasher (remote start on)", () => {
   assert.equal(cap.stop, "button.opvaskemaskine_stop_program");
   assert.equal(cap.state, "ready");
   assert.equal(cap.programs.length, 5);
-  assert.deepEqual(cap.programs[0], { key: "dishcare_dishwasher_program_eco_50", label: "Eco 50" });
+  assert.deepEqual(cap.programs[0], { key: "dishcare_dishwasher_program_eco_50", label: "Eco 50°" });
   assert.equal(C.startCapability(home, { ...a, start: "off" }).mode, "none");
   assert.equal(C.startCapability(home, { ...a, start: "remind" }).mode, "remind");
   assert.equal(C.startCapability(home, { ...a, start: "plug" }).mode, "plug");
@@ -319,8 +319,28 @@ test("startCapability: by entity id when there is no translation_key, and the ot
 
 test("progLabel drops Home Connect's group words", () => {
   assert.equal(C.progLabel({ hass: {} }, "consumer_products_coffee_maker_program_beverage_espresso"), "Espresso");
-  assert.equal(C.progLabel({ hass: {} }, "dishcare_dishwasher_eco_50"), "Eco 50");
-  assert.equal(C.progLabel({ hass: {} }, "cooking_oven_program_heating_mode_pizza_setting"), "Pizza setting");
+  assert.equal(C.progLabel({ hass: {} }, "dishcare_dishwasher_eco_50"), "Eco 50°");
+  assert.equal(C.progLabel({ hass: {} }, "cooking_oven_program_heating_mode_pizza_setting"), "Pizza");
+  assert.equal(C.progLabel({ hass: {}, lang: () => "en" }, "consumer_products_coffee_maker_program_beverage_hot_water"), "Hot water");
+  assert.equal(C.progLabel({ hass: {} }, "consumer_products_coffee_maker_program_coffee_world_cortado"), "Cortado");
+  assert.equal(C.progLabel({ hass: {} }, "unknown"), "");
+});
+/* 0.32.1: Christian's Home Assistant formats the current state ("Unknown") whatever second argument formatEntityState
+   gets: every coffee programme chip said "Unknown", every bean amount "Unavailable". */
+test("progLabel, formatAs and optWord never answer Unknown/Unavailable", () => {
+  const st = { entity_id: "select.kaffe_selected_program", state: "unknown", attributes: {} };
+  const words = { unknown: "Unknown", unavailable: "Unavailable", consumer_products_coffee_maker_program_beverage_mystery: "Mystery brew" };
+  const ignoring = { lang: () => "da", hass: { states: { [st.entity_id]: st }, formatEntityState: (s) => words[s.state] ?? s.state } };
+  assert.equal(C.progLabel(ignoring, "consumer_products_coffee_maker_program_beverage_espresso", st.entity_id), "Espresso");
+  assert.equal(C.progLabel(ignoring, "consumer_products_coffee_maker_program_beverage_mystery", st.entity_id), "Mystery brew");
+  assert.equal(C.progLabel(ignoring, "consumer_products_coffee_maker_program_beverage_other", st.entity_id), "Other");
+  const stale = { lang: () => "da", hass: { states: {}, formatEntityState: () => "Unavailable" } };
+  assert.equal(C.formatAs(stale, { entity_id: "select.x", state: "unavailable", attributes: {} }, "consumer_products_coffee_maker_enum_type_bean_amount_mild"), null);
+  assert.equal(C.optWord({ lang: () => "da" }, "consumer_products_coffee_maker_enum_type_bean_amount_very_strong"), "Meget stærk");
+  assert.equal(C.optWord({ lang: () => "en" }, "consumer_products_coffee_maker_enum_type_bean_amount_very_strong"), "Very strong");
+  assert.equal(C.optWord({ lang: () => "da" }, "consumer_products_coffee_maker_enum_type_coffee_temperature_94_c"), "94°");
+  assert.equal(C.optWord({ lang: () => "da" }, "laundry_care_washer_enum_type_spin_speed_r_p_m_1400"), "1400 omdr.");
+  assert.equal(C.optWord({ lang: () => "da" }, "normal"), null);
 });
 test("startCapability: the plug is a power switch or an outlet, never just the device's first switch", () => {
   const dev = (sw) => ({

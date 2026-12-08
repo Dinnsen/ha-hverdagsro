@@ -8,7 +8,7 @@ import { ART, ART_IDS, drawArt } from "./hv-roomart.js";
 
 /* ------------------------------------------------------------------ room types (fallback if hv-house.js lacks them) */
 import { roomPicker, pickerOn } from "./hv-hjemrum.js";
-import { allRooms } from "./hv-roomkit.js";
+import { allRooms, roomEnts } from "./hv-roomkit.js";
 import * as Room5 from "./hv-room5.js";
 const RTYPES_L = [["kid", "Børneværelse"], ["bed", "Soveværelse"], ["guest", "Gæsteværelse"], ["office", "Kontor"], ["living", "Stue"], ["kitchen", "Køkken"], ["bath", "Badeværelse"], ["smallbath", "Lille bad"], ["toilet", "Toilet"], ["utility", "Bryggers"], ["hall", "Entré og gang"], ["walkin", "Walk-in"], ["garage", "Garage"], ["other", "Andet rum"]];
 const AGES_L = [["baby", "Baby", "0–1 år"], ["toddler", "Tumling", "1–3 år"], ["child", "Barn", "4–7 år"], ["bigchild", "Stort barn", "8–10 år"], ["preteen", "Preteen", "11–12 år"], ["teen", "Teenager", "13–16 år"], ["young", "Ung", "17+ år"]];
@@ -295,7 +295,8 @@ function genDraw(k, r, W) {
       s += box3(0.01, 0.2, 0.84, 0.9, 0, 0.25, "#8E9AAF", mixHex("#8E9AAF", "#FFFFFF", 0.12), mixHex("#8E9AAF", "#000000", 0.15)) + box3(0.01, 0.2, 0.24, 0.3, 0, 0.25, "#8E9AAF", mixHex("#8E9AAF", "#FFFFFF", 0.12), mixHex("#8E9AAF", "#000000", 0.15));
       [[0.05, 0.4, "#E8DCC8"], [0.05, 0.68, "#C9A27A"]].forEach(([u, tt, c]) => (s += box3(u, u + 0.03, tt, tt + 0.1, 0.15, 0.26, c, mixHex(c, "#FFFFFF", 0.2), mixHex(c, "#000000", 0.12))));
       s += box3(0.36, 0.6, 0.36, 0.54, 0.1, 0.13, wood, mixHex(wood, "#FFFFFF", 0.2), mixHex(wood, "#000000", 0.15));
-      s += box3(0.88, 1, 0.3, 0.72, 0, 0.14, "#E2D3BE", "#EDE2D2", "#D6C6AF") + poly3(qRight(0.38, 0.64, 0.3, 0.56), "#1B1E25", `id="${k}-tv"`) + poly3(qRight(0.39, 0.63, 0.31, 0.55), "#272B34");
+      // the TV and its bench (drawn with the room's own devices when it has a TV)
+      if (!W.noTv) s += box3(0.88, 1, 0.3, 0.72, 0, 0.14, "#E2D3BE", "#EDE2D2", "#D6C6AF") + poly3(qRight(0.38, 0.64, 0.3, 0.56), "#1B1E25", `id="${k}-tv"`) + poly3(qRight(0.39, 0.63, 0.31, 0.55), "#272B34");
       const ac = "#C9B79C";
       s += box3(0.66, 0.82, 0.16, 0.3, 0.02, 0.13, ac, mixHex(ac, "#FFFFFF", 0.2), mixHex(ac, "#000000", 0.12)) + box3(0.66, 0.82, 0.12, 0.16, 0.02, 0.28, mixHex(ac, "#000000", 0.06), mixHex(ac, "#FFFFFF", 0.15), mixHex(ac, "#000000", 0.15)) + box3(0.66, 0.69, 0.12, 0.3, 0.02, 0.2, ac, mixHex(ac, "#FFFFFF", 0.12), mixHex(ac, "#000000", 0.15)) + box3(0.79, 0.82, 0.12, 0.3, 0.02, 0.2, ac, mixHex(ac, "#FFFFFF", 0.12), mixHex(ac, "#000000", 0.15));
       s += plant(0.95, 0.93);
@@ -476,6 +477,389 @@ function genGlows(k, lights, slots, W) {
   return o;
 }
 
+/* ------------------------------------------------------------------ the room's players and devices (0.32.1)
+   Media players: one per physical device. Music Assistant (and other bridges) add a second player for a speaker the
+   household already has (a Sonos as both media_player.stue and media_player.stue_2): players that share a device
+   identifier or connection (serial, MAC), a device name and model, or a name, kind and area are one speaker, and the
+   speaker's own integration wins over the bridge. TVs: a screen (webOS, Samsung, Philips, Bravia …, or device_class
+   tv) and the boxes that feed it (Apple TV, Android TV, Chromecast with Google TV, Roku …). */
+const BADST = new Set(["unavailable", "unknown"]);
+const normS = (v) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+const SCREEN_P = new Set(["webostv", "samsungtv", "philips_js", "braviatv", "vizio", "panasonic_viera", "lg_netcast", "lg_thinq", "hisense_aehw4a1"]);
+const BOX_P = new Set(["apple_tv", "androidtv", "androidtv_remote", "roku", "firetv", "nvidia_shield"]);
+const platOf = (ctx, id) => ctx.hass?.entities?.[id]?.platform || "";
+const devOf = (ctx, id) => {
+  const d = ctx.hass?.entities?.[id]?.device_id;
+  return (d && ctx.hass.devices?.[d]) || null;
+};
+export const isMA = (ctx, id) => platOf(ctx, id) === "music_assistant" || ctx.hass?.states?.[id]?.attributes?.mass_player_type != null;
+export function tvLike(ctx, id) {
+  const s = ctx.hass?.states?.[id];
+  if (!s) return false;
+  const dc = s.attributes?.device_class;
+  if (dc === "tv") return true;
+  if (dc === "speaker" || dc === "receiver") return false;
+  const p = platOf(ctx, id);
+  if (SCREEN_P.has(p) || BOX_P.has(p)) return true;
+  if (p === "cast") return /chromecast|google tv|\btv\b/i.test(`${devOf(ctx, id)?.model || ""} ${devOf(ctx, id)?.name || ""}`);
+  return /(^|[._ ])(tv|apple_?tv|chromecast|shield|roku|fire_?tv)([._ ]|$)/i.test(id);
+}
+/* A screen (it shows the picture), not a box that feeds one. */
+export function isScreen(ctx, id) {
+  const p = platOf(ctx, id);
+  if (SCREEN_P.has(p)) return true;
+  if (BOX_P.has(p) || p === "cast") return false;
+  return tvLike(ctx, id) && !/apple|chromecast|shield|roku|fire_?tv/i.test(`${id} ${devOf(ctx, id)?.model || ""}`);
+}
+function playerKeys(ctx, id) {
+  const keys = [];
+  const d = devOf(ctx, id);
+  if (d) {
+    for (const x of d.identifiers || []) if (Array.isArray(x) && x[1] != null && String(x[1]).length >= 6) keys.push("i:" + normS(x[1]));
+    for (const x of d.connections || []) if (Array.isArray(x) && x[1] != null) keys.push("c:" + normS(x[1]));
+    const dn = normS(d.name_by_user || d.name);
+    if (dn && d.model) keys.push("m:" + dn + "|" + normS(d.model));
+  }
+  const s = ctx.hass.states[id], fn = normS(s?.attributes?.friendly_name);
+  if (fn) keys.push("n:" + fn + "|" + (tvLike(ctx, id) ? "tv" : "spk") + "|" + (ctx.area?.(id) || ""));
+  return keys;
+}
+/* ids → { list: one player per physical device (in the order given), canon: { id: the player that stands for it } } */
+export function dedupePlayers(ctx, ids) {
+  const list = (ids || []).filter((id) => ctx.hass?.states?.[id]);
+  const parent = list.map((_, i) => i);
+  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const seen = new Map();
+  list.forEach((id, i) => {
+    for (const k of playerKeys(ctx, id)) {
+      if (seen.has(k)) parent[find(i)] = find(seen.get(k));
+      else seen.set(k, i);
+    }
+  });
+  const score = (id) => {
+    const s = ctx.hass.states[id];
+    return (BADST.has(s?.state) ? 0 : 16) + (isMA(ctx, id) ? 0 : 8) + (["playing", "paused"].includes(s?.state) ? 2 : 0) + (ctx.hass.entities?.[id]?.device_id ? 1 : 0);
+  };
+  const groups = new Map();
+  list.forEach((id, i) => {
+    const r = find(i);
+    if (!groups.has(r)) groups.set(r, []);
+    groups.get(r).push(id);
+  });
+  const canon = {}, best = [];
+  for (const g of groups.values()) {
+    const b = g.slice().sort((x, y) => score(y) - score(x))[0];
+    best.push([Math.min(...g.map((id) => list.indexOf(id))), b]);
+    for (const id of g) canon[id] = b;
+  }
+  return { list: best.sort((a, b) => a[0] - b[0]).map((x) => x[1]), canon };
+}
+/* The name the family gave the device (Husbyggeren and Home Assistant), else the player's own name. */
+export function playerName(ctx, id) {
+  const d = devOf(ctx, id);
+  return (d && d.name_by_user) || ctx.name(id) || (d && d.name) || id;
+}
+export function mediaPic(ctx, id) {
+  const a = ctx.hass?.states?.[id]?.attributes || {};
+  const p = a.entity_picture_local || a.entity_picture;
+  if (!p || typeof p !== "string") return "";
+  return p.startsWith("/") && typeof ctx.hass.hassUrl === "function" ? ctx.hass.hassUrl(p) : p;
+}
+/* Colours of what is on: the picture's own two strongest colours and a deep shade, once per picture; a calm palette
+   from the app's name while it loads, or when the picture has no colour (a white logo on black). */
+const PALS = [["#5B8CFF", "#8B6CFF", "#141834"], ["#FF7A59", "#FFC46B", "#2E1622"], ["#2EC4B6", "#3B82D6", "#0E2433"], ["#E5484D", "#8B6CFF", "#24102A"], ["#7CD3A8", "#3B82D6", "#10262A"], ["#FFB547", "#E5484D", "#2A170F"], ["#B9A8FF", "#5B8CFF", "#17142E"]];
+export const tvPalette = (seed) => PALS[hashStr(normS(seed) || "tv") % PALS.length];
+const PICS = new Map(); // url → { cols, logo } | "wait" | null
+function analysePic(img) {
+  const W = 32, H = 18, c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.drawImage(img, 0, 0, W, H);
+  const d = g.getImageData(0, 0, W, H).data;
+  const bins = Array.from({ length: 12 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+  let clear = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 40) {
+      clear++;
+      continue;
+    }
+    const r = d[i], gg = d[i + 1], b = d[i + 2], mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), s = mx ? (mx - mn) / mx : 0, v = mx / 255;
+    if (s < 0.28 || v < 0.2) continue;
+    const h = mx === r ? ((gg - b) / (mx - mn) + 6) % 6 : mx === gg ? (b - r) / (mx - mn) + 2 : (r - gg) / (mx - mn) + 4;
+    const x = bins[Math.floor(h * 2) % 12], w = s * v;
+    x.w += w;
+    x.r += r * w;
+    x.g += gg * w;
+    x.b += b * w;
+  }
+  const top = bins.filter((x) => x.w > 0.8).sort((a, b) => b.w - a.w);
+  const col = (x) => rgbHex([x.r / x.w, x.g / x.w, x.b / x.w]);
+  const cols = top.length ? [col(top[0]), top[1] ? col(top[1]) : mixHex(col(top[0]), "#8B6CFF", 0.45), mixHex(col(top[0]), "#0B0E22", 0.8)] : null;
+  const ar = img.naturalWidth / (img.naturalHeight || 1);
+  return { cols, logo: (ar > 0.66 && ar < 1.5) || clear > (W * H) / 6 };
+}
+function paintPic(ctx, url, info) {
+  const root = ctx.root;
+  if (!root?.querySelectorAll || !info) return;
+  for (const el of root.querySelectorAll("[data-tvpic]")) {
+    if (el.dataset.tvpic !== url) continue;
+    if (info.cols) ["--tvc1", "--tvc2", "--tvc3"].forEach((v, i) => el.style.setProperty(v, info.cols[i]));
+    el.classList.toggle("logo", !!info.logo);
+    el.classList.add("pic-ok");
+  }
+}
+/* What is known about a picture now ({ cols, logo } or null); the first time it is looked at in the background and
+   the page's TVs showing it get their colours as soon as it is. */
+export function picInfo(ctx, url) {
+  if (!url) return null;
+  const v = PICS.get(url);
+  if (v && typeof v === "object") return v;
+  if (v === undefined && typeof Image !== "undefined") {
+    PICS.set(url, "wait");
+    const img = new Image();
+    if (/^https?:/i.test(url) && typeof location !== "undefined" && !url.startsWith(location.origin)) img.crossOrigin = "anonymous";
+    img.decoding = "async";
+    img.onload = () => {
+      let info = { cols: null, logo: false };
+      try {
+        info = analysePic(img);
+      } catch (err) {
+        info = { cols: null, logo: (img.naturalWidth / (img.naturalHeight || 1)) < 1.5 };
+      }
+      PICS.set(url, info);
+      paintPic(ctx, url, info);
+    };
+    img.onerror = () => PICS.set(url, null);
+    img.src = url;
+  }
+  return null;
+}
+/* Paint the TVs of the page again after a render (the picture may have been read while the page was away). */
+export function paintPics(ctx) {
+  const root = ctx.root;
+  if (!root?.querySelectorAll) return;
+  const seen = new Set();
+  for (const el of root.querySelectorAll("[data-tvpic]")) {
+    const url = el.dataset.tvpic;
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    const v = PICS.get(url);
+    if (v && typeof v === "object") paintPic(ctx, url, v);
+    else picInfo(ctx, url);
+  }
+}
+/* What a TV shows now: { id, on, pic, cols, logo, app, title, sub, prog, play } (the box that plays wins). */
+export function tvShow(ctx, tvs) {
+  const st = (id) => ctx.hass.states[id]?.state;
+  const offish = (id) => !id || ["off", "standby"].includes(st(id)) || BADST.has(st(id));
+  const screen = tvs.find((id) => isScreen(ctx, id)) || tvs[0] || null;
+  const show = tvs.find((id) => st(id) === "playing") || tvs.find((id) => st(id) === "paused") || (!offish(screen) ? screen : tvs.find((id) => !offish(id))) || screen;
+  const on = tvs.some((id) => !offish(id)) && (!offish(screen) || ["playing", "paused"].includes(st(show)));
+  const a = (show && ctx.hass.states[show]?.attributes) || {};
+  const pic = on ? mediaPic(ctx, show) : "";
+  const info = pic ? picInfo(ctx, pic) : null;
+  const app = String(a.app_name || a.source || "");
+  const title = [a.media_title, a.media_series_title].find((x) => x && normS(x) !== normS(app) && normS(x) !== "tv") || "";
+  const sub = title && a.media_series_title && a.media_series_title !== title ? a.media_series_title : a.media_artist || "";
+  let prog = null;
+  if (+a.media_duration > 0 && a.media_position != null) {
+    let p = +a.media_position;
+    if (st(show) === "playing" && a.media_position_updated_at) p += (Date.now() - new Date(a.media_position_updated_at).getTime()) / 1000;
+    prog = { at: Math.max(0, Math.min(1, p / +a.media_duration)), left: Math.max(0, +a.media_duration - p), play: st(show) === "playing" };
+  }
+  return { id: show, screen, on, pic, cols: info?.cols || tvPalette(app || title || show), logo: info ? !!info.logo : !title, app, title, sub: sub && sub !== title ? sub : "", prog, play: st(show) === "playing" };
+}
+
+/* Where things stand in the picture: Husbyggeren's placement when the thing is drawn there (the plan turned so the
+   TV's wall is the room type's TV wall), else the room type's usual place. */
+const DEVSPOT = {
+  living: { tv: ["right", 0.51, 0.26, 0.3], bench: 1, spk: [[0.84, 0.9, 0], [0.32, 0.95, 0]] },
+  kitchen: { tv: ["left", 0.64, 0.2, 0.42], spk: [[0.12, 0.93, 0.32], [0.72, 0.93, 0.32]] },
+  bed: { tv: ["left", 0.3, 0.22, 0.34], bench: 1, spk: [[0.05, 0.92, 0.2], [0.57, 0.92, 0.2]] },
+  office: { tv: ["left", 0.42, 0.22, 0.42], spk: [[0.1, 0.9, 0.33], [0.44, 0.9, 0.33]] },
+  kid: { tv: ["right", 0.72, 0.18, 0.44], spk: [[0.72, 0.9, 0.33], [0.55, 0.32, 0]] },
+  bath: { tv: ["right", 0.2, 0.16, 0.4], spk: [[0.93, 0.5, 0.32], [0.3, 0.12, 0]] },
+  other: { tv: ["right", 0.5, 0.24, 0.32], bench: 1, spk: [[0.85, 0.86, 0], [0.15, 0.9, 0]] },
+};
+const spotOf = (t) => DEVSPOT[t === "guest" ? "bed" : t === "smallbath" || t === "toilet" ? "bath" : t] || DEVSPOT.other;
+const WALLS = ["back", "right", "front", "left"];
+const clamp01 = (v, a = 0.04, b = 0.96) => Math.max(a, Math.min(b, v));
+const DEVTYPES = new Set(["speaker", "tv", "vacuum", "smoke", "camera", "motion"]);
+const barLike = (ctx, id) => /\b(arc|beam|ray|bar|playbar|playbase|soundbar|sound bar)\b/i.test(`${devOf(ctx, id)?.model || ""} ${devOf(ctx, id)?.name || ""} ${ctx.hass.states[id]?.attributes?.friendly_name || ""}`) || (ctx.hass.states[id]?.attributes?.source_list || []).some((s) => /^tv$/i.test(s));
+export function roomDevices(ctx, room) {
+  if (!ctx?.hass?.states || !room || room.img) return [];
+  const st = (id) => ctx.hass.states[id];
+  let ids = [];
+  try {
+    ids = roomEnts(ctx, room, { domains: ["media_player"] });
+  } catch (err) {
+    ids = [];
+  }
+  ids.forEach((id) => ctx.st?.(id)); // the picture follows them
+  ids = ids.filter((id) => st(id) && !Array.isArray(st(id).attributes?.entity_id) && st(id).attributes?.mass_player_type !== "group");
+  const { list, canon } = dedupePlayers(ctx, ids);
+  const sp = spotOf(room.rtype);
+  // Husbyggeren's things in the room
+  let items = [];
+  if (!room.pseudo && Array.isArray(room.pts) && room.pts.length >= 3) {
+    try {
+      const xs = room.pts.map((p) => p[0]), ys = room.pts.map((p) => p[1]);
+      const x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
+      const near = (x, y) => inPoly(x, y, room.pts) || (x >= x0 - 14 && x <= x1 + 14 && y >= y0 - 14 && y <= y1 + 14 && inPoly(Math.max(x0 + 1, Math.min(x1 - 1, x)), Math.max(y0 + 1, Math.min(y1 - 1, y)), room.pts));
+      items = (House.houseModel(ctx).items || []).filter((i) => DEVTYPES.has(i.type) && Number.isFinite(i.x) && Number.isFinite(i.y) && near(i.x, i.y));
+      const W = x1 - x0 || 1, H = y1 - y0 || 1;
+      const sideOf = (x, y) => {
+        const d = [y - y0, x1 - x, y1 - y, x - x0];
+        return d.indexOf(Math.min(...d));
+      };
+      const tvIt = items.find((i) => i.type === "tv") || items.find((i) => i.type === "speaker" && i.w && i.w > (i.h || i.w) * 2.5);
+      const turn = tvIt ? (WALLS.indexOf(sp.tv[0]) - sideOf(tvIt.x, tvIt.y) + 4) % 4 : 0;
+      items = items.map((i) => {
+        let fx = (i.x - x0) / W, fy = (i.y - y0) / H;
+        for (let n = 0; n < turn; n++) [fx, fy] = [1 - fy, fx];
+        const u = Math.max(0, Math.min(1, fx)), t = Math.max(0, Math.min(1, 1 - fy));
+        const dist = { back: 1 - t, right: 1 - u, front: t, left: u };
+        const wall = Object.keys(dist).sort((a, b) => dist[a] - dist[b])[0];
+        const len = wall === "back" || wall === "front" ? (turn % 2 ? H : W) : turn % 2 ? W : H;
+        if (i.ent) ctx.st?.(i.ent);
+        const ent = i.ent && st(i.ent) ? canon[i.ent] || i.ent : "";
+        return { kind: i.type, it: i, ent, u, t, wall, wd: dist[wall], span: i.w ? Math.max(0.12, Math.min(0.34, i.w / len)) : 0, bar: i.type === "speaker" && !!i.w && i.w > (i.h || i.w) * 2.5 };
+      });
+    } catch (err) {
+      items = [];
+    }
+  }
+  const out = [];
+  const placed = new Set(items.map((x) => x.ent).filter(Boolean));
+  const tvs = list.filter((id) => tvLike(ctx, id));
+  const show = tvShow(ctx, tvs);
+  // The TV: a placed one, else the room type's TV wall when the room has a TV or a box.
+  let tvItem = items.find((x) => x.kind === "tv" && x.wall !== "front");
+  if (!tvItem && tvs.length && !tvs.some((id) => placed.has(id))) tvItem = { kind: "tv", ent: show.screen, u: 0, t: 0, wall: sp.tv[0], c: sp.tv[1], span: sp.tv[2], def: true };
+  if (tvItem) {
+    const c = tvItem.def ? tvItem.c : tvItem.wall === "back" ? tvItem.u : tvItem.t;
+    const span = tvItem.span || sp.tv[2];
+    const ent = tvItem.ent || show.screen;
+    const own = !ent || tvs.includes(ent);
+    out.push({ kind: "tv", ent, wall: tvItem.wall, c: clamp01(c, span / 2 + 0.03, 1 - span / 2 - 0.03), span, v0: sp.tv[3], bench: !!sp.bench, ...(own ? show : tvShow(ctx, [ent])) });
+  }
+  const tv = out[0];
+  // Boxes next to the TV, on its bench.
+  if (tv) tvs.filter((id) => !isScreen(ctx, id) && id !== tv.ent && !placed.has(id)).slice(0, 2).forEach((id, i) => out.push({ kind: "box", ent: id, wall: tv.wall, c: tv.c + (i ? -1 : 1) * (tv.span / 2 + 0.04), on: !["off", "standby"].includes(st(id)?.state), bench: tv.bench }));
+  // Speakers: the placed ones, then a soundbar under the TV and the rest at the room type's places.
+  const spks = list.filter((id) => !tvs.includes(id));
+  for (const x of items) {
+    if (x.kind === "tv") continue;
+    const s = x.ent ? st(x.ent) : null;
+    out.push({ kind: x.kind, ent: x.ent, u: x.u, t: x.t, wall: x.wall, wd: x.wd, bar: x.bar, span: x.span, play: s?.state === "playing", on: !!s && !["off", "standby", "idle"].includes(s.state) && !BADST.has(s.state), state: s?.state || "" });
+  }
+  let n = 0;
+  for (const id of spks) {
+    if (placed.has(id)) continue;
+    const s = st(id), play = s.state === "playing";
+    if (tv && !out.some((d) => d.kind === "speaker" && d.bar) && barLike(ctx, id)) out.push({ kind: "speaker", ent: id, bar: true, wall: tv.wall, c: tv.c, span: tv.span * 0.9, bench: tv.bench, play, under: true });
+    else {
+      const p = sp.spk[n++ % sp.spk.length];
+      out.push({ kind: "speaker", ent: id, u: p[0], t: p[1], v: p[2], play });
+    }
+  }
+  return out;
+}
+
+/* The devices drawn in the room: { body (under the room's darkness), lit (what shines: a TV that is on, a speaker
+   that plays), defs }. */
+function wallPt(wall, a, v, inset = 0) {
+  return wall === "right" ? P3(1 - inset, a, v) : wall === "left" ? P3(inset, a, v) : P3(a, 1 - inset, v);
+}
+function wallQuad(wall, a0, a1, v0, v1, inset = 0) {
+  return [wallPt(wall, a0, v0, inset), wallPt(wall, a1, v0, inset), wallPt(wall, a1, v1, inset), wallPt(wall, a0, v1, inset)];
+}
+const f1 = (v) => (+v).toFixed(1);
+function devDraw(k, room, D) {
+  let body = "", lit = "", defs = "";
+  const tvs = D.filter((d) => d.kind === "tv");
+  D.forEach((d, i) => {
+    if (d.kind === "tv") {
+      const s = d.span, a0 = d.c - s / 2, a1 = d.c + s / 2, v0 = d.v0, v1 = v0 + s * (d.wall === "back" ? 1.02 : 0.98);
+      // the bench under it
+      if (d.bench) body += d.wall === "right" ? box3(0.88, 1, a0 - 0.06, a1 + 0.06, 0, 0.14, "#E2D3BE", "#EDE2D2", "#D6C6AF") : d.wall === "left" ? box3(0, 0.12, a0 - 0.06, a1 + 0.06, 0, 0.14, "#E2D3BE", "#EDE2D2", "#D6C6AF") : box3(a0 - 0.05, a1 + 0.05, 0.88, 1, 0, 0.14, "#E2D3BE", "#EDE2D2", "#D6C6AF");
+      // the set: a thin dark bezel, the screen dark and glossy (the picture comes in the lit layer)
+      const bz = wallQuad(d.wall, a0 - 0.008, a1 + 0.008, v0 - 0.014, v1 + 0.014, 0.004), sc = wallQuad(d.wall, a0, a1, v0, v1, 0.006);
+      body += poly3(bz, "#14161C") + poly3(sc, "#1F2330") + `<polygon points="${[sc[3], sc[2], sc[0]].map(pt3).join(" ")}" fill="rgba(255,255,255,.07)"/>`;
+      // the screen's corners as seen: top-left, top-right, bottom-left
+      const L = d.wall === "right" ? [sc[2], sc[3], sc[1]] : [sc[3], sc[2], sc[0]];
+      const [A, B, C] = L;
+      const m = [(B[0] - A[0]) / 16, (B[1] - A[1]) / 16, (C[0] - A[0]) / 9, (C[1] - A[1]) / 9, A[0], A[1]].map((x) => x.toFixed(3)).join(" ");
+      if (d.on) {
+        const [cx, cy] = wallPt(d.wall, d.c, (v0 + v1) / 2), [fx, fy] = d.wall === "right" ? P3(0.72, d.c, 0) : d.wall === "left" ? P3(0.28, d.c, 0) : P3(d.c, 0.7, 0), q = sc3(d.wall === "back" ? 1 : d.c);
+        const [c1, c2, c3] = d.cols || tvPalette(d.app);
+        lit += `<g class="rm-tv${d.logo ? " logo" : ""}" data-tvpic="${d.pic ? String(d.pic).replace(/"/g, "&quot;") : ""}" style="--tvc1:${c1};--tvc2:${c2};--tvc3:${c3}">
+          <ellipse class="rm-tvglow" cx="${f1(cx)}" cy="${f1(cy)}" rx="${f1(70 * q)}" ry="${f1(52 * q)}" filter="url(#${k}-dblur)"/>
+          <ellipse class="rm-tvpool" cx="${f1(fx)}" cy="${f1(fy)}" rx="${f1(90 * q)}" ry="${f1(22 * q)}" filter="url(#${k}-dblur)"/>
+          <clipPath id="${k}-tvq${i}"><polygon points="${sc.map(pt3).join(" ")}"/></clipPath>
+          <g clip-path="url(#${k}-tvq${i})"><g transform="matrix(${m})">
+            <rect width="16" height="9" style="fill:var(--tvc3)"/>
+            <g filter="url(#${k}-tvb)"><circle class="rm-tvb1" cx="4" cy="3" r="4.6" style="fill:var(--tvc1)"/><circle class="rm-tvb2" cx="12.5" cy="6.5" r="4.6" style="fill:var(--tvc2)"/></g>
+            ${d.pic ? `<image class="rm-tvimg" href="${String(d.pic).replace(/"/g, "&quot;")}" x="${d.logo ? 5 : 0}" y="${d.logo ? 1.5 : 0}" width="${d.logo ? 6 : 16}" height="${d.logo ? 6 : 9}" preserveAspectRatio="xMidYMid meet"/>` : ""}
+            ${d.prog ? `<rect x=".8" y="8.15" width="14.4" height=".3" rx=".15" fill="rgba(255,255,255,.3)"/><rect x=".8" y="8.15" width="${(14.4 * d.prog.at).toFixed(2)}" height=".3" rx=".15" fill="#fff"/>` : ""}
+            <rect class="rm-tvsheen" x="-6" y="-1" width="4" height="11" fill="url(#${k}-tvsh)"/>
+          </g></g></g>`;
+      }
+      return;
+    }
+    if (d.kind === "box") {
+      const a = d.c, w = 0.022;
+      const b = d.wall === "right" ? box3(0.93, 0.97, a - w, a + w, 0.14, 0.158, "#1B1C21", "#2E3038", "#111216") : d.wall === "left" ? box3(0.03, 0.07, a - w, a + w, 0.14, 0.158, "#1B1C21", "#2E3038", "#111216") : box3(a - w, a + w, 0.92, 0.96, 0.14, 0.158, "#1B1C21", "#2E3038", "#111216");
+      body += d.bench ? b : "";
+      if (d.bench && d.on) {
+        const [x, y] = wallPt(d.wall, a, 0.152, d.wall === "back" ? 0.04 : 0.065);
+        lit += `<circle cx="${f1(x)}" cy="${f1(y)}" r="1.1" fill="#F7F7FA" opacity=".9"/>`;
+      }
+      return;
+    }
+    if (d.kind === "speaker") {
+      let cx, cy, q;
+      if (d.bar || d.under) {
+        const tv = tvs[0], a = d.c ?? (d.wall === "back" ? d.u : d.t), s = (d.span || 0.2) / 2, bench = d.bench ?? tv?.bench;
+        if (d.wall === "right") body += bench ? box3(0.95, 0.985, a - s, a + s, 0.14, 0.166, "#24262D", "#3A3D46", "#1A1B20") : poly3(wallQuad("right", a - s, a + s, (tv?.v0 || 0.3) - 0.075, (tv?.v0 || 0.3) - 0.035, 0.01), "#24262D");
+        else if (d.wall === "left") body += bench ? box3(0.015, 0.05, a - s, a + s, 0.14, 0.166, "#24262D", "#3A3D46", "#1A1B20") : poly3(wallQuad("left", a - s, a + s, (tv?.v0 || 0.3) - 0.075, (tv?.v0 || 0.3) - 0.035, 0.01), "#24262D");
+        else body += bench ? box3(a - s, a + s, 0.93, 0.96, 0.14, 0.166, "#24262D", "#3A3D46", "#1A1B20") : poly3(wallQuad("back", a - s, a + s, (tv?.v0 || 0.3) - 0.075, (tv?.v0 || 0.3) - 0.035, 0.01), "#24262D");
+        [cx, cy] = wallPt(d.wall, a, bench ? 0.16 : (tv?.v0 || 0.3) - 0.055, d.wall === "back" ? 0.07 : 0.05);
+        q = sc3(d.wall === "back" ? 0.93 : a);
+      } else {
+        const u = clamp01(d.u, 0.05, 0.95), t = clamp01(d.t, 0.06, 0.94), v = d.v || 0, h = v ? 0.09 : 0.26, w = v ? 0.022 : 0.026;
+        body += box3(u - w, u + w, t - 0.018, t + 0.018, v, v + h, "#2B2F38", "#3A3F4A", "#22252C");
+        const [x, y] = P3(u, t - 0.018, v + h * 0.55), qq = sc3(t);
+        body += `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1((v ? 3 : 5.5) * qq)}" fill="#3C414D" stroke="#555B68" stroke-width="${f1(0.8 * qq)}"/>`;
+        [cx, cy] = P3(u, t, v);
+        q = qq;
+      }
+      if (d.play) lit += [0, 1, 2].map((j) => `<ellipse class="rm-snd" data-j="${j}" cx="${f1(cx)}" cy="${f1(cy)}" rx="${f1(34 * q)}" ry="${f1(10 * q)}" style="transform-origin:${f1(cx)}px ${f1(cy)}px;animation-delay:${(j * 1.1).toFixed(1)}s"/>`).join("");
+      return;
+    }
+    if (d.kind === "vacuum") {
+      const [x, y] = P3(clamp01(d.u, 0.08, 0.92), clamp01(d.t, 0.06, 0.94), 0), q = sc3(d.t);
+      body += `<ellipse cx="${f1(x)}" cy="${f1(y)}" rx="${f1(17 * q)}" ry="${f1(6 * q)}" fill="#2B2F38"/><ellipse cx="${f1(x)}" cy="${f1(y - 3 * q)}" rx="${f1(16 * q)}" ry="${f1(5.4 * q)}" fill="#3E4350"/><ellipse cx="${f1(x)}" cy="${f1(y - 3.4 * q)}" rx="${f1(5 * q)}" ry="${f1(1.8 * q)}" fill="#535A69"/>`;
+      if (d.state === "cleaning") lit += `<circle class="rm-led" cx="${f1(x + 8 * q)}" cy="${f1(y - 4 * q)}" r="${f1(1.4 * q)}" fill="#5BE3A0"/>`;
+      return;
+    }
+    // the small things on walls and ceiling: smoke alarm, camera, motion sensor
+    const u = clamp01(d.u, 0.08, 0.92), t = clamp01(d.t, 0.08, 0.94);
+    if (d.kind === "smoke") {
+      const [x, y] = P3(u, t, 1), q = sc3(t);
+      body += `<ellipse cx="${f1(x)}" cy="${f1(y + 2 * q)}" rx="${f1(7 * q)}" ry="${f1(2.2 * q)}" fill="#F4F2EE" stroke="#D2CCC3" stroke-width=".6"/>`;
+      return;
+    }
+    const wall = d.wall === "front" ? (u < 0.5 ? "left" : "right") : d.wall, a = wall === "back" ? u : t;
+    const [x, y] = wallPt(wall, a, 0.9, 0.01), q = sc3(wall === "back" ? 1 : a);
+    if (d.kind === "camera") body += `<rect x="${f1(x - 4 * q)}" y="${f1(y - 2.5 * q)}" width="${f1(8 * q)}" height="${f1(5 * q)}" rx="${f1(1.4 * q)}" fill="#F4F2EE" stroke="#BDB6AC" stroke-width=".6"/><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(1.5 * q)}" fill="#2B2F38"/>`;
+    else if (d.kind === "motion") body += `<rect x="${f1(x - 3 * q)}" y="${f1(y - 3 * q)}" width="${f1(6 * q)}" height="${f1(6 * q)}" rx="${f1(2.4 * q)}" fill="#F7F5F1" stroke="#CFC8BE" stroke-width=".6"/>`;
+  });
+  if (lit) defs = `<filter id="${k}-dblur" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="14"/></filter><filter id="${k}-tvb" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.8"/></filter><linearGradient id="${k}-tvsh" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`;
+  return { body, lit, defs };
+}
+
 /* ------------------------------------------------------------------ lights and the rest of the room, from Home Assistant */
 const override = {}; // entity → { on, bri, col, until }: what a tap did, until Home Assistant has answered
 const scenes = {}; // room id → the Hverdagsro scene picked last
@@ -651,11 +1035,21 @@ function lookCss(k, lights, W, E, sceneStars) {
 const hasArt = (r) => !r.img && ART_IDS.includes(r.art);
 const ARTH = () => ({ P3, sc3, pt3, poly3, ln3, qLeft, qRight, box3, shell3, window3, beam3, panthella3, ceilingDisc3, lampAttrs, halo3 });
 const keyOf = (prefix, id) => `rm${prefix}-${slug(id).replace(/_/g, "-")}`;
-export function scene(ctx, room, lights, prefix = "") {
+/* opts.split: what shines (a TV that is on, a speaker that plays) comes back as its own svg (lit), to lie over the
+   room unfiltered; otherwise it is part of the room's svg. */
+export function scene(ctx, room, lights, prefix = "", opts = {}) {
   const k = keyOf(prefix, room.id);
   const W = {};
+  let D = [];
+  try {
+    D = roomDevices(ctx, room);
+  } catch (err) {
+    console.error("Hverdagsro:", err);
+  }
+  W.noTv = D.some((d) => d.kind === "tv");
   const art = hasArt(room) ? drawArt(ARTH(), room.art, k, W, lights, room.lamps || {}) : null;
-  const draw = art ? art.draw : genDraw(k, room, W);
+  const dev = D.length ? devDraw(k, room, D) : { body: "", lit: "", defs: "" };
+  const draw = (art ? art.draw : genDraw(k, room, W)) + dev.body;
   const pos = (room.page && room.page.pos) || {}, mine = ctx.me?.room_prefs?.[room.id]?.pos || {};
   const slots = slotsFor(lights, W).map((sl, i) => {
     const p = mine[lights[i]?.id] || pos[lights[i]?.id];
@@ -669,8 +1063,9 @@ export function scene(ctx, room, lights, prefix = "") {
     <g clip-path="url(#${k}-clip)">${draw}
     <rect id="${k}-dark" class="rm-dark" width="480" height="270" fill="#0B0E22"/>
     <rect id="${k}-tint" class="rm-dark" width="480" height="270" style="mix-blend-mode:soft-light"/>
-    <g class="rm-glows">${art ? art.glows : genGlows(k, lights, slots, W)}</g>${stars3(k)}${dust3(k)}${art ? art.lamps : genLamps(k, lights, slots)}</g></svg>`;
-  return { k, svg, W, E, slots };
+    <g class="rm-glows">${art ? art.glows : genGlows(k, lights, slots, W)}</g>${opts.split || !dev.lit ? "" : `<g class="rm-devlit"><defs>${dev.defs}</defs>${dev.lit}</g>`}${stars3(k)}${dust3(k)}${art ? art.lamps : genLamps(k, lights, slots)}</g></svg>`;
+  const lit = opts.split && dev.lit ? `<svg class="rm-svg rm-lit" viewBox="0 0 480 270" aria-hidden="true"><defs>${dev.defs}</defs>${dev.lit}</svg>` : "";
+  return { k, svg, W, E, slots, lit, devices: D };
 }
 /* Re-paint a picture after a tap, before Home Assistant has answered. */
 export function repaint(ctx, room) {
@@ -1140,6 +1535,18 @@ const views = {
 };
 
 const css = `
+/* the room's devices in the picture (0.32.1): a TV that is on glows and plays, a speaker that plays sends rings */
+.rm-lit { pointer-events: none; }
+.rm-tvglow { fill: var(--tvc1); opacity: .42; animation: rmtvgl 5s ease-in-out infinite alternate; }
+.rm-tvpool { fill: var(--tvc2); opacity: .26; animation: rmtvgl 6s ease-in-out -3s infinite alternate; }
+@keyframes rmtvgl { from { opacity: .28 } to { opacity: .5 } }
+.rm-tvb1 { animation: rmtvb1 16s ease-in-out infinite alternate; } .rm-tvb2 { animation: rmtvb2 19s ease-in-out infinite alternate; }
+@keyframes rmtvb1 { to { transform: translate(6px, 3px) } } @keyframes rmtvb2 { to { transform: translate(-7px, -2px) } }
+.rm-tvsheen { animation: rmtvsh 7s ease-in-out infinite; } @keyframes rmtvsh { 0%, 55% { transform: translateX(0) } 100% { transform: translateX(26px) } }
+.rm-snd { fill: none; stroke: #C4B5FF; stroke-width: 1.4; opacity: 0; animation: rmsnd 3.3s ease-out infinite; }
+@keyframes rmsnd { 0% { opacity: 0; transform: scale(.3) } 25% { opacity: .85 } 100% { opacity: 0; transform: scale(1.5) } }
+.rm-led { animation: rmled 1.4s ease-in-out infinite alternate; } @keyframes rmled { to { opacity: .35 } }
+@media (prefers-reduced-motion: reduce) { .rm-tvglow, .rm-tvpool, .rm-tvb1, .rm-tvb2, .rm-tvsheen, .rm-led { animation: none; } .rm-snd { animation: none; opacity: .55; } .rm-snd[data-j="1"], .rm-snd[data-j="2"] { display: none; } }
 .ra { will-change: transform; }
 .ra-grab { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: 40px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.7); box-shadow: 0 1px 4px rgba(0,0,0,.25); z-index: 3; pointer-events: none; }
 @media (min-width: 900px) { .ra-grab { display: none; } }

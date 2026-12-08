@@ -21,14 +21,21 @@ const SCENES = [
   ["scene.stue_tv_tid", "Tv tid", 20, 0, 19],
   ["scene.stue_daempet", "Dæmpet", 21, 30, 5],
 ];
-const SONOS = "dev_sonos_stue", DOOR = "dev_terrassedor", AIR = "dev_luft_stue";
+const SONOS = "dev_sonos_stue", DOOR = "dev_terrassedor", AIR = "dev_luft_stue", MA = "dev_ma_stue", LG = "dev_lg_stue", ATV = "dev_atv_stue";
 /* [entity_id, state, attributes, entity_category, translation_key] on the Sonos speaker's device */
 const SONOS_SIBS = [
   ["number.stue_bass", "2", { friendly_name: "Stue Bas", min: -10, max: 10, step: 1, mode: "slider" }, "config", "bass_level"],
   ["number.stue_treble", "0", { friendly_name: "Stue Diskant", min: -10, max: 10, step: 1, mode: "slider" }, "config", "treble_level"],
   ["switch.stue_loudness", "on", { friendly_name: "Stue Loudness" }, "config", "loudness"],
-  ["switch.stue_night_sound", "off", { friendly_name: "Stue Natlyd" }, "config", "night_sound"],
-  ["switch.stue_speech_enhancement", "off", { friendly_name: "Stue Taleforstærkning" }, "config", "speech_enhancement"],
+  ["switch.stue_night_sound", "off", { friendly_name: "Stue Natlyd" }, "config", "night_mode"],
+  ["switch.stue_speech_enhancement", "off", { friendly_name: "Stue Taleforstærkning" }, "config", "dialog_level"],
+  // the sound field's own numbers, as the Sonos integration has them (translation keys from a real Arc)
+  ["number.stue_balance", "0", { friendly_name: "Stue Balance", min: -100, max: 100, step: 1, mode: "auto" }, "config", "balance"],
+  ["number.stue_sub_gain", "2", { friendly_name: "Stue Sub gain", min: -15, max: 15, step: 1, mode: "auto" }, "config", "sub_gain"],
+  ["number.stue_surround_level", "0", { friendly_name: "Stue Surround level", min: -15, max: 15, step: 1, mode: "auto" }, "config", "surround_level"],
+  ["number.stue_music_surround_level", "3", { friendly_name: "Stue Music surround level", min: -15, max: 15, step: 1, mode: "auto" }, "config", "music_surround_level"],
+  ["switch.stue_subwoofer_enabled", "on", { friendly_name: "Stue Subwoofer enabled" }, "config", "sub_enabled"],
+  ["switch.stue_surround_enabled", "on", { friendly_name: "Stue Surround enabled" }, "config", "surround_enabled"],
   ["switch.stue_crossfade", "off", { friendly_name: "Stue Crossfade" }, "config", "crossfade"],
   ["sensor.stue_audio_input_format", "Dolby 5.1", { friendly_name: "Stue Lydformat" }, "diagnostic", "audio_input_format"],
 ];
@@ -45,11 +52,24 @@ export function states(S, h) {
   for (const [id, state, a] of SONOS_SIBS) S[id] = h.st(id, state, a);
   // new entities only (the core fixture's own states stay as they are): motion by the sofa a minute ago
   S["binary_sensor.stue_sofa_bevaegelse"] = { ...h.st("binary_sensor.stue_sofa_bevaegelse", "off", { friendly_name: "Bevægelse ved sofaen", device_class: "motion" }), last_changed: ago(1) };
+  // The living room's TV: the core fixture's TV gets what a webOS TV has (sources, the app's picture, how far it is);
+  // Music Assistant's second player for the same Sonos (one physical speaker, two players); an Apple TV with its
+  // remote, asleep.
+  const tv = S["media_player.tv_stue"];
+  if (tv) S["media_player.tv_stue"] = { ...tv, attributes: { ...tv.attributes, device_class: "tv", supported_features: 21437 | 2048 | 1024, source_list: ["Live TV", "DR TV", "Netflix", "YouTube", "HDMI 1", "Apple TV"], source: "DR TV", app_id: "dk.dr.drtv", entity_picture: "/tests/frontend/fx-tv-art.png", media_duration: 1320, media_position: 410, media_position_updated_at: h.iso(new Date()) } };
+  const sonos = S["media_player.stue"];
+  if (sonos) S["media_player.stue_ma"] = h.st("media_player.stue_ma", sonos.state, { friendly_name: sonos.attributes.friendly_name, volume_level: sonos.attributes.volume_level, is_volume_muted: false, media_title: sonos.attributes.media_title, source: "Music Assistant Queue", source_list: ["TV", "Music Assistant Queue"], mass_player_type: "player", device_class: "speaker", supported_features: 8322623 });
+  S["media_player.stue_apple_tv"] = h.st("media_player.stue_apple_tv", "off", { friendly_name: "Stue Apple TV", supported_features: 450487, source_list: ["Netflix", "YouTube", "TV", "Disney+"], entity_picture: "/tests/frontend/fx-tv-app.png" });
+  S["remote.stue_apple_tv"] = h.st("remote.stue_apple_tv", "off", { friendly_name: "Stue Apple TV", supported_features: 0 });
   S["automation.stue_morgenlys"] = h.st("automation.stue_morgenlys", "on", { friendly_name: "Morgenlys i stuen", id: "a_morgenlys", last_triggered: h.iso(h.day(0, 6, 50)), current: 0 });
 }
 
 export function registry(reg) {
-  reg.devices[SONOS] = { id: SONOS, name: "Sonos Arc", name_by_user: "Arc", manufacturer: "Sonos", model: "Arc", area_id: "stue" };
+  reg.devices[SONOS] = { id: SONOS, name: "Sonos Arc", name_by_user: "Arc", manufacturer: "Sonos", model: "Arc", area_id: "stue", identifiers: [["sonos", "RINCON_48A6B8TEST01400"]], connections: [["mac", "48:a6:b8:00:00:01"]] };
+  // Music Assistant's device for the same Arc: the same serial, another integration (as in a real home)
+  reg.devices[MA] = { id: MA, name: "Sonos Arc", manufacturer: "SONOS", model: "Arc", area_id: "stue", identifiers: [["music_assistant", "RINCON_48A6B8TEST01400"]], connections: [] };
+  reg.devices[LG] = { id: LG, name: "LG Stue", manufacturer: "LG", model: "OLED65C3", area_id: "stue", identifiers: [["webostv", "8b92714f-test-lg"]], connections: [["mac", "f0:86:20:00:00:01"]] };
+  reg.devices[ATV] = { id: ATV, name: "Stue Apple TV", manufacturer: "Apple", model: "Apple TV 4K", area_id: "stue", identifiers: [["apple_tv", "ATV-TEST-0001"]], connections: [] };
   reg.devices[DOOR] = { id: DOOR, name: "Terrassedør", manufacturer: "Aqara", model: "Door sensor", area_id: "stue" };
   reg.devices[AIR] = { id: AIR, name: "Luftmåler", manufacturer: "IKEA", model: "VINDSTYRKA", area_id: "stue" };
   const put = (id, patch) => reg.entities[id] && Object.assign(reg.entities[id], patch);
@@ -61,6 +81,10 @@ export function registry(reg) {
   put("sensor.terrassedor_battery", { device_id: DOOR, area_id: null, platform: "zha", entity_category: "diagnostic" });
   put("binary_sensor.terrassedor", { device_id: DOOR, area_id: null, platform: "zha" });
   put("media_player.stue", { device_id: SONOS, area_id: null, platform: "sonos" });
+  put("media_player.stue_ma", { device_id: MA, area_id: null, platform: "music_assistant" });
+  put("media_player.tv_stue", { device_id: LG, area_id: null, platform: "webostv" });
+  put("media_player.stue_apple_tv", { device_id: ATV, area_id: null, platform: "apple_tv" });
+  put("remote.stue_apple_tv", { device_id: ATV, area_id: null, platform: "apple_tv" });
   for (const [id, , , cat, tk] of SONOS_SIBS) put(id, { device_id: SONOS, area_id: null, platform: "sonos", entity_category: cat, translation_key: tk });
   put("automation.stue_morgenlys", { area_id: "stue", platform: "automation", unique_id: "a_morgenlys" });
 }
@@ -150,9 +174,18 @@ export function ws(msg) {
   return undefined;
 }
 
+/* Husbyggeren: the Arc drawn as a soundbar under the TV, linked to Music Assistant's player for it (the room shows it
+   once, as the Sonos); the core fixture's corner speaker for the same Sonos is its rear speaker. */
+export function data(D) {
+  const items = D?.house?.items;
+  if (Array.isArray(items) && !items.some((i) => i.id === "spk_arc")) items.push({ id: "spk_arc", type: "speaker", name: "Sonos", x: 680, y: 132, w: 70, h: 9, rot: 0, ent: "media_player.stue_ma" });
+}
+
 /* What the devices do when they are told: scenes light their lamps, a snapshot scene appears, automations switch. */
 export function service({ domain, service, data }, env) {
   const S = env.states;
+  if (domain === "media_player" && service === "select_source")
+    for (const id of [].concat(data?.entity_id || [])) if (S[id]) S[id] = { ...S[id], attributes: { ...S[id].attributes, source: data.source } };
   if (domain === "scene" && service === "create" && data?.scene_id) {
     const id = "scene." + data.scene_id;
     S[id] = { entity_id: id, state: new Date().toISOString(), attributes: { friendly_name: data.scene_id, entity_id: [].concat(data.snapshot_entities || []) }, last_changed: new Date().toISOString(), last_updated: new Date().toISOString(), context: { id: "x" } };
