@@ -1,0 +1,118 @@
+/* Smoke runs for the house in the top of the pages (hv-husfront.js, 0.35.0): the home page with the house from the
+   front, the pages with the house behind their top, what can be tapped, and the Husfront settings. The pictures are the
+   made-up ones of mock-front.js. Run alone: node tests/frontend/smoke.mjs --only husfront */
+const H = "const wait = (ms) => new Promise((r) => setTimeout(r, ms)); for (let i = 0; i < 80 && !(window.__panel && window.__panel.ctx && window.__panel.ctx.data && window.__panel.shadowRoot.querySelector('.view')); i++) await wait(100); const P = window.__panel; const root = P.shadowRoot; const $ = (s) => root.querySelector(s); const $$ = (s) => [...root.querySelectorAll(s)]; const must = (c, m) => { if (!c) throw new Error(m); }; const until = async (fn, ms = 4000) => { for (let i = 0; i < ms / 50; i++) { const v = fn(); if (v) return v; await wait(50); } return fn(); };";
+const G = `
+  const app = () => $('#app').classList;
+  const drawn = () => until(() => $('#hf.drawn'));
+  const px = (x, y) => { const cv = $('[data-hf-cv]'); const k = document.createElement('canvas'); k.width = k.height = 1; const q = k.getContext('2d', { willReadFrequently: true }); q.drawImage(cv, x * cv.width / 800, y * cv.height / 320, 1, 1, 0, 0, 1, 1); return [...q.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+  const lum = (x, y) => px(x, y).reduce((a, b) => a + b, 0);
+  const set = async (o) => { const s = { ...P.hass.states }; for (const [id, v] of Object.entries(o)) s[id] = { ...(s[id] || { entity_id: id, attributes: {} }), ...(typeof v === 'string' ? { state: v } : v) }; P.hass = { ...P.hass, states: s }; P._header(); await wait(1500); };
+  const sun = (e) => set({ 'sun.sun': { attributes: { ...P.hass.states['sun.sun'].attributes, elevation: e } } });
+  const box = (el) => el.getBoundingClientRect();
+`;
+const ev = (body) => `(async () => { ${H} ${G} ${body} })()`;
+
+/* The home page: the house drawn, the words over the sky, everything inside the screen, nothing heavy. */
+const HOME = ev(`
+  must(await drawn(), 'the house was not drawn'); must(app().contains('hf-home') && !app().contains('hf-sub'), 'not the home top');
+  must(getComputedStyle($('#sky')).display === 'none', 'the old sky is there too'); must($('#tl-wrap').hidden, 'the old timeline is there');
+  for (const s of ['.greet h1', '.hf-wx', '.hf-fam', '.hf-arc', '.hf-cars .hf-car', '.hf-card.el', '.hf-chips']) must($(s) && box($(s)).width > 0, 'missing ' + s);
+  const hero = box($('#hero')); must(hero.height > 480 && hero.height < 700, 'top ' + hero.height); must(box($('#hf-first')).top >= hero.bottom - 1, 'the cards are over the house');
+  must(box($('.hf-cars')).bottom <= hero.bottom + 1 && box($('.hf-cars')).right <= innerWidth, 'the cars are outside');
+  const over = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1; const parts = ['.greet h1', '.hf-chips', '.hf-wx', '.hf-fam', '.hf-cars', '.hero-top'].map((s) => [s, box($(s))]);
+  for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) must(!over(parts[i][1], parts[j][1]), parts[i][0] + ' over ' + parts[j][0]);
+  must(!over(box($('#tabs')), box($('#alarm-btn'))) && !over(box($('#tabs')), box($('#brand'))), 'the tabs lie over the top row');
+  must(document.documentElement.scrollWidth <= innerWidth && P.scrollWidth <= P.clientWidth, 'the page is too wide: ' + P.scrollWidth);
+  for (const el of $$('#hf, #hf *')) { const s = getComputedStyle(el); must(s.filter === 'none' && s.mixBlendMode === 'normal' && (s.backdropFilter || 'none') === 'none', 'a heavy effect on ' + (el.id || el.getAttribute('class'))); }
+  for (const el of $$('.hf-b, .hf-cm, .hf-wx')) must(box(el).height >= 43.5 && box(el).width >= 43.5, 'a small target: ' + el.className);
+  must($('.hf-badge b').textContent === '64 %', 'no badge for the car'); must($$('#hf-cable path').length >= 3, 'no cable');
+  must(!/undefined|NaN|\\{[a-z]+\\}/.test($('#hf').textContent + $('#hf-info').textContent + $('#greet').textContent + $('#hf-first').textContent), 'broken words');
+  return 'home ok ' + Math.round(hero.height);`);
+/* The light follows the sun, the lamps and the doors. */
+const LIVE = ev(`
+  must(await drawn(), 'not drawn'); await sun(30); const day = lum(400, 20); await sun(-20); const night = lum(400, 20); must(day > night + 150, 'day and night look the same: ' + day + ' / ' + night);
+  await set({ 'light.stue': 'on', 'light.stue_ph32': 'on' }); const lit = lum(165, 175); const other = { }; for (const id of P.hass.entities ? Object.keys(P.hass.states) : []) if (id.startsWith('light.stue')) other[id] = 'off';
+  await set(other); const off = lum(165, 175); must(lit > off + 100, 'the window did not follow the room: ' + lit + ' / ' + off);
+  const a = lum(440, 180); await set({ 'light.front_lampe': 'off' }); const b = lum(440, 180); must(a > b + 40, 'the lamp layer did not go out: ' + a + ' / ' + b);
+  const g0 = lum(520, 165); await set({ 'cover.garageport': 'open' }); must(lum(520, 165) > g0 + 40, 'the open garage is not shown'); must($('.hf-cg.open'), 'the garage button does not say open');
+  const b0 = px(40, 260).join(); await set({ 'sensor.front_affald': '1' }); must(px(40, 260).join() !== b0, 'the bin is not out');
+  const c0 = lum(555, 250); await set({ 'device_tracker.front_bil': 'not_home' }); must(lum(555, 250) < c0 - 80, 'the car is still in the drive'); must($('.hf-car.away') && !$('.hf-badge') && !$('.hf-b[data-act=hf-car]'), 'an absent car can still be tapped');
+  await set({ 'device_tracker.front_bil': 'home', 'sensor.front_lader': 'stopped' }); must($('.hf-car.plugged'), 'not plugged in'); await set({ 'binary_sensor.front_kabel': 'off' }); must($('.hf-car.none') && !$$('#hf-cable path').length, 'the cable is still there');
+  await set({ 'lock.front_bil': 'unavailable', 'sensor.front_batteri': 'unknown' }); must(!$('.hf-cl') && $('.hf-car') && !/unknown|NaN/.test($('.hf-cars').textContent), 'unavailable is shown as something');
+  return 'live ok';`);
+/* What can be tapped: a window, the lock (asks before it unlocks), the garage, the lamp, the bins, the weather, the cards. */
+const TAP = ev(`
+  must(await drawn(), 'not drawn'); const calls = []; const real = P.hass.callService; const hook = () => { P.hass.callService = (d, s, x) => { calls.push(d + '.' + s + ':' + [].concat((x && x.entity_id) || []).join()); return real(d, s, x); }; }; hook();
+  const n0 = P.hass.states['light.ida'].state; $('.hf-b[data-act=hf-window][data-id=ida]').click(); must(await until(() => P.hass.states['light.ida'].state !== n0), 'the window did not switch the room'); await wait(300); must(P.ctx.view === 'hjem', 'the tap left the page');
+  calls.length = 0; hook(); $('.hf-cl').click(); await wait(400); must(!calls.some((c) => /unlock/.test(c)), 'unlocked without asking'); const yes = await until(() => $('.sheet [data-yes], .sheet .btn.danger, .sheet .sheet-actions .btn:last-child')); must(yes, 'no question before unlocking'); yes.click(); must(await until(() => calls.includes('lock.unlock:lock.front_bil')), 'not unlocked: ' + calls); await wait(700); must($('.hf-cl.un'), 'the button does not say unlocked');
+  hook(); $('.hf-cl').click(); must(await until(() => calls.includes('lock.lock:lock.front_bil')), 'not locked'); await wait(400);
+  hook(); $('.hf-cg').click(); await wait(400); must(!calls.some((c) => /open_cover/.test(c)), 'the garage opened without asking'); const y2 = await until(() => $('.sheet [data-yes], .sheet .btn.danger, .sheet .sheet-actions .btn:last-child')); y2.click(); must(await until(() => calls.includes('cover.open_cover:cover.garageport')), 'the garage was not opened: ' + calls); await wait(500);
+  hook(); $('.hf-b[data-act=hf-spot]').click(); must(await until(() => calls.some((c) => /turn_off:light.front_lampe/.test(c))), 'the lamp was not switched: ' + calls); await wait(300);
+  let info = null; P.addEventListener('hass-more-info', (e) => (info = e.detail.entityId), { once: true }); $('.hf-cm').click(); await wait(200); must(info === 'sensor.front_batteri', 'the car opened ' + info);
+  $('.hf-wx').click(); must(await until(() => $('.hf-ws')), 'no forecast'); must(await until(() => $$('.hf-wd').length >= 5), 'no days'); P.ctx.closeSheet?.(); $('.scrim, .sheet-back, [data-close]')?.click(); await wait(500);
+  $('.hf-card[data-go=opgaver]').click(); must(await until(() => P.ctx.view === 'opgaver'), 'the card did not open the tasks'); await wait(300); must(app().contains('hf-sub'), 'no house on the page');
+  return 'taps ok';`);
+/* A page: the house behind its top (D), the title and the state, the back button, the page right under it. */
+const SUB = (title) => ev(`
+  must(await drawn(), 'the house was not drawn'); must(app().contains('hf-sub'), 'not the page top'); const h = $('.hf-head h1'); must(h && h.textContent.trim().length > 2${title ? ` && h.textContent.includes('${title}')` : ""}, 'title: ' + (h && h.textContent));
+  const hero = box($('#hero')); must(hero.height >= 200 && hero.height <= 260, 'top ' + hero.height); must(Math.abs(box($('#main')).top - hero.bottom) < 2, 'a gap under the top'); must(getComputedStyle($('.mini-title')).display === 'none', 'the title twice');
+  must(!$('.hf-badge') && !$('.hf-b') && !$('.hf-cars') && !$('.hf-drop') && $('#hf-first').hidden, 'the home page things are on a page'); must(box(h).right <= innerWidth && box(h).top >= box($('.hero-top')).bottom - 2, 'the title lies over the top row');
+  must(document.documentElement.scrollWidth <= innerWidth && P.scrollWidth <= P.clientWidth, 'too wide'); must(!/undefined|NaN|\\{[a-z]+\\}/.test($('#hf-info').textContent), 'broken words: ' + $('#hf-info').textContent);
+  const phone = innerWidth < 860; must((box($('#hf-back')).width > 0) === phone, 'the back button'); must(!phone || box($('#menu-btn')).width === 0, 'both menu and back');
+  if (phone) { $('#hf-back').click(); must(await until(() => P.ctx.view === 'hjem'), 'back did not go home'); await wait(300); must(app().contains('hf-home'), 'not the home top'); P.ctx.go('rum'); await wait(700); must(!app().contains('hf') && $('#hf').hidden, 'the house lies behind the rooms'); P.ctx.go('hjem'); await wait(500); must(app().contains('hf-home') && box($('.greet h1')).width > 0, 'home is not back'); }
+  return 'page ok';`);
+/* Every page in turn without an error, and the top that fits it. */
+const WALK = ev(`
+  must(await drawn(), 'not drawn'); const seen = []; for (const v of ['kalender', 'opgaver', 'madplan', 'lister', 'musik', 'sikkerhed', 'shop', 'person:ida', 'indstillinger', 'indstillinger:pynt', 'el', 'apparater', 'spillet', 'hjem']) { P.ctx.go(v); await wait(450); seen.push(P.ctx.view + (app().contains('hf-home') ? 'H' : app().contains('hf-sub') ? 'S' : '-')); must(P.ctx.view === 'hjem' ? app().contains('hf-home') : !app().contains('hf-home'), v + ' has the home top'); must(P.scrollWidth <= P.clientWidth, v + ' is too wide'); must(box($('#hero')).height > 60, v + ' has no top'); }
+  must(seen.filter((x) => x.endsWith('S')).length >= 7, seen.join()); return seen.join(' ');`);
+/* Holidays on the house; a holiday greets on its own day and never changes the weather. */
+const DECOR = ev(`
+  must(await drawn(), 'not drawn'); const wx = $('.hf-wxs').textContent; for (const k of ['jul', 'nytaar', 'fastelavn', 'paaske', 'grundlov', 'sankthans', 'halloween', 'valentin', 'fodselsdag']) { P._preview = k; P._decorKey = ''; P._render(); await wait(700); must($('.hf-wxs').textContent === wx, k + ' changed the weather'); must(!/undefined|\\{/.test($('.greet h1').textContent), k + ': ' + $('.greet h1').textContent);
+    if (['fastelavn', 'paaske', 'grundlov', 'halloween', 'fodselsdag'].includes(k)) must($('#hf-deco').innerHTML.length > 50, 'nothing on the house for ' + k); }
+  P._preview = 'nytaar'; P._decorKey = ''; P._render(); await wait(500); must($('.greet h1').textContent === 'Godt nytår', 'greeting: ' + $('.greet h1').textContent); P._preview = null; P._decorKey = ''; P._render(); await wait(300); return 'decor ok';`);
+/* Without a picture the panel is as before. */
+const NONE = ev(`
+  await wait(600); must(!app().contains('hf') && $('#hf').hidden && !$('#hf-house'), 'a house without a picture'); must(!$('#tl-wrap').hidden && getComputedStyle($('#sky')).display !== 'none', 'the sky top is gone'); must($('#hf-first').hidden && box($('#hf-back')).width === 0, 'things of the house top'); P.ctx.go('kalender'); await wait(500); must(getComputedStyle($('.mini-title')).display !== 'none' && box($('#hero')).height < 100, 'the thin top is gone'); return 'none ok';`);
+/* A child sees the house, not the cars' buttons. */
+const KID = ev(`
+  must(await drawn(), 'not drawn'); must(app().contains('hf-home'), 'not home: ' + P.ctx.view); must(!$('.hf-cars') && !$('.hf-b') && $('#hf-first').hidden, 'a child can unlock the car'); must(/Hej|Hi/.test($('.greet h1').textContent), 'no greeting'); must($('.kidbar') && box($('.kidbar')).height > 0, 'no kid bar'); return 'kid ok';`);
+/* A picture that can't be loaded: the words are there, no error. */
+const BROKEN = ev(`
+  await P.ctx.save('husfront', { day: '/tests/frontend/none.svg', size: [800, 320] }); await wait(1500); must(app().contains('hf-home') && !$('#hf.drawn .x') && box($('.greet h1')).width > 0, 'broken'); await P.ctx.save('husfront', {}); await wait(800); must(!app().contains('hf') && !$('#tl-wrap').hidden, 'the old top is not back'); return 'broken ok';`);
+/* The settings: the fields, the JSON, remove. */
+const CARD = ev(`
+  const card = () => $('#husfront'); must(await until(card), 'no Husfront card'); const val = async (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true, composed: true })); await wait(700); }; const saved = () => P.ctx.data.husfront;
+  const day = () => $('#husfront [data-k=day]'); await val($('#husfront [data-k=night]'), 'javascript:alert(1)'); must(!/javascript/.test(JSON.stringify(saved())), 'saved a bad address');
+  await val($('#husfront [data-k=night]'), ''); must(!saved().night && saved().day, 'night was not taken away'); must(saved().layers.length === 3, 'the layers were lost');
+  $('#husfront [data-act=hf-json]').click(); const ta = await until(() => $('.hb-json textarea')); must(ta, 'no JSON'); ta.value = '{'; $('[data-hfj]').click(); await wait(300); must($('.hb-json textarea'), 'closed on bad JSON'); ta.value = JSON.stringify({ ...saved(), cars: [] }); $('[data-hfj]').click(); must(await until(() => saved().cars.length === 0), 'the JSON was not saved'); await wait(600);
+  $('#husfront [data-act=hf-remove]').click(); const yes = await until(() => $('.sheet [data-yes], .sheet .btn.danger, .sheet .sheet-actions .btn:last-child')); must(yes, 'no question'); yes.click(); must(await until(() => !saved().day), 'not removed'); await wait(600); must(!app().contains('hf'), 'the house is still there');
+  await val(day(), '/tests/frontend/fx-front-day.svg'); must(saved().day && saved().size[0] === 800, 'not saved again: ' + JSON.stringify(saved())); return 'card ok';`);
+
+const K = ["--mock", "husfront"];
+const phone = ["--narrow", "--width", "390", "--height", "844"], tablet = ["--width", "1280", "--height", "800"];
+export const runs = [
+  ["--view", "hjem", ...K, ...phone, "--dark", "--motion", "--eval", HOME],
+  ["--view", "hjem", ...K, ...phone, "--lang", "en", "--eval", HOME],
+  ["--view", "hjem", ...K, ...tablet, "--dark", "--eval", HOME],
+  ["--view", "hjem", ...K, ...tablet, "--lang", "en", "--eval", HOME],
+  ["--view", "hjem", ...K, "--width", "1920", "--height", "1080", "--eval", HOME],
+  ["--view", "hjem", ...K, "--narrow", "--width", "820", "--height", "1180", "--eval", HOME],
+  ["--view", "hjem", ...K, "--narrow", "--width", "1024", "--height", "768", "--eval", HOME],
+  ["--view", "hjem", ...K, "--narrow", "--width", "360", "--height", "740", "--lang", "en", "--eval", HOME],
+  ["--view", "hjem", ...K, ...phone, "--eval", LIVE],
+  ["--view", "hjem", ...K, ...tablet, "--eval", TAP],
+  ["--view", "hjem", ...K, ...phone, "--dark", "--eval", TAP],
+  ["--view", "kalender", ...K, ...phone, "--eval", SUB("Kalender")],
+  ["--view", "sikkerhed", ...K, ...phone, "--dark", "--lang", "en", "--eval", SUB("")],
+  ["--view", "madplan", ...K, ...tablet, "--dark", "--eval", SUB("Madplan")],
+  ["--view", "hjem", ...K, ...phone, "--eval", WALK],
+  ["--view", "hjem", ...K, ...tablet, "--dark", "--lang", "en", "--eval", WALK],
+  ["--view", "hjem", ...K, ...phone, "--dark", "--eval", DECOR],
+  ["--view", "hjem", ...phone, "--eval", NONE],
+  ["--user", "ida", ...K, ...phone, "--eval", KID],
+  ["--user", "ida", ...K, ...tablet, "--eval", KID],
+  ["--view", "hjem", ...K, ...phone, "--eval", BROKEN],
+  ["--view", "indstillinger:hjemmet", ...K, ...tablet, "--eval", CARD],
+  ["--view", "indstillinger:hjemmet", ...K, ...phone, "--dark", "--lang", "en", "--eval", CARD],
+];

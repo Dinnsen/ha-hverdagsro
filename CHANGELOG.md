@@ -2,6 +2,15 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.35.0] - 2026-12-09
+
+### Added
+- **Husfront – your own house at the top.** Give Hverdagsro pictures of your house from the front (day, night, dusk, snow) under *Indstillinger › Hjemmet › Husfront*, and the home page opens with it under a living sky: the light follows the sun, rain, snow and clouds move, the sun travels from edge to edge over the roof, and the windows light up in the colour and brightness of the rooms' real lamps. Garage doors, bins, outdoor lights and light chains can be layers that follow Home Assistant.
+- **The cars in the drive**, or away: charge, plugged in, charging or charged with a lit cable; lock and garage door one tap away (unlocking and opening ask first). Tap a window for the room's light, the bins for the waste days, the weather for the forecast.
+- **Electricity, dinner and tasks** as the first three cards under the house, and every holiday from *Pynt* on the house itself – it greets on its own day and never changes the weather.
+- **The other pages have the house behind their top**, tinted in the page's colour, with the title, what matters on that page now and a back button on phones. On tablet and PC the tabs lie in the top row.
+- Without a picture everything is as before.
+
 ## [0.34.0] - 2026-12-09
 
 ### Added

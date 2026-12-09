@@ -21,6 +21,8 @@ from .const import (
     MAX_HUSBILLEDE_LIGHTS,
     MAX_HUSBILLEDE_POINTS,
     MAX_HUSBILLEDE_ROOMS,
+    MAX_HUSFRONT_BYTES,
+    MAX_HUSFRONT_ITEMS,
     MAX_MEMBERS,
     MAX_MISSIONS,
     MAX_PLAYROOM_BYTES,
@@ -622,6 +624,159 @@ def _husbillede(value: Any) -> dict[str, Any]:
     return out
 
 
+# ---------------------------------------------------------------------- Husfront (0.35.0)
+_ENTITY = re.compile(r"^[a-z0-9_]{1,40}\.[a-z0-9_]{1,120}$")
+# An outline for an SVG path: its commands and numbers, nothing else.
+_SVG_PATH = re.compile(r"^[MmLlHhVvCcSsQqTtAaZz0-9 ,.\-]{1,4000}$")
+_LAYER_PLACES = ("back", "light", "mid", "front")
+_SPOT_ACTS = ("toggle", "more", "waste", "alarm")
+
+
+def _entity(value: Any) -> str:
+    text = str(value or "").strip()
+    if not _ENTITY.match(text):
+        raise vol.Invalid(f"not an entity: {text[:60]}")
+    return text
+
+
+def _items(value: Any, what: str, most: int = MAX_HUSFRONT_ITEMS) -> list[dict[str, Any]]:
+    items = value or []
+    if not isinstance(items, list) or len(items) > most or not all(isinstance(item, dict) for item in items):
+        raise vol.Invalid(f"{what}: a list of at most {most}")
+    return items
+
+
+def _box(value: Any) -> list[float]:
+    if not isinstance(value, list | tuple) or len(value) != 4:
+        raise vol.Invalid("a box is [left, top, right, bottom]")
+    box = [_num(v) for v in value]
+    if box[2] <= box[0] or box[3] <= box[1]:
+        raise vol.Invalid("a box is [left, top, right, bottom]")
+    return box
+
+
+def _svg_path(value: Any) -> str:
+    text = str(value or "").strip()
+    if not _SVG_PATH.match(text) or text[0] not in "Mm":
+        raise vol.Invalid("not an outline")
+    return text
+
+
+def _when(value: Any) -> dict[str, Any]:
+    """When something shows: {entity, is: [states]} | {entity, not: [states]} | {entity, max: number}. All must hold."""
+    if not isinstance(value, dict):
+        raise vol.Invalid("a condition is {entity, is | not | max}")
+    out: dict[str, Any] = {"entity": _entity(value.get("entity"))}
+    for key in ("is", "not"):
+        if key in value:
+            states = value[key] if isinstance(value[key], list) else [value[key]]
+            if not 1 <= len(states) <= 12:
+                raise vol.Invalid("1 to 12 states")
+            out[key] = [str(state)[:80] for state in states]
+    if value.get("max") is not None:
+        out["max"] = _num(value["max"])
+    if len(out) == 1:
+        out["is"] = ["on"]
+    return out
+
+
+def _front_car(value: dict[str, Any]) -> dict[str, Any]:
+    car: dict[str, Any] = {"name": str(value.get("name") or "").strip()[:40]}
+    if not car["name"]:
+        raise vol.Invalid("a car has a name")
+    # `ev`: the car's name in EV Planner, which knows its charge, whether it is home and whether it charges.
+    if value.get("ev"):
+        car["ev"] = str(value["ev"]).strip()[:80]
+    for key in ("home", "plugged", "charging", "done", "warn"):
+        if value.get(key):
+            car[key] = _when(value[key])
+    for key in ("soc", "lock", "garage"):
+        if value.get(key):
+            car[key] = _entity(value[key])
+    for key in ("image", "image_plugged", "image_charging"):
+        if value.get(key):
+            car[key] = picture(value[key])
+    if value.get("cable"):
+        car["cable"] = _svg_path(value["cable"])
+    for key in ("port", "badge"):
+        if value.get(key):
+            car[key] = _point(value[key])
+    for key in ("box", "garage_box"):
+        if value.get(key):
+            car[key] = _box(value[key])
+    return car
+
+
+def _husfront(value: Any) -> dict[str, Any]:
+    """The front of the house: {day, dusk, night, winter: addresses, size: [w, h] (every point is in these pixels),
+    snow: entity (on = the winter picture lies over), eave: [[x, y], [x, y]] (where garlands hang),
+    layers: [{url, at: back|light|mid|front, when: [conditions], light?: entity (brightness), occasion?}],
+    windows: [{room, box, path?, lamp?}], cars: [...], spots: [{box, act, entities?, name?}]}. {} = none."""
+    if not isinstance(value, dict):
+        raise vol.Invalid("expected an object")
+    out: dict[str, Any] = {key: picture(value.get(key)) for key in ("day", "dusk", "night", "winter")}
+    size = value.get("size")
+    if size not in (None, []):
+        if not isinstance(size, list | tuple) or len(size) != 2:
+            raise vol.Invalid("size is [width, height]")
+        out["size"] = [int(_num(size[0], 1, 20_000)), int(_num(size[1], 1, 20_000))]
+    if value.get("snow"):
+        out["snow"] = _entity(value["snow"])
+    if value.get("eave"):
+        eave = value["eave"]
+        if not isinstance(eave, list) or len(eave) != 2:
+            raise vol.Invalid("the eave is two points")
+        out["eave"] = [_point(p) for p in eave]
+    out["layers"] = []
+    for layer in _items(value.get("layers"), "layers"):
+        item: dict[str, Any] = {"url": picture(layer.get("url")), "at": layer.get("at") or "mid"}
+        if not item["url"] or item["at"] not in _LAYER_PLACES:
+            raise vol.Invalid(f"a layer has a picture and a place ({', '.join(_LAYER_PLACES)})")
+        when = layer.get("when") or []
+        conditions = [_when(c) for c in (when if isinstance(when, list) else [when])]
+        if len(conditions) > 6:
+            raise vol.Invalid("at most 6 conditions")
+        if conditions:
+            item["when"] = conditions
+        if layer.get("light"):
+            item["light"] = _entity(layer["light"])
+        if layer.get("occasion"):
+            item["occasion"] = ident(layer["occasion"])
+        out["layers"].append(item)
+    out["windows"] = []
+    for window in _items(value.get("windows"), "windows"):
+        room = str(window.get("room") or "")
+        if not _ROOM_KEY.match(room):
+            raise vol.Invalid("a window has a room")
+        item = {"room": room, "box": _box(window.get("box"))}
+        if window.get("path"):
+            item["path"] = _svg_path(window["path"])
+        if window.get("lamp"):
+            item["lamp"] = [max(0.0, min(1.0, v)) for v in _point(window["lamp"])]
+        out["windows"].append(item)
+    out["cars"] = [_front_car(car) for car in _items(value.get("cars"), "cars", 4)]
+    out["spots"] = []
+    for spot in _items(value.get("spots"), "spots"):
+        item = {"box": _box(spot.get("box")), "act": spot.get("act") or "toggle"}
+        if item["act"] not in _SPOT_ACTS:
+            raise vol.Invalid(f"a spot does one of {', '.join(_SPOT_ACTS)}")
+        entities = spot.get("entities") or []
+        if not isinstance(entities, list) or len(entities) > 12:
+            raise vol.Invalid("at most 12 entities")
+        if entities:
+            item["entities"] = [_entity(e) for e in entities]
+        elif item["act"] in ("toggle", "more"):
+            raise vol.Invalid("a spot has entities")
+        if spot.get("name"):
+            item["name"] = str(spot["name"]).strip()[:60]
+        out["spots"].append(item)
+    if len(json.dumps(out, separators=(",", ":"))) > MAX_HUSFRONT_BYTES:
+        raise vol.Invalid("the picture settings are too large")
+    if not out["day"] and not out["night"]:
+        return {}
+    return out
+
+
 SECTION_SCHEMAS: dict[str, Any] = {
     "family": vol.All(cv.ensure_list, [MEMBER], vol.Length(max=MAX_MEMBERS), _unique_ids),
     "modules": vol.Schema({vol.In(MODULES): cv.boolean}),
@@ -634,6 +789,7 @@ SECTION_SCHEMAS: dict[str, Any] = {
     "routines": _routines,
     "pins": PINS,
     "husbillede": _husbillede,
+    "husfront": _husfront,
 }
 
 

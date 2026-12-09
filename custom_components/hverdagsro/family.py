@@ -75,6 +75,8 @@ def default_data() -> dict[str, Any]:
         "looks": {},
         # Husbillede (0.34.0): the household's own picture of the house for the room picker; {} = none.
         "husbillede": {},
+        # Husfront (0.35.0): the house seen from the front for the home page; {} = none (the sky as before).
+        "husfront": {},
     }
 
 
@@ -705,6 +707,7 @@ class Family:
             "appl_learn": self.data["appl_learn"],
             "looks": self.data["looks"],
             "husbillede": self.data["husbillede"],
+            "husfront": self.data["husfront"],
             "points": self.data["points"],
             "game": self.data["game"],
             "gamecfg": self.gamecfg(),

@@ -8,7 +8,7 @@ export const weatherKind = (state) => ({ rainy: "rain", pouring: "rain", "lightn
 /* opts: { decor() → [{key, who, a, b, d0}], alarm() → {state, color, speed} | null, waste() → [{body, lid, label, soon}],
            house: bool, car() → {charging} | null, wasteButton: element,
            houseDraw(cx, at) → {cx, w, h, line, slot} | null (another house in the sky: EV Planner's), spot(W, H) → x,
-           front(cx, at) (drawn in front of the hill), fireX(W) → x, res } */
+           off() → true while another top is shown (nothing is drawn), front(cx, at) (drawn in front of the hill), fireX(W) → x, res } */
 export function createSky(cv, opts) {
   const cx = cv.getContext("2d");
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -45,7 +45,7 @@ function skyColors(h) {
 const sunElev = h => (h >= RISE && h <= SET) ? Math.sin(Math.PI * (h - RISE) / (SET - RISE)) : -Math.min(1, Math.min(Math.abs(h - SET), Math.abs(RISE - h), Math.abs(RISE + 24 - h)) / 3);
 const hill = (x, base, amp, f, ph) => base + amp * Math.sin(x * f + ph) + amp * .45 * Math.sin(x * f * 2.3 + ph * 1.7);
 let last = performance.now();
-function frame(now) { if (!running) return; const dt = Math.min(.05, (now - last) / 1000); last = now; if (!manualHour) hour = realNow(); resize(); draw(dt, now / 1000); if (!reduceMotion) raf = requestAnimationFrame(frame); }
+function frame(now) { if (!running) return; const dt = Math.min(.05, (now - last) / 1000); last = now; if (!manualHour) hour = realNow(); if (!opts.off?.()) { resize(); draw(dt, now / 1000); } if (!reduceMotion) raf = requestAnimationFrame(frame); }
 function draw(dt, T) {
   if (!W) return;
   const mini = H < 120, el = sunElev(hour), dark = Math.max(0, Math.min(1, (.18 - el) / .42));

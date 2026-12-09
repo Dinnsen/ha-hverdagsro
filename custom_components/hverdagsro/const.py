@@ -85,6 +85,10 @@ MAX_HUSBILLEDE_BYTES: Final = 120_000
 MAX_HUSBILLEDE_ROOMS: Final = 80
 MAX_HUSBILLEDE_LIGHTS: Final = 160
 MAX_HUSBILLEDE_POINTS: Final = 64
+# Husfront (0.35.0): the house seen from the front on the home page: its pictures, the layers that follow Home Assistant,
+# the windows that light up with their rooms, the cars in the drive and what can be tapped.
+MAX_HUSFRONT_BYTES: Final = 80_000
+MAX_HUSFRONT_ITEMS: Final = 40
 KEEP_COMPLETIONS_DAYS: Final = 45
 
 # Sections the panel can save, and who may save them.
@@ -100,6 +104,7 @@ SECTIONS: Final = (
     "routines",
     "pins",
     "husbillede",
+    "husfront",
 )
 MAX_QUICK: Final = 40
 MAX_ROUTINES_BYTES: Final = 120_000

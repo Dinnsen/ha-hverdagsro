@@ -285,7 +285,7 @@ export function stageHtml(ctx, M, lamps, { base = null, cap = 60, glowK = 1 } = 
 
 /* The house with its lights in one picture, made again only when a light changes. */
 const COMP = { sig: "", cv: null, busy: null };
-const loadImg = (url) =>
+export const loadImg = (url) =>
   new Promise((done) => {
     const im = new Image();
     im.decoding = "async";

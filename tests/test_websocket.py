@@ -124,6 +124,12 @@ async def test_save_sections(
     msg = await _ws(client, 9, type="hverdagsro/save", section="husbillede", value={"day": "javascript:x"})
     assert msg["error"]["code"] == "invalid_format"
 
+    # 0.35.0: the front of the house
+    msg = await _ws(client, 10, type="hverdagsro/save", section="husfront", value={"night": "/local/front.webp"})
+    assert msg["result"]["value"]["cars"] == []
+    msg = await _ws(client, 11, type="hverdagsro/state")
+    assert msg["result"]["husfront"]["night"] == "/local/front.webp"
+
 
 async def test_saving_the_family_reloads(
     hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator

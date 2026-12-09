@@ -328,6 +328,11 @@ function bermudaSource(ctx, rooms) {
 }
 
 /* The likely room right now, and how Hverdagsro knows. */
+/* One room as the picker sees it: its lamps, whether it is lit … (null when there is no such room). */
+export function roomNow(ctx, id) {
+  const r = K.allRooms(ctx).find((x) => x.id === id);
+  return r ? info(ctx, r) : null;
+}
 export function hereNow(ctx) {
   if (!ctx?.hass) return null;
   const rooms = K.allRooms(ctx);

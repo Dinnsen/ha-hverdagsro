@@ -34,6 +34,7 @@ import r5rest from "./hv-r5-rest.js";
 import r5dag from "./hv-r5-dag.js";
 import hjemrum, { rumTab, tabHold, holdSwallow } from "./hv-hjemrum.js";
 import husbillede from "./hv-husbillede.js";
+import husfront, * as Front from "./hv-husfront.js";
 import r5luft from "./hv-r5-luft.js";
 import klima from "./hv-klima.js";
 import elpris from "./hv-elpris.js";
@@ -41,7 +42,7 @@ import r5app from "./hv-r5-app.js";
 import appboard from "./hv-appboard.js";
 import apphouse from "./hv-apphouse.js";
 
-const MODULES = [home, lists, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, r5luft, klima, elpris, r5app, appboard, apphouse];
+const MODULES = [home, lists, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse];
 
 /* The tabs, in order. [view, label, icon, module flag (or null), who] */
 const PARENT_TABS = [
@@ -203,9 +204,11 @@ class HverdagsroPanel extends HTMLElement {
           <canvas id="sky" aria-hidden="true"></canvas>
           <div class="clay-top" id="clay-top" aria-hidden="true" hidden></div>
           <button class="waste-hit" id="waste-hit" hidden></button>
+          <div class="hf-top" id="hf" hidden></div>
           <div class="wrap">
             <div class="hero-top">
               <button class="glass hbtn menu-btn" id="menu-btn" hidden aria-label="Menu">${svg("menu")}</button>
+              <button class="glass hbtn hf-back" id="hf-back" data-act="hf-back" hidden></button>
               <button class="brand" id="brand" aria-label="${esc(this.ctx.t("Til forsiden"))}">${ICON_APP}<span class="nm">Hverdagsro</span></button>
               <span class="mini-title" id="mini-title"></span>
               <span class="grow"></span>
@@ -215,6 +218,7 @@ class HverdagsroPanel extends HTMLElement {
               <button class="glass me" id="me" aria-label="${esc(this.ctx.t("Profil og indstillinger"))}" aria-haspopup="menu"></button>
             </div>
             <div class="greet" id="greet"></div>
+            <div class="hf-info" id="hf-info" hidden></div>
             <div class="spacer"></div>
             <div class="tl-wrap" id="tl-wrap">
               <div class="tl-row"><span class="tl-next" id="tl-next"></span><span class="tl-hint" id="tl-hint"></span><span class="grow"></span><button class="back-now" id="back-now" hidden></button></div>
@@ -225,6 +229,7 @@ class HverdagsroPanel extends HTMLElement {
         </header>
         <section class="status" id="status-sec" hidden aria-label="El og biler"><div class="wrap" id="status"></div></section>
         <nav class="tabs"><div class="wrap" role="tablist" id="tabs"></div></nav>
+        <div class="hf-first" id="hf-first" hidden></div>
         <div class="fab" id="fab" hidden></div>
         <main class="wrap" id="main"><div class="hv-loading">${svg("home")}<span>${esc(this.ctx.t("Henter Hverdagsro …"))}</span></div></main>
       </div>`;
@@ -232,6 +237,7 @@ class HverdagsroPanel extends HTMLElement {
     const ctx = this.ctx;
     this._sky = createSky(ctx.$("sky"), {
       decor: () => this._decor(),
+      off: () => !!this._front,
       alarm: () => this._alarmLook(),
       waste: () => this._bins(),
       wasteButton: ctx.$("waste-hit"),
@@ -520,6 +526,7 @@ class HverdagsroPanel extends HTMLElement {
     ctx.$("alarm-btn").addEventListener("click", () => ctx.acts.alarm?.(null, null, ctx));
     ctx.$("waste-hit").addEventListener("click", () => this._wasteSheet());
     ctx.$("wx-btn").addEventListener("click", () => {
+      if (this._front) return Front.weather(ctx, this);
       if (ctx.view !== this._homeView()) {
         this._wxOpen = true;
         ctx.go(this._homeView());
@@ -615,12 +622,26 @@ class HverdagsroPanel extends HTMLElement {
     const home = ctx.view === this._homeView();
     const big = home && ctx.data.setup_done;
     hero.classList.toggle("compact", !big);
-    hero.classList.toggle("open", big && this._wxOpen);
+    // The house from the front (hv-husfront.js), when the household has a picture of it.
+    try {
+      this._front = Front.header(this, { big });
+    } catch (err) {
+      console.error("Hverdagsro:", err);
+      this._front = "";
+    }
+    hero.classList.toggle("open", big && this._wxOpen && !this._front);
     ctx.$("mini-title").textContent = this._miniTitle();
     // Electricity and cars under the sky, on the parents' home page.
     const sec = ctx.$("status-sec");
-    const showStatus = !ctx.isKid && ctx.view === "hjem" && hasStatus(ctx);
+    const showStatus = !ctx.isKid && ctx.view === "hjem" && hasStatus(ctx) && !this._front;
     sec.hidden = !showStatus;
+    const first = ctx.$("hf-first"), firstHtml = this._front === "home" && !ctx.isKid && ctx.view === "hjem" ? Front.cards(ctx) : "";
+    first.hidden = !firstHtml;
+    if (firstHtml !== this._firstHtml) {
+      if (this._firstHtml && first.firstElementChild) morph(first, firstHtml);
+      else first.innerHTML = firstHtml;
+      this._firstHtml = firstHtml;
+    }
     if (showStatus) {
       const html = statusHtml(ctx);
       if (html !== this._statusHtml) {
@@ -723,11 +744,17 @@ class HverdagsroPanel extends HTMLElement {
       const h = this._sky.hour;
       const hello = h < 5 ? "God nat" : h < 10 ? "God morgen" : h < 12 ? "God formiddag" : h < 17.5 ? "God eftermiddag" : h < 22.5 ? "God aften" : "God nat";
       const date = `${ctx.fmt.day(now)} ${ctx.fmt.date(now)} · ${ctx.t("uge")} ${isoWeek(now)}`;
-      html = `<div class="date">${esc(cap(date))}</div><h1>${esc(ctx.t(hello))}${me ? `, ${esc(me.name)}` : ""}</h1><div class="line">${this._decorChip()}${this._dinnerChip()}</div>`;
+      html = `<div class="date">${esc(cap(date))}</div>${this._hello(ctx.t(hello) + (me ? `, ${me.name}` : ""))}${this._front ? Front.chips(ctx, this) : `<div class="line">${this._decorChip()}${this._dinnerChip()}</div>`}`;
     }
     if (html === this._greetHtml) return;
     g.innerHTML = this._greetHtml = html;
     g.querySelector("[data-decor]")?.addEventListener("click", () => ctx.go("indstillinger:pynt"));
+  }
+
+  /* The greeting; with the house in the top, the day's occasion says hello instead ("Glædelig jul"). */
+  _hello(text) {
+    const t = (this._front && Front.greeting(this.ctx, this)) || text;
+    return `<h1${this._front ? ` class="${t.length > 24 ? "xlong" : t.length > 20 ? "long" : ""}"` : ""}>${esc(t)}</h1>`;
   }
 
   _todayEvents() {
@@ -811,8 +838,8 @@ class HverdagsroPanel extends HTMLElement {
   _timeline(big) {
     const ctx = this.ctx;
     const wrap = ctx.$("tl-wrap");
-    wrap.hidden = !big;
-    if (!big) return;
+    wrap.hidden = !big || !!this._front;
+    if (wrap.hidden) return;
     const evs = this._tlEvents();
     const prices = this._prices();
     const nowH = Math.floor(realNow());
@@ -882,7 +909,7 @@ class HverdagsroPanel extends HTMLElement {
     ctx.$("back-now").hidden = !manual;
     ctx.$("tl-hint").hidden = manual || this._wxOpen;
     buildFab(ctx, ctx.$("fab"), hour);
-    if (manual || this._wasManual) this._greet(!ctx.$("tl-wrap").hidden);
+    if ((manual || this._wasManual) && !this._front) this._greet(!ctx.$("tl-wrap").hidden);
     this._wasManual = manual;
   }
 
