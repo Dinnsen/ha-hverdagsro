@@ -3,6 +3,11 @@
 Last updated: 2026-12-09. Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.36.0: page changes (`hv-flow.js`: FLIP of the house at the top, the page before is kept in the DOM as `.hv-old`
+  until it has faded; `_render` doesn't patch the page meanwhile), rooms with their real outline (`shapeOf` in
+  `hv-iso.js`; the outline traced on the house picture wins), doors and windows in front in Tryghed, cooker hood, lamp /
+  speaker kinds (`LIGHTK`, `SPKK` in `hv-house.js`), furniture colours, `room.bare`, `heal` in `hv-appliances.js`.
+  Smoke part `form`.
 - 0.35.1 (installed on the owner's HA; 0.35.1 keeps the fit of the house picture in full precision).
 - 0.35.0: the house from the front (`hv-husfront.js`, `hv-husfront-deco.js`): home page "Levende foto" (design variant C)
   and the pages' top D. Setting `husfront` (`validation.py` `_husfront`); without a picture the painted sky stays.
@@ -23,8 +28,6 @@ Notes for both house pictures:
 
 ## Earlier open items
 - "Hele appen" design (shared tablet with profiles/codes, night mode, kids' view): the owner will come back to it.
-- The owner's oven appliance points to a stale entity; the device's `operation_state` fallback covers it, but a
-  re-pick in the appliance settings is cleaner.
 
 ## Where things are
 - Design canvases are artifacts owned by the owner; read their files with the artifacts tools (`list_files`,

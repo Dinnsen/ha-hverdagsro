@@ -623,10 +623,13 @@ function animateOpen(ctx, rect) {
   if (!rect || reduced()) return;
   const v = ctx.$("main")?.querySelector(":scope > .view");
   if (!v?.animate) return;
-  const R = v.getBoundingClientRect();
-  const vh = window.innerHeight || R.height;
-  const tp = Math.max(0, Math.min(rect.top - R.top, vh)), l = Math.max(0, rect.left - R.left), r = Math.max(0, R.right - rect.right), b = Math.max(0, R.height - (tp + rect.height));
-  v.animate([{ clipPath: `inset(${tp}px ${r}px ${b}px ${l}px round 24px)` }, { clipPath: "inset(0px 0px 0px 0px round 0px)" }], { duration: 560, easing: "cubic-bezier(.3,.75,.2,1)" });
+  // the room itself grows out of where it was (its place on the picture, its row in the list)
+  const el = v.querySelector(".r5-room");
+  const R = el?.getBoundingClientRect();
+  if (!R?.width) return;
+  const k = Math.max(0.35, Math.min(1.05, Math.max(rect.width / R.width, rect.height / R.height)));
+  const dx = rect.left + rect.width / 2 - (R.left + R.width / 2), dy = rect.top + rect.height / 2 - (R.top + R.height / 2);
+  el.animate([{ transform: `translate(${dx.toFixed(1)}px,${dy.toFixed(1)}px) scale(${k.toFixed(3)})` }, { transform: "none" }], { duration: 620, easing: "cubic-bezier(.22,.76,.18,1)" });
 }
 function openRoom(ctx, id, rect) {
   if (kameraOn(ctx)) storeOrder(HB.spatialOrder(HB.model(ctx)));
@@ -1071,9 +1074,10 @@ const clampV = (v, [a, b]) => Math.max(a, Math.min(b, v));
 const camT = (tx, ty, k) => `translate(${tx.toFixed(1)}px,${ty.toFixed(1)}px) scale(${k.toFixed(4)})`;
 /* The camera in a room: the room big in the upper part of the screen (where the room page's top will be). */
 function roomCam(M, r, Wv, wide) {
-  const box = wide ? { x: Math.max(0, (Wv - 760) / 2), y: 70, w: Math.min(760, Wv), h: 560 } : { x: 0, y: 60, w: Wv, h: 300 };
+  const box = wide ? { x: Math.max(0, (Wv - 760) / 2), y: 70, w: Math.min(760, Wv), h: 560 } : { x: 0, y: 110, w: Wv, h: 360 };
   const b = r.bb || { cx: r.pin[0], cy: r.pin[1], w: 60, h: 60 };
-  const k = Math.min((box.w * 0.86) / Math.max(b.w, 20), (box.h * 0.8) / Math.max(b.h, 20), 2.1 * (1206 / M.W));
+  // in, never out: a big room is left bigger than the box rather than the camera flying backwards
+  const k = Math.max(Math.min((box.w * 0.86) / Math.max(b.w, 20), (box.h * 0.8) / Math.max(b.h, 20), 2.1 * (1206 / M.W)), (KAM.g?.k || 0) * 1.12);
   return { k, tx: box.x + box.w / 2 - b.cx * k, ty: box.y + box.h / 2 - b.cy * k };
 }
 const ptsOf = (P) => P.map((p) => `${(+p[0]).toFixed(1)},${(+p[1]).toFixed(1)}`).join(" ");
@@ -1215,6 +1219,8 @@ function kameraAfter(ctx) {
       requestAnimationFrame(() => {
         const g = KAM.g;
         hk.classList.remove("back");
+        // the name plates come when the camera has landed
+        hk.querySelector("[data-hk-pins]")?.animate?.([{ opacity: 0 }, { opacity: 0, offset: 0.65 }, { opacity: 1 }], { duration: 800 });
         hk.querySelector("[data-hk-cam]").style.transform = camT(g.tx, g.ty, g.k);
         const d = hk.querySelector("[data-hk-dim]");
         d?.setAttribute("d", holePath(HB.model(ctx), null));
@@ -1339,7 +1345,7 @@ function flyIn(ctx, id) {
     rect.bottom = rect.top + rect.height;
     KAM.last = { id, at: Date.now() };
     openRoom(ctx, id, rect);
-  }, 560);
+  }, 380); // the camera is still on its way in: the room page comes forward while it lands
 }
 
 /* ------------------------------------------------------------------ the lens: hold, glide, release */
@@ -1536,19 +1542,25 @@ function lensPick(id) {
   L.el.querySelector("[data-loupe]").hidden = true;
   const top = L.top;
   setTimeout(() => {
-    closeLens();
+    closeLens(true);
     const rect = { left: cam.tx + R.bb.x * cam.k, top: top + cam.ty + R.bb.y * cam.k, width: R.bb.w * cam.k, height: R.bb.h * cam.k };
     rect.right = rect.left + rect.width;
     rect.bottom = rect.top + rect.height;
     KAM.last = { id, at: Date.now() };
     openRoom(ctx, id, rect);
-  }, 560);
+  }, 400);
 }
-function closeLens() {
+function closeLens(soft = false) {
   const ctx = L.ctx;
   stopLensDemo(false);
   removeEventListener("keydown", lensKey, true);
-  L.el?.remove();
+  const el = L.el;
+  if (soft && el?.animate && !reduced()) {
+    el.style.pointerEvents = "none";
+    const off = () => el.remove();
+    el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, easing: "ease-out", fill: "forwards" }).onfinish = off;
+    setTimeout(off, 600);
+  } else el?.remove();
   L.el = null;
   L.hover = null;
   L.sticky = false;

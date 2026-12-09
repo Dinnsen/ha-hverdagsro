@@ -2,6 +2,23 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.36.0] - 2026-12-09
+
+### Added
+- **The page changes glide.** Going from the home page to another page – and back – the house at the top slides and zooms between its two places while the page before fades out and the new one rises into place; the greeting, the logo and the back button move along. Opening a room from the picker, the camera keeps flying in while the room page comes forward out of the room, and back again the camera flies out. No more blank flash, no second fade. With *reduce motion* pages change at once.
+- **Rooms have the shape they have.** The doll's-house rooms follow the outline drawn in Husbyggeren – or the one traced on your own house picture – with corners, niches and slanted walls, instead of the box round it.
+- **Tryghed shows every door and window:** those in the walls nearest you hang in the air, with their state.
+- **Cooker hood:** Hverdagsro suggests it as an appliance, Husbyggeren has it, and it hangs over the hob in the kitchen.
+- **Husbyggeren, speakers:** bookshelf, floor, wall (up by the ceiling), built into the ceiling or the wall, soundbar, subwoofer and portable – each drawn as it is.
+- **Husbyggeren, lamps:** flat ceiling lamp, globe, glass, disc, tiered and linear pendants, mushroom lamps for floor and table, ball lamp, reading arm, cloud, round wall lamp, bollard and garden cone.
+- **Husbyggeren, furniture:** a colour for every piece, new pieces (U-shaped sofa, high sideboard, wall shelf, freestanding bathtub, half wall), and *Vis kun vores egne møbler* on a room, so nothing is filled in.
+
+### Fixed
+- An appliance whose entity is gone (its integration was set up again) finds the machine again when there is no doubt, and an appliance drawn in Husbyggeren stands in that room even when it isn't linked.
+- In the kitchen's Apparater layer the oven, hob and hood have name plates before the fridge and freezer.
+- A room drawn inside another (an alcove in the kitchen) keeps its own lamps.
+- The profile picture no longer blinks.
+
 ## [0.35.1] - 2026-12-09
 
 ### Fixed

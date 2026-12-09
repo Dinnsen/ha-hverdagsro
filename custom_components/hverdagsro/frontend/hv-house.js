@@ -40,6 +40,7 @@ export const HT = {
   coffee: ["Kaffemaskine", "coffee", "#8B5E3C", "", "apparater"],
   fridge: ["Køleskab", "plug", "#10B981", "", "apparater"],
   freezer: ["Fryser", "plug", "#38BDF8", "", "apparater"],
+  hood: ["Emhætte", "hood", "#64748B", "", "apparater"],
   vent: ["Ventilation", "fan", "#64748B", "", "apparater"],
   vacuum: ["Robotstøvsuger", "vacuum", "#334155", "vacuum", "apparater"],
   mower: ["Plæneklipper", "tree", "#3F8F3A", "lawn_mower,vacuum,sensor", "apparater"],
@@ -53,7 +54,7 @@ export const HT = {
   bush: ["Busk", "tree", "#4E9F3D", "", "ude"],
 };
 const OPENING = new Set(["door", "window", "port"]);
-const APK = new Set(["washer", "dryer", "dish", "oven", "hob", "coffee", "fridge", "freezer", "vent", "vacuum", "mower"]);
+const APK = new Set(["washer", "dryer", "dish", "oven", "hob", "hood", "coffee", "fridge", "freezer", "vent", "vacuum", "mower"]);
 const ROBOT = new Set(["vacuum", "mower"]);
 const OBJ = new Set(["furn", "light", "car", "charger", "solar", "battery", "tree", "bush"]);
 const PX_M = 60;
@@ -62,9 +63,9 @@ const CM = (v) => Math.round((v * PX_M) / 100);
    which is the side that goes against a wall. */
 const FURN = {
   // Stue
-  sofa: ["Sofa", 230, 95, "stue"], corner: ["Hjørnesofa", 280, 200, "stue"], chaise: ["Sofa med chaiselong", 270, 160, "stue"], arm: ["Lænestol", 85, 85, "stue,sove"],
+  sofa: ["Sofa", 230, 95, "stue"], corner: ["Hjørnesofa", 280, 200, "stue"], chaise: ["Sofa med chaiselong", 270, 160, "stue"], usofa: ["U-sofa", 320, 180, "stue"], arm: ["Lænestol", 85, 85, "stue,sove"],
   pouf: ["Puf", 55, 55, "stue,born"], coffee: ["Sofabord", 120, 60, "stue"], sidet: ["Sidebord", 45, 45, "stue,sove"], tvbench: ["TV-bord", 180, 40, "stue,sove"],
-  sideboard: ["Skænk", 160, 45, "stue,kok,ent"], shelf: ["Reol", 120, 35, "stue,born,kontor,bry"], piano: ["Klaver", 150, 60, "stue"], stove: ["Brændeovn", 55, 50, "stue"],
+  sideboard: ["Skænk", 160, 45, "stue,kok,ent"], highb: ["Højskænk", 110, 45, "stue,kok"], wshelf: ["Væghylde", 100, 22, "stue,born,kontor"], shelf: ["Reol", 120, 35, "stue,born,kontor,bry"], piano: ["Klaver", 150, 60, "stue"], stove: ["Brændeovn", 55, 50, "stue"],
   rug: ["Tæppe", 240, 170, "stue,sove,born"], plant: ["Plante", 50, 50, "stue,kok,kontor,ent"],
   // Køkken
   base: ["Underskab", 60, 60, "kok,bry"], sinkc: ["Køkkenvask", 80, 60, "kok"], hobc: ["Kogeplade", 60, 60, "kok"], dishc: ["Opvaskemaskine", 60, 60, "kok"],
@@ -78,7 +79,7 @@ const FURN = {
   bunk: ["Køjeseng", 95, 205, "born"], crib: ["Tremmeseng", 70, 140, "born"], desk: ["Skrivebord", 120, 60, "born,kontor"], toybox: ["Legetøjskasse", 70, 40, "born"],
   playk: ["Legekøkken", 80, 35, "born"], tipi: ["Legetelt", 120, 120, "born"], beanbag: ["Sækkestol", 80, 80, "born,stue"],
   // Bad
-  tub: ["Badekar", 170, 75, "bad"], shower: ["Bruseniche", 90, 90, "bad"], toilet: ["Toilet", 40, 65, "bad"], sink: ["Håndvask", 60, 45, "bad"],
+  tub: ["Badekar", 170, 75, "bad"], tubo: ["Fritstående badekar", 170, 80, "bad"], screenw: ["Halvvæg", 90, 10, "bad,stue"], shower: ["Bruseniche", 90, 90, "bad"], toilet: ["Toilet", 40, 65, "bad"], sink: ["Håndvask", 60, 45, "bad"],
   vanityb: ["Vaskeskab", 80, 46, "bad"], mirror: ["Spejlskab", 80, 15, "bad"], towel: ["Håndklædetørrer", 50, 10, "bad"],
   // Bryggers
   wm: ["Vaskemaskine", 60, 60, "bry,bad"], td: ["Tørretumbler", 60, 60, "bry,bad"], tower: ["Vaskesøjle", 60, 65, "bry"], usink: ["Bryggersvask", 60, 50, "bry"],
@@ -103,10 +104,29 @@ const furnIn = (cat) => {
   return [...ks.filter((k) => FURN[k][3].startsWith(cat)), ...ks.filter((k) => !FURN[k][3].startsWith(cat))];
 };
 /* Furniture that stands against a wall: it turns its back to the wall and follows the wall. */
-const WALLF = new Set(["sofa", "corner", "chaise", "tvbench", "sideboard", "shelf", "piano", "base", "sinkc", "hobc", "dishc", "ovenc", "fridgec", "tall", "wallc", "counter", "bed2", "bed1", "nightstand", "wardrobe", "dresser", "vanity", "bunk", "crib", "desk", "toybox", "playk", "tub", "toilet", "sink", "vanityb", "mirror", "towel", "wm", "td", "tower", "usink", "rack", "clean", "hooks", "shoes", "mirrorw", "standd", "cabinet", "work", "gshelf", "bins", "tools", "bench"]);
+const WALLF = new Set(["sofa", "corner", "chaise", "usofa", "tvbench", "sideboard", "highb", "wshelf", "shelf", "piano", "base", "sinkc", "hobc", "dishc", "ovenc", "fridgec", "tall", "wallc", "counter", "bed2", "bed1", "nightstand", "wardrobe", "dresser", "vanity", "bunk", "crib", "desk", "toybox", "playk", "tub", "toilet", "sink", "vanityb", "mirror", "towel", "wm", "td", "tower", "usink", "rack", "clean", "hooks", "shoes", "mirrorw", "standd", "cabinet", "work", "gshelf", "bins", "tools", "bench"]);
 const ROUNDF = new Set(["tround", "plant", "pouf", "sidet", "stool", "beanbag", "ochair", "parasol", "weber", "firepit", "tramp", "tipi"]);
-const LIGHTK = { ceiling: ["Loftlampe", 40], pendant: ["Pendel", 45], spot: ["Spot", 12], floor: ["Gulvlampe", 45], table: ["Bordlampe", 28], wall: ["Væglampe", 25], strip: ["LED-strip", 150], rgb: ["RGBWW-pære", 16], garden: ["Havelampe", 25] };
-const ROUNDL = new Set(["ceiling", "pendant", "spot", "floor", "table", "rgb", "garden"]);
+/* Lamps: kind → [name, width cm, what it behaves like]. Shapes, not products. */
+export const LIGHTK = {
+  ceiling: ["Loftlampe", 40, "ceiling"], flat: ["Flad loftlampe", 40, "ceiling"], spot: ["Spot", 12, "spot"],
+  pendant: ["Pendel", 45, "pendant"], globe: ["Kuglependel", 45, "pendant"], bell: ["Glaspendel", 25, "pendant"], disc: ["Skivependel", 40, "pendant"], tier: ["Pendel med flere skærme", 50, "pendant"], linear: ["Linjependel", 120, "pendant"],
+  floor: ["Gulvlampe", 45, "floor"], domefl: ["Svampelampe, gulv", 50, "floor"], table: ["Bordlampe", 28, "table"], mush: ["Svampelampe, bord", 30, "table"], ball: ["Kuglelampe", 25, "table"],
+  wall: ["Væglampe", 25, "wall"], updown: ["Rund væglampe", 25, "wall"], swing: ["Læselampe på væg", 25, "wall"], cloud: ["Skylampe", 40, "wall"],
+  strip: ["LED-strip", 150, "strip"], garland: ["Lyskæde", 200, "garland"], rgb: ["RGBWW-pære", 16, "rgb"],
+  garden: ["Havelampe", 25, "garden"], bollard: ["Pullert", 12, "garden"], cone: ["Havekegle", 30, "garden"],
+};
+const OUTL = new Set(["garden", "bollard", "cone"]);
+const LONGL = new Set(["strip", "garland", "linear"]);
+const WALLL = new Set(["wall", "updown", "swing", "cloud", "strip", "garland"]);
+const ROUNDL = new Set(Object.keys(LIGHTK).filter((k) => !LONGL.has(k) && !WALLL.has(k)));
+/* Speakers: how they stand or hang → [name, width, depth cm]. */
+export const SPKK = {
+  shelf: ["Reolhøjttaler", 22, 18], floor: ["Gulvhøjttaler", 25, 25], wall: ["Væghøjttaler", 18, 14], ceil: ["Indbygget i loftet", 24, 24], inwall: ["Indbygget i væggen", 24, 8],
+  bar: ["Soundbar", 100, 9], sub: ["Subwoofer", 40, 40], roam: ["Bærbar højttaler", 12, 12],
+};
+const SPKFREE = new Set(["floor", "ceil", "sub", "roam"]);
+/* Colours for furniture: the tone a piece has at home ("" = the room's own). */
+const FCOLS = ["#F4F1EC", "#D8C3A0", "#A6744F", "#5E4632", "#8A8D93", "#3C3F46", "#1D1C22", "#5F7690", "#6E9A92", "#C97A5B", "#E9C7CF"];
 const CABLE = {
   connected: ["Sat til", "#3B82F6"], waiting: ["Venter på bilen", "#8B5CF6"], charging: ["Lader op", "#22C55E"], scheduled: ["Planlagt", "#F59E0B"],
   paused: ["Pause", "#F59E0B"], complete: ["Opladet", "#10B981"], fault: ["Fejl", "#E5484D"], none: ["Ikke sat til", "#94A3B8"],
@@ -115,7 +135,7 @@ const PORTS = { fl: ["Foran venstre", -0.5, -0.36], fr: ["Foran højre", 0.5, -0
 const LCOLS = ["#FFD98A", "#FFF3D6", "#FF6B6B", "#F59E0B", "#22C55E", "#38BDF8", "#6366F1", "#EC4899"];
 const CARCOLS = ["#F2F2F2", "#C9CED6", "#6B7280", "#1F2937", "#B91C1C", "#1D4ED8", "#0F766E"];
 const AREAK = { lawn: "Græs", tiles: "Fliser", deck: "Terrasse", bed: "Bed", drive: "Indkørsel", gravel: "Grus" };
-const XTOOLS = { tvset: ["TV-skærm", "tv"], spkbox: ["Højttaler", "speaker"], soundbar: ["Soundbar", "speaker"] };
+const XTOOLS = { tvset: ["TV-skærm", "tv", { w: CM(140), h: 5 }], ...Object.fromEntries(Object.entries(SPKK).map(([k, v]) => ["spk-" + k, [v[0], "speaker", { w: CM(v[1]), h: CM(v[2]), sk: k }]])) };
 
 export const RTYPES = [
   ["kid", "Børneværelse"], ["bed", "Soveværelse"], ["guest", "Gæsteværelse"], ["office", "Kontor"], ["living", "Stue"], ["kitchen", "Køkken"], ["bath", "Badeværelse"],
@@ -178,7 +198,16 @@ const pip = ([x, y], poly) => {
   }
   return c;
 };
-const roomAt = (H, x, y) => H.rooms.find((r) => r.pts && pip([x, y], r.pts));
+/* The room at a place: the smallest one, when a room is drawn inside another (an alcove in the kitchen). */
+const roomAt = (H, x, y) => {
+  let hit, best = Infinity;
+  for (const r of H.rooms) {
+    if (!r.pts || !pip([x, y], r.pts)) continue;
+    const a = Math.abs(r.pts.reduce((q, p, i) => q + p[0] * r.pts[(i + 1) % r.pts.length][1] - r.pts[(i + 1) % r.pts.length][0] * p[1], 0));
+    if (a < best) [hit, best] = [r, a];
+  }
+  return hit;
+};
 const centroid = (p) => [p.reduce((a, q) => a + q[0], 0) / p.length, p.reduce((a, q) => a + q[1], 0) / p.length];
 const bbox = (p) => {
   const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]);
@@ -659,10 +688,10 @@ function lightSvg(it, plan) {
   const col = (L.rgb || it.rgb) && L.color ? L.color : "#FFD98A";
   const gid = "lg-" + String(it.id).replace(/[^a-zA-Z0-9_-]/g, "");
   const bri = L.bri ?? 80;
-  const glowR = k === "strip" ? 0 : Math.max(60, w * 2.4) * ((bri / 100) * 0.6 + 0.4);
+  const glowR = LONGL.has(k) ? 0 : Math.max(60, w * 2.4) * ((bri / 100) * 0.6 + 0.4);
   let g = on ? `<defs><radialGradient id="${gid}"><stop offset="0" stop-color="${col}" stop-opacity=".9"/><stop offset=".5" stop-color="${col}" stop-opacity=".28"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></radialGradient></defs>` : "";
   if (on && glowR) g += `<circle r="${f1(glowR)}" fill="url(#${gid})" class="lt-glow${L.fx ? " fx" : ""}"/>`;
-  if (on && k === "strip") g += `<rect x="${-W - 10}" y="${-Math.max(h, 4) / 2 - 10}" width="${w + 20}" height="${Math.max(h, 4) + 20}" rx="12" fill="${col}" class="lt-sglow${L.fx ? " fx" : ""}"/>`;
+  if (on && LONGL.has(k)) g += `<rect x="${-W - 10}" y="${-Math.max(h, 4) / 2 - 10}" width="${w + 20}" height="${Math.max(h, 4) + 20}" rx="12" fill="${col}" class="lt-sglow${L.fx ? " fx" : ""}"/>`;
   let b;
   switch (k) {
     case "strip":
@@ -687,7 +716,44 @@ function lightSvg(it, plan) {
       b = `<rect x="${-W * 0.6}" y="${-W * 0.6}" width="${W * 1.2}" height="${W * 1.2}" rx="2" class="lt-post"/><circle r="${W * 0.35}" class="lt-bulb"/>`;
       break;
     case "pendant":
-      b = `<circle r="${W}" class="lt-shade"/><circle r="${W * 0.62}" class="lt-shade2"/><circle r="${W * 0.25}" class="lt-bulb"/>`;
+    case "tier":
+      b = `<circle r="${W}" class="lt-shade"/><circle r="${W * 0.62}" class="lt-shade2"/>${k === "tier" ? `<circle r="${W * 0.8}" class="lt-shade2"/>` : ""}<circle r="${W * 0.25}" class="lt-bulb"/>`;
+      break;
+    case "globe":
+    case "ball":
+      b = `<circle r="${W}" class="lt-shade"/><ellipse rx="${f1(W * 0.45)}" ry="${W}" class="lt-shade2"/><path d="M0 ${-W}V${W}" class="lt-shade2"/><circle r="${W * 0.25}" class="lt-bulb"/>`;
+      break;
+    case "bell":
+    case "mush":
+    case "domefl":
+      b = `<circle r="${W}" class="lt-shade"/><circle r="${W * 0.7}" class="lt-bulb"/><circle r="${W * 0.2}" class="lt-shade2"/>`;
+      break;
+    case "disc":
+      b = `<circle r="${W}" class="lt-shade2"/><circle r="${W * 0.45}" class="lt-shade"/><circle r="${W * 0.2}" class="lt-bulb"/>`;
+      break;
+    case "flat":
+      b = `<circle r="${W}" class="lt-shade"/><circle r="${W * 0.82}" class="lt-shade2" stroke-dasharray="2 2"/><circle r="${W * 0.6}" class="lt-bulb"/>`;
+      break;
+    case "linear":
+      b = `<rect x="${-W}" y="-3" width="${w}" height="6" rx="3" class="lt-strip"${on ? ` style="fill:${col}"` : ""}/>`;
+      break;
+    case "garland":
+      b = `<path d="M${-W} 0 Q0 6 ${W} 0" class="lt-shade2"/>` + Array.from({ length: 9 }, (_, i) => `<circle cx="${f1(-W + (w * i) / 8)}" cy="${f1(3 - 3 * ((i - 4) / 4) ** 2)}" r="2.4" class="lt-bulb"/>`).join("");
+      break;
+    case "updown":
+      b = `<rect x="${-W}" y="${-h / 2}" width="${w}" height="${f1(W * 0.5)}" rx="3" class="lt-shade"/><circle cy="${f1(-h / 2 + W * 0.25)}" r="${f1(W * 0.2)}" class="lt-bulb"/>`;
+      break;
+    case "swing":
+      b = `<path d="M0 ${-h / 2} L${f1(W * 0.5)} ${f1(W * 0.3)}" class="lt-arm"/><circle cx="${f1(W * 0.5)}" cy="${f1(W * 0.3)}" r="${f1(W * 0.45)}" class="lt-shade"/><circle cx="${f1(W * 0.5)}" cy="${f1(W * 0.3)}" r="${f1(W * 0.2)}" class="lt-bulb"/>`;
+      break;
+    case "cloud":
+      b = `<path d="M${f1(-W * 0.8)} 0 a${f1(W * 0.4)} ${f1(W * 0.4)} 0 0 1 ${f1(W * 0.5)} ${f1(-W * 0.5)} a${f1(W * 0.45)} ${f1(W * 0.45)} 0 0 1 ${f1(W * 0.85)} ${f1(W * 0.1)} a${f1(W * 0.3)} ${f1(W * 0.3)} 0 0 1 0 ${f1(W * 0.6)} H${f1(-W * 0.6)} Z" class="lt-shade"/>`;
+      break;
+    case "bollard":
+      b = `<rect x="${-W}" y="${-W}" width="${w}" height="${w}" rx="3" class="lt-post"/><circle r="${f1(W * 0.5)}" class="lt-bulb"/>`;
+      break;
+    case "cone":
+      b = `<circle r="${W}" class="lt-shade"/><circle r="${f1(W * 0.3)}" class="lt-bulb"/>`;
       break;
     default:
       b = `<circle r="${W}" class="lt-shade"/><circle r="${W * 0.5}" class="lt-bulb"/>`;
@@ -810,14 +876,14 @@ function hObj(it, o) {
   } else if (T === "speaker") {
     const w = it.w, h = it.h || w, play = plan && L.play;
     inner = `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="${Math.min(w, h) * 0.3}" class="spk-body"/>${
-      w > h * 2.5 ? Array.from({ length: Math.floor(w / 8) }, (_, i) => `<circle cx="${f1(-w / 2 + 4 + i * 8)}" cy="0" r="1.4" class="spk-dot"/>`).join("") : `<circle r="${Math.min(w, h) * 0.3}" class="spk-cone"/>`
+      it.sk === "ceil" ? `<circle r="${f1(w * 0.62)}" class="lt-shade2" stroke-dasharray="3 3"/><circle r="${f1(w * 0.3)}" class="spk-cone"/>` : w > h * 2.5 ? Array.from({ length: Math.floor(w / 8) }, (_, i) => `<circle cx="${f1(-w / 2 + 4 + i * 8)}" cy="0" r="1.4" class="spk-dot"/>`).join("") : `<circle r="${Math.min(w, h) * 0.3}" class="spk-cone"/>`
     }`;
     cls = play ? " play" : "";
     if (play) over = `<g class="hm-notes" style="--hc:#E5484D" pointer-events="none">${["♪", "♫", "♩"].map((n, i) => `<text x="${x + (i % 2 ? 8 : -12)}" y="${y - 10}" style="animation-delay:${i * 1.6}s;--dx:${[-24, 22, -6][i]}px">${n}</text>`).join("")}</g><circle cx="${x}" cy="${y}" r="16" class="spk-wave" style="--hc:#E5484D" pointer-events="none"/>`;
   }
   const hitR = T === "car" ? 0 : Math.max(16, Math.min(it.w || 30, 60) / 2);
   const attrs = plan ? (inter || T === "car" ? hit(it, plan, hState(it)[0]) : `pointer-events="none"`) : `data-he="item:${esc(it.id)}"`;
-  return `<g class="ob ob-${T}${it.fk ? " fk-" + it.fk : ""}${it.lk ? " lk-" + it.lk : ""}${cls}${sel ? " sel" : ""}" ${attrs}><g transform="translate(${x},${y}) rotate(${rot})">${fx}${inner}${hitR && inter ? `<circle r="${hitR}" class="ho-hit"/>` : ""}</g>${over}</g>`;
+  return `<g class="ob ob-${T}${it.fk ? " fk-" + it.fk : ""}${it.lk ? " lk-" + it.lk : ""}${T === "furn" && it.col ? " fcol" : ""}${cls}${sel ? " sel" : ""}"${T === "furn" && /^#[0-9a-f]{6}$/i.test(it.col || "") ? ` style="--fuc:${it.col}"` : ""} ${attrs}><g transform="translate(${x},${y}) rotate(${rot})">${fx}${inner}${hitR && inter ? `<circle r="${hitR}" class="ho-hit"/>` : ""}</g>${over}</g>`;
 }
 
 /* Openings: a door with leaf and swing, a window with glass, a port with slats. Drawn along their wall, at any angle:
@@ -1094,15 +1160,20 @@ export function roomItemEntities(ctx, roomId) {
 /* Where the family's appliances are drawn: { appliance id: room id } for the things in Husbyggeren linked to one. */
 const applRoomsMemo = new WeakMap(); // the stored house → its answer (a new house from Home Assistant is a new object)
 export function applianceRooms(ctx) {
-  const raw = ctx?.data?.house;
-  if (raw && typeof raw === "object" && applRoomsMemo.has(raw)) return { ...applRoomsMemo.get(raw) };
+  const raw = ctx?.data?.house, apps = ctx?.data?.appliances || [];
+  const hit = raw && typeof raw === "object" ? applRoomsMemo.get(raw) : null;
+  if (hit && hit.apps === apps) return { ...hit.out };
   const H = houseModel(ctx), out = {};
   for (const i of H.items) {
-    if (!i.appl || out[i.appl]) continue;
+    if (!APK.has(i.type) && !i.appl) continue;
+    // the appliance it is linked to; else the one with its entity; else the only one of its kind
+    const same = apps.filter((a) => a.kind === i.type), only = same.length === 1 && H.items.filter((x) => x.type === i.type).length === 1 ? same[0] : null;
+    const id = (apps.some((a) => a.id === i.appl) ? i.appl : "") || apps.find((a) => i.ent && (a.entity === i.ent || (a.controls || []).includes(i.ent)))?.id || only?.id || i.appl;
+    if (!id || out[id]) continue;
     const r = roomAt(H, i.x, i.y);
-    if (r) out[i.appl] = r.id;
+    if (r) out[id] = r.id;
   }
-  if (raw && typeof raw === "object") applRoomsMemo.set(raw, out);
+  if (raw && typeof raw === "object") applRoomsMemo.set(raw, { apps, out });
   return { ...out };
 }
 /* The little drawing of the room ("På tegningen") and how many pieces of furniture are in it. */
@@ -1240,11 +1311,11 @@ const HB_TOOLS = [["vaelg", "Vælg og flyt", "cursor"], ["rum", "Rum", "room"], 
 const GARDEN_F = ["gset", "gtable", "lounge", "lounger", "parasol", "pizza", "weber", "grill", "firepit", "tramp", "sandbox", "raised", "playhouse", "swing", "shed", "bins"];
 const HZ_GROUPS = [
   ["tegn", "Tegn", ["vaelg", "rum", "vaeg"]],
-  ["ude", "Have og udearealer", ["ude:lawn", "ude:tiles", "ude:deck", "ude:bed", "ude:drive", "ude:gravel", "vaeg:hedge", "vaeg:fence", "tree", "bush", "light:garden", ...GARDEN_F.map((k) => "furn:" + k)]],
+  ["ude", "Have og udearealer", ["ude:lawn", "ude:tiles", "ude:deck", "ude:bed", "ude:drive", "ude:gravel", "vaeg:hedge", "vaeg:fence", "tree", "bush", ...[...OUTL].map((k) => "light:" + k), ...GARDEN_F.map((k) => "furn:" + k)]],
   ["sik", "Sikkerhed og sensorer", ["door", "window", "port", "camera", "motion", "smoke", "leak", "temp", "ap"]],
-  ["lys", "Lys", Object.keys(LIGHTK).filter((k) => k !== "garden").map((k) => "light:" + k).concat(["lamp"])],
+  ["lys", "Lys", Object.keys(LIGHTK).filter((k) => !OUTL.has(k)).map((k) => "light:" + k).concat(["lamp"])],
   ...FCATS.map(([c, n]) => ["f-" + c, n, furnIn(c).filter((k) => c === "gar" || !GARDEN_F.includes(k)).map((k) => "furn:" + k)]),
-  ["med", "TV og højttalere", ["tvset", "soundbar", "spkbox", "tv", "speaker"]],
+  ["med", "TV og højttalere", ["tvset", ...Object.keys(SPKK).map((k) => "spk-" + k), "tv", "speaker"]],
   ["app", "Apparater", [...APK]],
   ["en", "Biler og energi", ["car", "charger", "solar", "battery"]],
 ];
@@ -1306,7 +1377,7 @@ function toolInfo(id) {
   }
   if (b === "light") {
     const [n] = LIGHTK[sub];
-    return [t(n), mini(lightSvg({ lk: sub, id: "ic" + sub, w: sub === "strip" ? 54 : sub === "spot" || sub === "rgb" ? 22 : 40, h: sub === "strip" ? 6 : undefined }, false))];
+    return [t(n), mini(lightSvg({ lk: sub, id: "ic" + sub, w: LONGL.has(sub) ? 54 : ["spot", "rgb", "bollard"].includes(sub) ? 22 : 40, h: LONGL.has(sub) ? 6 : undefined }, false))];
   }
   if (XTOOLS[id]) return [t(XTOOLS[id][0]), svg(XTOOLS[id][1])];
   if (id === "tv") return [t("TV-markør"), svg("tv")];
@@ -1546,6 +1617,7 @@ function hbProps() {
     const saved = (C.data.house?.rooms || []).some((x) => x.id === o.id);
     return `<div class="hz-pp"><div class="hz-ph"><span class="hz-pi" style="--hc:#6E4AFF">${svg("room")}</span><div><b>${esc(t("Rum"))}</b><small>${esc(t("{n} hjørner", { n: o.pts.length }))} · ${esc(roomArea(o))}</small></div></div>
       ${fld(t("Navn"), `<input data-hf="name" value="${esc(o.name)}">`)}${meta}${entFld("light", o.light, "light,switch", t("Lys i rummet"))}
+      <div class="hz-lock"><label class="hz-chk"><input type="checkbox" data-hf="bare" ${o.bare ? "checked" : ""}><span><b>${esc(t("Vis kun vores egne møbler"))}</b><small>${esc(t("Ellers fyldes rummet ud med møbler, der passer."))}</small></span></label></div>
       <div class="hz-row2"><button class="btn soft sm" data-hz="furnish">${svg("sofa")}${esc(t("Møblér rummet"))}</button>${saved && C.views.rum ? `<button class="btn soft sm" data-hz="openroom">${svg("go")}${esc(t("Åbn rummet"))}</button>` : ""}</div>
       <div class="hz-row2"><button class="btn soft sm" data-hz="addcorner">${svg("plus")}${esc(t("Tilføj knæk"))}</button><button class="btn soft sm" data-hz="delcorner" ${o.pts.length > 3 ? "" : "disabled"}>${esc(t("Fjern hjørne"))}</button></div>
       <p class="t-sub">${esc(t("Træk i hjørnerne for at ændre formen. Træk i rummet for at flytte det."))}</p><div class="hz-row2">${del}</div></div>`;
@@ -1573,6 +1645,7 @@ function hbProps() {
   let ex = "";
   if (isObj(o)) {
     let top = "", bot = "";
+    if (o.type === "furn") bot += `<div class="hz-f"><span>${esc(t("Farve"))}</span><div class="hz-cols"><button data-hz="furncol" data-id="" class="none" aria-pressed="${!o.col}" aria-label="${esc(t("Rummets egen farve"))}"></button>${FCOLS.map((c) => `<button data-hz="furncol" data-id="${c}" style="--c:${c}" aria-pressed="${o.col === c}" aria-label="${esc(t("Farve"))}"></button>`).join("")}</div></div>`;
     if (o.type === "furn") top += fld(t("Møbel"), sel("fk", Object.entries(FURN).map(([a, v]) => [a, t(v[0])]), o.fk));
     if (o.type === "light") {
       top += fld(t("Slags"), sel("lk", Object.entries(LIGHTK).map(([a, v]) => [a, t(v[0])]), o.lk));
@@ -1595,6 +1668,7 @@ function hbProps() {
       bot +
       `<div class="hz-row2"><button class="btn soft sm" data-hz="dup">${svg("plus")}${esc(t("Dublér"))}</button></div>`;
   }
+  if (o.type === "speaker") ex = fld(t("Slags"), sel("sk", [["", t("Automatisk")], ...Object.entries(SPKK).map(([a, v]) => [a, t(v[0])])], o.sk || "")) + ex;
   if (APK.has(o.type)) {
     const opts = (C.data.appliances || []).filter((a) => a.kind === o.type || o.type === "mower" || o.type === "vacuum");
     if (opts.length) ex += fld(t("Apparat i Hverdagsro"), sel("appl", [["", t("Ikke koblet")], ...opts.map((a) => [a.id, a.name || C.name(a.entity)])], o.appl || ""));
@@ -1760,7 +1834,7 @@ function projSeg(p, a, b) {
 }
 const wallAng = (w) => (Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]) * 180) / Math.PI;
 const wallHalf = (w) => ({ ext: 6, int: 3.5, open: 2, hedge: 11, fence: 2 })[w.k || "int"] || 3.5;
-const isWallObj = (it) => (it.type === "furn" && WALLF.has(it.fk)) || (it.type === "light" && (it.lk === "wall" || it.lk === "strip")) || ((it.type === "tv" || it.type === "speaker") && !!it.w);
+const isWallObj = (it) => (it.type === "furn" && WALLF.has(it.fk)) || (it.type === "light" && WALLL.has(it.lk)) || (it.type === "tv" && !!it.w) || (it.type === "speaker" && !!it.w && !SPKFREE.has(it.sk));
 function hbMagnet(p, skip = {}) {
   if (!snapOn()) return { p: [Math.round(p[0] * 2) / 2, Math.round(p[1] * 2) / 2], kind: "free" };
   const r = 14 * (HZ.k || 1);
@@ -1966,14 +2040,14 @@ function newItem(x, p, pre = {}) {
   const [b0, sub] = String(x).split(":");
   let ex = {}, ty = x;
   if (XTOOLS[x]) {
-    ex = x === "tvset" ? { w: CM(140), h: 5, rot: 0 } : x === "soundbar" ? { w: CM(100), h: 9, rot: 0 } : { w: 22, h: 18, rot: 0 };
+    ex = { ...XTOOLS[x][2], rot: 0 };
     ex.name = t(XTOOLS[x][0]);
     ty = XTOOLS[x][1];
   } else if (b0 === "furn") {
     ex = { fk: sub, w: CM(FURN[sub][1]), h: CM(FURN[sub][2]), rot: 0, name: t(FURN[sub][0]) };
     ty = "furn";
   } else if (b0 === "light") {
-    ex = { lk: sub, w: CM(LIGHTK[sub][1]), h: sub === "strip" ? 4 : CM(LIGHTK[sub][1]), rot: 0, rgb: sub === "rgb" || sub === "strip" ? 1 : 0, name: t(LIGHTK[sub][0]) };
+    ex = { lk: sub, w: CM(LIGHTK[sub][1]), h: LONGL.has(sub) ? 4 : CM(LIGHTK[sub][1]), rot: 0, rgb: sub === "rgb" || sub === "strip" ? 1 : 0, name: t(LIGHTK[sub][0]) };
     ty = "light";
   } else if (x === "car") {
     const ch = HZ.d.items.find((i) => i.type === "charger");
@@ -2451,6 +2525,10 @@ function hzClick(e) {
     detach(o);
   }
   if (a === "carcol") o.col = id;
+  if (a === "furncol") {
+    if (id) o.col = id;
+    else delete o.col;
+  }
 
   if (a === "addcorner") {
     let bi = 0, bl = 0;
@@ -2549,11 +2627,22 @@ function hzInput(e) {
     }
     return hbRefresh();
   }
+  if (f === "sk") {
+    if (el.value && SPKK[el.value]) Object.assign(o, { sk: el.value, w: CM(SPKK[el.value][1]), h: CM(SPKK[el.value][2]), rot: o.rot || 0 });
+    else for (const k of ["sk", "w", "h"]) delete o[k];
+    if (o.wall && !isWallObj(o)) for (const k of ["wall", "wu"]) delete o[k];
+    return hbRefresh();
+  }
+  if (f === "bare") {
+    if (el.checked) o.bare = 1;
+    else delete o.bare;
+    return hbRefresh();
+  }
   if (["fk", "lk", "port", "chg"].includes(f)) {
     o[f] = el.value;
     if (f === "lk") {
       if (ROUNDL.has(o.lk)) o.h = o.w;
-      else if (o.lk === "strip") o.h = 4;
+      else if (LONGL.has(o.lk)) [o.w, o.h] = [Math.max(o.w || 0, CM(LIGHTK[o.lk][1])), 4];
     }
     if (f === "fk") {
       if (ROUNDF.has(o.fk)) o.h = o.w;
@@ -3262,6 +3351,11 @@ const en = {
   "Foran venstre": "Front left", "Foran højre": "Front right", "Midt venstre": "Middle left", "Midt højre": "Middle right", "Bag venstre": "Rear left", "Bag højre": "Rear right", "Front": "Front", "Bag": "Rear",
   "Græs": "Lawn", "Fliser": "Paving", "Terrasse": "Deck", "Bed": "Flower bed", "Indkørsel": "Driveway", "Grus": "Gravel",
   "TV-skærm": "TV screen", "Soundbar": "Soundbar",
+  "Flad loftlampe": "Flush ceiling light", "Kuglependel": "Globe pendant", "Glaspendel": "Glass pendant", "Skivependel": "Disc pendant", "Pendel med flere skærme": "Tiered pendant", "Linjependel": "Linear pendant",
+  "Svampelampe, gulv": "Dome floor lamp", "Svampelampe, bord": "Dome table lamp", "Kuglelampe": "Globe lamp", "Rund væglampe": "Round wall light", "Læselampe på væg": "Wall reading light", "Skylampe": "Cloud lamp", "Lyskæde": "Fairy lights",
+  "Pullert": "Bollard light", "Havekegle": "Garden cone light", "Reolhøjttaler": "Bookshelf speaker", "Gulvhøjttaler": "Floor speaker", "Væghøjttaler": "Wall speaker", "Indbygget i loftet": "In the ceiling", "Indbygget i væggen": "In the wall",
+  "Subwoofer": "Subwoofer", "Bærbar højttaler": "Portable speaker", "Emhætte": "Cooker hood", "U-sofa": "U-shaped sofa", "Højskænk": "Highboard", "Væghylde": "Wall shelf", "Fritstående badekar": "Freestanding bathtub", "Halvvæg": "Half wall",
+  "Rummets egen farve": "The room's own colour", "Vis kun vores egne møbler": "Show only our own furniture", "Ellers fyldes rummet ud med møbler, der passer.": "Otherwise the room is filled in with furniture that fits.",
   "Børneværelse": "Child's room", "Soveværelse": "Bedroom", "Gæsteværelse": "Guest room", "Kontor": "Office", "Stue": "Living room", "Køkken": "Kitchen", "Badeværelse": "Bathroom",
   "Lille bad": "Small bathroom", "Bryggers": "Utility room", "Entré og gang": "Hall", "Walk-in": "Walk-in closet", "Garage": "Garage", "Andet rum": "Other room",
   "Baby": "Baby", "Tumling": "Toddler", "Barn": "Child", "Stort barn": "Big child", "Preteen": "Preteen", "Teenager": "Teenager", "Ung": "Young adult",

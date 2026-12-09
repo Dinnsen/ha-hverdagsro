@@ -72,6 +72,26 @@ export function deviceEnts(ctx, dev) {
   }
   return m.get(dev) || [];
 }
+/* An appliance whose entity is gone from Home Assistant (the integration was set up again): the entity that has taken its
+   place, when there is no doubt – the one drawn for it in Husbyggeren, else the only machine of its kind that no other
+   appliance uses. In memory only: ctx.data's appliances are patched when the state comes in. */
+export function heal(ctx) {
+  const list = ctx.data?.appliances, S = ctx.hass?.states, reg = ctx.hass?.entities || {};
+  if (!Array.isArray(list) || !S) return;
+  const gone = list.filter((a) => a?.entity && !S[a.entity] && !reg[a.entity]);
+  if (!gone.length) return;
+  const devs = new Set(list.filter((a) => !gone.includes(a)).map((a) => reg[a.entity]?.device_id).filter(Boolean)), used = new Set(list.map((a) => a?.entity));
+  const ops = Object.keys(S).filter((id) => /^sensor\./.test(id) && (reg[id]?.translation_key === "operation_state" || /_operation_?state$/.test(id)) && !used.has(id) && !devs.has(reg[id]?.device_id));
+  for (const a of gone) {
+    const drawn = (ctx.data.house?.items || []).filter((i) => i.type === a.kind && i.ent && S[i.ent] && !used.has(i.ent));
+    const same = ops.filter((id) => guessKind(id, ctx.hass.devices?.[reg[id]?.device_id]?.name || S[id].attributes?.friendly_name || "") === a.kind);
+    const to = drawn.length === 1 ? drawn[0].ent : same.length === 1 ? same[0] : "";
+    if (!to) continue;
+    a.entity = to;
+    a.controls = (a.controls || []).filter((id) => S[id] || reg[id]);
+    used.add(to);
+  }
+}
 const OWN_STATE = /^(vacuum|lawn_mower|climate|fan|water_heater|humidifier|light|media_player)\./;
 /* The device's operation state, power switch, connectivity sensor, active programme and progress. */
 export function machineEnts(ctx, a) {
@@ -587,6 +607,7 @@ function suggest(ctx) {
   const rank = (id) => {
     const d = id.split(".")[0], s = ctx.hass.states[id], n = `${id} ${ctx.name(id)}`.toLowerCase();
     if (d === "vacuum" || d === "lawn_mower") return 1;
+    if (d === "fan" && guessKind(id, ctx.name(id)) === "hood") return 1;
     // The machine's state, never its programme progress (unavailable whenever no programme runs; 0.32.1).
     if (d === "sensor" && /operation_?state|operationstate|machine_?state|appliance_?state/.test(n)) return 2;
     if (d === "sensor" && s?.attributes?.device_class === "enum" && !/door|dør|alarm|empty|full|finished|nearly/.test(n) && guessKind(id, ctx.name(id)) !== "other") return 3;

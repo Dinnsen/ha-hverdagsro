@@ -21,7 +21,7 @@ and data-driven: no family-specific names, entity ids, pictures or house data in
   in code with English tables per module (`hv-text.js`, `withModule`). Key modules: `hv-home.js` (Hjem),
   `hv-hjemrum.js` (room picker), `hv-husfront.js` (the house from the front at the top of the pages), `hv-room5.js` + `hv-r5-*.js` (room page and its layers), `hv-iso.js` (isometric room
   renderer), `hv-rooms.js`, `hv-house.js` (Husbyggeren), `hv-appboard.js` / `hv-appliances.js` (appliances),
-  `hv-elpris.js`, `hv-quick.js` (+ menu, routines), `hv-decor.js` (holidays/occasions), `hv-style*.js`.
+  `hv-flow.js` (page changes), `hv-elpris.js`, `hv-quick.js` (+ menu, routines), `hv-decor.js` (holidays/occasions), `hv-style*.js`.
 - `tests/` — pytest (runs in CI only; no PyPI access in the sandbox) and `tests/frontend/` Playwright smoke runs
   against a fake HA (`mock-*.js`, `harness.html`). `tests/frontend/private/` is gitignored — use it for local
   fixtures with the owner's real data; never commit them.

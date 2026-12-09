@@ -41,7 +41,10 @@ const C = 0.8660254, HW = 2.5, SLAB = 0.22, TK = 0.14, PXM = 60;
 const BAD = new Set(["unavailable", "unknown"]);
 const COLOR_MODES = new Set(["hs", "xy", "rgb", "rgbw", "rgbww"]);
 const OPEN = new Set(["door", "window", "port"]);
-const APK = new Set(["washer", "dryer", "dish", "oven", "hob", "coffee", "fridge", "freezer", "vent", "vacuum", "mower"]);
+const APK = new Set(["washer", "dryer", "dish", "oven", "hob", "hood", "coffee", "fridge", "freezer", "vent", "vacuum", "mower"]);
+
+/* A lamp's shape (Husbyggeren's LIGHTK) → what it behaves like here; the shape itself is the lamp's variant (L.v). */
+const LBASE = { flat: "ceiling", globe: "pendant", bell: "pendant", disc: "pendant", tier: "pendant", linear: "pendant", domefl: "floor", mush: "table", ball: "table", updown: "wall", swing: "wall", cloud: "wall", rgb: "bulb", garden: "floor", bollard: "floor", cone: "floor", lamp: "table" };
 
 /* ------------------------------------------------------------------ small helpers */
 const hx = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
@@ -161,7 +164,7 @@ function matOf(room) {
 /* ------------------------------------------------------------------ furniture: sizes (cm), heights (m) and the sets */
 // [width cm, depth cm] like Husbyggeren's FURN; the back of a piece is its top edge (-y) at rot 0
 const SZ = {
-  sofa: [230, 95], corner: [280, 200], chaise: [270, 160], arm: [85, 85], pouf: [55, 55], coffee: [120, 60], sidet: [45, 45], tvbench: [180, 40], sideboard: [160, 45], shelf: [120, 35],
+  sofa: [230, 95], corner: [280, 200], chaise: [270, 160], usofa: [320, 180], highb: [110, 45], wshelf: [100, 22], tubo: [170, 80], screenw: [90, 10], arm: [85, 85], pouf: [55, 55], coffee: [120, 60], sidet: [45, 45], tvbench: [180, 40], sideboard: [160, 45], shelf: [120, 35],
   piano: [150, 60], stove: [55, 50], rug: [240, 170], plant: [50, 50], base: [60, 60], sinkc: [80, 60], hobc: [60, 60], dishc: [60, 60], ovenc: [60, 60], fridgec: [60, 65], tall: [60, 60],
   wallc: [60, 35], counter: [300, 62], island: [200, 100], table: [200, 95], tround: [110, 110], chair: [48, 50], stool: [40, 40], bench: [140, 40], bed2: [180, 200], bed1: [90, 200],
   nightstand: [45, 40], wardrobe: [120, 60], dresser: [100, 50], vanity: [100, 45], bbench: [140, 40], bunk: [95, 205], crib: [70, 140], desk: [120, 60], toybox: [70, 40], playk: [80, 35],
@@ -170,19 +173,19 @@ const SZ = {
   gshelf: [120, 45], bike: [180, 60], bins: [150, 75], tools: [200, 12],
 };
 const FH = {
-  sofa: 0.82, corner: 0.82, chaise: 0.82, arm: 0.8, pouf: 0.42, coffee: 0.42, sidet: 0.52, tvbench: 0.46, sideboard: 0.8, shelf: 1.8, piano: 1.2, stove: 1.05, rug: 0, plant: 0.9,
+  sofa: 0.82, corner: 0.82, chaise: 0.82, usofa: 0.78, highb: 1.4, tubo: 0.58, screenw: 2.0, arm: 0.8, pouf: 0.42, coffee: 0.42, sidet: 0.52, tvbench: 0.46, sideboard: 0.8, shelf: 1.8, piano: 1.2, stove: 1.05, rug: 0, plant: 0.9,
   base: 0.9, sinkc: 0.9, hobc: 0.9, dishc: 0.9, ovenc: 2.05, fridgec: 2.0, tall: 2.1, counter: 0.9, island: 0.92, table: 0.76, tround: 0.76, chair: 0.88, stool: 0.75, bench: 0.45,
   bed2: 0.6, bed1: 0.6, nightstand: 0.5, wardrobe: 2.0, dresser: 0.8, vanity: 0.75, bbench: 0.45, bunk: 1.6, crib: 0.9, desk: 0.76, toybox: 0.45, playk: 0.9, tipi: 1.3, beanbag: 0.6,
   tub: 0.55, shower: 2.0, toilet: 0.75, sink: 0.85, vanityb: 0.85, wm: 0.85, td: 0.85, tower: 1.75, usink: 0.9, rack: 1.1, clean: 1.9, shoes: 0.9, standd: 0.75, ochair: 1.0, cabinet: 1.0,
   work: 0.9, gshelf: 1.8, bike: 1.0, bins: 1.1,
 };
 // hung on the wall: [bottom, top] in m
-const MOUNT = { wallc: [1.45, 2.15], mirror: [1.1, 1.85], towel: [0.4, 1.2], hooks: [1.55, 1.7], mirrorw: [0.45, 1.9], tools: [1.0, 2.0] };
-const WALLF = new Set(["sofa", "corner", "chaise", "tvbench", "sideboard", "shelf", "piano", "base", "sinkc", "hobc", "dishc", "ovenc", "fridgec", "tall", "wallc", "counter", "bed2", "bed1", "nightstand", "wardrobe", "dresser", "vanity", "bunk", "crib", "desk", "toybox", "playk", "tub", "toilet", "sink", "vanityb", "mirror", "towel", "wm", "td", "tower", "usink", "rack", "clean", "hooks", "shoes", "mirrorw", "standd", "cabinet", "work", "gshelf", "bins", "tools", "bench"]);
+const MOUNT = { wshelf: [1.25, 1.6], wallc: [1.45, 2.15], mirror: [1.1, 1.85], towel: [0.4, 1.2], hooks: [1.55, 1.7], mirrorw: [0.45, 1.9], tools: [1.0, 2.0] };
+const WALLF = new Set(["sofa", "corner", "chaise", "usofa", "highb", "wshelf", "tvbench", "sideboard", "shelf", "piano", "base", "sinkc", "hobc", "dishc", "ovenc", "fridgec", "tall", "wallc", "counter", "bed2", "bed1", "nightstand", "wardrobe", "dresser", "vanity", "bunk", "crib", "desk", "toybox", "playk", "tub", "toilet", "sink", "vanityb", "mirror", "towel", "wm", "td", "tower", "usink", "rack", "clean", "hooks", "shoes", "mirrorw", "standd", "cabinet", "work", "gshelf", "bins", "tools", "bench"]);
 const ROUND = new Set(["tround", "plant", "pouf", "sidet", "stool", "beanbag", "ochair", "tipi"]);
 const KITCHEN = new Set(["counter", "base", "sinkc", "hobc", "dishc", "island", "usink"]);
-const SURF = ["nightstand", "tvbench", "desk", "dresser", "sideboard", "sidet", "shelf", "counter", "standd", "vanity", "cabinet", "base", "toybox"];
-const ROLE = (k) => (["bed1", "bed2", "bunk", "crib"].includes(k) ? "bed" : ["sofa", "corner", "chaise"].includes(k) ? "sofa" : ["table", "tround"].includes(k) ? "table" : ["counter", "base", "sinkc", "hobc", "dishc"].includes(k) ? "counter" : ["desk", "standd"].includes(k) ? "desk" : ["shelf", "gshelf"].includes(k) ? "shelf" : ["chair", "stool", "ochair"].includes(k) ? "chair" : ["vanityb", "sink"].includes(k) ? "sink" : k);
+const SURF = ["nightstand", "tvbench", "desk", "dresser", "sideboard", "highb", "sidet", "shelf", "counter", "standd", "vanity", "cabinet", "base", "toybox"];
+const ROLE = (k) => (["bed1", "bed2", "bunk", "crib"].includes(k) ? "bed" : ["sofa", "corner", "chaise", "usofa"].includes(k) ? "sofa" : ["table", "tround"].includes(k) ? "table" : ["counter", "base", "sinkc", "hobc", "dishc"].includes(k) ? "counter" : ["desk", "standd"].includes(k) ? "desk" : ["shelf", "gshelf"].includes(k) ? "shelf" : ["chair", "stool", "ochair"].includes(k) ? "chair" : ["vanityb", "sink"].includes(k) ? "sink" : k);
 /* What a complete room of a type has: [fk, fx, fy] in the drawn room (y = 0 the right back wall, x = 0 the left). */
 const SETS = {
   living: [["sofa", 0.5, 0.92], ["tvbench", 0.5, 0.04], ["coffee", 0.5, 0.62], ["rug", 0.5, 0.6], ["arm", 0.1, 0.6], ["plant", 0.94, 0.08], ["shelf", 0.04, 0.3]],
@@ -230,12 +233,25 @@ function houseOf(ctx) {
   }
   return H;
 }
+/* The room's outline as the family traced it on their picture of the house (Husbillede), in Husbyggeren's measures: it is
+   the truer shape (slanted walls). null when there is none, or when it isn't about the same room as the drawn one. */
+function tracedPts(ctx, r) {
+  const hb = ctx?.data?.husbillede, q = hb?.rooms?.[r.id]?.poly, A = hb?.affine;
+  if (!Array.isArray(q) || q.length < 4 || !Array.isArray(A) || A.length !== 6) return null;
+  const [a, b, c, d, e, f] = A, det = a * e - b * d;
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-6) return null;
+  const P2 = q.map(([x, y]) => [(e * (x - c) - b * (y - f)) / det, (a * (y - f) - d * (x - c)) / det]);
+  if (P2.flat().some((v) => !Number.isFinite(v))) return null;
+  const k = Math.abs(areaOf(P2)) / (Math.abs(areaOf(r.pts)) || 1), m = P2.reduce((o, p) => [o[0] + p[0] / P2.length, o[1] + p[1] / P2.length], [0, 0]);
+  const xs = r.pts.map((p) => p[0]), ys = r.pts.map((p) => p[1]);
+  return k > 0.5 && k < 2 && m[0] > Math.min(...xs) && m[0] < Math.max(...xs) && m[1] > Math.min(...ys) && m[1] < Math.max(...ys) ? P2 : null;
+}
 function planOf(ctx, room) {
   const H = houseOf(ctx);
   const r = !room.pseudo && (H.rooms || []).find((x) => x.id === room.id);
   if (r && Array.isArray(r.pts) && r.pts.length >= 3) {
-    const xs = r.pts.map((p) => p[0]), ys = r.pts.map((p) => p[1]);
-    return { H, pts: r.pts, b: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+    const pts = tracedPts(ctx, r) || r.pts, xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    return { H, pts, drawn: r.pts, bare: !!r.bare, b: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
   }
   const d = PSEUDO[room.rtype] || PSEUDO.other;
   return { H, pts: null, b: [0, 0, d[0] * PXM, d[1] * PXM] };
@@ -253,7 +269,88 @@ function turnOf(k, b) {
 }
 const dirOf = (v) => (Math.abs(v[0]) > Math.abs(v[1]) + 1e-6 ? (v[0] > 0 ? "e" : "w") : v[1] > 0 ? "s" : "n");
 const isBack = (side) => side === "n" || side === "w";
-const nearSide = (x, y, W, D) => [["n", y], ["w", x], ["s", D - y], ["e", W - x]].sort((a, b) => a[1] - b[1])[0];
+
+/* where a wall stands at a place along it */
+const wallAtA = (w, a) => w.c + w.m * clamp(a, w.a0, w.a1);
+/* the plane a thing against the wall, from a0 to a1, must keep clear of */
+const wallEdge = (w, a0, a1) => (isBack(w.side) ? Math.max : Math.min)(wallAtA(w, a0), wallAtA(w, a1));
+
+/* ------------------------------------------------------------------ the room's real shape (0.36.0)
+   A room is drawn with the outline it has in Husbyggeren. shapeOf makes the outline straight (a wall drawn a few
+   centimetres askew, or a jog smaller than a hand, is straight) and returns its points and its walls in the turned
+   metres; null when the room is a plain box. A wall: { i, side, at, a0, a1, back, diag, occ }
+     side  which way it faces the room: n and w are the drawn back walls, s and e face the viewer and are cut away
+     at    the wall's plane (y for n and s, x for w and e); a0–a1 its stretch along the other axis
+     m, c  the wall's line: plane = c + m · along (m = 0 for a straight wall; a wall a little askew keeps its slant)
+     diag  a wall at a real slant: drawn, but nothing hangs on it    occ  how much of the room it stands before (0–1) */
+const SNAP = 0.22, SEE = 0.12;
+const areaOf = (p) => p.reduce((a, q, i) => a + q[0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * q[1], 0) / 2;
+function boxWalls(W, D) {
+  return [["n", 0, W], ["w", 0, D], ["s", D, W], ["e", W, D]].map(([side, at, len], i) => ({ i, side, at, a0: 0, a1: len, m: 0, c: at, back: isBack(side), diag: false, occ: 0 }));
+}
+function shapeOf(pts, T) {
+  const raw = pts.map((p) => T.to(p[0], p[1])).filter((p, i, A) => i === 0 || Math.hypot(p[0] - A[i - 1][0], p[1] - A[i - 1][1]) > 0.05);
+  const n = raw.length;
+  if (n < 4) return null;
+  // the points that share a wall share its line
+  const straight = (ax, size) => {
+    const up = raw.map((_, i) => i), top = (i) => (up[i] === i ? i : top(up[i]));
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, d = Math.abs(raw[i][ax] - raw[j][ax]), e = Math.abs(raw[i][1 - ax] - raw[j][1 - ax]);
+      if (d <= 0.05 * e || (d <= SNAP && d < e)) up[top(i)] = top(j);
+    }
+    const G = new Map();
+    raw.forEach((p, i) => (G.get(top(i)) || G.set(top(i), []).get(top(i))).push(p[ax]));
+    const C2 = [...G].map(([id, v]) => ({ ids: [id], v: v.reduce((a, b) => a + b, 0) / v.length, n: v.length })).sort((a, b) => a.v - b.v);
+    for (let i = 1; i < C2.length; i++)
+      if (C2[i].v - C2[i - 1].v <= SNAP) {
+        const a = C2[i - 1], b = C2[i];
+        C2.splice(i - 1, 2, { ids: [...a.ids, ...b.ids], v: (a.v * a.n + b.v * b.n) / (a.n + b.n), n: a.n + b.n });
+        i--;
+      }
+    return raw.map((_, i) => {
+      const v = C2.find((c) => c.ids.includes(top(i))).v;
+      return v < SNAP ? 0 : v > size - SNAP ? size : v;
+    });
+  };
+  const X = straight(0, T.W), Y = straight(1, T.D);
+  let P2 = raw.map((_, i) => [X[i], Y[i]]);
+  for (let pass = true; pass; ) {
+    pass = false;
+    const q = P2.filter((p, i) => {
+      const a = P2[(i + P2.length - 1) % P2.length], b = P2[(i + 1) % P2.length];
+      return Math.abs((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0])) > 0.004;
+    });
+    if (q.length < P2.length && q.length >= 3) (P2 = q), (pass = true);
+  }
+  let A = areaOf(P2);
+  if (P2.length < 4 || Math.abs(A) >= 0.97 * T.W * T.D || Math.abs(A) < 0.15 * T.W * T.D) return null;
+  if (A < 0) (P2 = P2.slice().reverse()), (A = -A);
+  const walls = P2.map((p, i) => {
+    const q = P2[(i + 1) % P2.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = -(q[1] - p[1]) / L, ny = (q[0] - p[0]) / L;
+    const side = Math.abs(nx) > Math.abs(ny) ? (nx > 0 ? "w" : "e") : ny > 0 ? "n" : "s", ax = side === "n" || side === "s" ? 0 : 1;
+    const m = Math.abs(q[ax] - p[ax]) > 1e-6 ? (q[1 - ax] - p[1 - ax]) / (q[ax] - p[ax]) : 0;
+    const w = { i, side, at: (p[1 - ax] + q[1 - ax]) / 2, a0: Math.min(p[ax], q[ax]), a1: Math.max(p[ax], q[ax]), m, c: p[1 - ax] - m * p[ax], back: nx + ny > 0.02, diag: Math.abs(m) > 0.36, n: [nx, ny], p, q, occ: 0 };
+    if (w.back) {
+      let hid = 0;
+      for (let t = 0.05; t < 1; t += 0.1) for (let z = 0.25; z < HW; z += 0.25) if (pip(p[0] + (q[0] - p[0]) * t - z, p[1] + (q[1] - p[1]) * t - z, P2)) hid++;
+      w.occ = hid / 90;
+    }
+    return w;
+  });
+  return { pts: P2, walls, area: A };
+}
+/* The wall nearest to a point: [side, distance, wall] (among the sides asked for). */
+function wallNear(walls, x, y, sides = null) {
+  let best = null;
+  for (const w of walls) {
+    if (w.diag || (sides && !sides.includes(w.side))) continue;
+    const along = w.side === "n" || w.side === "s" ? x : y, off = (w.side === "n" || w.side === "s" ? y : x) - wallAtA(w, along);
+    const d = Math.hypot(off, Math.max(0, w.a0 - along, along - w.a1));
+    if (!best || d < best[1] - 1e-9) best = [w.side, d, w];
+  }
+  return best || ["n", 9, { side: "n", at: 0, a0: 0, a1: 1, m: 0, c: 0 }];
+}
 
 /* ------------------------------------------------------------------ the room's model (metres, turned), cached */
 const MODELS = new Map();
@@ -277,7 +374,7 @@ function onEdge(it, pts) {
 }
 /* A light's kind: Husbyggeren's lamp kind, else from its name and its device's model. */
 function kindOfLight(ctx, l) {
-  if (l.lk) return l.lk === "lamp" ? "table" : l.lk;
+  if (l.lk) return l.lk;
   const dev = ctx.hass?.devices?.[ctx.hass?.entities?.[l.ent]?.device_id];
   const t = `${l.name || ""} ${l.base || ""} ${dev?.model || ""} ${dev?.name || ""} ${l.ent || ""}`.toLowerCase();
   if (/jul|lyskæde|lyskaede|string|fairy|garland|guirlande/.test(t)) return "garland";
@@ -289,6 +386,7 @@ function kindOfLight(ctx, l) {
   if (/væg|vaeg|wall|sconce|lampet/.test(t)) return "wall";
   if (/loft|ceiling|plafond|being|enrave|surimu|flush/.test(t)) return "ceiling";
   if (/bord|table|portable|\bgo\b|bloom|iris|play\b|natlampe|night|e14|candle|kerte/.test(t)) return "table";
+  if (/kugle|globe|sphere/.test(t) && /pendel|pendant|loft/.test(t)) return "globe";
   if (/pendel|pendant/.test(t)) return "pendant";
   if (l.dom && l.dom !== "light") return "table";
   if (l.type === "onoff") return "table";
@@ -325,7 +423,7 @@ function modelOf(ctx, room) {
     appl = [];
   }
   const air = roomEnts(ctx, room, { domains: ["sensor"] }).some((id) => ["pm25", "volatile_organic_compounds", "volatile_organic_compounds_parts", "carbon_dioxide", "aqi"].includes(ctx.hass.states[id]?.attributes?.device_class));
-  const key = [room.id, room.rtype, room.age || "", room.style || "", P0.H.raw ? "" : "x", JSON.stringify(cfg.pos || {}), lightSig(lights), media.join(","), covers.join(","), safety.join(","), appl.map((a) => a.id + ":" + a.kind).join(","), air ? 1 : 0].join("|");
+  const key = [room.id, !P0.pts || P0.pts === P0.drawn ? "" : P0.pts.map((p) => p.map(Math.round).join(",")).join(";"), room.rtype, room.age || "", room.style || "", P0.H.raw ? "" : "x", JSON.stringify(cfg.pos || {}), lightSig(lights), media.join(","), covers.join(","), safety.join(","), appl.map((a) => a.id + ":" + a.kind).join(","), air ? 1 : 0].join("|");
   const memo = P0.H.raw ? HMEMO.get(P0.H.raw) : null;
   const store = memo ? (memo.__iso = memo.__iso || new Map()) : MODELS;
   let M = store.get(key);
@@ -339,29 +437,32 @@ function modelOf(ctx, room) {
 }
 
 function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, hasAir) {
-  const { H, pts, b } = P0;
-  const items = pts ? H.items.filter((it) => Number.isFinite(it.x) && Number.isFinite(it.y) && (OPEN.has(it.type) ? onEdge(it, pts) : inRoomPt(it, pts))) : [];
+  const { H, pts, b } = P0, drawn = P0.drawn || pts;
+  const items = pts ? H.items.filter((it) => Number.isFinite(it.x) && Number.isFinite(it.y) && (OPEN.has(it.type) ? onEdge(it, drawn) : inRoomPt(it, drawn))) : [];
   const extAt = (x, y) => (H.walls || []).some((w) => w.k === "ext" && distSeg(x, y, w.a, w.b) <= 10);
   const { list: mlist, canon } = dedupePlayers(ctx, mediaIds);
 
   /* ---- pick the turn: the most windows, the TV and the kitchen on the two drawn back walls */
   const score = (k) => {
     const T = turnOf(k, b);
+    const SH = pts ? shapeOf(pts, T) : null, WS = SH ? SH.walls : boxWalls(T.W, T.D);
     let sc = k === 0 ? 0.05 : 0;
+    // a wall that stands in front of a part of the room hides it
+    for (const w of WS) sc -= 4 * w.occ * (w.a1 - w.a0);
     for (const it of items) {
       const [x, y] = T.to(it.x, it.y);
       if (OPEN.has(it.type)) {
-        const side = nearSide(x, y, T.W, T.D)[0];
+        const side = wallNear(WS, x, y)[0];
         if (isBack(side)) sc += it.type === "window" ? 3 : it.ent ? 1.5 : 1;
       } else if (it.type === "tv") {
-        if (isBack(nearSide(x, y, T.W, T.D)[0])) sc += 5;
+        if (isBack(wallNear(WS, x, y)[0])) sc += 5;
       } else if (it.type === "furn" && (WALLF.has(it.fk) || KITCHEN.has(it.fk))) {
         const r = ((it.rot || 0) * Math.PI) / 180, back = dirOf(T.vec(Math.sin(r), -Math.cos(r)));
         const tall = (FH[it.fk] || 0.6) > 1.2;
         if (isBack(back)) sc += KITCHEN.has(it.fk) ? 3 : it.fk === "tvbench" ? 3 : 1;
         else if (tall) sc -= 1;
       } else if (["fridge", "freezer", "washer", "dryer"].includes(it.type)) {
-        if (isBack(nearSide(x, y, T.W, T.D)[0])) sc += 1;
+        if (isBack(wallNear(WS, x, y)[0])) sc += 1;
       }
     }
     return sc;
@@ -375,7 +476,41 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
     }
   }
   const T = turnOf(k, b), W = T.W, D = T.D;
-  const inR = (x, y, m = 0) => [clamp(x, m, W - m), clamp(y, m, D - m)];
+  const SH = pts ? shapeOf(pts, T) : null, shape = SH ? SH.pts : null, walls = SH ? SH.walls : boxWalls(W, D);
+  const near = (x, y, sides) => wallNear(walls, x, y, sides);
+  const edgeDist = (x, y) => shape.reduce((d, p, i) => Math.min(d, distSeg(x, y, p, shape[(i + 1) % shape.length])), Infinity);
+  // the middle of the room: for a room that isn't a box, the point farthest from its walls
+  let HX = W / 2, HY = D / 2;
+  if (shape) {
+    let best = -1;
+    for (let i = 1; i < 24; i++) for (let j = 1; j < 24; j++) {
+      const x = (W * i) / 24, y = (D * j) / 24;
+      if (!pip(x, y, shape)) continue;
+      const d = edgeDist(x, y);
+      if (d > best + 1e-6) [best, HX, HY] = [d, x, y];
+    }
+  }
+  const inR = (x, y, m = 0) => {
+    x = clamp(x, m, W - m);
+    y = clamp(y, m, D - m);
+    if (!shape || (pip(x, y, shape) && edgeDist(x, y) >= m - 1e-6)) return [x, y];
+    // outside the walls: the nearest place inside them
+    for (let t = 0.04; t <= 1; t += 0.04) {
+      let hit = null;
+      for (let a = 0; a < 16; a++) {
+        const rr = t * Math.max(W, D), q = [x + rr * Math.cos((a * Math.PI) / 8), y + rr * Math.sin((a * Math.PI) / 8)];
+        if (pip(q[0], q[1], shape) && edgeDist(q[0], q[1]) >= Math.min(m, 0.1)) {
+          hit = q;
+          break;
+        }
+      }
+      if (hit) return hit;
+    }
+    return [HX, HY];
+  };
+  /* the walls of a side, the longest first (those in front of the room last) */
+  const wallsOf = (side) => walls.filter((w) => w.side === side && !w.diag).sort((p, q) => (p.occ > SEE) - (q.occ > SEE) || q.a1 - q.a0 - (p.a1 - p.a0));
+  const wallAt = (side, at, a) => walls.find((w) => w.side === side && !w.diag && Math.abs(w.at - at) < 0.01 && a >= w.a0 - 0.15 && a <= w.a1 + 0.15) || wallsOf(side)[0] || { side, at: 0, a0: 0, a1: side === "n" || side === "s" ? W : D, m: 0, c: 0 };
 
   /* ---- openings on the room's edges */
   const ops = [];
@@ -385,13 +520,12 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
     const hor = ang < 45 || ang > 135;
     const v = T.vec(hor ? 1 : 0, hor ? 0 : 1);
     const alongX = Math.abs(v[0]) > Math.abs(v[1]);
-    const side = alongX ? (cy < D / 2 ? "n" : "s") : cx < W / 2 ? "w" : "e";
-    const dist = side === "n" ? cy : side === "s" ? D - cy : side === "w" ? cx : W - cx;
-    if (dist > 1.4) continue;
-    const len = alongX ? W : D, a = alongX ? cx : cy, half = Math.min(len / 2 - 0.05, (it.w || 60) / PXM / 2);
+    const [side, dist, wl] = near(cx, cy, alongX ? ["n", "s"] : ["w", "e"]);
+    if (dist > 1.6) continue;
+    const len = wl.a1 - wl.a0, a = alongX ? cx : cy, half = Math.min(len / 2 - 0.05, (it.w || 60) / PXM / 2);
     const ext = extAt(it.x, it.y);
-    const a0 = clamp(a - half, 0.05, len - 0.1 - 2 * half), a1 = a0 + 2 * half;
-    const op = { id: it.id, kind: it.type, side, a0, a1, ent: it.ent || "", lock: it.lockOn !== 0 ? it.lock || "" : "", name: it.name || "", hinge: it.hinge || "l", dbl: !!it.dbl, ext };
+    const a0 = clamp(a - half, wl.a0 + 0.05, wl.a1 - 0.1 - 2 * half), a1 = a0 + 2 * half;
+    const op = { id: it.id, kind: it.type, side, at: wl.at, a0, a1, ent: it.ent || "", lock: it.lockOn !== 0 ? it.lock || "" : "", name: it.name || "", hinge: it.hinge || "l", dbl: !!it.dbl, ext };
     if (it.type === "window") {
       const wd = a1 - a0;
       op.z0 = wd < 0.7 ? 1.1 : wd > 1.9 && ext ? 0.35 : 0.85;
@@ -418,16 +552,20 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
     const dx = f.x0 < 0 ? -f.x0 : f.x1 > W ? W - f.x1 : 0, dy = f.y0 < 0 ? -f.y0 : f.y1 > D ? D - f.y1 : 0;
     f.x0 += dx; f.x1 += dx; f.y0 += dy; f.y1 += dy;
     // wall pieces stand flush against the wall they turn their back to
-    if (back && (WALLF.has(fk) || KITCHEN.has(fk)) && fk !== "island") {
-      const g = 0.02;
-      if (back === "n" && f.y0 < 0.45) [f.y0, f.y1] = [g, g + (f.y1 - f.y0)];
-      if (back === "s" && D - f.y1 < 0.45) [f.y0, f.y1] = [D - g - (f.y1 - f.y0), D - g];
-      if (back === "w" && f.x0 < 0.45) [f.x0, f.x1] = [g, g + (f.x1 - f.x0)];
-      if (back === "e" && W - f.x1 < 0.45) [f.x0, f.x1] = [W - g - (f.x1 - f.x0), W - g];
+    const alongW = back === "n" || back === "s" ? [f.x0, f.x1] : [f.y0, f.y1], edge = (w) => wallEdge(w, ...alongW);
+    const gapTo = (w) => (back === "n" ? f.y0 - edge(w) : back === "s" ? edge(w) - f.y1 : back === "w" ? f.x0 - edge(w) : edge(w) - f.x1);
+    const wl = back ? walls.filter((w) => w.side === back && !w.diag && w.a0 < alongW[1] - 0.05 && w.a1 > alongW[0] + 0.05 && gapTo(w) > (shape ? -0.7 : -9)).sort((p, q) => Math.abs(gapTo(p)) - Math.abs(gapTo(q)))[0] : null;
+    if (wl && (WALLF.has(fk) || KITCHEN.has(fk)) && fk !== "island" && gapTo(wl) < 0.45) {
+      const g = 0.02, at = edge(wl);
+      if (back === "n") [f.y0, f.y1] = [at + g, at + g + (f.y1 - f.y0)];
+      if (back === "s") [f.y0, f.y1] = [at - g - (f.y1 - f.y0), at - g];
+      if (back === "w") [f.x0, f.x1] = [at + g, at + g + (f.x1 - f.x0)];
+      if (back === "e") [f.x0, f.x1] = [at - g - (f.x1 - f.x0), at - g];
     }
     f.cx = (f.x0 + f.x1) / 2;
     f.cy = (f.y0 + f.y1) / 2;
-    f.wall = back && ((back === "n" && f.y0 < 0.05) || (back === "s" && f.y1 > D - 0.05) || (back === "w" && f.x0 < 0.05) || (back === "e" && f.x1 > W - 0.05)) ? back : null;
+    f.wall = wl && gapTo(wl) < 0.05 ? back : null;
+    f.at = f.wall ? wl.at : 0;
     furn.push(f);
     return f;
   };
@@ -438,7 +576,8 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
     const sz = SZ[it.fk] || [80, 60];
     const w = (it.w || (sz[0] * PXM) / 100) / PXM, d = (it.h || (sz[1] * PXM) / 100) / PXM;
     const ns = !back || back === "n" || back === "s";
-    piece(it.fk, cx, cy, ns ? w : d, ns ? d : w, back, true, it.id);
+    const pf = piece(it.fk, cx, cy, ns ? w : d, ns ? d : w, back, true, it.id);
+    if (/^#[0-9a-f]{6}$/i.test(it.col || "")) pf.col = it.col;
   }
 
   /* ---- fill in what a complete room of its type has (never on top of what is there) */
@@ -446,12 +585,20 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
   for (const op of ops) {
     const depth = op.kind === "window" ? 0.42 : 0.95;
     const z = op.kind === "window" ? op.z0 : 0;
-    const r = op.side === "n" ? [op.a0 - 0.08, 0, op.a1 + 0.08, depth] : op.side === "s" ? [op.a0 - 0.08, D - depth, op.a1 + 0.08, D] : op.side === "w" ? [0, op.a0 - 0.08, depth, op.a1 + 0.08] : [W - depth, op.a0 - 0.08, W, op.a1 + 0.08];
+    const at = wallEdge(wallAt(op.side, op.at, (op.a0 + op.a1) / 2), op.a0, op.a1);
+    const r = op.side === "n" ? [op.a0 - 0.08, at, op.a1 + 0.08, at + depth] : op.side === "s" ? [op.a0 - 0.08, at - depth, op.a1 + 0.08, at] : op.side === "w" ? [at, op.a0 - 0.08, at + depth, op.a1 + 0.08] : [at - depth, op.a0 - 0.08, at, op.a1 + 0.08];
     keep.push({ r, z, win: op.kind === "window" });
   }
   const overlaps = (a, f) => a[0] < f.x1 - 0.01 && a[2] > f.x0 + 0.01 && a[1] < f.y1 - 0.01 && a[3] > f.y0 + 0.01;
+  // a rectangle inside the room's own outline
+  const within = (r) => {
+    if (!shape) return true;
+    const e = 0.012, [x0, y0, x1, y1] = [r[0] + e, r[1] + e, r[2] - e, r[3] - e];
+    for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0], [0.5, 1], [0, 0.5], [1, 0.5]]) if (!pip(x0 + (x1 - x0) * u, y0 + (y1 - y0) * v, shape)) return false;
+    return !shape.some((p) => p[0] > x0 && p[0] < x1 && p[1] > y0 && p[1] < y1);
+  };
   const free = (r, h, rug) => {
-    if (r[0] < 0 || r[1] < 0 || r[2] > W + 1e-6 || r[3] > D + 1e-6) return false;
+    if (r[0] < 0 || r[1] < 0 || r[2] > W + 1e-6 || r[3] > D + 1e-6 || !within(r)) return false;
     for (const f of furn) {
       if (MOUNT[f.k]) continue;
       if (rug ? f.k === "rug" : f.k !== "rug") if (overlaps(r, f)) return false;
@@ -460,29 +607,32 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
     return true;
   };
   // a wall-hung piece only needs its stretch of wall free (no opening, nothing tall, nothing else hung there)
-  const freeWall = (side, a0, a1, zz) => {
-    if (ops.some((o) => o.side === side && o.a0 - 0.1 < a1 && o.a1 + 0.1 > a0 && o.z0 < zz[1] && o.z1 > zz[0])) return false;
-    return !furn.some((f) => f.wall === side && (side === "n" || side === "s" ? f.x0 < a1 && f.x1 > a0 : f.y0 < a1 && f.y1 > a0) && (MOUNT[f.k] ? MOUNT[f.k][0] < zz[1] && MOUNT[f.k][1] > zz[0] : f.h > zz[0]));
+  const freeWall = (side, a0, a1, zz, at) => {
+    if (ops.some((o) => o.side === side && o.at === at && o.a0 - 0.1 < a1 && o.a1 + 0.1 > a0 && o.z0 < zz[1] && o.z1 > zz[0])) return false;
+    return !furn.some((f) => f.wall === side && f.at === at && (side === "n" || side === "s" ? f.x0 < a1 && f.x1 > a0 : f.y0 < a1 && f.y1 > a0) && (MOUNT[f.k] ? MOUNT[f.k][0] < zz[1] && MOUNT[f.k][1] > zz[0] : f.h > zz[0]));
   };
   const roles = new Set(furn.map((f) => ROLE(f.k)));
-  const area = W * D;
-  const lyingOn = (side, a, len, dep) => (side === "n" ? [a - len / 2, 0.02, a + len / 2, 0.02 + dep] : side === "s" ? [a - len / 2, D - 0.02 - dep, a + len / 2, D - 0.02] : side === "w" ? [0.02, a - len / 2, 0.02 + dep, a + len / 2] : [W - 0.02 - dep, a - len / 2, W - 0.02, a + len / 2]);
+  const area = SH ? SH.area : W * D;
+  const lyingOn = (wl, a, len, dep) => {
+    const side = wl.side, at = wallEdge(wl, a - len / 2, a + len / 2);
+    return (side === "n" ? [a - len / 2, at + 0.02, a + len / 2, at + 0.02 + dep] : side === "s" ? [a - len / 2, at - 0.02 - dep, a + len / 2, at - 0.02] : side === "w" ? [at + 0.02, a - len / 2, at + 0.02 + dep, a + len / 2] : [at - 0.02 - dep, a - len / 2, at - 0.02, a + len / 2]);
+  };
   const placeWall = (fk, fx, fy, len, dep) => {
     const nomSide = fy < 0.2 ? "n" : fx < 0.2 ? "w" : fy > 0.8 ? "s" : fx > 0.8 ? "e" : "n";
     // tall pieces only on the drawn back walls (a front wall is cut away)
     const order = [nomSide, ...["n", "w", "s", "e"].filter((s) => s !== nomSide)].filter((s) => isBack(s) || ((FH[fk] ?? 0.6) <= 1.0 && !MOUNT[fk]));
-    for (const side of order) {
-      const L = side === "n" || side === "s" ? W : D;
+    for (const wl of order.flatMap(wallsOf)) {
+      const side = wl.side, L = wl.a1 - wl.a0, far = side === "n" || side === "s" ? W : D;
       // a run of shelves or cupboards shrinks to the wall it gets
       if (len > L - 0.1 && ["shelf", "gshelf", "wardrobe", "counter", "sideboard", "dresser", "shoes", "hooks", "clean", "rack", "work"].includes(fk) && L - 0.3 >= 0.5) len = L - 0.3;
       if (len > L - 0.1) continue;
       const nom = (side === "n" || side === "s" ? fx * W : fy * D);
       const steps = [];
-      for (let d = 0; d <= L; d += 0.1) steps.push(nom + d, nom - d);
+      for (let d = 0; d <= far; d += 0.1) steps.push(nom + d, nom - d);
       for (const a of steps) {
-        if (a - len / 2 < 0.03 || a + len / 2 > L - 0.03) continue;
-        const r = lyingOn(side, a, len, dep);
-        if (MOUNT[fk] ? freeWall(side, a - len / 2, a + len / 2, MOUNT[fk]) : free(r, FH[fk] ?? 0.6, false)) return { r, side };
+        if (a - len / 2 < wl.a0 + 0.03 || a + len / 2 > wl.a1 - 0.03) continue;
+        const r = lyingOn(wl, a, len, dep);
+        if (MOUNT[fk] ? freeWall(side, a - len / 2, a + len / 2, MOUNT[fk], wl.at) : free(r, FH[fk] ?? 0.6, false)) return { r, side };
       }
     }
     return null;
@@ -530,7 +680,7 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
     return r ? piece(fk, (r[0] + r[2]) / 2, (r[1] + r[3]) / 2, r[2] - r[0], r[3] - r[1], fk === "island" || ROUND.has(fk) ? null : "n", false) : null;
   };
   const placedN = furn.filter((f) => f.k !== "rug" && f.k !== "plant").length;
-  if (room.rtype !== "garage" || placedN === 0)
+  if (!P0.bare && (room.rtype !== "garage" || placedN === 0))
     for (const [fk, fx, fy] of setOf(room)) {
       const role = ROLE(fk);
       if (fk === "nightstand" || fk === "wardrobe") {
@@ -546,7 +696,7 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
           const tries = n ? [p1 + 0.25, p0 - 0.25] : [p0 - 0.25, p1 + 0.25];
           let done = false;
           for (const c of tries) {
-            const r = lyingOn(s, c, 0.45, 0.4);
+            const r = lyingOn(wallAt(s, bed.at, c), c, 0.45, 0.4);
             if (free(r, 0.5, false)) {
               piece("nightstand", (r[0] + r[2]) / 2, (r[1] + r[3]) / 2, r[2] - r[0], r[3] - r[1], s, false);
               done = true;
@@ -561,7 +711,7 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
       if (f) roles.add(role);
     }
   // chairs at a table, and one at a desk
-  for (const t of furn.filter((f) => ROLE(f.k) === "table" || f.k === "island")) {
+  for (const t of P0.bare ? [] : furn.filter((f) => ROLE(f.k) === "table" || f.k === "island")) {
     const isl = t.k === "island";
     if (furn.some((c) => ROLE(c.k) === "chair" && Math.abs(c.cx - t.cx) < (t.x1 - t.x0) / 2 + 0.8 && Math.abs(c.cy - t.cy) < (t.y1 - t.y0) / 2 + 0.8)) continue;
     if (isl && room.rtype !== "kitchen") continue;
@@ -581,7 +731,7 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
         if (ok) piece(isl ? "stool" : "chair", cx, cy, cw, cd, along ? (sideSign < 0 ? "n" : "s") : sideSign < 0 ? "w" : "e", false);
       }
   }
-  for (const d of furn.filter((f) => ROLE(f.k) === "desk" && f.wall)) {
+  for (const d of P0.bare ? [] : furn.filter((f) => ROLE(f.k) === "desk" && f.wall)) {
     if (furn.some((c) => ROLE(c.k) === "chair" && Math.abs(c.cx - d.cx) < 1 && Math.abs(c.cy - d.cy) < 1)) continue;
     const s = d.wall, cw = 0.5;
     const cx = s === "n" || s === "s" ? d.cx : s === "w" ? d.x1 + 0.12 : d.x0 - 0.12, cy = s === "w" || s === "e" ? d.cy : s === "n" ? d.y1 + 0.12 : d.y0 - 0.12;
@@ -597,19 +747,21 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
 
   /* ---- what hangs on the back walls: openings, TV, tall furniture, cabinets (to keep the walls tidy) */
   const spans = { n: [], w: [] };
-  const span = (side, a0, a1, z0, z1, tag) => isBack(side) && spans[side].push({ a0, a1, z0, z1, tag });
-  for (const o of ops) span(o.side, o.a0 - 0.08, o.a1 + 0.08, o.z0 - 0.1, o.z1 + 0.25, o.kind);
-  for (const f of furn) if (f.wall && isBack(f.wall)) span(f.wall, f.wall === "n" ? f.x0 : f.y0, f.wall === "n" ? f.x1 : f.y1, MOUNT[f.k] ? MOUNT[f.k][0] : 0, MOUNT[f.k] ? MOUNT[f.k][1] : f.h, f.k);
+  const span = (side, a0, a1, z0, z1, tag, at = 0) => isBack(side) && spans[side].push({ a0, a1, z0, z1, tag, at });
+  for (const o of ops) span(o.side, o.a0 - 0.08, o.a1 + 0.08, o.z0 - 0.1, o.z1 + 0.25, o.kind, o.at);
+  for (const f of furn) if (f.wall && isBack(f.wall)) span(f.wall, f.wall === "n" ? f.x0 : f.y0, f.wall === "n" ? f.x1 : f.y1, MOUNT[f.k] ? MOUNT[f.k][0] : 0, MOUNT[f.k] ? MOUNT[f.k][1] : f.h, f.k, f.at);
+  /* the free stretches of a side's walls between two heights: [from, to] with .at, the wall's plane */
   const freeOn = (side, z0, z1, min = 0.3) => {
-    const L = side === "n" ? W : D;
-    const res = spans[side].filter((s) => s.z0 < z1 && s.z1 > z0).sort((p, q) => p.a0 - q.a0);
     const segs = [];
-    let a = 0.15;
-    for (const r of res) {
-      if (r.a0 > a) segs.push([a, Math.min(r.a0, L - 0.15)]);
-      a = Math.max(a, r.a1);
+    for (const w of wallsOf(side).filter((q) => q.occ <= SEE)) {
+      const res = spans[side].filter((s) => s.at === w.at && s.z0 < z1 && s.z1 > z0 && s.a1 > w.a0 && s.a0 < w.a1).sort((p, q) => p.a0 - q.a0), end = w.a1 - 0.15;
+      let a = w.a0 + 0.15;
+      for (const r of res) {
+        if (r.a0 > a) segs.push(Object.assign([a, Math.min(r.a0, end)], { at: w.at }));
+        a = Math.max(a, r.a1);
+      }
+      if (a < end) segs.push(Object.assign([a, end], { at: w.at }));
     }
-    if (a < L - 0.15) segs.push([a, L - 0.15]);
     return segs.filter((g) => g[1] - g[0] >= min);
   };
 
@@ -624,26 +776,26 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
     const n = m ? +m[1] : 0;
     return n >= 19 && n <= 98 ? n : 0;
   };
-  const addTv = (ent, side, a, wdt, zc, it) => {
-    const L = side === "n" ? W : D;
-    wdt = clamp(wdt, 0.5, L - 0.3);
+  const addTv = (ent, side, a, wdt, zc, it, at) => {
+    const wl = wallAt(side, at, a);
+    wdt = clamp(wdt, 0.5, wl.a1 - wl.a0 - 0.3);
     const ht = wdt * 0.5625;
-    const a0 = clamp(a - wdt / 2, 0.1, L - 0.1 - wdt);
-    const t = { ent, side, a0, a1: a0 + wdt, z0: zc - ht / 2, z1: zc + ht / 2, item: it?.id || "" };
+    const a0 = clamp(a - wdt / 2, wl.a0 + 0.1, wl.a1 - 0.1 - wdt);
+    const t = { ent, side, at: wl.at, a0, a1: a0 + wdt, z0: zc - ht / 2, z1: zc + ht / 2, item: it?.id || "" };
     tvs.push(t);
-    span(side, t.a0 - 0.1, t.a1 + 0.1, t.z0 - 0.1, t.z1 + 0.1, "tv");
+    span(side, t.a0 - 0.1, t.a1 + 0.1, t.z0 - 0.1, t.z1 + 0.1, "tv", t.at);
     return t;
   };
   for (const it of tvItems) {
     const ent = it.ent && ctx.hass.states[it.ent] ? canon[it.ent] || it.ent : "";
     if (ent && seenTv.has(ent)) continue;
     const [x, y] = T.to(it.x, it.y);
-    const [side, dist] = nearSide(x, y, W, D);
+    const [side, dist, twl] = near(x, y);
     if (dist > 0.6) continue;
     if (ent) seenTv.add(ent);
     const bench = furn.find((f) => (f.k === "tvbench" || f.k === "sideboard" || f.k === "dresser") && f.wall === side && Math.abs((side === "n" || side === "s" ? f.cx - x : f.cy - y)) < 0.8);
     const wdt = it.w ? it.w / PXM : inchOf(ent) ? inchOf(ent) * 0.0221 : 1.2;
-    const t = addTv(ent, side, side === "n" || side === "s" ? x : y, wdt, bench ? bench.h + 0.25 + (wdt * 0.5625) / 2 : 1.35, it);
+    const t = addTv(ent, side, side === "n" || side === "s" ? x : y, wdt, bench ? bench.h + 0.25 + (wdt * 0.5625) / 2 : 1.35, it, twl.at);
     t.bench = bench || null;
   }
   for (const id of tvIds) {
@@ -653,10 +805,10 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
     const wdt = inchOf(id) ? inchOf(id) * 0.0221 : 1.2;
     if (bench) {
       const side = bench.wall, a = side === "n" || side === "s" ? bench.cx : bench.cy;
-      addTv(id, side, a, Math.min(wdt, (side === "n" || side === "s" ? bench.x1 - bench.x0 : bench.y1 - bench.y0) + 0.3), bench.h + 0.25 + (wdt * 0.5625) / 2).bench = bench;
+      addTv(id, side, a, Math.min(wdt, (side === "n" || side === "s" ? bench.x1 - bench.x0 : bench.y1 - bench.y0) + 0.3), bench.h + 0.25 + (wdt * 0.5625) / 2, null, bench.at).bench = bench;
     } else {
       const g = [...freeOn("n", 0.9, 1.9, wdt + 0.2).map((x) => ["n", x]), ...freeOn("w", 0.9, 1.9, wdt + 0.2).map((x) => ["w", x])].sort((p, q) => q[1][1] - q[1][0] - (p[1][1] - p[1][0]))[0];
-      if (g) addTv(id, g[0], (g[1][0] + g[1][1]) / 2, wdt, 1.4);
+      if (g) addTv(id, g[0], (g[1][0] + g[1][1]) / 2, wdt, 1.4, null, g[1].at);
     }
   }
   // boxes that feed a screen (Apple TV, Chromecast …) sit on its bench
@@ -682,9 +834,21 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
     const ent = it.ent && ctx.hass.states[it.ent] ? canon[it.ent] || it.ent : "";
     if (ent) placedSpk.add(ent);
     const [x, y] = T.to(it.x, it.y);
-    if (it.w && it.w > (it.h || it.w) * 2.5) {
+    if (["wall", "inwall", "ceil", "sub", "roam", "floor"].includes(it.sk)) {
+      const [sside, , swl] = near(x, y);
+      if (it.sk === "wall" || it.sk === "inwall") {
+        const a = clamp(sside === "n" || sside === "s" ? x : y, swl.a0 + 0.15, swl.a1 - 0.15), zc = it.sk === "wall" ? 2.02 : 1.7;
+        spk.push({ ent, kind: it.sk, side: sside, at: swl.at, a, z: zc, w: it.sk === "inwall" ? (it.w || 14) / PXM : 0.16 });
+        span(sside, a - 0.2, a + 0.2, zc - 0.2, zc + 0.2, "spk", swl.at);
+      } else {
+        const f = it.sk === "roam" ? findSurf(x, y) : null, m2 = it.sk === "sub" ? 0.22 : 0.14, q = inR(x, y, m2);
+        spk.push({ ent, kind: it.sk, x: f ? x : q[0], y: f ? y : q[1], z: f ? surfTop(f) : 0 });
+      }
+      continue;
+    }
+    if (it.sk === "bar" || (it.w && it.w > (it.h || it.w) * 2.5)) {
       // a soundbar: under the TV when it is near one, else on the surface under it
-      const t = tvs.find((q) => Math.hypot((q.side === "n" ? (q.a0 + q.a1) / 2 : 0.1) - x, (q.side === "w" ? (q.a0 + q.a1) / 2 : 0.1) - y) < 1.4) || null;
+      const t = tvs.find((q) => Math.hypot((q.side === "n" ? (q.a0 + q.a1) / 2 : q.side === "w" ? q.at + 0.1 : 0.1) - x, (q.side === "w" ? (q.a0 + q.a1) / 2 : q.side === "n" ? q.at + 0.1 : 0.1) - y) < 1.4) || null;
       spk.push({ ent, kind: "bar", tv: t, x, y, len: it.w / PXM, z: findSurf(x, y) ? surfTop(findSurf(x, y)) : 0 });
       continue;
     }
@@ -701,8 +865,8 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
       const g = freeOn("w", 1.2, 1.6, 0.4)[0] || freeOn("n", 1.2, 1.6, 0.4)[0];
       if (g) {
         const side = freeOn("w", 1.2, 1.6, 0.4)[0] ? "w" : "n";
-        spk.push({ ent: id, kind: "tablet", side, a: g[1] - 0.3, z: 1.4 });
-        span(side, g[1] - 0.5, g[1] - 0.1, 1.2, 1.6, "tab");
+        spk.push({ ent: id, kind: "tablet", side, at: g.at, a: g[1] - 0.3, z: 1.4 });
+        span(side, g[1] - 0.5, g[1] - 0.1, 1.2, 1.6, "tab", g.at);
       }
       continue;
     }
@@ -713,7 +877,7 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
     }
     const host = ampLike(id) ? furn.find((f) => f.k === "counter" || f.k === "shelf" || f.k === "tvbench" || f.k === "sideboard") : furn.find((f) => ["shelf", "sideboard", "tvbench", "dresser", "nightstand", "desk", "counter"].includes(f.k) && f.wall);
     if (host) spk.push({ ent: id, kind: ampLike(id) ? "amp" : "box", ...xyz(onSurf(host, 0.85, 0.45)) });
-    else spk.push({ ent: id, kind: "floor", x: W - 0.25, y: 0.25, z: 0 });
+    else spk.push({ ent: id, kind: "floor", ...xyz([...inR(W - 0.25, 0.25, 0.25), 0]) });
   }
 
   /* ---- appliances: in the counter (front or top), tall units, or standing by a wall */
@@ -728,7 +892,7 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
   const along = (f) => (f.back === "w" || f.back === "e" || (!f.back && f.y1 - f.y0 > f.x1 - f.x0) ? "y" : "x");
   const addApp = (kind, x, y, it, rec) => {
     const a = { kind, rec, ent: rec?.entity || it?.ent || "", id: rec?.id || "", name: rec?.name || it?.name || "" };
-    const host = ["dish", "oven", "hob", "coffee", "vent"].includes(kind) ? kitchenHost(x, y) || (it ? null : furn.find((f) => KITCHEN.has(f.k) && f.k !== "island")) : null;
+    const host = kind === "hood" ? apps.find((p) => p.kind === "hob" && p.host)?.host || kitchenHost(x, y) || furn.find((f) => KITCHEN.has(f.k) && f.wall) || null : ["dish", "oven", "hob", "coffee", "vent"].includes(kind) ? kitchenHost(x, y) || (it ? null : furn.find((f) => KITCHEN.has(f.k) && f.k !== "island")) : null;
     if (host) {
       const ax = along(host);
       const L0 = ax === "x" ? host.x0 : host.y0, L1 = ax === "x" ? host.x1 : host.y1;
@@ -739,63 +903,65 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
         for (let c = L0 + 0.32; c <= L1 - 0.32; c += 0.62) cands.push(c);
         u = cands.find((c) => !taken.some((q) => Math.abs(q - c) < 0.55)) ?? u;
       }
-      Object.assign(a, { mode: kind === "hob" ? "top" : kind === "coffee" ? "on" : kind === "vent" ? "hood" : "front", host, ax, u });
-      if (kind === "vent") {
+      Object.assign(a, { mode: kind === "hob" ? "top" : kind === "coffee" ? "on" : kind === "vent" || kind === "hood" ? "hood" : "front", host, ax, u });
+      if (kind === "vent" || kind === "hood") {
         const hob = apps.find((p) => p.kind === "hob" && p.host === host);
         if (hob) a.u = hob.u;
       }
       apps.push(a);
       return a;
     }
-    if (kind === "vent") return null;
+    if (kind === "vent" || kind === "hood") return null;
     // standing: by the nearest wall, its back to the wall
-    const [side] = nearSide(x, y, W, D);
+    const [side, , wl] = near(x, y);
     const tall = kind === "fridge" || kind === "freezer";
     const w = kind === "vacuum" ? 0.36 : kind === "mower" ? 0.6 : 0.6, d = kind === "vacuum" ? 0.3 : kind === "mower" ? 0.75 : tall ? 0.66 : 0.62;
     let cx = clamp(x, w / 2 + 0.02, W - w / 2 - 0.02), cy = clamp(y, w / 2 + 0.02, D - w / 2 - 0.02);
-    if (side === "n") cy = 0.02 + d / 2;
-    if (side === "s") cy = D - 0.02 - d / 2;
-    if (side === "w") cx = 0.02 + d / 2;
-    if (side === "e") cx = W - 0.02 - d / 2;
+    const wat = side === "n" || side === "s" ? wallEdge(wl, cx - w / 2, cx + w / 2) : wallEdge(wl, cy - w / 2, cy + w / 2);
+    if (side === "n") cy = wat + 0.02 + d / 2;
+    if (side === "s") cy = wat - 0.02 - d / 2;
+    if (side === "w") cx = wat + 0.02 + d / 2;
+    if (side === "e") cx = wat - 0.02 - d / 2;
     const ns = side === "n" || side === "s";
     // not on top of another standing appliance
     for (const p of apps) if (p.box && p.side === side && Math.abs(ns ? p.box[0] + 0.3 - cx : p.box[1] + 0.3 - cy) < 0.6) ns ? (cx = p.box[2] + w / 2 + 0.02) : (cy = p.box[3] + w / 2 + 0.02);
     const bx = ns ? [cx - w / 2, cy - d / 2, cx + w / 2, cy + d / 2] : [cx - d / 2, cy - w / 2, cx + d / 2, cy + w / 2];
     Object.assign(a, { mode: "stand", side, box: [...bx, 0, kind === "vacuum" ? 0.42 : kind === "mower" ? 0.3 : tall ? 2.0 : 0.86] });
-    if (isBack(side) && tall) span(side, ns ? bx[0] : bx[1], ns ? bx[2] : bx[3], 0, 2.0, kind);
+    if (isBack(side) && tall) span(side, ns ? bx[0] : bx[1], ns ? bx[2] : bx[3], 0, 2.0, kind, wl.at);
     apps.push(a);
     return a;
   };
-  for (const it of items.filter((i) => APK.has(i.type) && i.type !== "mower")) {
+  for (const it of items.filter((i) => APK.has(i.type) && i.type !== "mower").sort((p, q) => (p.type === "hood") - (q.type === "hood"))) {
     const [x, y] = T.to(it.x, it.y);
     addApp(it.type, x, y, it, recFor(it));
   }
-  for (const rec of recs) {
+  // the hood last: it hangs over the hob
+  for (const rec of recs.sort((p, q) => (p.kind === "hood") - (q.kind === "hood"))) {
     const kind = rec.kind === "dishwasher" ? "dish" : rec.kind;
     if (!APK.has(kind) || kind === "mower") continue;
-    const x = kind === "vacuum" ? W * 0.75 : W * 0.5, y = kind === "vacuum" ? 0.3 : 0.3;
+    const [x, y] = inR(kind === "vacuum" ? W * 0.75 : W * 0.5, 0.3, 0.1);
     addApp(kind, x, y, null, rec);
   }
   // a kitchen counter on a back wall gets wall cabinets (not over windows or a TV)
   const cabs = [];
   for (const f of furn.filter((q) => (q.k === "counter" || q.k === "base" || q.k === "sinkc" || q.k === "hobc" || q.k === "dishc") && q.wall && isBack(q.wall) && ["kitchen", "utility"].includes(room.rtype))) {
     const side = f.wall, a0 = side === "n" ? f.x0 : f.y0, a1 = side === "n" ? f.x1 : f.y1;
-    const res = spans[side].filter((s) => s.z1 > 1.45 && s.z0 < 2.15 && s.tag !== f.k && s.a1 > a0 && s.a0 < a1).sort((p, q) => p.a0 - q.a0);
+    const res = spans[side].filter((s) => s.at === f.at && s.z1 > 1.45 && s.z0 < 2.15 && s.tag !== f.k && s.a1 > a0 && s.a0 < a1).sort((p, q) => p.a0 - q.a0);
     let a = a0;
     for (const r of [...res, { a0: a1, a1: a1 }]) {
-      if (r.a0 - a >= 0.55) cabs.push({ side, a0: a, a1: Math.min(r.a0, a1), hood: apps.find((p) => p.kind === "vent" && p.host === f) || null });
+      if (r.a0 - a >= 0.55) cabs.push({ side, at: f.at, a0: a, a1: Math.min(r.a0, a1), hood: apps.find((p) => (p.kind === "vent" || p.kind === "hood") && p.host === f) || null });
       a = Math.max(a, r.a1);
     }
-    span(side, a0, a1, 0.9, 1.45, "splash");
+    span(side, a0, a1, 0.9, 1.45, "splash", f.at);
   }
-  for (const c of cabs) span(c.side, c.a0, c.a1, 1.45, 2.15, "cab");
+  for (const c of cabs) span(c.side, c.a0, c.a1, 1.45, 2.15, "cab", c.at);
 
   /* ---- lamps: Placér i billedet, Husbyggeren's place, else by kind */
-  const litems = typeof House.roomLightItems === "function" && pts ? House.roomLightItems(ctx, room.id) : [];
+  const litems = typeof House.roomLightItems === "function" && pts ? [...House.roomLightItems(ctx, room.id), ...items.filter((i) => i.type === "light" && i.ent)] : [];
   const lamps = lights.map((l, i) => {
     const it = litems.find((x) => (l.ent && x.ent === l.ent) || "i-" + x.id === l.id);
     const lk = kindOfLight(ctx, { ...l, lk: l.lk || it?.lk || "" });
-    const L = { i, id: l.id, ent: l.ent, name: l.name, lk, k: lk === "rgb" ? "bulb" : lk === "garden" ? "floor" : lk, noent: !!l.noent };
+    const L = { i, id: l.id, ent: l.ent, name: l.name, lk, k: LBASE[lk] || lk, v: lk, noent: !!l.noent };
     const pos = cfg.pos?.[l.id];
     let px = null, py = null;
     if (pos && typeof pos === "object" && !Array.isArray(pos) && Number.isFinite(pos.x) && Number.isFinite(pos.y)) [px, py] = [b[0] + pos.x * (b[2] - b[0]), b[1] + pos.y * (b[3] - b[1])];
@@ -804,7 +970,7 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
       const [x, y] = T.to(px, py);
       [L.x, L.y] = inR(x, y, 0.12);
       L.fixed = true;
-      if (it && (it.lk === "strip" || lk === "strip") && it.w) {
+      if (it && ["strip", "linear", "garland"].includes(it.lk || lk) && it.w) {
         const r = ((it.rot || 0) * Math.PI) / 180, v = T.vec(Math.cos(r), Math.sin(r));
         L.len = it.w / PXM;
         L.dirX = Math.abs(v[0]) >= Math.abs(v[1]);
@@ -831,8 +997,8 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
     list.sort((p, q) => String(p.name).localeCompare(String(q.name), "da"));
     list.forEach((L, j) => {
       if (!t) {
-        L.x = W / 2 + (j - (n - 1) / 2) * 0.8;
-        L.y = D / 2;
+        L.x = HX + (j - (n - 1) / 2) * 0.8;
+        L.y = HY;
         return;
       }
       const ax = t.x1 - t.x0 >= t.y1 - t.y0, Lt = ax ? t.x1 - t.x0 : t.y1 - t.y0, step = Math.min(0.7, Lt / (n + 0.4));
@@ -848,8 +1014,8 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
   }
   ceilL.forEach((L, j) => {
     const n = ceilL.length;
-    L.x = (W * (j + 1)) / (n + 1);
-    L.y = D / 2;
+    L.x = shape && n === 1 ? HX : (W * (j + 1)) / (n + 1);
+    L.y = HY;
   });
   const ctrs = furn.filter((f) => f.k === "counter" && f.wall);
   spotsL.forEach((L, j) => {
@@ -870,7 +1036,7 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
     const out = [];
     if (seat) for (const [x, y] of [[seat.x0 - 0.25, seat.y0 + 0.2], [seat.x1 + 0.25, seat.y0 + 0.2], [seat.x0 + 0.2, seat.y0 - 0.25], [seat.x1 - 0.2, seat.y1 + 0.25], [seat.x0 - 0.25, seat.y1 - 0.2], [seat.x1 + 0.25, seat.y1 - 0.2]]) out.push([x, y]);
     out.push([0.3, 0.3], [W - 0.3, 0.3], [0.3, D - 0.3], [W - 0.3, D - 0.3]);
-    return out.filter(([x, y]) => x > 0.15 && y > 0.15 && x < W - 0.15 && y < D - 0.15 && !blocked(x, y, 0.12));
+    return out.filter(([x, y]) => x > 0.15 && y > 0.15 && x < W - 0.15 && y < D - 0.15 && (!shape || (pip(x, y, shape) && edgeDist(x, y) > 0.15)) && !blocked(x, y, 0.12));
   };
   const usedFloor = [];
   for (const L of lamps.filter((q) => q.x == null && q.k === "floor")) {
@@ -899,32 +1065,38 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
   let wj = 0;
   for (const L of lamps.filter((q) => q.x == null && q.k === "wall")) {
     const side = bedW ? bedW.wall : freeOn("w", 1.4, 1.8, 0.5).length >= freeOn("n", 1.4, 1.8, 0.5).length ? "w" : "n";
-    const g = bedW ? [side === "n" ? bedW.x0 : bedW.y0, side === "n" ? bedW.x1 : bedW.y1] : freeOn(side, 1.4, 1.8, 0.4).sort((p, q) => q[1] - q[0] - (p[1] - p[0]))[0] || [0.4, 1.2];
+    const g = bedW ? [side === "n" ? bedW.x0 : bedW.y0, side === "n" ? bedW.x1 : bedW.y1] : freeOn(side, 1.4, 1.8, 0.4).sort((p, q) => q[1] - q[0] - (p[1] - p[0]))[0] || Object.assign([0.4, 1.2], { at: wallsOf(side)[0]?.at || 0 });
     L.wall = side;
-    L.a = clamp(bedW ? (wj % 2 ? g[1] - 0.15 : g[0] + 0.15) : (g[0] + g[1]) / 2 + (wj - 0) * 0.7, 0.2, (side === "n" ? W : D) - 0.2);
+    L.at = bedW ? bedW.at : g.at;
+    const lw = wallAt(side, L.at, (g[0] + g[1]) / 2);
+    L.a = clamp(bedW ? (wj % 2 ? g[1] - 0.15 : g[0] + 0.15) : (g[0] + g[1]) / 2 + (wj - 0) * 0.7, lw.a0 + 0.2, lw.a1 - 0.2);
     L.za = bedW ? 1.15 : 1.65;
-    span(side, L.a - 0.15, L.a + 0.15, L.za - 0.2, L.za + 0.2, "lamp");
+    span(side, L.a - 0.15, L.a + 0.15, L.za - 0.2, L.za + 0.2, "lamp", L.at);
     wj++;
   }
   for (const L of lamps.filter((q) => q.x == null && q.k === "garland")) {
     const w = ops.find((o) => o.kind === "window" && isBack(o.side)) || ops.find((o) => isBack(o.side));
-    if (w) Object.assign(L, { wall: w.side, a0: w.a0, a1: w.a1, za: w.z1 + 0.04 });
-    else Object.assign(L, { wall: "n", a0: W * 0.25, a1: W * 0.75, za: 2.2 });
+    const nw = wallsOf("n")[0] || { at: 0, a0: 0, a1: W }, nl = nw.a1 - nw.a0;
+    if (w) Object.assign(L, { wall: w.side, at: w.at, a0: w.a0, a1: w.a1, za: w.z1 + 0.04 });
+    else Object.assign(L, { wall: "n", at: nw.at, a0: nw.a0 + nl * 0.25, a1: nw.a0 + nl * 0.75, za: 2.2 });
   }
-  for (const L of lamps.filter((q) => q.x == null && q.k === "ind")) Object.assign(L, { wall: "n", a: Math.min(W - 0.3, 0.45), za: HW - 0.15 });
+  for (const L of lamps.filter((q) => q.x == null && q.k === "ind")) {
+    const nw = wallsOf("n")[0] || { at: 0, a0: 0, a1: W };
+    Object.assign(L, { wall: "n", at: nw.at, a: Math.min(nw.a1 - 0.3, nw.a0 + 0.45), za: HW - 0.15 });
+  }
   // strips: behind the TV, under the wall cabinets, else along the top of a back wall
   for (const L of lamps.filter((q) => q.k === "strip")) {
-    const nearTv = tvs.find((t) => isBack(t.side) && (L.x == null || Math.hypot((t.side === "n" ? (t.a0 + t.a1) / 2 : 0.05) - L.x, (t.side === "w" ? (t.a0 + t.a1) / 2 : 0.05) - L.y) < 1.2));
+    const nearTv = tvs.find((t) => isBack(t.side) && (L.x == null || Math.hypot((t.side === "n" ? (t.a0 + t.a1) / 2 : t.at + 0.05) - L.x, (t.side === "w" ? (t.a0 + t.a1) / 2 : t.at + 0.05) - L.y) < 1.2));
     if (nearTv && !tvs.some((t) => t.strip)) {
       nearTv.strip = L.id;
-      Object.assign(L, { wall: nearTv.side, tv: nearTv, a0: nearTv.a0 - 0.06, a1: nearTv.a1 + 0.06, za: (nearTv.z0 + nearTv.z1) / 2 });
+      Object.assign(L, { wall: nearTv.side, at: nearTv.at, tv: nearTv, a0: nearTv.a0 - 0.06, a1: nearTv.a1 + 0.06, za: (nearTv.z0 + nearTv.z1) / 2 });
       continue;
     }
     if (L.x != null) {
-      const [side, dist] = nearSide(L.x, L.y, W, D);
+      const [side, dist, sw] = near(L.x, L.y);
       if (dist < 0.5 && isBack(side)) {
-        const a = side === "n" ? L.x : L.y, len = clamp(L.len || 1.2, 0.4, (side === "n" ? W : D) - 0.2);
-        Object.assign(L, { wall: side, a0: clamp(a - len / 2, 0.1, (side === "n" ? W : D) - 0.1 - len), za: HW - 0.12 });
+        const a = side === "n" ? L.x : L.y, len = clamp(L.len || 1.2, 0.4, sw.a1 - sw.a0 - 0.2);
+        Object.assign(L, { wall: side, at: sw.at, a0: clamp(a - len / 2, sw.a0 + 0.1, sw.a1 - 0.1 - len), za: HW - 0.12 });
         L.a1 = L.a0 + len;
         continue;
       }
@@ -932,25 +1104,25 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
       continue;
     }
     const cab = cabs[0];
-    if (cab) Object.assign(L, { wall: cab.side, a0: cab.a0 + 0.05, a1: cab.a1 - 0.05, za: 1.43 });
+    if (cab) Object.assign(L, { wall: cab.side, at: cab.at, a0: cab.a0 + 0.05, a1: cab.a1 - 0.05, za: 1.43 });
     else {
-      const side = W >= D ? "n" : "w", Lw = side === "n" ? W : D;
-      Object.assign(L, { wall: side, a0: 0.25, a1: Lw - 0.25, za: HW - 0.12 });
+      const side = W >= D ? "n" : "w", lw = wallsOf(side)[0] || wallsOf(side === "n" ? "w" : "n")[0] || walls[0];
+      Object.assign(L, { wall: lw.side, at: lw.at, a0: lw.a0 + 0.25, a1: lw.a1 - 0.25, za: HW - 0.12 });
     }
   }
-  for (const L of lamps) if (L.x == null && !L.wall) [L.x, L.y] = [W / 2, D / 2];
+  for (const L of lamps) if (L.x == null && !L.wall) [L.x, L.y] = [HX, HY];
   // everything hangs and stands inside the room
   for (const L of lamps) if (L.x != null) [L.x, L.y] = inR(L.x, L.y, 0.12);
   // a placed wall lamp is on its wall
   for (const L of lamps.filter((q) => q.k === "wall" && q.x != null && !q.wall)) {
-    const [side] = nearSide(L.x, L.y, W, D);
-    if (isBack(side)) Object.assign(L, { wall: side, a: side === "n" ? L.x : L.y, za: 1.65 });
+    const [side, , lw] = near(L.x, L.y);
+    if (isBack(side)) Object.assign(L, { wall: side, at: lw.at, a: side === "n" ? L.x : L.y, za: 1.65 });
   }
   for (const L of lamps.filter((q) => (q.k === "table" || q.k === "bulb") && q.x != null && q.z0 == null && !q.side)) {
     const f = findSurf(L.x, L.y, 0.12);
     if (f && !["sofa", "arm", "bed1", "bed2", "crib", "bunk"].includes(f.k)) L.z0 = surfTop(f);
     else {
-      const sill = ops.find((o) => o.kind === "window" && ((o.side === "w" && L.x < 0.3 && L.y > o.a0 && L.y < o.a1) || (o.side === "n" && L.y < 0.3 && L.x > o.a0 && L.x < o.a1)));
+      const sill = ops.find((o) => o.kind === "window" && ((o.side === "w" && Math.abs(L.x - o.at) < 0.3 && L.y > o.a0 && L.y < o.a1) || (o.side === "n" && Math.abs(L.y - o.at) < 0.3 && L.x > o.a0 && L.x < o.a1)));
       if (sill) L.z0 = sill.z0;
       else L.side = true;
     }
@@ -980,27 +1152,27 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
       const zone = /motionaware|bevægelsesområde|bevaegelsesomrade|motion area|zone/i.test(`${s.name} ${s.id}`);
       if (zone) devs.push({ kind: "zone", ent: s.id, name: s.name });
       else {
-        const c = [[0.12, 0.12], [W - 0.12, 0.12], [0.12, D - 0.12]][ci++ % 3];
+        const c = inR(...[[0.12, 0.12], [W - 0.12, 0.12], [0.12, D - 0.12]][ci++ % 3], 0.1);
         devs.push({ kind: "motion", ent: s.id, x: c[0], y: c[1], name: s.name });
       }
-    } else if (s.kind === "smoke" && !devs.some((d) => d.kind === "smoke")) devs.push({ kind: "smoke", ent: s.id, x: W / 2 + 0.6, y: D / 2 - 0.4, name: s.name });
-    else if (s.kind === "camera" && !devs.some((d) => d.kind === "camera") && !/tab|ipad|phone|pixel|galaxy|tablet|doorbell/i.test(`${s.id} ${s.name}`)) devs.push({ kind: "camera", ent: s.id, x: 0.1, y: 0.1, name: s.name });
+    } else if (s.kind === "smoke" && !devs.some((d) => d.kind === "smoke")) devs.push({ kind: "smoke", ent: s.id, ...xyz([...inR(HX + 0.6, HY - 0.4, 0.2), 0]), name: s.name });
+    else if (s.kind === "camera" && !devs.some((d) => d.kind === "camera") && !/tab|ipad|phone|pixel|galaxy|tablet|doorbell/i.test(`${s.id} ${s.name}`)) devs.push({ kind: "camera", ent: s.id, ...xyz([...inR(0.1, 0.1, 0.1), 0]), name: s.name });
   }
   // the air sensor stands on a surface
   if (hasAir) {
     const f = furn.find((q) => ["tvbench", "sideboard", "desk", "shelf", "dresser", "nightstand"].includes(q.k) && q.h < 1.2) || null;
-    const p = f ? onSurf(f, 0.9, 0.5) : [0.3, D - 0.3, 0];
+    const p = f ? onSurf(f, 0.9, 0.5) : [...inR(0.3, D - 0.3, 0.2), 0];
     devs.push({ kind: "air", x: p[0], y: p[1], z: p[2] });
   }
 
   /* ---- pictures on a free stretch of the back walls (not kitchens, baths, utility) */
   const pics = [];
-  if (!["kitchen", "bath", "smallbath", "toilet", "utility", "garage"].includes(room.rtype)) {
+  if (!P0.bare && !["kitchen", "bath", "smallbath", "toilet", "utility", "garage"].includes(room.rtype)) {
     const cand = [...freeOn("n", 1.3, 1.95, 0.85).map((g) => ["n", g]), ...freeOn("w", 1.3, 1.95, 0.85).map((g) => ["w", g])].sort((p, q) => q[1][1] - q[1][0] - (p[1][1] - p[1][0]));
     for (const [side, g] of cand.slice(0, room.rtype === "kid" ? 2 : 1)) {
       const a = (g[0] + g[1]) / 2, wdt = Math.min(0.78, g[1] - g[0] - 0.2);
-      pics.push({ side, a, wdt, seed: hashS(room.id + side) });
-      span(side, a - wdt / 2, a + wdt / 2, 1.3, 1.95, "pic");
+      pics.push({ side, at: g.at, a, wdt, seed: hashS(room.id + side) });
+      span(side, a - wdt / 2, a + wdt / 2, 1.3, 1.95, "pic", g.at);
     }
   }
   // curtains for the room's covers (the windows on the back walls, widest first)
@@ -1010,7 +1182,7 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
     if (w) (w.covers = w.covers || []).push(id);
   });
 
-  return { k, b, W, D, T, ops, furn, lamps, tvs, spk, apps, cabs, devs, pics, mat: matOf(room), rtype: room.rtype, kid: room.rtype === "kid" ? room.age || "child" : "", seed: hashS(room.id), canon };
+  return { k, b, W, D, T, shape, walls, near, wallAt, mid: [HX, HY], ops, furn, lamps, tvs, spk, apps, cabs, devs, pics, mat: matOf(room), rtype: room.rtype, kid: room.rtype === "kid" ? room.age || "child" : "", seed: hashS(room.id), canon };
 }
 
 /* ------------------------------------------------------------------ projection */
@@ -1024,7 +1196,7 @@ function viewOf(M, w, h, cover = false) {
   const ox = w / 2 + ((D - W) * C * s) / 2, oy = padT + (h - padT - padB - tot) / 2 + (HW + TK) * s;
   const P = (x, y, z = 0) => [ox + (x - y) * C * s, oy + (x + y) * 0.5 * s - z * s];
   const mt = (a) => "matrix(" + a.map((v) => Math.round(v * 1000) / 1000).join(" ") + ")";
-  return { s, ox, oy, P, w, h, mF: mt([C * s, 0.5 * s, -C * s, 0.5 * s, ox, oy]), mL: mt([-C * s, 0.5 * s, 0, -s, ox, oy]), mR: mt([C * s, 0.5 * s, 0, -s, ox, oy]) };
+  return { s, ox, oy, P, w, h, mF: mt([C * s, 0.5 * s, -C * s, 0.5 * s, ox, oy]), mW: (w) => (w.side === "w" || w.side === "e" ? mt([(w.m - 1) * C * s, (w.m + 1) * 0.5 * s, 0, -s, ox + w.c * C * s, oy + w.c * 0.5 * s]) : mt([(1 - w.m) * C * s, (1 + w.m) * 0.5 * s, 0, -s, ox - w.c * C * s, oy + w.c * 0.5 * s])), WP: (w, a, z = 0) => (w.side === "w" || w.side === "e" ? P(wallAtA(w, a), a, z) : P(a, wallAtA(w, a), z)) };
 }
 /* a box: the faces you see (x1 side, y1 front, top) */
 function box(V, x0, y0, x1, y1, z0, z1, top, front, side, o = {}) {
@@ -1073,17 +1245,23 @@ function faceQuad(V, fr, a0, a1, z0, z1, eps = 0.004) {
 
 /* ------------------------------------------------------------------ the drawing that doesn't change with the state (cached per size) */
 function drawFurn(V, M, f, k) {
+  if (f.col && !f.tinted) {
+    // a piece in the colour it has at home (Husbyggeren)
+    const c = f.col;
+    return drawFurn(V, { ...M, kid: "", rtype: M.rtype === "kid" || M.rtype === "kitchen" ? "living" : M.rtype, mat: { ...M.mat, sofa: c, arm: c, wood: c, front: c, bed: c, topc: dark(c, 0.25) } }, { ...f, tinted: true }, k);
+  }
   const m = M.mat, P = V.P, s = V.s, [len, dep] = dims(f);
   const wood = m.wood;
   if (MOUNT[f.k]) return "";
-  if (f.k === "sofa" || f.k === "arm" || f.k === "corner" || f.k === "chaise") {
+  if (f.k === "sofa" || f.k === "arm" || f.k === "corner" || f.k === "chaise" || f.k === "usofa") {
     const c = f.k === "arm" ? m.arm : m.sofa, ar = f.k === "arm" ? 0.14 : 0.18, bk = 0.22;
-    const dp = f.k === "corner" || f.k === "chaise" ? Math.min(0.95, dep) : dep;
-    const out = [[...loc(f, 0, len, 0, dep).slice(0, 4), 0.04, 0.26, dark(c, 0.12)]];
+    const lw = f.k === "chaise" || f.k === "corner", uu = f.k === "usofa", dp = lw || uu ? Math.min(0.95, dep) : dep;
+    const out = uu ? [[...loc(f, 0, len, dep - dp, dep), 0.04, 0.26, dark(c, 0.12)], [...loc(f, 0, ar + 0.86, 0, dep - dp), 0.04, 0.26, dark(c, 0.12)], [...loc(f, len - ar - 0.86, len, 0, dep - dp), 0.04, 0.26, dark(c, 0.12)]] : [[...loc(f, 0, len, 0, dep).slice(0, 4), 0.04, 0.26, dark(c, 0.12)]];
     const pcs = [[...loc(f, 0, len, dep - bk, dep), 0.26, f.h, lite(c, 0.12)], [...loc(f, 0, ar, f.k === "chaise" || f.k === "corner" ? 0 : dep - dp, dep - bk), 0.26, 0.58, lite(c, 0.06)], [...loc(f, len - ar, len, dep - dp, dep - bk), 0.26, 0.58, lite(c, 0.06)]];
     const n = f.k === "arm" ? 1 : Math.max(2, Math.round((len - 2 * ar) / 0.75)), seat = len - 2 * ar;
     for (let i = 0; i < n; i++) pcs.push([...loc(f, ar + (i * seat) / n + 0.01, ar + ((i + 1) * seat) / n - 0.01, dep - dp + 0.02, dep - bk), 0.26, 0.42, lite(c, 0.22)]);
-    if (f.k === "chaise" || f.k === "corner") pcs.push([...loc(f, ar + 0.01, ar + 0.85, 0.02, dep - dp), 0.26, 0.42, lite(c, 0.18)]);
+    if (lw || uu) pcs.push([...loc(f, ar + 0.01, ar + 0.85, 0.02, dep - dp), 0.26, 0.42, lite(c, 0.18)]);
+    if (uu) pcs.push([...loc(f, len - ar - 0.85, len - ar - 0.01, 0.02, dep - dp), 0.26, 0.42, lite(c, 0.18)]);
     // a cushion or two
     pcs.push([...loc(f, ar + 0.08, ar + 0.42, dep - bk - 0.14, dep - bk), 0.42, 0.64, f.k === "arm" ? lite(c, 0.35) : m.acc === c ? m.acc2 : m.acc]);
     return parts(V, out) + parts(V, pcs);
@@ -1107,7 +1285,7 @@ function drawFurn(V, M, f, k) {
     if (f.k === "ochair") return cyl(V, f.cx, f.cy, 0.22, 0, 0.06, "#2A2C33") + cyl(V, f.cx, f.cy, 0.03, 0.06, 0.45, "#555") + parts(V, [[f.x0 + 0.06, f.y0 + 0.06, f.x1 - 0.06, f.y1 - 0.06, 0.45, 0.52, c], [...loc(f, 0.08, len - 0.08, dep - 0.1, dep - 0.04), 0.52, 1.0, dark(c, 0.1)]]);
     return parts(V, legs(f, 0.44, dark(c, 0.35), 0.035).concat([[f.x0, f.y0, f.x1, f.y1, 0.44, 0.48, c], [...loc(f, 0, len, dep - 0.05, dep), 0.48, 0.88, dark(c, 0.06)]]));
   }
-  if (["tvbench", "sideboard", "dresser", "nightstand", "cabinet", "toybox", "shoes", "bench", "bbench"].includes(f.k)) {
+  if (["tvbench", "sideboard", "highb", "dresser", "nightstand", "cabinet", "toybox", "shoes", "bench", "bbench"].includes(f.k)) {
     const c = f.k === "toybox" ? m.acc : f.k === "shoes" || (M.rtype === "kid" && f.k !== "dresser") ? "#F4F1EC" : M.rtype === "kid" ? lite(m.wood, 0.25) : wood;
     const z0 = f.k === "bench" || f.k === "bbench" ? 0.36 : 0.08;
     let o = parts(V, legs(f, z0, dark(c, 0.45), 0.04)) + box(V, f.x0, f.y0, f.x1, f.y1, z0, f.h, c, dark(c, 0.12), dark(c, 0.24));
@@ -1179,7 +1357,7 @@ function drawFurn(V, M, f, k) {
     return o;
   }
   if (KITCHEN.has(f.k)) {
-    const fc = m.front || "#F4F1EC", top = f.k === "island" ? "#F7F5F1" : m.topc || "#3C3A42";
+    const fc = m.front || "#F4F1EC", top = f.col ? dark(f.col, 0.3) : f.k === "island" ? "#F7F5F1" : m.topc || "#3C3A42";
     const zt = f.k === "island" ? 0.88 : 0.86;
     let o = f.k === "island" ? box(V, f.x0 + 0.05, f.y0 + 0.05, f.x1 - 0.05, f.y1 - 0.05, 0, zt, fc, dark(fc, 0.05), dark(fc, 0.12)) : box(V, f.x0 + 0.03, f.y0 + 0.03, f.x1 - 0.03, f.y1 - 0.03, 0, 0.1, "#2A2830", "#2A2830", "#232129") + box(V, f.x0, f.y0, f.x1, f.y1, 0.1, zt, fc, dark(fc, 0.04), dark(fc, 0.12));
     const fr = front(f, 0, 0);
@@ -1260,6 +1438,13 @@ function drawFurn(V, M, f, k) {
     return pth(poly([c2, b2, t]), dark(lite(m.acc2, 0.4), 0.1)) + pth(poly([a, b2, t]), lite(m.acc2, 0.4)) + pth(poly([V.P((f.x0 + f.x1) / 2, f.y1, 0), V.P(f.x0 + (f.x1 - f.x0) * 0.65, f.y1, 0), t]), dark(m.acc2, 0.25)) + pth(seg(t, [t[0], t[1] - 0.2 * s]), "none", { s: dark(wood, 0.2), w: 1.5 });
   }
   if (f.k === "playk") return box(V, f.x0, f.y0, f.x1, f.y1, 0, f.h, "#F4F1EC", lite(m.acc, 0.5), "#DCD6CC") + cyl(V, ...loc(f, len * 0.3, 0, dep * 0.5, 0).slice(0, 2), 0.08, f.h, f.h + 0.01, "#2B2830");
+  if (f.k === "tubo") {
+    const pts = (z, g) => Array.from({ length: 28 }, (_, i) => P(f.cx + ((f.x1 - f.x0) / 2 - g) * Math.cos((i / 14) * Math.PI), f.cy + ((f.y1 - f.y0) / 2 - g) * Math.sin((i / 14) * Math.PI), z));
+    let o = "";
+    for (let z = 0; z < f.h; z += 0.06) o += pth(poly(pts(z, 0.1 - (0.1 * z) / f.h)), z < 0.3 ? "#D5DADF" : "#E6EAED");
+    return o + pth(poly(pts(f.h, 0)), "#FBFCFD") + pth(poly(pts(f.h + 0.002, 0.07)), "#CFE3EC");
+  }
+  if (f.k === "screenw") return box(V, f.x0, f.y0, f.x1, f.y1, 0, f.h, "#F4F3F1", "#E9E7E3", "#DCD9D3", { o: 0.55 });
   if (f.k === "tub") {
     const [x0, y0, x1, y1] = [f.x0 + 0.07, f.y0 + 0.07, f.x1 - 0.07, f.y1 - 0.07];
     return box(V, f.x0, f.y0, f.x1, f.y1, 0, f.h, "#FBFCFD", "#EEF1F3", "#DDE2E6") + pth(poly([P(x0, y0, f.h + 0.002), P(x1, y0, f.h + 0.002), P(x1, y1, f.h + 0.002), P(x0, y1, f.h + 0.002)]), "#CFE3EC");
@@ -1324,22 +1509,59 @@ const slot = (id) => `\u0001${id}\u0001`;
 
 function buildBase(ctx, M, V, k) {
   const { W, D, mat: m } = M, P = V.P, s = V.s;
-  const wall = { n: [], w: [] }; // metric drawing on the right back wall (n) and the left one (w)
+  const onWall = new Map(); // wall → the metric drawing on it
+  const wallOf = (o, a = null) => M.wallAt(o.side ?? o.wall, o.at || 0, a ?? (o.a0 != null ? (o.a0 + o.a1) / 2 : o.a));
+  const draw = (w) => onWall.get(w) || (onWall.set(w, []), onWall.get(w));
   const hits = []; // lamp buttons: [i, x, y]
   const things = {}; // where the things are in the picture (chips, waves)
   /* the shell */
   const shell = [];
-  const g0 = P(-TK, D, -SLAB), g1 = P(W, D, -SLAB), g2 = P(W, -TK, -SLAB);
-  shell.push(pth(ell((g0[0] + g2[0]) / 2, g1[1] - 6, (g2[0] - g0[0]) / 2 + 6, Math.max(10, 0.35 * s)), `url(#${k}-shadow)`));
-  shell.push(pth(poly([P(-TK, D, 0), P(W, D, 0), P(W, D, -SLAB), P(-TK, D, -SLAB)]), "#6E4C34"));
-  shell.push(pth(poly([P(W, -TK, 0), P(W, D, 0), P(W, D, -SLAB), P(W, -TK, -SLAB)]), "#5A3D2A"));
-  shell.push(pth(poly([P(0, 0, 0), P(W, 0, 0), P(W, D, 0), P(0, D, 0)]), `url(#${k}-fl)`));
-  shell.push(pth(poly([P(0, 0, 0), P(0, D, 0), P(0, D, HW), P(0, 0, HW)]), `url(#${k}-wl)`));
-  shell.push(pth(poly([P(0, 0, 0), P(W, 0, 0), P(W, 0, HW), P(0, 0, HW)]), `url(#${k}-wr)`));
-  shell.push(pth(poly([P(0, 0, 0), P(0, D, 0), P(0, D, 0.08), P(0, 0, 0.08)]), m.skirt));
-  shell.push(pth(poly([P(0, 0, 0), P(W, 0, 0), P(W, 0, 0.08), P(0, 0, 0.08)]), dark(m.skirt, 0.04)));
-  const caps = pth(poly([P(0, 0, HW), P(0, D, HW), P(-TK, D, HW), P(-TK, -TK, HW)]), m.cap) + pth(poly([P(0, 0, HW), P(-TK, -TK, HW), P(W, -TK, HW), P(W, 0, HW)]), m.capR) + pth(poly([P(-TK, D, -SLAB), P(0, D, -SLAB), P(0, D, HW), P(-TK, D, HW)]), m.endL) + pth(poly([P(W, -TK, -SLAB), P(W, 0, -SLAB), P(W, 0, HW), P(W, -TK, HW)]), m.endR);
-  shell.push(pth(seg(P(0, D, 0), P(W, D, 0)) + seg(P(W, 0, 0), P(W, D, 0)), "none", { s: "rgba(255,255,255,.22)", w: 1 }));
+  let caps = "";
+  const behind = new Map(); // a wall that stands in front of a part of the room → its own drawing, sorted among the things
+  if (!M.shape) {
+    const g0 = P(-TK, D, -SLAB), g1 = P(W, D, -SLAB), g2 = P(W, -TK, -SLAB);
+    shell.push(pth(ell((g0[0] + g2[0]) / 2, g1[1] - 6, (g2[0] - g0[0]) / 2 + 6, Math.max(10, 0.35 * s)), `url(#${k}-shadow)`));
+    shell.push(pth(poly([P(-TK, D, 0), P(W, D, 0), P(W, D, -SLAB), P(-TK, D, -SLAB)]), "#6E4C34"));
+    shell.push(pth(poly([P(W, -TK, 0), P(W, D, 0), P(W, D, -SLAB), P(W, -TK, -SLAB)]), "#5A3D2A"));
+    shell.push(pth(poly([P(0, 0, 0), P(W, 0, 0), P(W, D, 0), P(0, D, 0)]), `url(#${k}-fl)`));
+    shell.push(pth(poly([P(0, 0, 0), P(0, D, 0), P(0, D, HW), P(0, 0, HW)]), `url(#${k}-wl)`));
+    shell.push(pth(poly([P(0, 0, 0), P(W, 0, 0), P(W, 0, HW), P(0, 0, HW)]), `url(#${k}-wr)`));
+    shell.push(pth(poly([P(0, 0, 0), P(0, D, 0), P(0, D, 0.08), P(0, 0, 0.08)]), m.skirt));
+    shell.push(pth(poly([P(0, 0, 0), P(W, 0, 0), P(W, 0, 0.08), P(0, 0, 0.08)]), dark(m.skirt, 0.04)));
+    caps = pth(poly([P(0, 0, HW), P(0, D, HW), P(-TK, D, HW), P(-TK, -TK, HW)]), m.cap) + pth(poly([P(0, 0, HW), P(-TK, -TK, HW), P(W, -TK, HW), P(W, 0, HW)]), m.capR) + pth(poly([P(-TK, D, -SLAB), P(0, D, -SLAB), P(0, D, HW), P(-TK, D, HW)]), m.endL) + pth(poly([P(W, -TK, -SLAB), P(W, 0, -SLAB), P(W, 0, HW), P(W, -TK, HW)]), m.endR);
+    shell.push(pth(seg(P(0, D, 0), P(W, D, 0)) + seg(P(W, 0, 0), P(W, D, 0)), "none", { s: "rgba(255,255,255,.22)", w: 1 }));
+  } else {
+    /* the room's own outline: the slab's edges, the floor, the walls (those behind first) with their caps */
+    const pts = M.shape, n = pts.length, out = pts.map((p, i) => [M.walls[(i + n - 1) % n], M.walls[i]].filter((w) => w.back).reduce((o, w) => [o[0] - w.n[0] * TK, o[1] - w.n[1] * TK], p));
+    const depthOf = (w) => Math.min(w.p[0] + w.p[1], w.q[0] + w.q[1]);
+    const xs = pts.map((p) => P(p[0], p[1], -SLAB));
+    const bx = [Math.min(...xs.map((p) => p[0])), Math.max(...xs.map((p) => p[0]))], by = Math.max(...xs.map((p) => p[1]));
+    shell.push(pth(ell((bx[0] + bx[1]) / 2, by - 6, (bx[1] - bx[0]) / 2 + 6, Math.max(10, 0.35 * s)), `url(#${k}-shadow)`));
+    for (const w of M.walls.filter((q) => !q.back).sort((a, b) => depthOf(a) - depthOf(b))) shell.push(pth(poly([P(...w.p, 0), P(...w.q, 0), P(...w.q, -SLAB), P(...w.p, -SLAB)]), Math.abs(w.n[0]) > Math.abs(w.n[1]) ? "#5A3D2A" : "#6E4C34"));
+    shell.push(pth(poly(pts.map((p) => P(p[0], p[1], 0))), `url(#${k}-fl)`));
+    for (const w of M.walls.filter((q) => q.back).sort((a, b) => depthOf(a) - depthOf(b))) {
+      const left = Math.abs(w.n[0]) > Math.abs(w.n[1]), o0 = out[w.i], o1 = out[(w.i + 1) % n];
+      const face = pth(poly([P(...w.p, 0), P(...w.q, 0), P(...w.q, HW), P(...w.p, HW)]), `url(#${k}-w${left ? "l" : "r"})`) + pth(poly([P(...w.p, 0), P(...w.q, 0), P(...w.q, 0.08), P(...w.p, 0.08)]), left ? m.skirt : dark(m.skirt, 0.04));
+      let cap = pth(poly([P(...w.p, HW), P(...w.q, HW), P(...o1, HW), P(...o0, HW)]), left ? m.cap : m.capR);
+      // the cut end of a wall where the next one is cut away
+      for (const [v, o, nb] of [[w.p, o0, M.walls[(w.i + n - 1) % n]], [w.q, o1, M.walls[(w.i + 1) % n]]]) {
+        const other = v === w.p ? w.q : w.p;
+        if (!nb.back && (left ? v[1] > other[1] : v[0] > other[0])) cap += pth(poly([P(...o, -SLAB), P(...v, -SLAB), P(...v, HW), P(...o, HW)]), left ? m.endL : m.endR);
+      }
+      if (w.occ > SEE) {
+        // it would hide a part of the room: a low piece of it, what hangs on it stays in the air
+        const z = 0.5;
+        behind.set(w, { depth: depthOf(w) + 0.01, face: pth(poly([P(...w.p, 0), P(...w.q, 0), P(...w.q, z), P(...w.p, z)]), `url(#${k}-w${left ? "l" : "r"})`), cap: pth(poly([P(...w.p, z), P(...w.q, z), P(...o1, z), P(...o0, z)]), left ? m.cap : m.capR) });
+      } else if (w.occ > 0.005) behind.set(w, { depth: depthOf(w) + 0.01, face, cap });
+      else {
+        shell.push(face);
+        caps += cap;
+      }
+    }
+    let ln = "";
+    for (const w of M.walls) if (!w.back) ln += seg(P(...w.p, 0), P(...w.q, 0));
+    shell.push(pth(ln, "none", { s: "rgba(255,255,255,.22)", w: 1 }));
+  }
 
   /* the floor (metres): planks or tiles, rugs */
   const floor = [];
@@ -1368,7 +1590,7 @@ function buildBase(ctx, M, V, k) {
   /* the back walls: windows and doors, cabinets, the TV, pictures, wall lamps */
   for (const o of M.ops) {
     if (!isBack(o.side)) continue;
-    const A = wall[o.side], { a0, a1, z0, z1 } = o;
+    const A = draw(wallOf(o)), { a0, a1, z0, z1 } = o;
     A.push(pth(rectM(a0 - 0.06, z0 - (z0 ? 0.06 : 0), a1 + 0.06, z1 + 0.06), "#F8F4EC"));
     if (o.kind === "window" || o.glass) {
       A.push(pth(rectM(a0, z0 + (z0 ? 0 : 0.06), a1, z1), `url(#${k}-sky)`));
@@ -1396,7 +1618,7 @@ function buildBase(ctx, M, V, k) {
     if (o.covers) A.push(slot("C" + M.ops.indexOf(o)));
   }
   for (const c of M.cabs) {
-    const A = wall[c.side], fc = m.front || "#F4F1EC";
+    const A = draw(wallOf(c)), fc = m.front || "#F4F1EC";
     A.push(pth(rectM(c.a0, 0.9, c.a1, 1.45), dark(fc, 0.06)));
     A.push(pth(rectM(c.a0, 1.45, c.a1, 2.15), fc));
     let d = "";
@@ -1405,7 +1627,7 @@ function buildBase(ctx, M, V, k) {
     A.push(lnM(`M${fm(c.a0)} 1.45H${fm(c.a1)}`, "#BDB5A8", 1.2));
   }
   for (const p of M.pics) {
-    const A = wall[p.side], a = p.a, hw = p.wdt / 2;
+    const A = draw(wallOf(p)), a = p.a, hw = p.wdt / 2;
     const pal = M.kid ? [m.acc, m.acc2, "#F2B01E"] : [["#7A9BB8", "#4E6E8E"], ["#C9A27A", "#8E5E3C"], ["#8FB39A", "#4E7A5E"], ["#D89C8A", "#9B5A4A"]][p.seed % 4];
     A.push(pth(rectM(a - hw, 1.35, a + hw, 1.85), "#2D2A38"));
     A.push(pth(rectM(a - hw + 0.04, 1.39, a + hw - 0.04, 1.81), pal[0]));
@@ -1414,16 +1636,16 @@ function buildBase(ctx, M, V, k) {
   }
   for (const t of M.tvs) {
     if (!isBack(t.side)) continue;
-    const A = wall[t.side];
+    const A = draw(wallOf(t));
     // a strip behind the TV glows round it
     if (t.strip) A.push(slot("L" + M.lamps.find((L) => L.id === t.strip).i));
     A.push(pth(rectM(t.a0, t.z0, t.a1, t.z1), "#15141B"));
     A.push(slot("T" + M.tvs.indexOf(t)));
-    const p = t.side === "w" ? P(0, (t.a0 + t.a1) / 2, (t.z0 + t.z1) / 2) : P((t.a0 + t.a1) / 2, 0, (t.z0 + t.z1) / 2);
+    const p = V.WP(wallOf(t), (t.a0 + t.a1) / 2, (t.z0 + t.z1) / 2);
     things["tv" + M.tvs.indexOf(t)] = { x: p[0], y: p[1] };
   }
   for (const L of M.lamps.filter((q) => q.tv)) {
-    const t = L.tv, p = t.side === "w" ? P(0, t.a0 - 0.02, (t.z0 + t.z1) / 2) : P(t.a1 + 0.02, 0, (t.z0 + t.z1) / 2);
+    const t = L.tv, p = V.WP(wallOf(t), t.side === "w" ? t.a0 - 0.02 : t.a1 + 0.02, (t.z0 + t.z1) / 2);
     hits.push([L.i, p[0], p[1]]);
   }
   for (const L of M.lamps.filter((q) => q.floorStrip)) {
@@ -1432,25 +1654,29 @@ function buildBase(ctx, M, V, k) {
   }
   for (const L of M.lamps) {
     if (!L.wall || L.tv) continue;
-    wall[L.wall].push(slot("L" + L.i));
+    draw(wallOf({ ...L, side: L.wall })).push(slot("L" + L.i));
     const a = L.a0 != null ? (L.a0 + L.a1) / 2 : L.a;
-    const p = L.wall === "w" ? P(0, a, L.za) : P(a, 0, L.za);
+    const p = V.WP(wallOf({ ...L, side: L.wall }), a, L.za);
     hits.push([L.i, p[0], p[1]]);
   }
   for (const sp of M.spk.filter((q) => q.kind === "tablet")) {
-    const A = wall[sp.side];
+    const A = draw(wallOf(sp));
     A.push(pth(rectM(sp.a - 0.14, sp.z - 0.1, sp.a + 0.14, sp.z + 0.1), "#1C1B23"));
     A.push(pth(rectM(sp.a - 0.12, sp.z - 0.08, sp.a + 0.12, sp.z + 0.08), "#3A4C7A"));
-    const p = sp.side === "w" ? P(0, sp.a, sp.z) : P(sp.a, 0, sp.z);
+    const p = V.WP(wallOf(sp), sp.a, sp.z);
     things["sp" + M.spk.indexOf(sp)] = { x: p[0], y: p[1] };
   }
   // wall-hung furniture (mirror, hooks, towel rail, tools)
   for (const f of M.furn.filter((q) => MOUNT[q.k] && q.wall && isBack(q.wall))) {
-    const A = wall[f.wall], [z0, z1] = MOUNT[f.k], a0 = f.wall === "n" ? f.x0 : f.y0, a1 = f.wall === "n" ? f.x1 : f.y1;
+    const [z0, z1] = MOUNT[f.k], a0 = f.wall === "n" ? f.x0 : f.y0, a1 = f.wall === "n" ? f.x1 : f.y1, A = draw(M.wallAt(f.wall, f.at, (a0 + a1) / 2));
     if (f.k === "mirror" || f.k === "mirrorw") A.push(pth(rectM(a0, z0, a1, z1), "#C9D6DF", { s: "#9AA6AE", w: 1.2, ve: 1 }) + lnM(`M${fm(a0 + (a1 - a0) * 0.2)} ${fm(z1 - 0.1)}L${fm(a0 + (a1 - a0) * 0.45)} ${fm(z1 - 0.35)}`, "#fff", 1.2, { o: 0.7 }));
     else if (f.k === "hooks") {
       A.push(pth(rectM(a0, z0, a1, z1), m.wood));
       for (let a = a0 + 0.12, i = 0; a < a1 - 0.05; a += 0.22, i++) A.push(pth(`M${fm(a - 0.09)} ${fm(z0)}L${fm(a + 0.09)} ${fm(z0)}L${fm(a + 0.11)} ${fm(z0 - 0.75)}L${fm(a - 0.11)} ${fm(z0 - 0.75)}Z`, ["#5E6C7C", "#C97A5B", "#6E9A92", "#3A3D46"][i % 4]));
+    } else if (f.k === "wshelf") {
+      const c = f.col || m.wood;
+      for (const z of [z0, z1 - 0.04]) A.push(pth(rectM(a0, z, a1, z + 0.04), c));
+      for (let a = a0 + 0.06, i = 0; a < a1 - 0.1; a += 0.09, i++) if (i % 5 < 4) A.push(pth(rectM(a, z0 + 0.04, a + 0.06, z0 + 0.2 + (i % 3) * 0.04), [m.acc, "#D9CBB8", m.acc2, "#8E7F70"][i % 4]));
     } else if (f.k === "towel") {
       A.push(pth(rectM(a0, z0, a1, z1), "#E6E9EC", { s: "#B9C0C6", w: 1, ve: 1 }));
       A.push(pth(rectM(a0 + 0.06, z0 + 0.1, a1 - 0.06, z1 - 0.25), lite(m.acc, 0.5)));
@@ -1460,12 +1686,12 @@ function buildBase(ctx, M, V, k) {
   // motion sensors and cameras on the back walls, near their place
   for (const d of M.devs) {
     if (d.kind !== "motion" && d.kind !== "camera") continue;
-    const [side, dist] = nearSide(d.x, d.y, W, D);
+    const [side, dist, dw] = M.near(d.x, d.y);
     const di = M.devs.indexOf(d);
     if (isBack(side) && dist < 0.8) {
-      const a = clamp(side === "n" ? d.x : d.y, 0.12, (side === "n" ? W : D) - 0.12);
-      wall[side].push(d.kind === "camera" ? pth(rectM(a - 0.09, 2.08, a + 0.09, 2.2), "#F7F5F0", { s: "#C9C2B6", w: 1, ve: 1 }) + pth(circM(a, 2.14, 0.035), "#2B2838") : pth(rectM(a - 0.06, 2.1, a + 0.06, 2.22), "#F7F5F0", { s: "#C9C2B6", w: 1, ve: 1 }) + pth(circM(a, 2.16, 0.03), "#D9D3C8"));
-      const p = side === "w" ? P(0, a, 2.15) : P(a, 0, 2.15);
+      const a = clamp(side === "n" ? d.x : d.y, dw.a0 + 0.12, dw.a1 - 0.12);
+      draw(dw).push(d.kind === "camera" ? pth(rectM(a - 0.09, 2.08, a + 0.09, 2.2), "#F7F5F0", { s: "#C9C2B6", w: 1, ve: 1 }) + pth(circM(a, 2.14, 0.035), "#2B2838") : pth(rectM(a - 0.06, 2.1, a + 0.06, 2.22), "#F7F5F0", { s: "#C9C2B6", w: 1, ve: 1 }) + pth(circM(a, 2.16, 0.03), "#D9D3C8"));
+      const p = V.WP(dw, a, 2.15);
       things["d" + di] = { x: p[0], y: p[1], wall: side };
     } else d.ceil = true;
   }
@@ -1477,6 +1703,38 @@ function buildBase(ctx, M, V, k) {
   // speakers
   M.spk.forEach((sp, i) => {
     if (sp.kind === "tablet") return;
+    if (sp.kind === "wall" || sp.kind === "inwall") {
+      const w = wallOf(sp), hw = sp.w / 2, back = isBack(sp.side), p = V.WP(w, sp.a, sp.z), ns = sp.side === "n" || sp.side === "s", pl = wallAtA(w, sp.a), out = isBack(sp.side) ? 0.16 : -0.16;
+      if (sp.kind === "inwall" && back) draw(w).push(pth(rectM(sp.a - hw, sp.z - 0.17, sp.a + hw, sp.z + 0.17), "#EDEAE4", { s: "#BDB6AA", w: 1, ve: 1 }) + lnM([-0.5, 0, 0.5].map((q) => `M${fm(sp.a + q * hw * 1.2)} ${fm(sp.z - 0.14)}V${fm(sp.z + 0.14)}`).join(""), "#CFC9BE", 1) + pth(circM(sp.a, sp.z - 0.05, hw * 0.6), "#D8D3C9"));
+      else {
+        // on the wall, up by the ceiling
+        const q = ns ? [sp.a - hw, Math.min(pl, pl + out), sp.a + hw, Math.max(pl, pl + out)] : [Math.min(pl, pl + out), sp.a - hw, Math.max(pl, pl + out), sp.a + hw];
+        const c = ns ? P(sp.a, q[3], sp.z) : P(q[2], sp.a, sp.z);
+        if (!back) add(sp.a + pl + 0.59, pth(seg(P(...(ns ? [sp.a, pl] : [pl, sp.a]), 0), P(...(ns ? [sp.a, pl] : [pl, sp.a]), sp.z - 0.13)), "none", { s: "rgba(255,255,255,.35)", w: 1, da: "2 3" }));
+        add((q[0] + q[2]) / 2 + (q[1] + q[3]) / 2 + (back ? 0.3 : 0.6), box(V, ...q, sp.z - 0.13, sp.z + 0.13, "#4A4854", "#34323D", "#26242D") + pth(circ(c[0], c[1] - 0.02 * s, 0.045 * s), "#5A5766"));
+      }
+      add(99, slot("S" + i));
+      things["sp" + i] = { x: p[0], y: p[1], fx: ns ? sp.a : pl + out, fy: ns ? pl + out : sp.a };
+      return;
+    }
+    if (sp.kind === "ceil") {
+      const c = P(sp.x, sp.y, HW - 0.03);
+      add(sp.x + sp.y + 0.7, pth(ell(c[0], c[1], 0.17 * s, 0.1 * s), "#F4F2EC", { s: "#BDB6AA", w: 1 }) + pth(ell(c[0], c[1], 0.11 * s, 0.065 * s), "#D9D4CA") + slot("S" + i));
+      things["sp" + i] = { x: c[0], y: c[1], fx: sp.x, fy: sp.y };
+      return;
+    }
+    if (sp.kind === "sub") {
+      const c = P(sp.x, sp.y + 0.19, 0.2), p = P(sp.x, sp.y, 0.4);
+      add(sp.x + sp.y + 0.02, box(V, sp.x - 0.19, sp.y - 0.19, sp.x + 0.19, sp.y + 0.19, 0, 0.4, "#3B3946", "#2A2832", "#22202A") + pth(ell(c[0], c[1], 0.12 * s, 0.14 * s), "#4C4959") + slot("S" + i));
+      things["sp" + i] = { x: p[0], y: p[1], fx: sp.x, fy: sp.y };
+      return;
+    }
+    if (sp.kind === "roam") {
+      const z0 = sp.z || 0, p = P(sp.x, sp.y, z0 + 0.18);
+      add(sp.x + sp.y + 0.06, cyl(V, sp.x, sp.y, 0.05, z0, z0 + 0.18, "#4A4854", "#2E2C36") + slot("S" + i));
+      things["sp" + i] = { x: p[0], y: p[1], fx: sp.x, fy: sp.y };
+      return;
+    }
     if (sp.kind === "bar") {
       const t = sp.tv;
       let x0, y0, x1, y1, z = sp.z || 0;
@@ -1565,12 +1823,12 @@ function buildBase(ctx, M, V, k) {
       html = box(V, c[0], c[1], c[2], c[3], zt + 0.04, zt + 0.4, "#2F2D35", "#3A3842", "#24222A");
       bx = [...c, zt + 0.04, zt + 0.4];
     } else if (a.mode === "hood") {
-      const c = a.ax === "x" ? [a.u - 0.32, f.wall === "s" ? f.y1 - 0.5 : f.y0, a.u + 0.32, f.wall === "s" ? f.y1 : f.y0 + 0.5] : [f.wall === "e" ? f.x1 - 0.5 : f.x0, a.u - 0.32, f.wall === "e" ? f.x1 : f.x0 + 0.5, a.u + 0.32];
+      const mid = !f.wall, c = a.ax === "x" ? [a.u - 0.42, mid ? f.cy - 0.28 : f.wall === "s" ? f.y1 - 0.5 : f.y0, a.u + 0.42, mid ? f.cy + 0.28 : f.wall === "s" ? f.y1 : f.y0 + 0.5] : [mid ? f.cx - 0.28 : f.wall === "e" ? f.x1 - 0.5 : f.x0, a.u - 0.42, mid ? f.cx + 0.28 : f.wall === "e" ? f.x1 : f.x0 + 0.5, a.u + 0.42];
       html = box(V, c[0], c[1], c[2], c[3], 1.6, 1.72, "#D9D6D0", "#CFCBC4", "#BDB8B0") + box(V, (c[0] + c[2]) / 2 - 0.12, (c[1] + c[3]) / 2 - 0.12, (c[0] + c[2]) / 2 + 0.12, (c[1] + c[3]) / 2 + 0.12, 1.72, HW, "#D9D6D0", "#CFCBC4", "#BDB8B0");
       bx = [...c, 1.6, 1.72];
     }
     a.bx = bx;
-    add(f.cx + f.cy + 0.01 + i * 0.001, html + slot("A" + i));
+    add(f.cx + f.cy + 0.01 + i * 0.001 + (a.mode === "hood" ? 0.4 : 0), html + slot("A" + i));
     const p = P((bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2, bx[5]);
     things["a" + i] = { x: p[0], y: p[1], box: bx };
   });
@@ -1583,7 +1841,7 @@ function buildBase(ctx, M, V, k) {
     if (L.k === "table" || L.k === "bulb") depth = x + y + 0.04;
     add(depth, slot("L" + L.i));
     // where to tap it
-    const z = L.k === "pendant" ? (L.zb || 1.95) : L.k === "ceiling" ? HW - 0.12 : L.k === "spot" ? HW - 0.1 : L.k === "floor" ? 1.3 : (L.z0 ?? 0.52) + 0.3;
+    const z = L.k === "pendant" ? (L.zb || 1.95) : L.k === "ceiling" ? HW - 0.12 : L.k === "spot" ? HW - 0.1 : L.k === "floor" ? (L.v === "bollard" ? 0.6 : L.v === "cone" ? 0.25 : 1.3) : (L.z0 ?? 0.52) + 0.3;
     const p = P(x, y, z);
     hits.push([L.i, p[0], p[1]]);
   }
@@ -1603,13 +1861,14 @@ function buildBase(ctx, M, V, k) {
       things["d" + i] = { x: c[0], y: c[1] };
     }
   });
+  for (const [w, b] of behind) add(b.depth, `<g>${b.face}<g transform="${V.mW(w)}">${draw(w).join("")}</g>${b.cap}</g>`);
   objs.sort((a, b) => a.depth - b.depth);
 
+  const metric = [...onWall].filter(([w]) => !behind.has(w) && isBack(w.side)).sort((p, q) => (p[0].side === "w" ? 0 : 1) - (q[0].side === "w" ? 0 : 1)).map(([w, h]) => `<g transform="${V.mW(w)}">${h.join("")}</g>`).join("");
   const body =
     shell.join("") +
-    `<g transform="${V.mF}">${floor.join("")}</g>` +
-    `<g transform="${V.mL}">${wall.w.join("")}</g>` +
-    `<g transform="${V.mR}">${wall.n.join("")}</g>` +
+    `<g transform="${V.mF}"${M.shape ? ` clip-path="url(#${k}-clipF)"` : ""}>${floor.join("")}</g>` +
+    metric +
     caps +
     objs.map((o) => o.html).join("");
   return { body, hits, things };
@@ -1667,6 +1926,9 @@ function lampSvg(V, M, L, S) {
       return o;
     }
     if (k === "ind") return pth(circM(L.a, L.za, 0.09), "#F4F2EC", { s: "#C9C2B6", w: 1, ve: 1 }) + pth(circM(L.a, L.za, 0.025), S.on ? "#6EE7B7" : "#8A8478");
+    if (L.v === "updown") return pth(circM(L.a, L.za, 0.15), S.on ? mix(sh, "#8A5A44", 0.55) : S.una ? LUN : "#8A7466", { ...op, ve: 1 }) + pth(rectM(L.a - 0.11, L.za + 0.15, L.a + 0.11, L.za + 0.19), gl) + pth(rectM(L.a - 0.11, L.za - 0.19, L.a + 0.11, L.za - 0.15), gl);
+    if (L.v === "cloud") return pth(`M${fm(L.a - 0.24)} ${fm(L.za - 0.1)}a0.1 0.1 0 0 0 0 0.2a0.13 0.13 0 0 0 0.22 0.06a0.11 0.11 0 0 0 0.18 -0.06a0.1 0.1 0 0 0 0.04 -0.2Z`, sh, { ...op, ve: 1 }) + (S.on ? pth(circM(L.a, L.za + 0.02, 0.08), gl, { o: 0.8 }) : "");
+    if (L.v === "swing") return pth(rectM(L.a - 0.03, L.za - 0.12, L.a + 0.03, L.za + 0.1), "#E9E6E0", { s: "#BDB6AA", w: 1, ve: 1 }) + A(`M${fm(L.a)} ${fm(L.za)}L${fm(L.a + 0.16)} ${fm(L.za + 0.16)}L${fm(L.a + 0.26)} ${fm(L.za + 0.04)}`, "none", { s: "#E9E6E0", w: 2 }) + pth(`M${fm(L.a + 0.2)} ${fm(L.za + 0.06)}L${fm(L.a + 0.32)} ${fm(L.za + 0.06)}L${fm(L.a + 0.36)} ${fm(L.za - 0.08)}L${fm(L.a + 0.16)} ${fm(L.za - 0.08)}Z`, sh, { ...op, ve: 1 }) + pth(rectM(L.a + 0.17, L.za - 0.1, L.a + 0.35, L.za - 0.08), gl);
     // a wall lamp: a plate and a cone shade
     return pth(rectM(L.a - 0.05, L.za - 0.12, L.a + 0.05, L.za + 0.06), "#3A3640") + pth(`M${fm(L.a - 0.15)} ${fm(L.za - 0.04)}L${fm(L.a + 0.15)} ${fm(L.za - 0.04)}L${fm(L.a + 0.08)} ${fm(L.za + 0.14)}L${fm(L.a - 0.08)} ${fm(L.za + 0.14)}Z`, sh, { ...op, ve: 1 }) + pth(rectM(L.a - 0.13, L.za - 0.08, L.a + 0.13, L.za - 0.04), gl);
   }
@@ -1678,7 +1940,27 @@ function lampSvg(V, M, L, S) {
   const { x, y } = L;
   if (k === "pendant") {
     const zb = L.zb || 1.95, c = P(x, y, zb), t0 = P(x, y, HW + 0.5), w = 0.24 * s;
+    const cord = (to) => pth(seg(t0, to), "none", { s: "#6B6478", w: 1.1, o: 0.75 });
+    if (L.v === "globe") {
+      const R = 0.21 * s, rib = dark(sh, S.on ? 0.1 : 0.2);
+      return cord([c[0], c[1] - R]) + pth(circ(c[0], c[1], R), sh, op) + [0.35, 0.75].map((q) => pth(ell(c[0], c[1], R * q, R), "none", { s: rib, w: 0.8, o: 0.6 })).join("") + pth(seg([c[0] - R, c[1]], [c[0] + R, c[1]]), "none", { s: rib, w: 0.8, o: 0.4 }) + (S.on ? pth(circ(c[0], c[1], R * 0.45), gl, { o: 0.75 }) : "");
+    }
+    if (L.v === "bell") {
+      const b = 0.14 * s, hh2 = 0.3 * s;
+      return cord([c[0], c[1] - hh2]) + pth(`M${f1(c[0] - b)} ${f1(c[1])}C${f1(c[0] - b * 1.15)} ${f1(c[1] - hh2 * 0.7)} ${f1(c[0] - b * 0.5)} ${f1(c[1] - hh2)} ${f1(c[0])} ${f1(c[1] - hh2)}C${f1(c[0] + b * 0.5)} ${f1(c[1] - hh2)} ${f1(c[0] + b * 1.15)} ${f1(c[1] - hh2 * 0.7)} ${f1(c[0] + b)} ${f1(c[1])}Z`, sh, op) + pth(ell(c[0], c[1], b, b * 0.32), gl);
+    }
+    if (L.v === "disc") return cord([c[0], c[1] - 0.16 * s]) + pth(`M${f1(c[0] - 0.05 * s)} ${f1(c[1])}L${f1(c[0] - 0.02 * s)} ${f1(c[1] - 0.18 * s)}L${f1(c[0] + 0.02 * s)} ${f1(c[1] - 0.18 * s)}L${f1(c[0] + 0.05 * s)} ${f1(c[1])}Z`, "#2E2B33") + pth(ell(c[0], c[1], 0.27 * s, 0.1 * s), sh, { o: 0.72, s: S.una ? "#B4474C" : dark(sh, 0.15), w: 1, da: S.una ? "2 2" : "" }) + pth(ell(c[0], c[1] + 0.01 * s, 0.11 * s, 0.045 * s), gl);
+    if (L.v === "tier") return cord([c[0], c[1] - 0.3 * s]) + [[0.1, 0.24], [0.18, 0.13], [0.28, 0]].map(([q, up]) => pth(`M${f1(c[0] - q * s)} ${f1(c[1] - up * s)}Q${f1(c[0])} ${f1(c[1] - (up + q * 0.95) * s)} ${f1(c[0] + q * s)} ${f1(c[1] - up * s)}Z`, sh, op) + pth(ell(c[0], c[1] - up * s, q * s, q * 0.26 * s), gl, { o: S.una ? 0.8 : 0.9 })).join("");
+    if (L.v === "linear") {
+      const h2 = (L.len || 1.2) / 2, dx = L.dirX === false ? 0 : h2, dy = L.dirX === false ? h2 : 0, z = L.lin || 1.9, a = P(x - dx, y - dy, z), b = P(x + dx, y + dy, z);
+      const top = (p) => [p[0], p[1] - (HW + 0.4 - z) * s];
+      return pth(seg(top(a), a) + seg(top(b), b), "none", { s: "#6B6478", w: 0.9, o: 0.6 }) + pth(seg(a, b), "none", { s: S.una ? LUN : "#E9E6E0", w: Math.max(3, 0.08 * s), da: S.una ? "3 3" : "" }) + pth(seg([a[0], a[1] + 0.04 * s], [b[0], b[1] + 0.04 * s]), "none", { s: gl, w: Math.max(1.5, 0.035 * s) });
+    }
     return pth(seg(t0, [c[0], c[1] - w * 0.9]), "none", { s: "#6B6478", w: 1.1, o: 0.75 }) + pth(`M${f1(c[0] - w)} ${f1(c[1])}Q${f1(c[0])} ${f1(c[1] - 1.5 * w)} ${f1(c[0] + w)} ${f1(c[1])}Z`, sh, op) + pth(ell(c[0], c[1], w * 0.62, w * 0.2), gl, { o: S.una ? 0.8 : 1 });
+  }
+  if (k === "ceiling" && L.v === "flat") {
+    const c = P(x, y, HW - 0.03), q = 0.22 * s;
+    return pth(ell(c[0], c[1] - 0.03 * s, q, q * 0.56), dark(sh, 0.18), op) + pth(ell(c[0], c[1], q, q * 0.56), sh, op) + pth(ell(c[0], c[1], q * 0.86, q * 0.47), "none", { s: dark(sh, 0.2), w: 0.8, da: "1.5 1.5" }) + pth(ell(c[0], c[1], q * 0.66, q * 0.36), gl);
   }
   if (k === "ceiling") {
     const c = P(x, y, HW - 0.04), r = 0.26 * s;
@@ -1687,6 +1969,15 @@ function lampSvg(V, M, L, S) {
   if (k === "spot") {
     const c = P(x, y, HW - 0.08), r0 = 0.09 * s;
     return pth(seg([c[0], c[1] - 0.14 * s], [c[0], c[1] - 0.03 * s]), "none", { s: "#3A3640", w: 1.4 }) + pth(ell(c[0], c[1], r0, r0 * 0.55), "#2E2B33", op) + pth(ell(c[0], c[1] + 1, r0 * 0.7, r0 * 0.35), gl);
+  }
+  if (k === "floor" && (L.v === "bollard" || L.v === "cone")) {
+    const b = P(x, y, 0);
+    if (L.v === "cone") return pth(`M${f1(b[0] - 0.16 * s)} ${f1(b[1])}Q${f1(b[0] - 0.1 * s)} ${f1(b[1] - 0.36 * s)} ${f1(b[0])} ${f1(b[1] - 0.36 * s)}Q${f1(b[0] + 0.1 * s)} ${f1(b[1] - 0.36 * s)} ${f1(b[0] + 0.16 * s)} ${f1(b[1])}Q${f1(b[0])} ${f1(b[1] + 0.07 * s)} ${f1(b[0] - 0.16 * s)} ${f1(b[1])}Z`, S.on ? mix(sh, S.col, 0.2) : sh, op);
+    return cyl(V, x, y, 0.05, 0, 0.7, "#8A5A44", "#6A4433") + cyl(V, x, y, 0.05, 0.56, 0.64, gl, gl);
+  }
+  if (k === "floor" && L.v === "domefl") {
+    const b = P(x, y, 0), t = P(x, y, 1.15), q = 0.25 * s;
+    return pth(ell(b[0], b[1], 0.2 * s, 0.11 * s), lite(sh, 0.2)) + pth(seg(b, t), "none", { s: "#E4DED2", w: Math.max(2, 0.05 * s) }) + pth(ell(t[0], t[1], q, q * 0.36), gl) + pth(`M${f1(t[0] - q)} ${f1(t[1])}A${f1(q)} ${f1(q * 0.98)} 0 0 1 ${f1(t[0] + q)} ${f1(t[1])}A${f1(q)} ${f1(q * 0.36)} 0 0 1 ${f1(t[0] - q)} ${f1(t[1])}Z`, sh, op);
   }
   if (k === "floor") {
     const b = P(x, y, 0), t = P(x, y, 1.38), w0 = 0.1 * s, w1 = 0.2 * s, hh = 0.26 * s;
@@ -1700,6 +1991,14 @@ function lampSvg(V, M, L, S) {
   if (k === "bulb") {
     const c = P(x, y, z0 + 0.14);
     return o + pth(ell(b[0], b[1], 0.07 * s, 0.035 * s), "#CFC8BA") + pth(seg(b, [c[0], c[1] + 0.06 * s]), "none", { s: "#BFB6A6", w: 1.4 }) + pth(circ(c[0], c[1], 0.09 * s), S.on ? lite(S.col, 0.4) : sh, op);
+  }
+  if (L.v === "ball") {
+    const q = 0.14 * s;
+    return o + pth(ell(b[0], b[1], 0.07 * s, 0.035 * s), "#8A7A55") + pth(circ(b[0], b[1] - q, q), S.on ? mix(sh, "#E9C46A", 0.35) : S.una ? LUN : "#C9B98F", op) + (S.on ? pth(circ(b[0], b[1] - q, q * 0.5), gl, { o: 0.8 }) : "");
+  }
+  if (L.v === "mush") {
+    const t2 = P(x, y, z0 + 0.24), q = 0.16 * s;
+    return o + pth(ell(b[0], b[1], 0.1 * s, 0.05 * s), lite(sh, 0.2)) + pth(seg(b, t2), "none", { s: "#E4DED2", w: Math.max(2, 0.06 * s) }) + pth(ell(t2[0], t2[1], q, q * 0.34), gl) + pth(`M${f1(t2[0] - q)} ${f1(t2[1])}A${f1(q)} ${f1(q * 0.95)} 0 0 1 ${f1(t2[0] + q)} ${f1(t2[1])}A${f1(q)} ${f1(q * 0.34)} 0 0 1 ${f1(t2[0] - q)} ${f1(t2[1])}Z`, sh, op);
   }
   const t = P(x, y, z0 + 0.3), w = 0.14 * s;
   return o + pth(ell(b[0], b[1], 0.07 * s, 0.035 * s), "#CFC8BA") + pth(seg(b, t), "none", { s: "#BFB6A6", w: 1.6 }) + pth(`M${f1(t[0] - w)} ${f1(t[1])}Q${f1(t[0])} ${f1(t[1] - 1.4 * w)} ${f1(t[0] + w)} ${f1(t[1])}Z`, sh, op) + pth(ell(t[0], t[1], w * 0.7, w * 0.22), gl);
@@ -1729,14 +2028,21 @@ const isOpenSt = (st) => ["on", "open", "opening", "closing"].includes(String(st
 function layerFx(ctx, M, V, B, layer, st, k) {
   const { t } = ctx;
   const { W, D } = M, P = V.P, s = V.s;
-  const fxF = [], fxL = [], fxR = [], fxS = [], defs = [], chips = [];
-  const fxW = { w: fxL, n: fxR };
+  const fxF = [], fxS = [], defs = [], chips = [];
+  // the light on a wall, in the wall's own metres
+  const fxWalls = new Map();
+  const wallFx = (o, a = null) => {
+    const w = M.wallAt(o.side ?? o.wall, o.at || 0, a ?? (o.a0 != null ? (o.a0 + o.a1) / 2 : o.a));
+    if (!fxWalls.has(w)) fxWalls.set(w, []);
+    return fxWalls.get(w);
+  };
+  const opWall = (o) => M.wallAt(o.side, o.at, (o.a0 + o.a1) / 2);
   const rg = (id, c, a0, a1) => defs.push(`<radialGradient id="${k}-${id}"><stop offset="0" stop-color="${c}" stop-opacity="${a0}"/><stop offset=".45" stop-color="${c}" stop-opacity="${a1}"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`);
   const lg = (id, c, a0) => defs.push(`<linearGradient id="${k}-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity="${a0}"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient>`);
   const chip = (x, y, txt, icon, col, aria, act, extra = {}) => chips.push({ x, y, txt, icon, col, aria, act, ...extra });
   const opAt = (o) => {
     const am = (o.a0 + o.a1) / 2;
-    return o.side === "w" ? P(0, am, o.z1 + 0.05) : o.side === "n" ? P(am, 0, o.z1 + 0.05) : o.side === "s" ? P(am, D, 0.05) : P(W, am, 0.05);
+    return V.WP(opWall(o), am, o.z1 + 0.05);
   };
   const num = (v) => ctx.fmt?.num ? ctx.fmt.num(v, Math.abs(v - Math.round(v)) > 0.05 ? 1 : 0) : String(Math.round(v * 10) / 10);
   let lvl = 0;
@@ -1752,7 +2058,7 @@ function layerFx(ctx, M, V, B, layer, st, k) {
       const kf = { pendant: 1, spot: 0.8, ceiling: 1.1, floor: 0.9, table: 0.65, bulb: 0.55, wall: 0.7, garland: 0.5, strip: 0.75, ind: 0.15 }[L.k] || 0.8;
       const Rm = (0.45 + 1.9 * b) * kf, maxR = 2.6, dl = L.i * 90;
       const am = L.a0 != null ? (L.a0 + L.a1) / 2 : L.a;
-      const fx0 = L.wall ? (L.wall === "w" ? 0.35 : am) : L.x, fy0 = L.wall ? (L.wall === "w" ? am : 0.35) : L.y;
+      const wat = L.wall ? wallAtA(M.wallAt(L.wall, L.at || 0, am), am) : 0, fx0 = L.wall ? (L.wall === "w" ? wat + 0.35 : am) : L.x, fy0 = L.wall ? (L.wall === "w" ? am : wat + 0.35) : L.y;
       fxF.push(pth(circM(fx0, fy0, maxR), `url(#${k}-p${j})`, { c: "iso-pool", st: `transform:scale(${(Rm / maxR).toFixed(3)});opacity:${((0.55 + 0.45 * b) * nrm).toFixed(2)};transition-delay:${dl}ms` }));
       const hit = B.hits.find((h) => h[0] === L.i);
       if ((L.k === "pendant" || L.k === "spot" || L.k === "ceiling") && b > 0.2 && hit) {
@@ -1762,7 +2068,7 @@ function layerFx(ctx, M, V, B, layer, st, k) {
       }
       if (L.k === "strip" && L.wall) {
         // a strip lights its wall
-        const A = fxW[L.wall];
+        const A = wallFx({ ...L, side: L.wall });
         if (A) {
           lg("sw" + j, c, (0.35 + 0.4 * b).toFixed(2));
           const t2 = L.tv;
@@ -1787,7 +2093,7 @@ function layerFx(ctx, M, V, B, layer, st, k) {
       const ids = cov.flatMap((o) => o.covers), p0 = Math.round(ids.reduce((a, id) => a + (st.cover[id] ?? 100), 0) / ids.length), at = opAt(cov[0]);
       chip(at[0] - 10, at[1] - 26, p0 >= 85 ? t("Gardiner · åbne") : p0 <= 5 ? t("Gardiner · for") : t("Gardiner · {v} %", { v: p0 }), ICON.cur, "#FFC46B", p0 > 50 ? t("Gardinerne er {v} procent åbne. Tryk for at trække for", { v: p0 }) : t("Gardinerne er {v} procent åbne. Tryk for at trække fra", { v: p0 }), `data-act="r5-cover" data-ids="${escA(ids.join(","))}" data-v="${p0 > 50 ? "close" : "open"}"`, { pressed: p0 > 50 });
     }
-    return { fxF, fxL, fxR, fxS, defs, chips, lvl };
+    return { fxF, fxWalls, fxS, defs, chips, lvl };
   }
 
   if (layer === "lyd") {
@@ -1796,10 +2102,10 @@ function layerFx(ctx, M, V, B, layer, st, k) {
       const una = !tv.ent || BAD.has(ctx.hass.states[tv.ent]?.state);
       const on = !!show?.on;
       const th = B.things["tv" + i];
-      if (isBack(tv.side)) fxW[tv.side].push(pth(rectM(tv.a0 - 0.05, tv.z0 - 0.05, tv.a1 + 0.05, tv.z1 + 0.05), una ? "none" : "rgba(139,108,255,.14)", { s: una ? "#8A86A0" : "#B9A8FF", w: 1.6, da: una ? "4 4" : "", ve: 1 }));
+      if (isBack(tv.side)) wallFx(tv).push(pth(rectM(tv.a0 - 0.05, tv.z0 - 0.05, tv.a1 + 0.05, tv.z1 + 0.05), una ? "none" : "rgba(139,108,255,.14)", { s: una ? "#8A86A0" : "#B9A8FF", w: 1.6, da: una ? "4 4" : "", ve: 1 }));
       if (on) {
         rg("tvg", show.cols?.[0] || "#9CC2FF", ".7", ".3");
-        fxF.push(pth(circM(tv.side === "n" ? (tv.a0 + tv.a1) / 2 : 0.8, tv.side === "w" ? (tv.a0 + tv.a1) / 2 : 0.8, 1.8), `url(#${k}-tvg)`));
+        fxF.push(pth(circM(tv.side === "n" ? (tv.a0 + tv.a1) / 2 : tv.at + 0.8, tv.side === "w" ? (tv.a0 + tv.a1) / 2 : tv.at + 0.8, 1.8), `url(#${k}-tvg)`));
       }
       if (th && tv.ent) {
         const nm = playerName(ctx, tv.ent);
@@ -1824,7 +2130,7 @@ function layerFx(ctx, M, V, B, layer, st, k) {
       const nm = playerName(ctx, sp.ent);
       chip(th.x - 20, th.y + 12, `${nm} · ${una ? t("ikke forbundet") : playing ? `${t("spiller")} · ${vol}` : `${t("stille")} · ${vol}`}`, playing ? ICON.pause : ICON.play, "#B9A8FF", una ? t("{name} svarer ikke", { name: nm }) : playing ? t("{name} spiller, lydstyrke {v}. Tryk for pause", { name: nm, v: vol }) : t("{name} er stille. Tryk for at spille", { name: nm }), una ? `data-act="r5-more" data-id="${escA(sp.ent)}"` : `data-act="r5-media" data-id="${escA(sp.ent)}"`, { pressed: playing, dim: una });
     });
-    return { fxF, fxL, fxR, fxS, defs, chips, lvl };
+    return { fxF, fxWalls, fxS, defs, chips, lvl };
   }
 
   if (layer === "tryg") {
@@ -1832,17 +2138,27 @@ function layerFx(ctx, M, V, B, layer, st, k) {
       const sens = !!o.ent && !!ctx.hass.states[o.ent], S = st.op[i] || {};
       const open = !!S.open, una = sens && S.una;
       const col = !sens ? "#8A86A0" : una ? "#A7A3BD" : open ? "#FFB547" : "#6EE7B7";
-      if (isBack(o.side)) fxW[o.side].push(pth(rectM(o.a0, o.z0, o.a1, o.z1), sens && !una ? (open ? "rgba(255,181,71,.2)" : "rgba(47,181,122,.18)") : "none", { s: col, w: 2, da: sens && !una ? "" : "3 4", ve: 1, c: sens ? "iso-ping" : "" }));
+      const fill = sens && !una ? (open ? "rgba(255,181,71,.2)" : "rgba(47,181,122,.18)") : "none", ow = opWall(o);
+      if (isBack(o.side)) wallFx(o).push(pth(rectM(o.a0, o.z0, o.a1, o.z1), fill, { s: col, w: 2, da: sens && !una ? "" : "3 4", ve: 1, c: sens ? "iso-ping" : "" }));
       else {
-        // a front wall: its opening as a line on the floor's edge
-        const d = o.side === "s" ? `M${fm(o.a0)} ${fm(D - 0.03)}H${fm(o.a1)}` : `M${fm(W - 0.03)} ${fm(o.a0)}V${fm(o.a1)}`;
-        fxF.push(lnM(d, col, 3, { da: sens ? "" : "3 4", c: sens ? "iso-ping" : "" }));
-        if (open) fxF.push(pth(o.side === "s" ? rectM(o.a0, D - 0.9, o.a1, D) : rectM(W - 0.9, o.a0, W, o.a1), "rgba(255,181,71,.16)"));
+        // in a wall that is cut away: the opening hangs in the air where the wall would be, with its line on the floor
+        const ns = o.side === "s", A = (a) => wallAtA(ow, a), f0 = ns ? [o.a0, A(o.a0)] : [A(o.a0), o.a0], f1p = ns ? [o.a1, A(o.a1)] : [A(o.a1), o.a1], Z = (a, z) => V.WP(ow, a, z);
+        fxS.push(pth(seg(P(...f0, 0), P(...f1p, 0)), "none", { s: col, w: 3, da: sens ? "" : "3 4", c: sens ? "iso-ping" : "" }));
+        if (open) fxF.push(pth(ns ? rectM(o.a0, A((o.a0 + o.a1) / 2) - 0.9, o.a1, A((o.a0 + o.a1) / 2)) : rectM(A((o.a0 + o.a1) / 2) - 0.9, o.a0, A((o.a0 + o.a1) / 2), o.a1), "rgba(255,181,71,.16)"));
+        if (o.z0 > 0.05) fxS.push(pth(seg(Z(o.a0, 0), Z(o.a0, o.z0)) + seg(Z(o.a1, 0), Z(o.a1, o.z0)), "none", { s: col, w: 1, da: "1.5 4", o: 0.6 }));
+        fxS.push(pth(poly([Z(o.a0, o.z0), Z(o.a1, o.z0), Z(o.a1, o.z1), Z(o.a0, o.z1)]), sens && !una ? (open ? "rgba(255,181,71,.26)" : "rgba(47,181,122,.2)") : "rgba(160,156,185,.07)", { s: col, w: 2, da: sens && !una ? "" : "3 4", c: `iso-air${sens ? " iso-ping" : ""}` }));
+        const am = (o.a0 + o.a1) / 2;
+        if (o.kind === "window") fxS.push(pth(seg(Z(am, o.z0), Z(am, o.z1)) + seg(Z(o.a0, o.z1 - 0.36), Z(o.a1, o.z1 - 0.36)), "none", { s: col, w: 1, o: 0.7 }));
+        else if (o.kind === "port") fxS.push(pth([0.55, 1.1, 1.65].map((z) => seg(Z(o.a0, z), Z(o.a1, z))).join(""), "none", { s: col, w: 1, o: 0.6 }));
+        else {
+          const h = Z(o.hinge === "r" ? o.a0 + 0.12 : o.a1 - 0.12, 1.02);
+          fxS.push(pth(circ(h[0], h[1], 2), col));
+        }
       }
       if (sens) {
         const at = opAt(o), nm = ctx.name?.(o.ent) || o.name || t(o.kind === "window" ? "Vindue" : "Dør");
         const label = o.kind === "window" ? t("Vindue") : o.kind === "port" ? t("Port") : t("Dør");
-        chip(at[0] - 34, at[1] - (isBack(o.side) ? 26 : 14), `${label} · ${una ? t("ikke forbundet") : open ? t("åben") : t("lukket")}`, o.kind === "window" ? ICON.win : ICON.door, open ? "#FFB547" : "#6EE7B7", t("{name} er {state}. Vis den", { name: nm, state: una ? t("ikke forbundet") : open ? t("åben") : t("lukket") }), `data-act="r5-more" data-id="${escA(o.ent)}"`, { warn: open });
+        chip(at[0] - 34, at[1] - 26, `${label} · ${una ? t("ikke forbundet") : open ? t("åben") : t("lukket")}`, o.kind === "window" ? ICON.win : ICON.door, open ? "#FFB547" : "#6EE7B7", t("{name} er {state}. Vis den", { name: nm, state: una ? t("ikke forbundet") : open ? t("åben") : t("lukket") }), `data-act="r5-more" data-id="${escA(o.ent)}"`, { warn: open });
       }
     });
     M.devs.forEach((d, i) => {
@@ -1883,7 +2199,7 @@ function layerFx(ctx, M, V, B, layer, st, k) {
         if (live) chip(p[0] - 50, p[1] - 6, S.ago ? t("Bevægelse · {n} min", { n: S.ago }) : t("Bevægelse · nu"), ICON.motion, "#FFD58A", t("{name} er {state}. Vis den", { name: ctx.name?.(d.ent) || d.name, state: t("Bevægelse · nu") }), `data-act="r5-more" data-id="${escA(d.ent)}"`, { dot: true });
       }
     });
-    return { fxF, fxL, fxR, fxS, defs, chips, lvl };
+    return { fxF, fxWalls, fxS, defs, chips, lvl };
   }
 
   if (layer === "luft") {
@@ -1900,7 +2216,7 @@ function layerFx(ctx, M, V, B, layer, st, k) {
     M.ops.forEach((o, i) => {
       const S = st.op[i] || {};
       const am = (o.a0 + o.a1) / 2, kk = S.open ? 1 : o.kind === "window" ? 0.5 : o.glass ? 0.4 : 0.25;
-      const cx = o.side === "w" ? 0 : o.side === "e" ? W : am, cy = o.side === "n" ? 0 : o.side === "s" ? D : am;
+      const wat = wallAtA(opWall(o), am), ns = o.side === "n" || o.side === "s", cx = ns ? am : wat, cy = ns ? wat : am;
       fxF.push(pth(circM(cx, cy, 0.7 + (o.a1 - o.a0) * 0.6), `url(#${k}-cold)`, { o: kk.toFixed(2) }));
     });
     if (air && (air.hum != null || air.pm25 != null)) {
@@ -1935,10 +2251,15 @@ function layerFx(ctx, M, V, B, layer, st, k) {
       const at = opAt(o);
       chip(at[0] - 26, at[1] - 26, t("Ved vinduet {t}°", { t: num(S.temp) }), ICON.win, "#9CC2FF", t("Ved vinduet {t}°", { t: num(S.temp) }), `data-act="r5-more" data-id="${escA(S.tempId)}"`);
     });
-    return { fxF, fxL, fxR, fxS, defs, chips, lvl };
+    return { fxF, fxWalls, fxS, defs, chips, lvl };
   }
 
-  // app: the room's appliances light up, the rest stays in x-ray
+  // app: the room's appliances light up, the rest stays in x-ray. Chips: what runs or is missing first, then the machines
+  // people use; a machine that rests has just its name.
+  const later = [], chip0 = (...q) => later.push(q);
+  const CHIPK = ["oven", "hob", "hood", "dish", "washer", "dryer", "coffee", "vacuum", "fridge", "freezer", "vent"];
+  const busyA = (a, i) => ["run", "scheduled", "paused", "error", "offline"].includes(st.app[i]?.key) || !a.ent;
+  const shown = new Set(M.apps.map((a, i) => i).sort((p, q) => busyA(M.apps[q], q) - busyA(M.apps[p], p) || CHIPK.indexOf(M.apps[p].kind) - CHIPK.indexOf(M.apps[q].kind)).slice(0, V.w < 520 ? 4 : 6));
   M.apps.forEach((a, i) => {
     const th = B.things["a" + i], S = st.app[i] || {};
     const bx = a.box || a.bx;
@@ -1962,10 +2283,12 @@ function layerFx(ctx, M, V, B, layer, st, k) {
     if (th) {
       const nm = a.rec?.name || a.name || "";
       const act = a.id ? `data-act="r5-open" data-k="app:${escA(a.id)}"` : a.ent ? `data-act="r5-more" data-id="${escA(a.ent)}"` : "";
-      if (act && (una || live || i < 3)) chip(th.x - 30, th.y - 44, `${nm} · ${S.txt || ""}`, ICON.app, col, t("{name}: {state}. Åbn", { name: nm, state: S.txt || "" }), act, { dim: una });
+      if (act && shown.has(i)) chip0(th.x - 30, th.y - 44, busyA(a, i) || M.apps.length <= 3 ? `${nm} · ${S.txt || ""}` : nm, ICON.app, col, t("{name}: {state}. Åbn", { name: nm, state: S.txt || "" }), act, { dim: una });
     }
   });
-  return { fxF, fxL, fxR, fxS, defs, chips, lvl };
+  // from the top down, so a chip that gives way lands by its own machine
+  later.sort((p, q) => p[1] - q[1]).forEach((q) => chip(...q));
+  return { fxF, fxWalls, fxS, defs, chips, lvl };
 }
 
 /* The state of everything drawn: lamps, TVs, speakers, openings, sensors, curtains, appliances, climate. */
@@ -2034,7 +2357,7 @@ function chipsSvg(chips, w, h) {
   return chips
     .slice(0, 6)
     .map((c) => {
-      const cw = 34 + String(c.txt).length * 6.3 + (c.dot ? 10 : 0);
+      const cw = 36 + String(c.txt).length * 6.45 + (c.dot ? 10 : 0);
       let y = clamp(c.y, 10, h - 34), x = clamp(c.x, 8, (y < h * 0.45 ? w - 74 : w - 8) - cw);
       for (let i = 0; i < 6; i++) {
         const hit = placed.find((p) => x < p[0] + p[2] + 4 && x + cw + 4 > p[0] && Math.abs(y - p[1]) < 34);
@@ -2143,7 +2466,7 @@ function render(ctx, room, opts = {}) {
 <linearGradient id="${k}-sky" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="${sky0}"/><stop offset="1" stop-color="${sky1}"/></linearGradient>
 <pattern id="${k}-fold" patternUnits="userSpaceOnUse" width=".22" height="3"><rect width=".22" height="3" fill="#EEE3D2"/><rect width=".07" height="3" fill="#D6C4A8"/></pattern>
 <filter id="${k}-dim" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${mtx}"/></filter>
-<clipPath id="${k}-clipF"><path d="${rectM(0, 0, M.W, M.D)}"/></clipPath>
+<clipPath id="${k}-clipF"><path d="${M.shape ? `M${M.shape.map((p) => `${fm(p[0])} ${fm(p[1])}`).join("L")}Z` : rectM(0, 0, M.W, M.D)}"/></clipPath>
 ${FX.defs.join("")}</defs>`;
 
   // lamp buttons (Lys) and the layer's chips
@@ -2162,10 +2485,10 @@ ${FX.defs.join("")}</defs>`;
 
   const blend = layer === "lys" ? "mix-blend-mode:screen" : "";
   const data = [V.ox, V.oy, V.s, M.k, ...M.b, M.W, M.D].map((v) => Math.round(v * 1000) / 1000).join(",");
-  const tvLit = layer === "lyd" ? M.tvs.map((t, i) => (st.tv[i]?.on && isBack(t.side) ? `<g transform="${t.side === "w" ? V.mL : V.mR}">${dyn["T" + i]}</g>` : "")).join("") : "";
+  const tvLit = layer === "lyd" ? M.tvs.map((t, i) => (st.tv[i]?.on && isBack(t.side) ? `<g transform="${V.mW(M.wallAt(t.side, t.at, (t.a0 + t.a1) / 2))}">${dyn["T" + i]}</g>` : "")).join("") : "";
   const svg = `<svg class="iso iso-${layer}${still ? " still" : ""}${xray ? " xray" : ""}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid ${cover ? "slice" : "meet"}" data-room="${escA(room.id)}" data-iso="${data}" data-k="${k}" role="img" aria-label="${escA(ctx.t("{name} som dukkehus", { name: room.name }))}"><style>${CSS}</style>${defs}
 <g class="iso-base" filter="url(#${k}-dim)">${body}</g>
-<g class="iso-fx" style="${blend}"><g transform="${V.mF}" clip-path="url(#${k}-clipF)">${FX.fxF.join("")}</g><g transform="${V.mL}">${FX.fxL.join("")}</g><g transform="${V.mR}">${FX.fxR.join("")}</g>${FX.fxS.join("")}</g>${tvLit}
+<g class="iso-fx" style="${blend}"><g transform="${V.mF}" clip-path="url(#${k}-clipF)">${FX.fxF.join("")}</g>${[...FX.fxWalls].map(([w2, a]) => `<g transform="${V.mW(w2)}">${a.join("")}</g>`).join("")}${FX.fxS.join("")}</g>${tvLit}
 ${hits ? `<g class="iso-hits">${hits}</g>` : ""}${chips ? `<g class="iso-chips">${chips}</g>` : ""}</svg>`;
   return {
     svg,

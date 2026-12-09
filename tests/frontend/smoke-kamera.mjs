@@ -71,7 +71,7 @@ const LENS = ev(`
   const lo = $('[data-loupe]').getBoundingClientRect(); must(lo.left >= 0 && lo.right <= innerWidth && lo.top >= 0, 'the loupe is off the screen'); must(p[0] < lo.left || p[0] > lo.right || p[1] < lo.top || p[1] > lo.bottom, 'the loupe is under the finger');
   for (const el of $$('[data-bn] *')) { const b = el.getBoundingClientRect(); must(b.left >= 0 && b.right <= innerWidth + 1, 'the banner is too wide'); }
   p = lens(800, 300); win('pointermove', p); must(await until(() => /Stue/.test($('[data-bn]').textContent)), 'the banner did not follow');
-  win('pointerup', p); must(await until(() => P.ctx.view === 'rum' && P.ctx.arg === 'stue'), 'the release did not open the room (' + P.ctx.view + ':' + P.ctx.arg + ')'); must(!$('.hk-lens'), 'the lens stayed'); must(!P.ctx._busy, 'left busy');
+  win('pointerup', p); must(await until(() => P.ctx.view === 'rum' && P.ctx.arg === 'stue'), 'the release did not open the room (' + P.ctx.view + ':' + P.ctx.arg + ')'); must(await until(() => !$('.hk-lens')), 'the lens stayed'); must(!P.ctx._busy, 'left busy');
   return 'lens ok from ' + from;`);
 /* Release on nothing cancels; Escape closes; a hold without moving stays open and a tap picks. */
 const CANCEL = ev(`
