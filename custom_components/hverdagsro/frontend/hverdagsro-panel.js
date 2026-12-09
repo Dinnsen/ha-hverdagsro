@@ -33,6 +33,7 @@ import r5ting from "./hv-r5-ting.js";
 import r5rest from "./hv-r5-rest.js";
 import r5dag from "./hv-r5-dag.js";
 import hjemrum, { rumTab, tabHold, holdSwallow } from "./hv-hjemrum.js";
+import husbillede from "./hv-husbillede.js";
 import r5luft from "./hv-r5-luft.js";
 import klima from "./hv-klima.js";
 import elpris from "./hv-elpris.js";
@@ -40,7 +41,7 @@ import r5app from "./hv-r5-app.js";
 import appboard from "./hv-appboard.js";
 import apphouse from "./hv-apphouse.js";
 
-const MODULES = [home, lists, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, r5luft, klima, elpris, r5app, appboard, apphouse];
+const MODULES = [home, lists, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, r5luft, klima, elpris, r5app, appboard, apphouse];
 
 /* The tabs, in order. [view, label, icon, module flag (or null), who] */
 const PARENT_TABS = [

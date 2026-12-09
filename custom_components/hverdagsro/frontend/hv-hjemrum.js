@@ -38,6 +38,7 @@ import { svg } from "./hv-icons.js";
 import * as K from "./hv-roomkit.js";
 import { roomItemEntities } from "./hv-house.js";
 import { own } from "./hv-text.js";
+import * as HB from "./hv-husbillede.js";
 
 /* ------------------------------------------------------------------ storage on this device */
 const LS = {
@@ -398,6 +399,7 @@ export function roomOrder(ctx) {
     const keep = stored.filter((id) => ids.includes(id));
     return keep.concat(ids.filter((id) => !keep.includes(id)));
   }
+  if (kameraOn(ctx)) return HB.spatialOrder(HB.model(ctx));
   const m = model(ctx);
   return m ? m.order : ids;
 }
@@ -495,6 +497,8 @@ export function roomPicker(ctx) {
   bind(ctx);
   // views.rum.bleed (hv-rooms.js) knows the picker; the class is set here too, as before.
   ctx.$?.("app")?.classList.add("bleed");
+  // 0.34.0: with a picture of the house (Indstillinger › Hjemmet › Husbillede) the picker is the picture: "Kamera".
+  if (kameraOn(ctx)) return kameraHtml(ctx, m);
   const { t } = ctx;
   const lampsOn = new Set(m.xs.flatMap((x) => x.L.filter((l) => l.s === 1).map((l) => l.id))).size; // a lamp in two rooms counts once
   const nuN = m.nu.length + (m.hx?.lit ? 1 : 0);
@@ -620,8 +624,11 @@ function animateOpen(ctx, rect) {
   v.animate([{ clipPath: `inset(${tp}px ${r}px ${b}px ${l}px round 24px)` }, { clipPath: "inset(0px 0px 0px 0px round 0px)" }], { duration: 560, easing: "cubic-bezier(.3,.75,.2,1)" });
 }
 function openRoom(ctx, id, rect) {
-  const m = model(ctx);
-  if (m) storeOrder(m.order);
+  if (kameraOn(ctx)) storeOrder(HB.spatialOrder(HB.model(ctx)));
+  else {
+    const m = model(ctx);
+    if (m) storeOrder(m.order);
+  }
   countOpen(id);
   S.refresh = true;
   ctx.go("rum:" + id);
@@ -870,11 +877,13 @@ function endPress() {
 }
 function wheelFromPress() {
   const pr = H.press;
-  if (!pr || W.el) return;
+  if (!pr || W.el || L.el) return;
   clearTimeout(H.holdT);
   pr.tab.classList.remove("hj-pressing");
-  openWheel(H.ctx, pr.tab);
-  if (!W.el) {
+  // With a picture of the house the hold opens the lens over the house; without, the wheel.
+  if (kameraOn(H.ctx)) openLens(H.ctx, { x: pr.x, y: pr.y, from: "tab" });
+  else openWheel(H.ctx, pr.tab);
+  if (!W.el && !L.el) {
     endPress();
     H.ctx._busy = false;
   }
@@ -882,10 +891,14 @@ function wheelFromPress() {
 function onMove(e) {
   const pr = H.press;
   if (!pr || e.pointerId !== pr.id) return;
-  if (!W.el) {
+  if (!W.el && !L.el) {
     // press-and-slide: moving off the tab opens the wheel at once
     if (Math.hypot(e.clientX - pr.x, e.clientY - pr.y) > 22) wheelFromPress();
     else return;
+  }
+  if (L.el) {
+    if (e.cancelable) e.preventDefault();
+    return lensMove(e, pr);
   }
   if (!W.el) return;
   if (e.cancelable) e.preventDefault();
@@ -897,13 +910,14 @@ function onUp(e) {
   if (!pr || e.pointerId !== pr.id) return;
   endPress();
   const ctx = H.ctx;
-  if (!W.el) {
+  if (!W.el && !L.el) {
     // a tap: the click that follows opens the list
     ctx._busy = false;
     S.refresh = true;
     return;
   }
   H.skipUntil = Date.now() + 600;
+  if (L.el) return lensUp(e, pr);
   const h = hitAt(e.clientX, e.clientY);
   if (h) wheelPick(h);
   else if (!pr.moved) {
@@ -915,7 +929,9 @@ function onCancel(e) {
   const pr = H.press;
   if (!pr || e.pointerId !== pr.id) return;
   endPress();
-  if (W.el && !W.sticky) closeWheel();
+  if (L.el) {
+    if (!L.sticky) closeLens();
+  } else if (W.el && !W.sticky) closeWheel();
   else if (!W.el) H.ctx._busy = false;
 }
 export function tabHold(ctx, tabs) {
@@ -925,7 +941,7 @@ export function tabHold(ctx, tabs) {
   tabs.addEventListener("pointerdown", (e) => {
     if (!W.el) H.skipUntil = 0; // a new press: the click that follows is its own
     const tab = e.target.closest?.('[data-tab="rum"]');
-    if (!tab || H.press || W.el || (e.pointerType === "mouse" && e.button !== 0) || !holdable(ctx)) return;
+    if (!tab || H.press || W.el || L.el || (e.pointerType === "mouse" && e.button !== 0) || !holdable(ctx)) return;
     stopDemo(true);
     H.press = { id: e.pointerId, x: e.clientX, y: e.clientY, tab, moved: false };
     // No redraw of the tabs under the finger.
@@ -955,7 +971,7 @@ export function holdSwallow() {
 export function rumTab(ctx, name, icon) {
   if (!holdable(ctx)) return null;
   return {
-    attrs: ` data-hold="1" aria-label="${esc(`${name}. ${ctx.t("Tryk for overblik, hold for hurtighjul")}`)}"`,
+    attrs: ` data-hold="1" aria-label="${esc(`${name}. ${kameraOn(ctx) ? ctx.t("Tryk for huset, hold for rumvælgeren") : ctx.t("Tryk for overblik, hold for hurtighjul")}`)}"`,
     icon: `<span class="hj-tabic">${icon}<svg class="hj-dots" viewBox="0 0 12 12" aria-hidden="true"><circle cx="2" cy="10" r="1.3"/><circle cx="3.5" cy="5" r="1.3" opacity=".75"/><circle cx="7.5" cy="2" r="1.3" opacity=".5"/></svg><svg class="hj-ring" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22"/></svg></span>`,
   };
 }
@@ -999,7 +1015,627 @@ function runDemo(ctx) {
   });
 }
 
+/* ------------------------------------------------------------------ Kamera (0.34.0): the picker on the house picture
+   Prototype: "Kameraet og linsen" (Rumvælger, runde 4: Kamera + KameraTablet). The household's own picture of the house
+   (hv-husbillede.js) is the Rum tab: drag to look around, a name plate per room (name, light strip, motion, music, an
+   open door, one tap for the light), "Her nu" outlined, every lamp that is on lit on the picture. Tap a room → the
+   camera flies into it and the room page opens out of it; the room page's arrows walk to the room behind the wall.
+   Hold the Rum tab (or press the picture) → the house recedes, a lens (the same picture, ×3) follows the finger, the
+   room under it lifts out with its name and light; release to fly in, release on nothing to cancel.
+
+   Sådan bygges det: the page is drawn like any view (a re-render keeps where the camera is, KAM.g); while a finger is
+   down nothing is redrawn (ctx._busy) and only transforms change (CSS transitions, no per-frame state). The lens is an
+   overlay of its own (like the wheel), so it also opens over Hjem. The picture's lights are hv-husbillede.js stageHtml. */
+const KAM = { g: null, size: null, ctx: null, press: null, holdT: 0, noClick: 0, last: null, flying: false, raf: 0 };
+const L = { el: null, ctx: null, M: null, g: null, cam: null, hover: null, sticky: false, moved: false, demo: [], skipUntil: 0, from: "", pend: null };
+/* Kamera is on when the household has a picture with rooms on it (and it has loaded once, so its size is known). */
+function kameraOn(ctx) {
+  if (!ctx?.data || !HB.cfgOf(ctx)) return false;
+  try {
+    const M = HB.model(ctx);
+    return !!M && M.ready && M.mapped.length > 0;
+  } catch (e) {
+    return false;
+  }
+}
+const TABS_H = () => {
+  const t = KAM.ctx?.root?.querySelector?.(".tabs");
+  const r = t?.getBoundingClientRect?.();
+  if (!r || !r.height) return { top: 0, bot: 0 };
+  return r.top > innerHeight / 2 ? { top: 0, bot: Math.max(0, innerHeight - r.top) } : { top: Math.max(0, r.bottom), bot: 0 };
+};
+/* The camera over the page: picture px → page px is p = t + k · px. Phone: the house big (about 1085 px wide, as the
+   prototype's 0.9 of its 1206 px render), drag to look around; tablet and PC: the whole house. */
+const HK_TOP = 118; // where the picture begins on a phone: under the logo row and the title
+/* Room for the whole house and the big plates: a tablet or a PC (a phone on its side is low: it looks around instead). */
+const bigScreen = (w, h) => w >= 820 && h >= 520;
+function geoK(M, Wv, Hv) {
+  const wide = bigScreen(Wv, Hv);
+  const top = wide ? 150 : HK_TOP; // the app's logo row and the title
+  let k;
+  if (!wide) {
+    k = Math.min(1085 / M.W, (Hv - 92) / M.H); // (big enough that it reaches both edges of the screen)
+    if (M.W * k < Wv - 16) k = Hv < 520 ? Wv / M.W : Math.min((Wv - 16) / M.W, (Hv - top - 16) / M.H);
+  } else k = Math.min((Wv - 64) / M.W, (Hv - top - 20) / M.H);
+  const w = M.W * k, h = M.H * k, y0 = top;
+  const x = w > Wv ? [Wv - w, 0] : [(Wv - w) / 2, (Wv - w) / 2];
+  const y = h > Hv - y0 ? [Hv - h, y0] : [y0 + (Hv - y0 - h) / 2, y0 + (Hv - y0 - h) / 2];
+  return { wide, Wv, Hv, k, w, h, x, y, pan: x[0] < x[1] || y[0] < y[1], tx: (x[0] + x[1]) / 2, ty: (y[0] + y[1]) / 2 };
+}
+const clampV = (v, [a, b]) => Math.max(a, Math.min(b, v));
+const camT = (tx, ty, k) => `translate(${tx.toFixed(1)}px,${ty.toFixed(1)}px) scale(${k.toFixed(4)})`;
+/* The camera in a room: the room big in the upper part of the screen (where the room page's top will be). */
+function roomCam(M, r, Wv, wide) {
+  const box = wide ? { x: Math.max(0, (Wv - 760) / 2), y: 70, w: Math.min(760, Wv), h: 560 } : { x: 0, y: 60, w: Wv, h: 300 };
+  const b = r.bb || { cx: r.pin[0], cy: r.pin[1], w: 60, h: 60 };
+  const k = Math.min((box.w * 0.86) / Math.max(b.w, 20), (box.h * 0.8) / Math.max(b.h, 20), 2.1 * (1206 / M.W));
+  return { k, tx: box.x + box.w / 2 - b.cx * k, ty: box.y + box.h / 2 - b.cy * k };
+}
+const ptsOf = (P) => P.map((p) => `${(+p[0]).toFixed(1)},${(+p[1]).toFixed(1)}`).join(" ");
+const holePath = (M, P) => `M0 0H${M.W}V${M.H}H0Z${P ? ` M${P.map((p) => `${(+p[0]).toFixed(1)} ${(+p[1]).toFixed(1)}`).join(" L")}Z` : ""}`;
+/* Every lamp of the house now (the rooms' lamps, and the lamps that only have a light layer). */
+function lampsNow(ctx, m, M) {
+  const out = m.xs.flatMap((x) => x.L);
+  const seen = new Set(out.map((l) => l.id));
+  for (const id of M.layers.keys()) if (!seen.has(id) && ctx.hass.states[id]) out.push(lampOf(ctx, { ent: id }));
+  return out;
+}
+function chipHtml(ctx, x, R, k, here) {
+  const n = fullName(ctx, x.r);
+  const st = [];
+  if (x.mot != null && x.mot <= 10) st.push(`<span class="hk-s mot">${P(SI.motion, "", 2.4)}</span>`);
+  if (x.music) st.push(`<span class="hk-s mus${x.music.playing ? " on" : ""}">${P(x.music.tv ? SI.tv : SI.music, "", 2.4)}</span>`);
+  if (x.door) st.push(`<span class="hk-s door">${P(SI.door, "", 2.4)}</span>`);
+  return `<div class="hk-chip${x.lit ? " lit" : ""}${here ? " here" : ""}${canLight(x) ? " hasb" : ""}" data-hk-chip="${esc(x.r.id)}" style="left:${(R.pin[0] * k).toFixed(1)}px;top:${(R.pin[1] * k).toFixed(1)}px${x.col ? `;--c:${x.col}` : ""}${here ? `;--src:${here}` : ""}">
+    <button class="hk-cm" data-act="hk-open" data-id="${esc(x.r.id)}" aria-label="${esc(`${ctx.t("Åbn")} ${aria(ctx, x)}`)}"><span class="hk-face"><b>${esc(x.r.name)}</b>${x.lit ? strip(x.L, "xs") : ""}${st.join("")}</span></button>${
+      canLight(x) ? `<button class="hk-cb${x.lit ? " lit" : ""}" data-act="hj-light" data-id="${esc(x.r.id)}" aria-pressed="${x.lit}" aria-label="${esc(x.lit ? ctx.t("Sluk lyset i {room}", { room: n }) : ctx.t("Tænd lyset i {room}", { room: n }))}"><span>${P(SI.bulb, "", 2.2)}</span></button>` : ""
+    }</div>`;
+}
+function kameraHtml(ctx, m) {
+  const M = HB.model(ctx);
+  KAM.ctx = ctx;
+  const { t } = ctx;
+  const Wv = KAM.size?.w || innerWidth, Hv = KAM.size?.h || Math.max(400, innerHeight - (ctx.narrow || innerWidth < 640 ? 70 : 54));
+  const g0 = KAM.g;
+  const g = geoK(M, Wv, Hv);
+  // where the camera was (a redraw keeps it); the first time: "Her nu", else the middle of the house
+  const here = m.here?.room?.id ? M.byId.get(m.here.room.id) : null;
+  if (g0 && g0.Wv === g.Wv && g0.Hv === g.Hv && g0.k === g.k) {
+    g.tx = clampV(g0.tx, g.x);
+    g.ty = clampV(g0.ty, g.y);
+  } else if (here?.pin) {
+    g.tx = clampV(Wv / 2 - here.pin[0] * g.k, g.x);
+    g.ty = clampV(Hv / 2 + 40 - here.pin[1] * g.k, g.y);
+  }
+  KAM.g = g;
+  const base = HB.baseOf(ctx, M);
+  const lamps = lampsNow(ctx, m, M);
+  const by = m.by;
+  // coming back from a room: the camera starts in it and flies out (after the page is drawn)
+  const back = KAM.last && Date.now() - KAM.last.at < 120000 && M.byId.get(KAM.last.id)?.bb && !reduced() ? M.byId.get(KAM.last.id) : null;
+  const cam = back ? roomCam(M, back, Wv, g.wide) : { tx: g.tx, ty: g.ty, k: g.k };
+  if (back) KAM.back = back.id;
+  KAM.last = null;
+  const sw = (px) => (px / g.k).toFixed(2);
+  const outlines = M.rooms
+    .filter((R) => R.poly)
+    .map((R) => {
+      const x = by.get(R.id);
+      if (!x) return "";
+      if (here && R.id === here.id) return `<polygon points="${ptsOf(R.poly)}" class="hk-ol here" style="stroke:${SRC_COL[m.here.why] || "#B8B1D9"};stroke-width:${sw(2.5)}"/>`;
+      if (x.mot != null && x.mot <= 10) return `<polygon points="${ptsOf(R.poly)}" class="hk-ol mot${x.mot === 0 ? " now" : ""}" style="stroke-width:${sw(x.mot === 0 ? 4 : 2.5)}"/>`;
+      return "";
+    })
+    .join("");
+  const chips = M.rooms
+    .filter((R) => R.pin && by.get(R.id))
+    .map((R) => chipHtml(ctx, by.get(R.id), R, g.k, here && R.id === here.id ? SRC_COL[m.here.why] || "#B8B1D9" : null))
+    .join("");
+  const loose = M.rooms.filter((R) => !R.pin && by.get(R.id));
+  const more = loose.length
+    ? `<div class="hk-more" role="group" aria-label="${esc(t("Rum uden plads på billedet"))}">${loose.map((R) => `<button class="hk-pill" data-act="hk-open" data-id="${esc(R.id)}">${esc(R.r.name)}</button>`).join("")}</div>`
+    : "";
+  const mini =
+    g.pan && !g.wide
+      ? `<button class="hk-mini" data-act="hk-mini" aria-label="${esc(t("Kort over huset: tryk for at se et andet sted"))}" style="width:92px;height:${((92 * M.H) / M.W).toFixed(1)}px"><img src="${esc(base.url)}" alt="" draggable="false"><span class="hk-mf" data-hk-mf style="${miniFrame(g, M)}"></span></button>`
+      : "";
+  const lampsOn = new Set(m.xs.flatMap((x) => x.L.filter((l) => l.s === 1).map((l) => l.id))).size;
+  const nuN = m.nu.length + (m.hx?.lit ? 1 : 0);
+  const hx = m.hx;
+  const hereBtn = hx
+    ? `<button class="hj-why hk-why${m.here.why === "habit" ? " guess" : ""}" data-act="hj-how" style="--src:${SRC_COL[m.here.why] || "#B8B1D9"}" aria-label="${esc(`${t("Her nu")}: ${whyText(ctx, m.here)}. ${t("Sådan ved den det")}`)}"><span class="hj-dot${m.here.why === "habit" ? "" : " hj-live"}"></span><b>${esc(t("Her nu"))}</b><span class="hk-wr">${esc(fullName(ctx, hx.r))}</span><span class="hk-ww">${esc(whyShort(ctx, m.here))}</span><span class="hj-q" aria-hidden="true">?</span></button>`
+    : "";
+  requestAnimationFrame?.(() => kameraAfter(ctx));
+  return `<div class="hk${g.wide ? " wide" : ""}${back ? " back" : ""}" data-hk style="height:${Hv}px">
+    <div class="hk-map" data-hk-map>
+      <div class="hk-cam" data-hk-cam style="width:${M.W}px;height:${M.H}px;transform:${camT(cam.tx, cam.ty, cam.k)}">${HB.stageHtml(ctx, M, lamps, { base })}
+        <svg class="hk-svg" viewBox="0 0 ${M.W} ${M.H}" width="${M.W}" height="${M.H}" aria-hidden="true"><path class="hk-dimp" data-hk-dim d="${back ? holePath(M, back.poly) : holePath(M, null)}" fill-rule="evenodd"/>${outlines}</svg></div>
+      <div class="hk-pins" data-hk-pins style="transform:translate(${g.tx.toFixed(1)}px,${g.ty.toFixed(1)}px)">${chips}</div>
+    </div>
+    <div class="hk-top"><div class="hj-head"><div class="hj-ht"><h1>${esc(t("Rum"))}</h1><div class="hk-sub"><span class="hj-sum num">${esc(t("{n} lys · {m} i brug", { n: lampsOn, m: nuN }))}</span>${g.wide ? "" : hereBtn}</div></div>
+      ${homeAvatars(ctx)}<button class="hj-help" data-act="hk-help" aria-label="${esc(t("Hjælp: sådan bruges huset"))}">${P("M9.2 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5 M12 18h.01", "", 2.2)}</button></div>${g.wide ? hereBtn : ""}</div>
+    ${mini}${more}
+  </div>`;
+}
+function miniFrame(g, M) {
+  const s = 92 / M.W;
+  const x = (-g.tx / g.k) * s, y = (-g.ty / g.k) * s, w = (g.Wv / g.k) * s, h = (g.Hv / g.k) * s;
+  return `left:${Math.max(0, x).toFixed(1)}px;top:${Math.max(0, y).toFixed(1)}px;width:${Math.min(92, w).toFixed(1)}px;height:${Math.min((92 * M.H) / M.W, h).toFixed(1)}px`;
+}
+/* After the page is drawn: its real size (the tabs at the bottom or the top), the gestures, coming back from a room. */
+function kameraAfter(ctx) {
+  const hk = ctx.root?.querySelector?.("[data-hk]");
+  if (!hk || !hk.isConnected) return;
+  const tb = TABS_H();
+  // the page's top without its entrance animation (the view slides in, so its own top is wrong for a moment)
+  const top = (ctx.$?.("main") || hk).getBoundingClientRect().top + (ctx.host?.scrollTop || 0);
+  const size = { w: Math.round(hk.clientWidth || innerWidth), h: Math.round(Math.max(280, innerHeight - top - tb.bot)) };
+  if (!KAM.size || KAM.size.w !== size.w || KAM.size.h !== size.h) {
+    KAM.size = size;
+    if (!ctx._busy) return ctx.render(true);
+  }
+  // the screen turns, the window or Home Assistant's side bar changes: the house is fitted again
+  if (!hk._ro && typeof ResizeObserver === "function") {
+    hk._ro = new ResizeObserver(() => kameraAfter(ctx));
+    hk._ro.observe(hk);
+  }
+  HB.paintStage(hk);
+  const map = hk.querySelector("[data-hk-map]");
+  if (map && !map._hk) {
+    map._hk = true;
+    map.addEventListener("pointerdown", mapDown);
+    map.addEventListener("click", (e) => {
+      if (Date.now() < KAM.noClick) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    }, true);
+    map.addEventListener("contextmenu", (e) => e.preventDefault());
+    // The map never scrolls (a focused name plate off the screen would scroll it): the camera moves to it instead.
+    map.addEventListener("scroll", () => {
+      map.scrollLeft = 0;
+      map.scrollTop = 0;
+    });
+    map.addEventListener("focusin", (e) => {
+      const chip = e.target.closest?.("[data-hk-chip]"), g = KAM.g, R = chip && HB.model(ctx)?.byId.get(chip.dataset.hkChip);
+      if (!R?.pin || !g?.pan) return;
+      const x = g.tx + R.pin[0] * g.k, y = g.ty + R.pin[1] * g.k;
+      if (x < 60 || x > g.Wv - 60 || y < 150 || y > g.Hv - 40) applyPan(g.Wv / 2 - R.pin[0] * g.k, g.Hv / 2 - R.pin[1] * g.k, !reduced());
+    });
+  }
+  if (hk.classList.contains("back") && KAM.back) {
+    KAM.back = null;
+    // two frames: the room is on the screen, then the camera flies out to the house
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const g = KAM.g;
+        hk.classList.remove("back");
+        hk.querySelector("[data-hk-cam]").style.transform = camT(g.tx, g.ty, g.k);
+        const d = hk.querySelector("[data-hk-dim]");
+        d?.setAttribute("d", holePath(HB.model(ctx), null));
+      })
+    );
+  }
+}
+if (typeof addEventListener === "function") addEventListener("resize", () => KAM.ctx && kameraAfter(KAM.ctx));
+function applyPan(tx, ty, glide = false) {
+  const g = KAM.g, hk = KAM.ctx?.root?.querySelector("[data-hk]");
+  if (!g || !hk) return;
+  g.tx = clampV(tx, g.x);
+  g.ty = clampV(ty, g.y);
+  hk.classList.toggle("glide", glide);
+  hk.classList.toggle("drag", !glide);
+  hk.querySelector("[data-hk-cam]").style.transform = camT(g.tx, g.ty, g.k);
+  hk.querySelector("[data-hk-pins]").style.transform = `translate(${g.tx.toFixed(1)}px,${g.ty.toFixed(1)}px)`;
+  const f = hk.querySelector("[data-hk-mf]");
+  if (f) f.setAttribute("style", miniFrame(g, HB.model(KAM.ctx)));
+}
+/* One finger on the picture: drag = look around (with a glide after it), hold = the lens, tap = fly into the room. */
+function mapDown(e) {
+  const ctx = KAM.ctx;
+  if (!ctx || (e.pointerType === "mouse" && e.button !== 0) || KAM.press || KAM.flying || L.el || W.el) return;
+  if (e.target.closest(".hk-cb")) return; // the light button keeps its tap
+  const g = KAM.g;
+  KAM.press = { id: e.pointerId, x: e.clientX, y: e.clientY, tx: g.tx, ty: g.ty, pan: false, chip: !!e.target.closest("[data-hk-chip]"), hist: [[e.clientX, e.clientY, performance.now()]], el: e.currentTarget };
+  ctx._busy = true;
+  clearTimeout(KAM.holdT);
+  KAM.holdT = setTimeout(() => {
+    const pr = KAM.press;
+    if (!pr || pr.pan) return;
+    KAM.noClick = Date.now() + 800;
+    const hk = ctx.root.querySelector("[data-hk]");
+    openLens(ctx, { x: pr.x, y: pr.y, from: "pic", start: { tx: g.tx, ty: g.ty, k: g.k, top: hk?.getBoundingClientRect().top || 0 } });
+  }, 450);
+  addEventListener("pointermove", mapMove, { capture: true, passive: false });
+  addEventListener("pointerup", mapUp, true);
+  addEventListener("pointercancel", mapUp, true);
+}
+function mapMove(e) {
+  const pr = KAM.press;
+  if (!pr || e.pointerId !== pr.id) return;
+  if (L.el) {
+    if (e.cancelable) e.preventDefault();
+    return lensMove(e, pr);
+  }
+  const dx = e.clientX - pr.x, dy = e.clientY - pr.y;
+  if (!pr.pan && Math.hypot(dx, dy) > 8) {
+    clearTimeout(KAM.holdT);
+    if (!KAM.g.pan) return;
+    pr.pan = true;
+    try {
+      pr.el.setPointerCapture(pr.id);
+    } catch (err) {
+      /* fine */
+    }
+  }
+  if (!pr.pan) return;
+  if (e.cancelable) e.preventDefault();
+  pr.hist.push([e.clientX, e.clientY, performance.now()]);
+  if (pr.hist.length > 6) pr.hist.shift();
+  pr.nx = pr.tx + dx;
+  pr.ny = pr.ty + dy;
+  if (!KAM.raf) KAM.raf = requestAnimationFrame(() => {
+    KAM.raf = 0;
+    if (KAM.press) applyPan(KAM.press.nx, KAM.press.ny);
+  });
+}
+function mapUp(e) {
+  const pr = KAM.press;
+  if (!pr || e.pointerId !== pr.id) return;
+  KAM.press = null;
+  clearTimeout(KAM.holdT);
+  removeEventListener("pointermove", mapMove, true);
+  removeEventListener("pointerup", mapUp, true);
+  removeEventListener("pointercancel", mapUp, true);
+  const ctx = KAM.ctx;
+  if (L.el) {
+    if (e.type === "pointercancel") return L.sticky ? null : closeLens();
+    L.skipUntil = Date.now() + 600;
+    return lensUp(e, pr);
+  }
+  ctx._busy = false;
+  if (pr.pan) {
+    KAM.noClick = Date.now() + 400;
+    // the glide: the speed of the last moment, a little further, CSS eases it out
+    const a = pr.hist[0], b = pr.hist[pr.hist.length - 1], dt = Math.max(16, b[2] - a[2]);
+    const vx = (b[0] - a[0]) / dt, vy = (b[1] - a[1]) / dt;
+    const nx = pr.tx + (e.clientX - pr.x), ny = pr.ty + (e.clientY - pr.y);
+    if (!reduced() && Math.hypot(vx, vy) > 0.25) applyPan(nx + vx * 220, ny + vy * 220, true);
+    else applyPan(nx, ny);
+  } else if (e.type === "pointerup" && !pr.chip) {
+    // a tap on the picture: the room under the finger (a name plate opens its own room with its click)
+    const g = KAM.g, hk = ctx.root.querySelector("[data-hk]"), R = hk.getBoundingClientRect();
+    const id = HB.roomAtPx(HB.model(ctx), (e.clientX - R.left - g.tx) / g.k, (e.clientY - R.top - g.ty) / g.k, 40 / g.k);
+    if (id) {
+      KAM.noClick = Date.now() + 400;
+      return flyIn(ctx, id);
+    }
+  }
+  if (ctx.host?._dirty) ctx.render();
+}
+/* The camera flies into the room, then the room page opens out of it. */
+function flyIn(ctx, id) {
+  const M = HB.model(ctx), R = M?.byId.get(id), hk = ctx.root.querySelector("[data-hk]");
+  if (!R || !hk || reduced() || !R.bb) return openRoom(ctx, id, hk?.querySelector(`[data-hk-chip="${CSS.escape(id)}"]`)?.getBoundingClientRect());
+  const g = KAM.g, cam = roomCam(M, R, g.Wv, g.wide);
+  KAM.flying = true;
+  ctx._busy = true;
+  hk.classList.remove("glide", "drag");
+  hk.classList.add("flying");
+  hk.querySelector("[data-hk-cam]").style.transform = camT(cam.tx, cam.ty, cam.k);
+  hk.querySelector("[data-hk-dim]")?.setAttribute("d", holePath(M, R.poly));
+  buzz(8);
+  setTimeout(() => {
+    KAM.flying = false;
+    ctx._busy = false;
+    const top = hk.getBoundingClientRect().top;
+    const rect = { left: cam.tx + R.bb.x * cam.k, top: top + cam.ty + R.bb.y * cam.k, width: R.bb.w * cam.k, height: R.bb.h * cam.k };
+    rect.right = rect.left + rect.width;
+    rect.bottom = rect.top + rect.height;
+    KAM.last = { id, at: Date.now() };
+    openRoom(ctx, id, rect);
+  }, 560);
+}
+
+/* ------------------------------------------------------------------ the lens: hold, glide, release */
+function lensGeo(M, Wv, Ho, wide) {
+  const low = !wide && Ho < 520; // a phone on its side: the house fills the height under the name
+  const sFit = wide ? Math.min((Wv - 160) / M.W, (Ho - 82 - 130) / M.H) : Math.min((Wv - (low ? 430 : 16)) / M.W, (Ho - (low ? 24 : 290)) / M.H);
+  const fx = (Wv - M.W * sFit) / 2;
+  const fy = wide ? 82 + Math.max(30, (Ho - 82 - M.H * sFit) / 2) : low ? (Ho - M.H * sFit) / 2 : Math.min(Math.round(Ho * 0.4), Ho - M.H * sFit - 16);
+  const R = wide ? 100 : 78;
+  return { wide, low, Wv, Ho, k: sFit, tx: fx, ty: fy, R, sL: sFit * (wide ? 1.73 : 3) };
+}
+function openLens(ctx, { x, y, from, start = null, demo = false }) {
+  if (L.el || W.el) return;
+  const M = HB.model(ctx);
+  if (!M?.ready) return;
+  const m = model(ctx);
+  if (!m) return;
+  KAM.ctx = ctx;
+  const tb = TABS_H();
+  const Wv = innerWidth, Ho = innerHeight - tb.top - tb.bot;
+  const g = lensGeo(M, Wv, Ho, bigScreen(Wv, Ho));
+  Object.assign(L, { ctx, M, g, by: m.by, hover: null, sticky: false, moved: false, from, top: tb.top, skipUntil: 0 });
+  const { t } = ctx;
+  const base = HB.baseOf(ctx, M);
+  const lens = { tx: g.tx, ty: g.ty, k: g.k };
+  // where the house comes from: the page's camera (from the picture), else a little closer (from the tab)
+  const s0 = start ? camT(start.tx, start.ty + start.top - tb.top, start.k) : camT(g.tx - (M.W * g.k * 0.04), g.ty - (M.H * g.k * 0.08), g.k * 1.08);
+  const outl = M.rooms
+    .filter((R) => R.poly && m.by.get(R.id))
+    .map((R) => {
+      const x = m.by.get(R.id);
+      return `<polygon points="${ptsOf(R.poly)}" data-room="${esc(R.id)}" style="stroke:${x.lit ? `rgba(${x.col},.85)` : "rgba(255,255,255,.32)"};stroke-width:${(2.2 / g.k).toFixed(2)}"/>`;
+    })
+    .join("");
+  // (a name at the picture's edge stays on the screen)
+  const onScreen = (R) => {
+    const half = (String(R.r.name).length * 7.4 + 22) / 2 + 6;
+    return (clampV(g.tx + R.pin[0] * g.k, [half, Wv - half]) - g.tx) / g.k;
+  };
+  const pins = M.rooms
+    .filter((R) => !R.poly && R.pin && m.by.get(R.id))
+    .map((R) => `<span class="hk-opin" data-opin="${esc(R.id)}" style="left:${onScreen(R).toFixed(1)}px;top:${R.pin[1]}px;transform:translate(-50%,-50%) scale(${(1 / g.k).toFixed(3)})">${esc(R.r.name)}</span>`)
+    .join("");
+  const loose = M.rooms.filter((R) => !R.pin && m.by.get(R.id));
+  const el = document.createElement("div");
+  el.className = `hk-lens${g.wide ? " wide" : ""}${g.low ? " low" : ""}`;
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-modal", "true");
+  el.setAttribute("aria-label", t("Rumvælger"));
+  el.style.top = `${tb.top}px`;
+  el.style.bottom = `${tb.bot}px`;
+  el.innerHTML = `<button class="hk-ldim" data-hk-close aria-label="${esc(t("Luk rumvælgeren"))}"></button>
+    <div class="hk-lcam${reduced() ? "" : " in"}" data-lcam style="width:${M.W}px;height:${M.H}px;--s0:${s0};--s1:${camT(lens.tx, lens.ty, lens.k)};transform:${camT(lens.tx, lens.ty, lens.k)}">${HB.stageHtml(ctx, M, lampsNow(ctx, m, M), { base })}
+      <svg class="hk-lsvg" viewBox="0 0 ${M.W} ${M.H}" width="${M.W}" height="${M.H}" aria-hidden="true"><path class="hk-ldp" data-ldim d="${holePath(M, null)}" fill-rule="evenodd"/>${outl}</svg>
+      <div class="hk-pop" data-pop hidden></div>${pins}</div>
+    <div class="hk-bn" data-bn aria-live="polite">${lensBanner(ctx)}</div>
+    <div class="hk-loupe" data-loupe hidden style="width:${2 * g.R}px;height:${2 * g.R}px"><div class="hk-lring"><div class="hk-lst" data-lst style="width:${M.W}px;height:${M.H}px"><img src="${esc(base.url)}" alt="" draggable="false" width="${M.W}" height="${M.H}"><div data-lcut></div></div><i></i></div></div>
+    ${loose.length ? `<div class="hk-lmore">${loose.map((R) => `<button class="hk-pill" data-lpick="${esc(R.id)}">${esc(R.r.name)}</button>`).join("")}</div>` : ""}`;
+  el.addEventListener("click", lensClick);
+  el.addEventListener("pointerdown", () => L.demo.length && stopLensDemo(true));
+  el.addEventListener("contextmenu", (e) => e.preventDefault());
+  (ctx.root.querySelector("#app") || ctx.root).appendChild(el);
+  L.el = el;
+  HB.paintStage(el);
+  ctx._busy = true;
+  ctx.root.querySelector("[data-hk]")?.classList.add("lensing");
+  addEventListener("keydown", lensKey, true);
+  if (!demo) {
+    buzz(12);
+    lensAt(x, y);
+  }
+}
+function lensBanner(ctx) {
+  const { t } = ctx;
+  const x = L.hover && L.by.get(L.hover);
+  if (x)
+    return `<div class="hj-bn"><span class="hj-bn-n">${esc(x.r.name)}</span>${strip(x.L, "big")}<span class="hj-bn-s"><span>${esc(x.total ? (x.on ? t("{n} af {total} tændt", { n: x.on, total: x.total }) : t("Slukket")) : "")}</span>${statusBits(ctx, x, !!L.g?.wide)}</span></div>`;
+  const steps = L.sticky ? [[SI.tap, t("Tryk et rum"), 1]] : [[SI.hold, t("Hold"), 0.55], [SI.slide, t("Glid"), 1], [SI.lift, t("Slip"), 0.55]];
+  return `<div class="hj-hint">${steps.map(([d, txt, op]) => `<span style="opacity:${op}">${P(d, "", 2)}${esc(txt)}</span>`).join("")}</div>`;
+}
+/* The finger at a point of the screen: the room under it, the lens over it. */
+function lensAt(cx, cy) {
+  const g = L.g, M = L.M;
+  const x = cx, y = cy - L.top;
+  const nx = (x - g.tx) / g.k, ny = (y - g.ty) / g.k;
+  const inside = ny > -30 / g.k && ny < M.H + 50 / g.k && nx > -30 / g.k && nx < M.W + 30 / g.k;
+  setLensHover(inside ? HB.roomAtPx(M, nx, ny, 40 / g.k) : null);
+  const lo = L.el.querySelector("[data-loupe]");
+  if (!inside) return (lo.hidden = true);
+  lo.hidden = false;
+  const R = g.R;
+  let lx, ly;
+  if (g.wide || g.low) {
+    // beside the finger on a big or low screen (the banner is above or left of the house)
+    lx = x + 70 + 2 * R < g.Wv - 8 ? x + 70 : x - 70 - 2 * R;
+    ly = Math.max(g.low ? 8 : 150, Math.min(g.Ho - 2 * R - 8, y - R));
+  } else {
+    ly = y - 2 * R - 52;
+    if (ly < 70) ly = y + 52;
+    lx = Math.max(8, Math.min(g.Wv - 2 * R - 8, x - R));
+  }
+  lo.style.transform = `translate(${lx.toFixed(1)}px,${ly.toFixed(1)}px)`;
+  lo.querySelector("[data-lst]").style.transform = `translate(${(R - nx * g.sL).toFixed(1)}px,${(R - ny * g.sL).toFixed(1)}px) scale(${g.sL.toFixed(3)})`;
+}
+function cutHtml(M, R, sw) {
+  const base = HB.baseOf(L.ctx, M).url;
+  const img = R.cut
+    ? `<img src="${esc(R.cut)}" alt="" draggable="false" width="${M.W}" height="${M.H}">`
+    : `<img src="${esc(base)}" alt="" draggable="false" width="${M.W}" height="${M.H}" style="clip-path:polygon(${R.poly.map((p) => `${p[0]}px ${p[1]}px`).join(",")})">`;
+  return `${img}<svg viewBox="0 0 ${M.W} ${M.H}" width="${M.W}" height="${M.H}"><polygon points="${ptsOf(R.poly)}" style="stroke-width:${sw}"/></svg>`;
+}
+function setLensHover(id) {
+  if (!L.el || id === L.hover) return;
+  L.hover = id;
+  const M = L.M, R = id && M.byId.get(id);
+  const pop = L.el.querySelector("[data-pop]"), cut = L.el.querySelector("[data-lcut]");
+  if (R?.poly) {
+    pop.hidden = false;
+    pop.style.transformOrigin = `${R.bb.cx}px ${R.bb.cy}px`;
+    pop.innerHTML = cutHtml(M, R, (8 * M.W) / 1206);
+    pop.classList.remove("pop");
+    void pop.offsetWidth;
+    pop.classList.add("pop");
+    cut.innerHTML = cutHtml(M, R, (4 * M.W) / 1206);
+  } else {
+    pop.hidden = true;
+    pop.innerHTML = "";
+    cut.innerHTML = "";
+  }
+  L.el.querySelector("[data-ldim]").setAttribute("d", holePath(M, R?.poly || null));
+  L.el.classList.toggle("hov", !!id);
+  for (const o of L.el.querySelectorAll(".hk-opin")) o.classList.toggle("on", o.dataset.opin === id);
+  const bn = L.el.querySelector("[data-bn]");
+  bn.innerHTML = lensBanner(L.ctx);
+  if (id) buzz(6);
+}
+function lensMove(e, pr) {
+  if (Math.hypot(e.clientX - pr.x, e.clientY - pr.y) > 18) L.moved = true;
+  if (!L.pend) {
+    L.pend = [e.clientX, e.clientY];
+    requestAnimationFrame(() => {
+      const p = L.pend;
+      L.pend = null;
+      if (L.el && p) lensAt(p[0], p[1]);
+    });
+  } else L.pend = [e.clientX, e.clientY];
+}
+function lensUp(e) {
+  if (!L.el) return;
+  lensAt(e.clientX, e.clientY);
+  const id = L.hover;
+  if (id) return lensPick(id);
+  if (!L.moved) return setLensSticky();
+  closeLens();
+}
+function setLensSticky() {
+  L.sticky = true;
+  L.el.classList.add("sticky");
+  L.el.querySelector("[data-loupe]").hidden = true;
+  setLensHover(null);
+  L.el.querySelector("[data-bn]").innerHTML = lensBanner(L.ctx);
+}
+function lensClick(e) {
+  if (L.demo.length) return stopLensDemo(true);
+  if (Date.now() < L.skipUntil || Date.now() < H.skipUntil) return;
+  const b = e.target.closest("[data-lpick]");
+  if (b) return lensPick(b.dataset.lpick);
+  // a tap in the house while it stays open (sticky): the room there
+  const g = L.g;
+  const id = HB.roomAtPx(L.M, (e.clientX - g.tx) / g.k, (e.clientY - L.top - g.ty) / g.k, 40 / g.k);
+  if (id) return lensPick(id);
+  if (e.target.closest("[data-hk-close]")) closeLens();
+}
+function lensKey(e) {
+  if (e.key === "Escape" && L.el) {
+    e.stopPropagation();
+    closeLens();
+  }
+}
+/* Release on a room: the lens' camera flies into it, then the room page opens out of it. */
+function lensPick(id) {
+  const ctx = L.ctx, M = L.M, R = M.byId.get(id);
+  if (!R) return closeLens();
+  if (reduced() || !R.bb) {
+    closeLens();
+    return openRoom(ctx, id, null);
+  }
+  const cam = roomCam(M, R, L.g.Wv, L.g.wide);
+  const lc = L.el.querySelector("[data-lcam]");
+  L.el.classList.add("flying");
+  lc.classList.remove("in");
+  lc.style.transform = camT(cam.tx, cam.ty, cam.k);
+  L.el.querySelector("[data-ldim]").setAttribute("d", holePath(M, R.poly));
+  L.el.querySelector("[data-loupe]").hidden = true;
+  const top = L.top;
+  setTimeout(() => {
+    closeLens();
+    const rect = { left: cam.tx + R.bb.x * cam.k, top: top + cam.ty + R.bb.y * cam.k, width: R.bb.w * cam.k, height: R.bb.h * cam.k };
+    rect.right = rect.left + rect.width;
+    rect.bottom = rect.top + rect.height;
+    KAM.last = { id, at: Date.now() };
+    openRoom(ctx, id, rect);
+  }, 560);
+}
+function closeLens() {
+  const ctx = L.ctx;
+  stopLensDemo(false);
+  removeEventListener("keydown", lensKey, true);
+  L.el?.remove();
+  L.el = null;
+  L.hover = null;
+  L.sticky = false;
+  ctx?.root?.querySelector("[data-hk]")?.classList.remove("lensing");
+  if (ctx) {
+    ctx._busy = false;
+    if (ctx.host?._dirty) ctx.render();
+  }
+}
+/* "Vis mig": the hold, played over the house. */
+function stopLensDemo(close) {
+  if (!L.demo.length) return;
+  L.demo.forEach(clearTimeout);
+  L.demo = [];
+  L.el?.querySelector(".hj-finger")?.remove();
+  if (close) closeLens();
+}
+function runLensDemo(ctx) {
+  const tab = rumTabEl(ctx);
+  const tr = (tab?.querySelector(".hj-tabic") || tab)?.getBoundingClientRect?.();
+  const o = tr ? { x: tr.left + tr.width / 2, y: tr.top + tr.height / 2 } : { x: innerWidth / 2, y: innerHeight - 40 };
+  openLens(ctx, { x: o.x, y: o.y, from: "tab", demo: true });
+  if (!L.el) return;
+  const g = L.g, M = L.M, at = (ms, fn) => L.demo.push(setTimeout(fn, ms));
+  const f = document.createElement("span");
+  f.className = "hj-finger";
+  f.setAttribute("aria-hidden", "true");
+  L.el.appendChild(f);
+  const fs = g.wide ? 54 : 46;
+  const put = (p, down) => (f.style.transform = `translate(${(p.x - fs / 2).toFixed(1)}px,${(p.y - L.top - fs / 2).toFixed(1)}px) scale(${down ? 0.8 : 1})`);
+  // up to four rooms: the lit ones first, then the big ones
+  const ids = M.rooms
+    .filter((R) => R.poly && L.by.get(R.id))
+    .sort((a, b) => (L.by.get(b.id).lit ? 1 : 0) - (L.by.get(a.id).lit ? 1 : 0) || b.area - a.area)
+    .slice(0, 4)
+    .map((R) => R.id);
+  const pt = (id) => {
+    const R = M.byId.get(id);
+    return { x: g.tx + R.pin[0] * g.k, y: L.top + g.ty + R.pin[1] * g.k };
+  };
+  put(o, false);
+  at(300, () => put(o, true));
+  ids.forEach((id, i) =>
+    at(900 + i * 1100, () => {
+      const p = pt(id);
+      put(p, true);
+      lensAt(p.x, p.y);
+    })
+  );
+  const end = 900 + ids.length * 1100 + 400;
+  at(end, () => {
+    if (ids.length) put(pt(ids[ids.length - 1]), false);
+    L.el?.querySelector("[data-pop]")?.classList.add("pop2");
+  });
+  at(end + 1100, () => {
+    L.demo = [];
+    closeLens();
+  });
+}
+function kameraHelpHtml(ctx) {
+  const { t } = ctx;
+  const steps = [
+    [SI.tap, t("Tryk"), t("kameraet flyver ind i rummet")],
+    ["M5 12h14 M9 8l-4 4 4 4 M15 8l4 4-4 4", t("Træk"), t("se resten af huset")],
+    [SI.hold, t("Hold"), t("linsen viser rummet under fingeren")],
+  ];
+  return `<div class="hj-helpc"><h2>${esc(t("Huset"))}</h2>
+    <div class="hj-hsteps">${steps.map(([d, a, b]) => `<div>${P(d, "", 1.9)}<b>${esc(a)}</b><small>${esc(b)}</small></div>`).join("")}</div>
+    <div class="hj-hrow">${P(SI.room, "", 1.9)}<span>${esc(t("Hold Rum-knappen = linsen, hvor du er"))}</span></div>
+    <button class="hj-hrow hj-hlink" data-act="hj-how" data-from="help">${P("M12 3l8 4.5v9L12 21l-8-4.5v-9z", "", 1.9)}<span>${esc(t("Sådan ved den, hvor du er"))}</span></button>
+    <div class="hj-hbtns"><button class="btn" data-act="hk-demo">${esc(t("Vis mig"))}</button><button class="btn soft" data-close>${esc(t("Luk"))}</button></div></div>`;
+}
+
 const acts = {
+  // Kamera: a name plate or a room without a place on the picture → the camera flies in
+  "hk-open": (el, ev, ctx) => {
+    if (Date.now() < KAM.noClick) return;
+    const id = el.dataset.id;
+    if (id) flyIn(ctx, id);
+  },
+  "hk-help": (el, ev, ctx) => ctx.sheet(kameraHelpHtml(ctx), { cls: "hj-sheet hj-helps" }),
+  "hk-demo": (el, ev, ctx) => {
+    el.closest(".sheet-bg")?.close?.();
+    setTimeout(() => runLensDemo(ctx), 120);
+  },
+  // the small map: look at that part of the house
+  "hk-mini": (el, ev, ctx) => {
+    const g = KAM.g, M = HB.model(ctx), r = el.getBoundingClientRect();
+    if (!g || !M) return;
+    const px = ((ev.clientX - r.left) / r.width) * M.W, py = ((ev.clientY - r.top) / r.height) * M.H;
+    applyPan(g.Wv / 2 - px * g.k, g.Hv / 2 - py * g.k, !reduced());
+  },
   "hj-open": (el, ev, ctx) => {
     const id = el.dataset.id;
     if (!id) return;
@@ -1225,6 +1861,103 @@ const css = `
 .hj-steps span { width: 18px; height: 18px; border-radius: 9px; background: var(--line); font-size: 11px; font-weight: 800; display: grid; place-items: center; }
 .hj-steps .ic { width: 18px; height: 18px; color: var(--violet); } .hj-steps b { font-size: 12.5px; line-height: 16px; }
 .hj-helpc h2, .hj-how h2 { margin: 0; font-family: var(--font-display); font-size: 24px; font-weight: 800; }
+/* ---------- Rum: Kamera, the picker on the house picture (hk-) ---------- */
+.hv-app.bleed > main:has(> .view > .hk) { padding-bottom: 0 !important; }
+.hk { --hk-bg: #0D0C1C; --ink: #F5F3FF; --muted: #A9A3C7; position: relative; overflow: hidden; background: var(--hk-bg); color: var(--ink); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  --hj-segbase: #221D3D; --hj-off: rgba(255,255,255,.22); --hj-na: rgba(255,255,255,.45); --hj-glow: .55; }
+.hk button { font-family: inherit; -webkit-tap-highlight-color: transparent; }
+.hk-map { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; }
+.hk-cam { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform .65s cubic-bezier(.45,.05,.2,1); }
+.hk-pins { position: absolute; left: 0; top: 0; width: 0; height: 0; transition: transform .65s cubic-bezier(.45,.05,.2,1), opacity .3s ease; }
+.hk.drag .hk-cam, .hk.drag .hk-pins, .hk.drag .hk-mf { transition: none; } .hk.drag .hk-cam, .hk.drag .hk-pins { will-change: transform; }
+.hk.glide .hk-cam { transition: transform .6s cubic-bezier(.2,.8,.25,1); } .hk.glide .hk-pins { transition: transform .6s cubic-bezier(.2,.8,.25,1), opacity .3s ease; }
+.hk.flying .hk-pins, .hk.back .hk-pins { opacity: 0; pointer-events: none; }
+.hk.lensing .hk-cam, .hk.lensing .hk-pins { visibility: hidden; }
+.hk-svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.hk-dimp { fill: #0A0B22; fill-opacity: 0; transition: fill-opacity .45s ease; }
+.hk.flying .hk-dimp, .hk.back .hk-dimp { fill-opacity: .7; }
+.hk-ol { fill: none; stroke-linejoin: round; }
+.hk-ol.mot { stroke: #4ADE9A; opacity: .5; } .hk-ol.mot.now { opacity: .9; animation: hkbreathe 3.2s ease-in-out 3; } .hk-ol.here { opacity: .95; }
+/* the name plates */
+.hk-chip { position: absolute; display: flex; align-items: center; transform: translate(-50%, -50%); }
+.hk-cm, .hk-cb { min-height: 44px; border: 0; padding: 0; margin: 0; background: none; display: flex; align-items: center; cursor: pointer; color: #fff; }
+.hk-face { height: 30px; box-sizing: border-box; padding: 0 10px; border-radius: 15px; display: flex; align-items: center; gap: 6px; background: rgba(16,14,34,.86); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); transition: transform .18s ease, box-shadow .4s ease; }
+.hk-chip.hasb .hk-face { padding-right: 6px; border-radius: 15px 0 0 15px; }
+.hk-chip.lit .hk-face { box-shadow: inset 0 0 0 1px rgba(var(--c), .6); }
+.hk-chip.here .hk-face { box-shadow: inset 0 0 0 2px var(--src), 0 0 0 4px color-mix(in srgb, var(--src) 22%, transparent); }
+.hk-face b { font-size: 12px; font-weight: 800; white-space: nowrap; color: #fff; }
+.hk-cm:active .hk-face, .hk-cb:active > span { transform: scale(.95); }
+.hk-cb { min-width: 36px; }
+.hk-cb > span { width: 32px; height: 30px; box-sizing: border-box; border-radius: 0 15px 15px 0; display: grid; place-items: center; background: rgba(16,14,34,.86); color: #DAD6EE; box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); transition: background .4s ease, transform .18s ease; }
+.hk-cb.lit > span { background: radial-gradient(circle at 35% 30%, #FFF6E0, rgb(var(--c, 255,196,107)) 85%); color: #1B1730; box-shadow: none; }
+.hk-cb .hj-i { width: 15px; height: 15px; }
+.hk-cm:focus-visible .hk-face, .hk-cb:focus-visible > span, .hk-pill:focus-visible, .hk-mini:focus-visible { outline: 2.5px solid #fff; outline-offset: 2px; }
+.hk-s { display: inline-flex; } .hk-s .hj-i { width: 13px; height: 13px; } .hk-s.mot { color: #4ADE9A; } .hk-s.mus { color: #C9BCFF; } .hk-s.door { color: #FFA25C; }
+.hj-strip.xs { height: 11px; gap: 2px; max-width: 60px; } .hj-strip.xs .hj-seg { width: 4px; min-width: 3px; border-radius: 2px; }
+.hk.wide .hk-face { height: 36px; padding: 0 13px; border-radius: 18px; gap: 7px; } .hk.wide .hk-chip.hasb .hk-face { padding-right: 7px; border-radius: 18px 0 0 18px; }
+.hk.wide .hk-face b { font-size: 13.5px; } .hk.wide .hk-cm, .hk.wide .hk-cb { min-height: 56px; }
+.hk.wide .hk-cb > span { width: 38px; height: 36px; border-radius: 0 18px 18px 0; } .hk.wide .hj-strip.xs { height: 13px; } .hk.wide .hj-strip.xs .hj-seg { width: 5px; }
+/* the top: title, people, "?" and "Her nu" over the picture */
+.hk-top { position: absolute; left: 0; right: 0; top: 0; z-index: 3; padding: calc(var(--hv-top, 82px) - 10px) 16px 14px; pointer-events: none; background: linear-gradient(180deg, var(--hk-bg) calc(100% - 16px), rgba(13,12,28,0)); }
+.hk-top > * { pointer-events: auto; }
+.hk .hj-ht h1 { color: var(--ink); } .hk .hj-sum { color: var(--muted); }
+.hk .hj-help { color: var(--ink) !important; background: color-mix(in srgb, var(--ink) 9%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); }
+.hk .hj-home .hj-av { box-shadow: 0 0 0 2px var(--hk-bg); }
+.hk-why { margin-top: 2px !important; color: var(--muted) !important; } .hk-why b { color: var(--ink) !important; } .hk-why .hj-q { background: color-mix(in srgb, var(--ink) 12%, transparent) !important; color: var(--ink) !important; }
+.hk-sub { display: flex; align-items: center; gap: 8px; min-width: 0; } .hk-sub .hj-sum { flex: none; } .hk .hj-ht { min-width: 0; flex: 1 1 0; }
+.hk .hk-why { font-size: 12.5px; letter-spacing: 0; } .hk-ww { margin-left: -3px; } .hk-ww::before { content: "· "; }
+/* (a phone: the room alone beside the count, the whole line behind its "?", with a full finger of target) */
+.hk:not(.wide) .hk-why { min-height: 44px; margin: -14px 0 !important; padding: 0 6px 0 0; gap: 6px; min-width: 0; font-size: 12px; }
+.hk:not(.wide) .hk-why b, .hk:not(.wide) .hk-ww { display: none; } .hk:not(.wide) .hk-wr { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 700; }
+.hk.wide .hk-top { padding: calc(var(--hv-top, 82px) - 12px) 32px 24px; } .hk.wide .hj-ht h1 { font-size: 34px; } .hk.wide .hj-help { width: 56px; height: 56px; }
+/* the small map and the rooms without a place on the picture */
+.hk-mini { position: absolute; left: 12px; bottom: 14px; z-index: 4; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: #0E0D1C; box-shadow: 0 0 0 1px rgba(255,255,255,.3), 0 8px 20px -8px rgba(0,0,0,.65); cursor: pointer; }
+.hk-mini img { display: block; width: 100%; height: 100%; pointer-events: none; }
+.hk-mf { position: absolute; box-sizing: border-box; border: 2px solid #fff; border-radius: 6px; pointer-events: none; transition: left .3s ease, top .3s ease; }
+.hk-more { position: absolute; left: 116px; right: 84px; bottom: 14px; z-index: 4; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.hk.wide .hk-more { left: 32px; right: 32px; justify-content: center; }
+.hk-pill { flex: none; min-height: 44px; padding: 0 14px; border: 0; border-radius: 22px; background: rgba(16,14,34,.86); color: #fff; font-size: 12.5px; font-weight: 800; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); cursor: pointer; }
+.hk.wide .hk-pill { min-height: 56px; padding: 0 18px; border-radius: 28px; font-size: 14px; }
+/* the lens: the house recedes, the room under the finger lifts out, a lens follows the finger */
+.hk-lens { position: fixed; left: 0; right: 0; z-index: 60; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; font-family: var(--font-body); color: #fff;
+  --hj-segbase: #221D3D; --hj-off: rgba(255,255,255,.2); --hj-na: rgba(255,255,255,.42); --hj-glow: .55; --hj-ink2: #CFCBE6; }
+.hk-ldim { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; padding: 0; margin: 0; background: rgba(11,9,24,.92); cursor: default; animation: hjfade .26s ease-out both; }
+.hk-lcam { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; transition: transform .6s cubic-bezier(.45,.05,.2,1); }
+.hk-lcam.in { animation: hkstage .5s cubic-bezier(.2,.8,.25,1) both; }
+.hk-lsvg { position: absolute; left: 0; top: 0; overflow: visible; }
+.hk-lsvg polygon { fill: none; stroke-linejoin: round; animation: hjfade .3s .15s ease-out both; }
+.hk-ldp { fill: #0A0B22; fill-opacity: .25; transition: fill-opacity .25s ease; }
+.hk-lens.hov .hk-ldp { fill-opacity: .6; } .hk-lens.flying .hk-ldp { fill-opacity: .7; }
+.hk-lens.flying .hk-lsvg polygon, .hk-lens.flying .hk-pop, .hk-lens.flying .hk-bn { opacity: 0; transition: opacity .25s ease; }
+.hk-pop { position: absolute; left: 0; top: 0; } .hk-pop[hidden] { display: none; }
+.hk-pop > img, .hk-pop > svg, .hk-lst > img, .hk-lst [data-lcut] > img, .hk-lst [data-lcut] > svg { position: absolute; left: 0; top: 0; display: block; max-width: none; }
+.hk-pop polygon, .hk-lst [data-lcut] polygon { fill: none; stroke: #fff; stroke-linejoin: round; }
+.hk-pop.pop { animation: hkpop .3s cubic-bezier(.2,.8,.25,1) both; } .hk-pop.pop2 { animation: hkpop2 .5s ease-out both; }
+.hk-opin { position: absolute; height: 26px; padding: 0 10px; border-radius: 13px; display: flex; align-items: center; white-space: nowrap; font-size: 12px; font-weight: 800; color: #fff; background: rgba(16,14,34,.86); box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); transform-origin: 50% 50%; }
+.hk-opin.on { background: #fff; color: #1B1730; }
+.hk-bn { position: absolute; left: 16px; right: 16px; top: 12px; text-align: center; pointer-events: none; z-index: 2; }
+.hk-bn .hj-bn-s { flex-wrap: wrap; justify-content: center; } .hk-bn .hj-hint { margin-top: 22px; } .hk-lens.wide .hk-bn { top: 18px; } .hk-lens.low .hk-bn { right: auto; width: 190px; } .hk-lens.low .hj-bn-n { font-size: 30px; } .hk-lens.low .hj-hint { flex-direction: column; align-items: center; gap: 10px; } .hk-lens.wide .hj-bn-n { font-size: 44px; }
+.hk-loupe { position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; transition: transform .1s linear; }
+.hk-loupe[hidden] { display: none; }
+.hk-lring { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; background: #0E0D1C; box-shadow: 0 0 0 3px #fff, 0 0 0 7px rgba(20,17,42,.55); }
+.hk-lst { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.hk-lring > i { position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgba(20,17,42,.6); }
+.hk-lmore { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 2; display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
+.hk-lens .hj-finger { z-index: 9; transition: transform .55s cubic-bezier(.45,0,.25,1); }
+:host(:not([data-theme="dark"])) .hk-ldim { background: rgba(236,234,244,.93); }
+:host(:not([data-theme="dark"])) .hk-lens .hj-bn-n { color: var(--ink); }
+:host(:not([data-theme="dark"])) .hk-lens .hj-bn-s, :host(:not([data-theme="dark"])) .hk-lens .hj-hint { color: var(--muted); }
+:host(:not([data-theme="dark"])) .hk-lens .hj-bn-s .hj-st.mot { color: #1E9E62; } :host(:not([data-theme="dark"])) .hk-lens .hj-bn-s .hj-st.mus { color: #6E4AFF; } :host(:not([data-theme="dark"])) .hk-lens .hj-bn-s .hj-st.door { color: #C45F12; }
+:host(:not([data-theme="dark"])) .hk-lens { --hj-segbase: #EEEAF6; --hj-off: rgba(27,23,48,.18); --hj-na: rgba(27,23,48,.4); --hj-glow: .35; }
+@keyframes hkbreathe { 0%, 100% { opacity: .3; } 50% { opacity: .95; } }
+@keyframes hkstage { from { transform: var(--s0); } to { transform: var(--s1); } }
+@keyframes hkpop { from { transform: scale(1); } to { transform: scale(1.16); } }
+@keyframes hkpop2 { from { transform: scale(1.16); } 40% { transform: scale(1.3); } to { transform: scale(1.16); } }
+@media (prefers-reduced-motion: reduce) {
+  .hk-cam, .hk-pins, .hk-mf, .hk-lcam, .hk-loupe, .hk-dimp, .hk-ldp, .hk-face { transition: none !important; }
+  .hk-ol.mot.now, .hk-lcam.in, .hk-pop.pop, .hk-pop.pop2, .hk-ldim, .hk-lsvg polygon { animation: none !important; }
+  .hk-pop.pop { transform: scale(1.16); }
+}
 @keyframes hjpulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(74,222,154,.55); } 50% { box-shadow: 0 0 0 6px rgba(74,222,154,0); } }
 @keyframes hjhold { from { stroke-dashoffset: 139; } to { stroke-dashoffset: 0; } }
 @keyframes hjfan { from { transform: translate(var(--dx), var(--dy)) scale(.2); opacity: 0; } 55% { opacity: 1; } to { transform: none; opacity: 1; } }
@@ -1309,6 +2042,20 @@ const en = {
   "{n} af {total} tændt": "{n} of {total} on",
   "Luk hurtighjul": "Close the quick wheel",
   "Tryk for overblik, hold for hurtighjul": "Tap for the overview, hold for the quick wheel",
+  "Tryk for huset, hold for rumvælgeren": "Tap for the house, hold for the room picker",
+  "Rum uden plads på billedet": "Rooms without a place on the picture",
+  "Kort over huset: tryk for at se et andet sted": "Map of the house: tap to look somewhere else",
+  "Hjælp: sådan bruges huset": "Help: how to use the house",
+  Rumvælger: "Room picker",
+  "Luk rumvælgeren": "Close the room picker",
+  Tryk: "Tap",
+  Træk: "Drag",
+  "kameraet flyver ind i rummet": "the camera flies into the room",
+  "se resten af huset": "look at the rest of the house",
+  "linsen viser rummet under fingeren": "the lens shows the room under your finger",
+  Huset: "The house",
+  "Hold Rum-knappen = linsen, hvor du er": "Hold the Rooms button = the lens, wherever you are",
+  Rum: "Rooms",
 };
 
 // Its own English texts also when drawn inside another module's page (hv-text.js own()).

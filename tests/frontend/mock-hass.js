@@ -332,12 +332,14 @@ const USERS = {
   admin: { id: "u-admin", name: "Administrator", is_admin: true },
 };
 
-export function createMockHass({ user = "anna", setup = true, lang = "da", dark = false, seed = null, xp = 0, middagsro = false } = {}) {
+export function createMockHass({ user = "anna", setup = true, lang = "da", dark = false, seed = null, xp = 0, middagsro = false, husbillede = {} } = {}) {
   let states = seed?.states || demoStates();
   const reg = seed?.registry || demoRegistry(states);
   // Middagsro (mock=middagsro): the meal plan and the shopping list are Middagsro's, and its panel is there.
   if (middagsro) for (const id of ["calendar.madplan", "todo.indkob"]) if (reg.entities[id]) reg.entities[id].platform = "middagsro";
   const store = seed?.store || demoData(setup);
+  // the household's picture of the house for the room picker (mock=kamera, mock-kamera.js); {} = none
+  if (!store.husbillede) store.husbillede = husbillede;
   // a child far enough on to enter every town (xp=… in the address of the harness)
   if (xp && store.game?.ida) store.game.ida.xp = xp;
   if (seed && !setup) Object.assign(store, { setup_done: false, family: [], missions: [], rewards: [] });

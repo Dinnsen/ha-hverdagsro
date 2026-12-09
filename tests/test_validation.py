@@ -4,9 +4,16 @@ from __future__ import annotations
 
 import pytest
 
-from custom_components.hverdagsro.const import MAX_HOUSE_BYTES
+from custom_components.hverdagsro.const import MAX_HOUSE_BYTES, MAX_HUSBILLEDE_LIGHTS, MAX_HUSBILLEDE_ROOMS
 from custom_components.hverdagsro.schema import vol
-from custom_components.hverdagsro.validation import hhmm, ident, validate_learned, validate_plans, validate_section
+from custom_components.hverdagsro.validation import (
+    hhmm,
+    ident,
+    picture,
+    validate_learned,
+    validate_plans,
+    validate_section,
+)
 
 
 def test_member_defaults() -> None:
@@ -231,3 +238,90 @@ def test_learned_program_lengths() -> None:
     )
     assert learned == {"opvask": {"eco_50": {"min": 214, "n": 3}}}
     assert validate_learned([]) == {}
+
+
+def test_husbillede() -> None:
+    """The picture of the house (0.34.0): addresses, the fit, outlines, cut-outs and light layers."""
+    assert validate_section("husbillede", {}) == {}
+    # no picture: nothing else is kept (the Rum tab stays the room list)
+    assert validate_section("husbillede", {"rooms": {"stue": {"pin": [1, 2]}}}) == {}
+    value = validate_section(
+        "husbillede",
+        {
+            "day": " /local/hus/dag.webp ",
+            "night": "/local/hus/nat.webp?v=2",
+            "size": [1200, 800],
+            "affine": [1.25, 0, -45, 0, 1.25, -45],
+            "anchors": [
+                {"cm": [100, 100], "px": [80, 80]},
+                {"cm": [900, 100], "px": [1080, 80]},
+                {"cm": [900, 640], "px": [1080, 755]},
+            ],
+            "rooms": {
+                "stue": {
+                    "poly": [[530, 80], [1080, 80], [1080, 455.123], [530, 455]],
+                    "cut": "/local/hus/stue.webp",
+                },
+                "area:kontor": {"pin": [1150, 700]},
+                "gang": {},
+            },
+            "lights": [
+                {
+                    "entity": "light.pendant",
+                    "url": "/local/hus/pendant_white.webp",
+                    "tints": [{"hue": 360, "url": "/local/hus/pendant_red.webp"}],
+                },
+                {"entity": "switch.julelys", "url": "", "x": 500, "y": 630},
+            ],
+        },
+    )
+    assert value["day"] == "/local/hus/dag.webp"
+    assert value["size"] == [1200, 800]
+    assert value["rooms"]["stue"]["poly"][2] == [1080.0, 455.12]
+    assert value["rooms"]["area:kontor"] == {"pin": [1150.0, 700.0]}
+    assert "gang" not in value["rooms"]
+    assert value["lights"][0]["tints"] == [{"hue": 0, "url": "/local/hus/pendant_red.webp"}]
+    assert value["lights"][1] == {"entity": "switch.julelys", "url": "", "x": 500.0, "y": 630.0}
+    assert value["anchors"][1] == {"cm": [900.0, 100.0], "px": [1080.0, 80.0]}
+    assert picture("https://example.com/hus.png") == "https://example.com/hus.png"
+    assert picture(None) == ""
+    for bad in (
+        "javascript:alert(1)",
+        "//evil.example/x.png",
+        "/local/a b.png",
+        '/local/x".png',
+        "/local/x).png",
+        "data:image/png;base64,AA",
+    ):
+        with pytest.raises(vol.Invalid):
+            picture(bad)
+    base = {"day": "/local/d.png"}
+    for broken in (
+        {**base, "rooms": {"Stue!": {"pin": [1, 2]}}},
+        {**base, "rooms": {"stue": {"poly": [[0, 0], [1, 1]]}}},
+        {**base, "rooms": {"stue": {"poly": [[0, 0], [1, "x"], [2, 2]]}}},
+        {**base, "rooms": {"stue": {"pin": [1, 2, 3]}}},
+        {**base, "lights": [{"entity": "sensor.x", "url": "/local/l.png"}]},
+        {
+            **base,
+            "lights": [{"entity": "light.a", "url": "/local/l.png"}, {"entity": "light.a", "url": "/local/m.png"}],
+        },
+        {**base, "affine": [1, 2, 3]},
+        {**base, "size": [0, 10]},
+        {**base, "anchors": [{"cm": [0, 0]}]},
+        {**base, "rooms": {f"r{i}": {"pin": [i, i]} for i in range(MAX_HUSBILLEDE_ROOMS + 1)}},
+        {
+            **base,
+            "lights": [{"entity": f"light.l{i}", "url": "/local/l.png"} for i in range(MAX_HUSBILLEDE_LIGHTS + 1)],
+        },
+        [],
+    ):
+        with pytest.raises(vol.Invalid):
+            validate_section("husbillede", broken)
+    # the whole thing has a size limit
+    many = {
+        f"r{i}": {"poly": [[j * 1234.567, j * 1234.567] for j in range(64)], "cut": "/local/" + "x" * 280}
+        for i in range(80)
+    }
+    with pytest.raises(vol.Invalid):
+        validate_section("husbillede", {**base, "rooms": many})

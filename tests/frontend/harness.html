@@ -22,7 +22,9 @@
     const { protoSeed } = await import("./private/mock-proto.js");
     seed = protoSeed(await (await fetch("./private/proto-raw.json")).json());
   }
-  const hass = createMockHass({ user: q.get("user") || (seed ? "christian" : "anna"), setup: q.get("setup") !== "0", lang: q.get("lang") || "da", dark: q.get("dark") === "1", seed, xp: +q.get("xp") || 0, middagsro: q.get("mock") === "middagsro" });
+  // mock=kamera: the household has a picture of the house (the room picker on it)
+  const husbillede = q.get("mock") === "kamera" ? (await import("./mock-kamera.js")).picture() : {};
+  const hass = createMockHass({ user: q.get("user") || (seed ? "christian" : "anna"), setup: q.get("setup") !== "0", lang: q.get("lang") || "da", dark: q.get("dark") === "1", seed, xp: +q.get("xp") || 0, middagsro: q.get("mock") === "middagsro", husbillede });
   window.__hass = hass;
   const el = document.createElement("hverdagsro-panel");
   window.__panel = el;

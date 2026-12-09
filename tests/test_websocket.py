@@ -114,6 +114,16 @@ async def test_save_sections(
     msg = await _ws(client, 6, type="hverdagsro/save", section="house", value={"rooms": "nope"})
     assert msg["error"]["code"] == "invalid_format"
 
+    # 0.34.0: the picture of the house, saved like any section and in the panel's state
+    pic = {"day": "/local/hus.webp", "size": [600, 400], "rooms": {"r1": {"poly": [[0, 0], [60, 0], [60, 60]]}}}
+    msg = await _ws(client, 7, type="hverdagsro/save", section="husbillede", value=pic)
+    assert msg["result"]["value"]["rooms"]["r1"]["poly"][1] == [60.0, 0.0]
+    assert msg["result"]["value"]["lights"] == []
+    msg = await _ws(client, 8, type="hverdagsro/state")
+    assert msg["result"]["husbillede"]["day"] == "/local/hus.webp"
+    msg = await _ws(client, 9, type="hverdagsro/save", section="husbillede", value={"day": "javascript:x"})
+    assert msg["error"]["code"] == "invalid_format"
+
 
 async def test_saving_the_family_reloads(
     hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator

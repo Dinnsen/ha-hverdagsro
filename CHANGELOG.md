@@ -2,6 +2,13 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.34.0] - 2026-12-09
+
+### Added
+- **Rumvælger – your own picture of the house.** Give Hverdagsro a picture of your house seen from above (a render, a drawing, a plan) under *Indstillinger › Hjemmet › Husbillede*, and the Rum tab opens with it: a name plate on every room with its lamps, motion, music, open doors and one tap for its light; the room you are in is outlined, and every lamp that is on shines on the picture in its real colour and brightness. Drag to look around; the small map shows where you are. Tap a room and the camera flies into it; the room's arrows then walk to the room behind the wall.
+- **Hold Rum for the lens** – from any page: the house comes up whole, a magnifier follows your finger and the room under it lifts out with its name and lights. Let go to fly in, let go on nothing to cancel. Pressing the picture works too.
+- **Setting it up takes three taps on each:** the same three corners in the drawing from Husbyggeren and on the picture place all the rooms; each room's corners and name can then be moved. Optional: an evening picture (shown after sunset), a picture of each lamp's light, and a cut-out per room. Without a picture the Rum tab is the list and the wheel as before.
+
 ## [0.33.0] - 2026-12-08
 
 ### Changed
