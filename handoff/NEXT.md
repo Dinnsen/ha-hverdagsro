@@ -3,6 +3,7 @@
 Last updated: 2026-12-09. Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.35.1 (installed on the owner's HA; 0.35.1 keeps the fit of the house picture in full precision).
 - 0.35.0: the house from the front (`hv-husfront.js`, `hv-husfront-deco.js`): home page "Levende foto" (design variant C)
   and the pages' top D. Setting `husfront` (`validation.py` `_husfront`); without a picture the painted sky stays.
 - 0.34.0: room picker "Kamera" on the house picture (`hv-husbillede.js`, the Kamera part of `hv-hjemrum.js`,
