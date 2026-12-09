@@ -17,15 +17,16 @@
 
    Exports
      cfgOf(ctx) → the settings when there is a picture, else null      model(ctx) → the rooms on the picture (memo)
-     baseOf(ctx, M) → { url, dim }                                      stageHtml(ctx, M, lamps, opts) → html
+     baseOf(ctx, M) → { url, dim }      stageHtml(ctx, M, lamps, opts) → html, then paintStage(element) draws the lights in it
      fitAffine(pairs), applyAff(A, p), bbox, inPoly, labelPoint, spatialOrder(M), roomAtPx(M, x, y)
      card(ctx) → the "Husbillede" card in Indstillinger › Hjemmet       openCalibrate(ctx, mode)
 
    Sådan bygges det (performance on a phone, the first prototype crashed Safari): one <img> for the house and one
-   <img> per lamp that is on and has a layer (the brightest 8; opacity = brightness), nothing for lamps that are off.
-   No CSS filters, blend modes or backdrop filters on the picture: a coloured lamp gets its coloured layer when one is
-   near its hue, else the white layer and a small radial-gradient glow of its colour at the lamp. Lamps without a
-   layer glow at their place in Husbyggeren, mapped through the fit. */
+   <canvas> over it. The lamps that are on are drawn into the canvas once per change, one layer at a time (nothing is
+   kept decoded): "lighten", opacity = brightness – a layer is often the whole room lit by that one lamp, so they must
+   add up, not cover each other. A coloured lamp uses its coloured layer when one is near its hue, else the white layer
+   times its colour. Nothing for lamps that are off; no CSS filters, blend modes or backdrop filters. Lamps without a
+   layer glow (a small radial-gradient) at their place in Husbyggeren, mapped through the fit. */
 import { esc } from "./hv-core.js";
 import * as K from "./hv-roomkit.js";
 import { houseModel } from "./hv-house.js";
@@ -232,8 +233,16 @@ function hueOf([r, g, b]) {
   return (Math.round(h * 60) + 360) % 360;
 }
 const hueDist = (a, b) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
+/* The colour a layer's light is drawn in: a coloured lamp's own, a white lamp's warmth a little. */
+const towards = (c, k) => c.map((v) => Math.round(255 + (v - 255) * k));
+function tintOf(c, colour) {
+  const mx = Math.max(...c, 1);
+  return towards(c.map((v) => (v * 255) / mx), colour ? 1 : 0.35);
+}
+/* What the stage shows now (one at a time: the page and the lens over it are the same house). */
+let STAGE = null;
 /* lamps: [{ id, s (1 on, 0 off, -1 doesn't answer), b (0–1 or null), c: [r, g, b] }] (hv-hjemrum.js lampOf). */
-export function stageHtml(ctx, M, lamps, { base = null, cap = 8, glowK = 1 } = {}) {
+export function stageHtml(ctx, M, lamps, { base = null, cap = 60, glowK = 1 } = {}) {
   const B = base || baseOf(ctx, M);
   const scale = M.W / 1206;
   const on = [];
@@ -242,42 +251,111 @@ export function stageHtml(ctx, M, lamps, { base = null, cap = 8, glowK = 1 } = {
     seen.add(l.id);
     on.push(l);
   }
-  const lay = on.filter((l) => {
-    const L = M.layers.get(l.id);
-    return L && (L.url || L.tints.length);
-  });
-  lay.sort((a, b) => (b.b == null ? 1 : b.b) - (a.b == null ? 1 : a.b) || (a.id < b.id ? -1 : 1));
-  const shown = new Set(lay.slice(0, cap).map((l) => l.id));
-  let html = `<img class="hb-base" src="${esc(B.url)}" alt="" draggable="false" width="${M.W}" height="${M.H}">`;
-  const glows = [];
+  const layers = [], glows = [];
   for (const l of on) {
-    const mode = ctx.st?.(l.id)?.attributes?.color_mode;
-    const colour = COLOR_MODES.has(mode);
+    const colour = COLOR_MODES.has(ctx.st?.(l.id)?.attributes?.color_mode);
     const b = l.b == null ? 1 : l.b;
     const L = M.layers.get(l.id);
-    let tinted = false;
-    if (shown.has(l.id)) {
-      let url = L.url;
+    if (L && (L.url || L.tints.length) && layers.length < cap) {
+      let url = L.url, tint = l.b == null && !colour ? null : tintOf(l.c, colour);
       if (colour && L.tints.length) {
         const h = hueOf(l.c), t = L.tints.slice().sort((p, q) => hueDist(p.hue, h) - hueDist(q.hue, h))[0];
-        if (hueDist(t.hue, h) <= 30) {
+        if (!url || hueDist(t.hue, h) <= 30) {
           url = t.url;
-          tinted = true;
+          tint = null;
         }
       }
-      if (url) html += `<img class="hb-ly" src="${esc(url)}" alt="" draggable="false" width="${M.W}" height="${M.H}" style="opacity:${(B.dim * (l.b == null ? 1 : 0.1 + 0.9 * b)).toFixed(2)}">`;
+      if (url) {
+        layers.push({ url, a: l.b == null ? 1 : Math.round((0.1 + 0.9 * b) * 20) / 20, tint });
+        continue;
+      }
     }
     const p = M.lampPos[l.id];
     if (!p) continue;
-    // a lamp with a layer only gets a small glow of its colour; one without a layer gets the whole glow
-    const own = shown.has(l.id) && (L.url || tinted);
-    if (own && (!colour || tinted)) continue;
-    const r = Math.round((own ? 26 : 34 + 80 * Math.sqrt(b)) * scale * glowK);
-    const a = Math.min(0.85, (0.3 + 0.5 * Math.sqrt(b)) * (own ? 0.8 : 1) * B.dim);
+    const r = Math.round((34 + 80 * Math.sqrt(b)) * scale * glowK);
+    const a = Math.min(0.85, (0.3 + 0.5 * Math.sqrt(b)) * B.dim);
     const c = l.c.join(",");
     glows.push(`<i class="hb-gl" style="left:${Math.round(p[0] - r)}px;top:${Math.round(p[1] - r)}px;width:${2 * r}px;height:${2 * r}px;background:radial-gradient(circle,rgba(255,246,226,${a.toFixed(2)}) 0,rgba(${c},${(a * 0.55).toFixed(2)}) 16%,rgba(${c},${(a * 0.16).toFixed(2)}) 45%,rgba(${c},0) 70%)"></i>`);
   }
-  return html + glows.join("");
+  const k = Math.min(1, 1600 / Math.max(M.W, M.H, 1));
+  STAGE = { base: B.url, layers, w: Math.round(M.W * k), h: Math.round(M.H * k) };
+  STAGE.sig = JSON.stringify([STAGE.base, STAGE.w, STAGE.h, layers]);
+  return `<img class="hb-base" src="${esc(B.url)}" alt="" draggable="false" width="${M.W}" height="${M.H}"><canvas class="hb-cv" data-hb-cv data-n="${layers.length}" width="${STAGE.w}" height="${STAGE.h}" style="width:${M.W}px;height:${M.H}px" aria-hidden="true"></canvas>${glows.join("")}`;
+}
+
+/* The house with its lights in one picture, made again only when a light changes. */
+const COMP = { sig: "", cv: null, busy: null };
+const loadImg = (url) =>
+  new Promise((done) => {
+    const im = new Image();
+    im.decoding = "async";
+    im.onload = () => done(im);
+    im.onerror = () => done(null);
+    im.src = url;
+  });
+const sheetOf = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
+async function compose(S) {
+  const cv = sheetOf(S.w, S.h), g = cv.getContext("2d");
+  let scratch = null;
+  if (S.layers.length) {
+    const b = await loadImg(S.base);
+    if (!b) return null;
+    g.drawImage(b, 0, 0, S.w, S.h);
+  }
+  for (const l of S.layers) {
+    if (STAGE !== S && STAGE.sig !== S.sig) return null; // a newer picture is wanted already
+    const im = await loadImg(l.url);
+    if (!im) continue;
+    let src = im;
+    if (l.tint) {
+      // the layer times the colour, inside the layer's own shape
+      scratch = scratch || sheetOf(S.w, S.h);
+      const q = scratch.getContext("2d");
+      q.globalCompositeOperation = "source-over";
+      q.clearRect(0, 0, S.w, S.h);
+      q.drawImage(im, 0, 0, S.w, S.h);
+      q.globalCompositeOperation = "multiply";
+      q.fillStyle = `rgb(${l.tint.join(",")})`;
+      q.fillRect(0, 0, S.w, S.h);
+      q.globalCompositeOperation = "destination-in";
+      q.drawImage(im, 0, 0, S.w, S.h);
+      src = scratch;
+    }
+    g.globalAlpha = l.a;
+    g.globalCompositeOperation = "lighten";
+    g.drawImage(src, 0, 0, S.w, S.h);
+  }
+  return cv;
+}
+/* Draw the lights in every stage under `root` (called after it is drawn; cheap when nothing has changed). Until the new
+   picture is ready the old one stays. data-bound (kept by morph, hv-core.js) = drawn once: it fades in. */
+export async function paintStage(root) {
+  if (!root || !STAGE) return;
+  while (COMP.sig !== STAGE.sig) {
+    if (COMP.busy) {
+      await COMP.busy;
+      continue;
+    }
+    const S = STAGE;
+    let free;
+    COMP.busy = new Promise((r) => (free = r));
+    try {
+      const cv = await compose(S);
+      if (cv) Object.assign(COMP, { sig: S.sig, cv });
+      else if (STAGE.sig === S.sig) Object.assign(COMP, { sig: S.sig, cv: null }); // the picture doesn't load: no lights
+    } finally {
+      COMP.busy = null;
+      free();
+    }
+  }
+  for (const c of root.querySelectorAll("[data-hb-cv]")) {
+    if (c._sig === COMP.sig) continue;
+    const g = c.getContext("2d");
+    c._sig = COMP.sig;
+    g.clearRect(0, 0, c.width, c.height);
+    if (COMP.cv) g.drawImage(COMP.cv, 0, 0);
+    c.setAttribute("data-bound", "1");
+  }
 }
 
 /* ------------------------------------------------------------------ the order of the rooms: through the walls */
@@ -716,7 +794,7 @@ export function card(ctx) {
     : "";
   const status = M ? (M.ready ? t("{n} af {m} rum er på billedet · {l} lyslag", { n: on, m: rooms.length, l: lays }) : t("Henter billedet …")) : t("Intet billede – Rum viser listen over rummene");
   return `<section class="card hb-card" data-st="hjemmet" id="husbillede"><div class="card-head"><h2>${esc(t("Husbillede"))}</h2><span class="meta">${esc(t("Rumvælgeren"))}</span></div>
-    <p class="t-sub" style="margin:-6px 0 12px">${esc(t("Et billede af jeres hus set oppefra. Så åbner Rum med billedet, og I vælger rummet direkte på det."))}</p>
+    <p class="t-sub" style="margin:-6px 0 12px">${esc(t("Jeres hus set oppefra: vælg rummet direkte på billedet."))}</p>
     ${pic}
     <div class="hb-fields">
       <label><span>${esc(t("Billede"))}</span><input data-in="hb-url" data-k="day" value="${esc(c.day || "")}" placeholder="/local/hus/dag.webp" autocomplete="off" spellcheck="false" inputmode="url"></label>
@@ -835,8 +913,8 @@ const inputs = {
 
 const css = `
 /* ---------- Husbillede: the stage (shared by the picker), the calibration, the card (hb-) ---------- */
-.hb-base, .hb-ly { position: absolute; left: 0; top: 0; display: block; max-width: none; pointer-events: none; -webkit-user-drag: none; user-select: none; }
-.hb-ly { transition: opacity .6s ease; }
+.hb-base, .hb-cv { position: absolute; left: 0; top: 0; display: block; max-width: none; pointer-events: none; -webkit-user-drag: none; user-select: none; }
+.hb-cv { transition: opacity .6s ease; } .hb-cv:not([data-bound]) { opacity: 0; }
 .hb-gl { position: absolute; border-radius: 50%; pointer-events: none; }
 /* the card */
 .hb-prev { position: relative; width: 100%; max-height: 260px; border-radius: 16px; overflow: hidden; background: #0F0E22; margin-bottom: 12px; }
@@ -886,7 +964,7 @@ const css = `
 .hb-cf .btn { min-height: 48px; display: inline-flex; align-items: center; gap: 6px; } .hb-cf .btn:last-child { margin-left: auto; }
 .hb-dots { display: flex; gap: 6px; margin-right: 4px; } .hb-dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--line); } .hb-dots i.on { background: var(--violet); }
 .hb-cut { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 200px; font-size: 12.5px; font-weight: 700; color: var(--muted); } .hb-cut input { flex: 1; }
-@media (prefers-reduced-motion: reduce) { .hb-pw, .hb-ly { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .hb-pw, .hb-cv { transition: none; } }
 `;
 
 const en = {
@@ -919,7 +997,7 @@ const en = {
   "Intet billede – Rum viser listen over rummene": "No picture – Rooms shows the list of rooms",
   Husbillede: "House picture",
   Rumvælgeren: "The room picker",
-  "Et billede af jeres hus set oppefra. Så åbner Rum med billedet, og I vælger rummet direkte på det.": "A picture of your house seen from above. Rooms then opens with the picture, and you pick the room right on it.",
+  "Jeres hus set oppefra: vælg rummet direkte på billedet.": "Your house from above: pick the room right on the picture.",
   Billede: "Picture",
   "Om aftenen (valgfrit)": "In the evening (optional)",
   "Læg rummene på": "Put the rooms on",

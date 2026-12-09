@@ -250,39 +250,39 @@ def test_husbillede() -> None:
         {
             "day": " /local/hus/dag.webp ",
             "night": "/local/hus/nat.webp?v=2",
-            "size": [1206, 764],
-            "affine": [0.01, 0.98, -9.9, -0.83, 0.01, 1407.3],
+            "size": [1200, 800],
+            "affine": [1.25, 0, -45, 0, 1.25, -45],
             "anchors": [
-                {"cm": [80, 85], "px": [53, 20]},
-                {"cm": [1661, 80], "px": [53, 748]},
-                {"cm": [1661, 1189], "px": [961, 748]},
+                {"cm": [100, 100], "px": [80, 80]},
+                {"cm": [900, 100], "px": [1080, 80]},
+                {"cm": [900, 640], "px": [1080, 755]},
             ],
             "rooms": {
                 "stue": {
-                    "poly": [[526, 229], [914, 229], [914, 409.123], [526, 409]],
-                    "cut": "/local/hus/Livingroom.webp",
+                    "poly": [[530, 80], [1080, 80], [1080, 455.123], [530, 455]],
+                    "cut": "/local/hus/stue.webp",
                 },
-                "area:kontor": {"pin": [1158, 703]},
+                "area:kontor": {"pin": [1150, 700]},
                 "gang": {},
             },
             "lights": [
                 {
-                    "entity": "light.ph_3_2",
-                    "url": "/local/hus/Stue_PH32_h.webp",
-                    "tints": [{"hue": 360, "url": "/local/hus/Stue_PH32_r.webp"}],
+                    "entity": "light.pendant",
+                    "url": "/local/hus/pendant_white.webp",
+                    "tints": [{"hue": 360, "url": "/local/hus/pendant_red.webp"}],
                 },
-                {"entity": "switch.julelys", "url": "", "x": 503, "y": 633},
+                {"entity": "switch.julelys", "url": "", "x": 500, "y": 630},
             ],
         },
     )
     assert value["day"] == "/local/hus/dag.webp"
-    assert value["size"] == [1206, 764]
-    assert value["rooms"]["stue"]["poly"][2] == [914.0, 409.12]
-    assert value["rooms"]["area:kontor"] == {"pin": [1158.0, 703.0]}
+    assert value["size"] == [1200, 800]
+    assert value["rooms"]["stue"]["poly"][2] == [1080.0, 455.12]
+    assert value["rooms"]["area:kontor"] == {"pin": [1150.0, 700.0]}
     assert "gang" not in value["rooms"]
-    assert value["lights"][0]["tints"] == [{"hue": 0, "url": "/local/hus/Stue_PH32_r.webp"}]
-    assert value["lights"][1] == {"entity": "switch.julelys", "url": "", "x": 503.0, "y": 633.0}
-    assert value["anchors"][1] == {"cm": [1661.0, 80.0], "px": [53.0, 748.0]}
+    assert value["lights"][0]["tints"] == [{"hue": 0, "url": "/local/hus/pendant_red.webp"}]
+    assert value["lights"][1] == {"entity": "switch.julelys", "url": "", "x": 500.0, "y": 630.0}
+    assert value["anchors"][1] == {"cm": [900.0, 100.0], "px": [1080.0, 80.0]}
     assert picture("https://example.com/hus.png") == "https://example.com/hus.png"
     assert picture(None) == ""
     for bad in (

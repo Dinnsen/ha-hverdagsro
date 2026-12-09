@@ -1046,15 +1046,18 @@ const TABS_H = () => {
 };
 /* The camera over the page: picture px → page px is p = t + k · px. Phone: the house big (about 1085 px wide, as the
    prototype's 0.9 of its 1206 px render), drag to look around; tablet and PC: the whole house. */
+const HK_TOP = 118; // where the picture begins on a phone: under the logo row and the title
+/* Room for the whole house and the big plates: a tablet or a PC (a phone on its side is low: it looks around instead). */
+const bigScreen = (w, h) => w >= 820 && h >= 520;
 function geoK(M, Wv, Hv) {
-  const wide = Wv >= 820;
-  const top = wide ? 150 : 136; // the app's logo row (82) and the title
+  const wide = bigScreen(Wv, Hv);
+  const top = wide ? 150 : HK_TOP; // the app's logo row and the title
   let k;
   if (!wide) {
-    k = Math.min(1085 / M.W, (Hv - 92) / M.H);
-    if (M.W * k < Wv - 16) k = Math.min((Wv - 16) / M.W, (Hv - top - 16) / M.H);
+    k = Math.min(1085 / M.W, (Hv - 92) / M.H); // (big enough that it reaches both edges of the screen)
+    if (M.W * k < Wv - 16) k = Hv < 520 ? Wv / M.W : Math.min((Wv - 16) / M.W, (Hv - top - 16) / M.H);
   } else k = Math.min((Wv - 64) / M.W, (Hv - top - 20) / M.H);
-  const w = M.W * k, h = M.H * k, y0 = wide ? top : 96;
+  const w = M.W * k, h = M.H * k, y0 = top;
   const x = w > Wv ? [Wv - w, 0] : [(Wv - w) / 2, (Wv - w) / 2];
   const y = h > Hv - y0 ? [Hv - h, y0] : [y0 + (Hv - y0 - h) / 2, y0 + (Hv - y0 - h) / 2];
   return { wide, Wv, Hv, k, w, h, x, y, pan: x[0] < x[1] || y[0] < y[1], tx: (x[0] + x[1]) / 2, ty: (y[0] + y[1]) / 2 };
@@ -1140,7 +1143,7 @@ function kameraHtml(ctx, m) {
   const nuN = m.nu.length + (m.hx?.lit ? 1 : 0);
   const hx = m.hx;
   const hereBtn = hx
-    ? `<button class="hj-why hk-why${m.here.why === "habit" ? " guess" : ""}" data-act="hj-how" style="--src:${SRC_COL[m.here.why] || "#B8B1D9"}" aria-label="${esc(`${t("Her nu")}: ${whyText(ctx, m.here)}. ${t("Sådan ved den det")}`)}"><span class="hj-dot${m.here.why === "habit" ? "" : " hj-live"}"></span><b>${esc(t("Her nu"))}</b><span>${esc(fullName(ctx, hx.r))} · ${esc(whyShort(ctx, m.here))}</span><span class="hj-q" aria-hidden="true">?</span></button>`
+    ? `<button class="hj-why hk-why${m.here.why === "habit" ? " guess" : ""}" data-act="hj-how" style="--src:${SRC_COL[m.here.why] || "#B8B1D9"}" aria-label="${esc(`${t("Her nu")}: ${whyText(ctx, m.here)}. ${t("Sådan ved den det")}`)}"><span class="hj-dot${m.here.why === "habit" ? "" : " hj-live"}"></span><b>${esc(t("Her nu"))}</b><span class="hk-wr">${esc(fullName(ctx, hx.r))}</span><span class="hk-ww">${esc(whyShort(ctx, m.here))}</span><span class="hj-q" aria-hidden="true">?</span></button>`
     : "";
   requestAnimationFrame?.(() => kameraAfter(ctx));
   return `<div class="hk${g.wide ? " wide" : ""}${back ? " back" : ""}" data-hk style="height:${Hv}px">
@@ -1149,8 +1152,8 @@ function kameraHtml(ctx, m) {
         <svg class="hk-svg" viewBox="0 0 ${M.W} ${M.H}" width="${M.W}" height="${M.H}" aria-hidden="true"><path class="hk-dimp" data-hk-dim d="${back ? holePath(M, back.poly) : holePath(M, null)}" fill-rule="evenodd"/>${outlines}</svg></div>
       <div class="hk-pins" data-hk-pins style="transform:translate(${g.tx.toFixed(1)}px,${g.ty.toFixed(1)}px)">${chips}</div>
     </div>
-    <div class="hk-top"><div class="hj-head"><div class="hj-ht"><h1>${esc(t("Rum"))}</h1><span class="hj-sum num">${esc(t("{n} lys · {m} i brug", { n: lampsOn, m: nuN }))}</span></div>
-      ${homeAvatars(ctx)}<button class="hj-help" data-act="hk-help" aria-label="${esc(t("Hjælp: sådan bruges huset"))}">${P("M9.2 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5 M12 18h.01", "", 2.2)}</button></div>${hereBtn}</div>
+    <div class="hk-top"><div class="hj-head"><div class="hj-ht"><h1>${esc(t("Rum"))}</h1><div class="hk-sub"><span class="hj-sum num">${esc(t("{n} lys · {m} i brug", { n: lampsOn, m: nuN }))}</span>${g.wide ? "" : hereBtn}</div></div>
+      ${homeAvatars(ctx)}<button class="hj-help" data-act="hk-help" aria-label="${esc(t("Hjælp: sådan bruges huset"))}">${P("M9.2 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5 M12 18h.01", "", 2.2)}</button></div>${g.wide ? hereBtn : ""}</div>
     ${mini}${more}
   </div>`;
 }
@@ -1164,12 +1167,19 @@ function kameraAfter(ctx) {
   const hk = ctx.root?.querySelector?.("[data-hk]");
   if (!hk || !hk.isConnected) return;
   const tb = TABS_H();
-  const top = hk.getBoundingClientRect().top + (ctx.host?.scrollTop || 0);
-  const size = { w: Math.round(hk.clientWidth || innerWidth), h: Math.round(Math.max(360, innerHeight - top - tb.bot)) };
+  // the page's top without its entrance animation (the view slides in, so its own top is wrong for a moment)
+  const top = (ctx.$?.("main") || hk).getBoundingClientRect().top + (ctx.host?.scrollTop || 0);
+  const size = { w: Math.round(hk.clientWidth || innerWidth), h: Math.round(Math.max(280, innerHeight - top - tb.bot)) };
   if (!KAM.size || KAM.size.w !== size.w || KAM.size.h !== size.h) {
     KAM.size = size;
     if (!ctx._busy) return ctx.render(true);
   }
+  // the screen turns, the window or Home Assistant's side bar changes: the house is fitted again
+  if (!hk._ro && typeof ResizeObserver === "function") {
+    hk._ro = new ResizeObserver(() => kameraAfter(ctx));
+    hk._ro.observe(hk);
+  }
+  HB.paintStage(hk);
   const map = hk.querySelector("[data-hk-map]");
   if (map && !map._hk) {
     map._hk = true;
@@ -1207,6 +1217,7 @@ function kameraAfter(ctx) {
     );
   }
 }
+if (typeof addEventListener === "function") addEventListener("resize", () => KAM.ctx && kameraAfter(KAM.ctx));
 function applyPan(tx, ty, glide = false) {
   const g = KAM.g, hk = KAM.ctx?.root?.querySelector("[data-hk]");
   if (!g || !hk) return;
@@ -1225,7 +1236,7 @@ function mapDown(e) {
   if (!ctx || (e.pointerType === "mouse" && e.button !== 0) || KAM.press || KAM.flying || L.el || W.el) return;
   if (e.target.closest(".hk-cb")) return; // the light button keeps its tap
   const g = KAM.g;
-  KAM.press = { id: e.pointerId, x: e.clientX, y: e.clientY, tx: g.tx, ty: g.ty, pan: false, hist: [[e.clientX, e.clientY, performance.now()]], el: e.currentTarget };
+  KAM.press = { id: e.pointerId, x: e.clientX, y: e.clientY, tx: g.tx, ty: g.ty, pan: false, chip: !!e.target.closest("[data-hk-chip]"), hist: [[e.clientX, e.clientY, performance.now()]], el: e.currentTarget };
   ctx._busy = true;
   clearTimeout(KAM.holdT);
   KAM.holdT = setTimeout(() => {
@@ -1291,8 +1302,8 @@ function mapUp(e) {
     const nx = pr.tx + (e.clientX - pr.x), ny = pr.ty + (e.clientY - pr.y);
     if (!reduced() && Math.hypot(vx, vy) > 0.25) applyPan(nx + vx * 220, ny + vy * 220, true);
     else applyPan(nx, ny);
-  } else if (e.type === "pointerup" && !e.target.closest?.(".hk-chip, .hk-mini, .hk-more, .hk-top")) {
-    // a tap on the picture: the room under the finger
+  } else if (e.type === "pointerup" && !pr.chip) {
+    // a tap on the picture: the room under the finger (a name plate opens its own room with its click)
     const g = KAM.g, hk = ctx.root.querySelector("[data-hk]"), R = hk.getBoundingClientRect();
     const id = HB.roomAtPx(HB.model(ctx), (e.clientX - R.left - g.tx) / g.k, (e.clientY - R.top - g.ty) / g.k, 40 / g.k);
     if (id) {
@@ -1328,11 +1339,12 @@ function flyIn(ctx, id) {
 
 /* ------------------------------------------------------------------ the lens: hold, glide, release */
 function lensGeo(M, Wv, Ho, wide) {
-  const sFit = wide ? Math.min((Wv - 160) / M.W, (Ho - 82 - 130) / M.H) : Math.min((Wv - 16) / M.W, (Ho - 290) / M.H);
+  const low = !wide && Ho < 520; // a phone on its side: the house fills the height under the name
+  const sFit = wide ? Math.min((Wv - 160) / M.W, (Ho - 82 - 130) / M.H) : Math.min((Wv - (low ? 430 : 16)) / M.W, (Ho - (low ? 24 : 290)) / M.H);
   const fx = (Wv - M.W * sFit) / 2;
-  const fy = wide ? 82 + Math.max(30, (Ho - 82 - M.H * sFit) / 2) : Math.min(Math.round(Ho * 0.4), Ho - M.H * sFit - 16);
+  const fy = wide ? 82 + Math.max(30, (Ho - 82 - M.H * sFit) / 2) : low ? (Ho - M.H * sFit) / 2 : Math.min(Math.round(Ho * 0.4), Ho - M.H * sFit - 16);
   const R = wide ? 100 : 78;
-  return { wide, Wv, Ho, k: sFit, tx: fx, ty: fy, R, sL: sFit * (wide ? 1.73 : 3) };
+  return { wide, low, Wv, Ho, k: sFit, tx: fx, ty: fy, R, sL: sFit * (wide ? 1.73 : 3) };
 }
 function openLens(ctx, { x, y, from, start = null, demo = false }) {
   if (L.el || W.el) return;
@@ -1343,7 +1355,7 @@ function openLens(ctx, { x, y, from, start = null, demo = false }) {
   KAM.ctx = ctx;
   const tb = TABS_H();
   const Wv = innerWidth, Ho = innerHeight - tb.top - tb.bot;
-  const g = lensGeo(M, Wv, Ho, Wv >= 820);
+  const g = lensGeo(M, Wv, Ho, bigScreen(Wv, Ho));
   Object.assign(L, { ctx, M, g, by: m.by, hover: null, sticky: false, moved: false, from, top: tb.top, skipUntil: 0 });
   const { t } = ctx;
   const base = HB.baseOf(ctx, M);
@@ -1357,13 +1369,18 @@ function openLens(ctx, { x, y, from, start = null, demo = false }) {
       return `<polygon points="${ptsOf(R.poly)}" data-room="${esc(R.id)}" style="stroke:${x.lit ? `rgba(${x.col},.85)` : "rgba(255,255,255,.32)"};stroke-width:${(2.2 / g.k).toFixed(2)}"/>`;
     })
     .join("");
+  // (a name at the picture's edge stays on the screen)
+  const onScreen = (R) => {
+    const half = (String(R.r.name).length * 7.4 + 22) / 2 + 6;
+    return (clampV(g.tx + R.pin[0] * g.k, [half, Wv - half]) - g.tx) / g.k;
+  };
   const pins = M.rooms
     .filter((R) => !R.poly && R.pin && m.by.get(R.id))
-    .map((R) => `<span class="hk-opin" data-opin="${esc(R.id)}" style="left:${R.pin[0]}px;top:${R.pin[1]}px;transform:translate(-50%,-50%) scale(${(1 / g.k).toFixed(3)})">${esc(R.r.name)}</span>`)
+    .map((R) => `<span class="hk-opin" data-opin="${esc(R.id)}" style="left:${onScreen(R).toFixed(1)}px;top:${R.pin[1]}px;transform:translate(-50%,-50%) scale(${(1 / g.k).toFixed(3)})">${esc(R.r.name)}</span>`)
     .join("");
   const loose = M.rooms.filter((R) => !R.pin && m.by.get(R.id));
   const el = document.createElement("div");
-  el.className = `hk-lens${g.wide ? " wide" : ""}`;
+  el.className = `hk-lens${g.wide ? " wide" : ""}${g.low ? " low" : ""}`;
   el.setAttribute("role", "dialog");
   el.setAttribute("aria-modal", "true");
   el.setAttribute("aria-label", t("Rumvælger"));
@@ -1381,6 +1398,7 @@ function openLens(ctx, { x, y, from, start = null, demo = false }) {
   el.addEventListener("contextmenu", (e) => e.preventDefault());
   (ctx.root.querySelector("#app") || ctx.root).appendChild(el);
   L.el = el;
+  HB.paintStage(el);
   ctx._busy = true;
   ctx.root.querySelector("[data-hk]")?.classList.add("lensing");
   addEventListener("keydown", lensKey, true);
@@ -1393,7 +1411,7 @@ function lensBanner(ctx) {
   const { t } = ctx;
   const x = L.hover && L.by.get(L.hover);
   if (x)
-    return `<div class="hj-bn"><span class="hj-bn-n">${esc(x.r.name)}</span>${strip(x.L, "big")}<span class="hj-bn-s"><span>${esc(x.total ? (x.on ? t("{n} af {total} tændt", { n: x.on, total: x.total }) : t("Slukket")) : "")}</span>${statusBits(ctx, x, true)}</span></div>`;
+    return `<div class="hj-bn"><span class="hj-bn-n">${esc(x.r.name)}</span>${strip(x.L, "big")}<span class="hj-bn-s"><span>${esc(x.total ? (x.on ? t("{n} af {total} tændt", { n: x.on, total: x.total }) : t("Slukket")) : "")}</span>${statusBits(ctx, x, !!L.g?.wide)}</span></div>`;
   const steps = L.sticky ? [[SI.tap, t("Tryk et rum"), 1]] : [[SI.hold, t("Hold"), 0.55], [SI.slide, t("Glid"), 1], [SI.lift, t("Slip"), 0.55]];
   return `<div class="hj-hint">${steps.map(([d, txt, op]) => `<span style="opacity:${op}">${P(d, "", 2)}${esc(txt)}</span>`).join("")}</div>`;
 }
@@ -1409,10 +1427,10 @@ function lensAt(cx, cy) {
   lo.hidden = false;
   const R = g.R;
   let lx, ly;
-  if (g.wide) {
-    // beside the finger on a big screen (the banner is above the house)
+  if (g.wide || g.low) {
+    // beside the finger on a big or low screen (the banner is above or left of the house)
     lx = x + 70 + 2 * R < g.Wv - 8 ? x + 70 : x - 70 - 2 * R;
-    ly = Math.max(150, Math.min(g.Ho - 2 * R - 8, y - R));
+    ly = Math.max(g.low ? 8 : 150, Math.min(g.Ho - 2 * R - 8, y - R));
   } else {
     ly = y - 2 * R - 52;
     if (ly < 70) ly = y + 52;
@@ -1844,16 +1862,14 @@ const css = `
 .hj-steps .ic { width: 18px; height: 18px; color: var(--violet); } .hj-steps b { font-size: 12.5px; line-height: 16px; }
 .hj-helpc h2, .hj-how h2 { margin: 0; font-family: var(--font-display); font-size: 24px; font-weight: 800; }
 /* ---------- Rum: Kamera, the picker on the house picture (hk-) ---------- */
-:host { --hk-bg: #E6E3EF; }
-:host([data-theme="dark"]) { --hk-bg: #0D0C1C; }
 .hv-app.bleed > main:has(> .view > .hk) { padding-bottom: 0 !important; }
-.hk { position: relative; overflow: hidden; background: var(--hk-bg); color: var(--ink); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+.hk { --hk-bg: #0D0C1C; --ink: #F5F3FF; --muted: #A9A3C7; position: relative; overflow: hidden; background: var(--hk-bg); color: var(--ink); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
   --hj-segbase: #221D3D; --hj-off: rgba(255,255,255,.22); --hj-na: rgba(255,255,255,.45); --hj-glow: .55; }
-.hk button { font: inherit; -webkit-tap-highlight-color: transparent; }
+.hk button { font-family: inherit; -webkit-tap-highlight-color: transparent; }
 .hk-map { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; }
 .hk-cam { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform .65s cubic-bezier(.45,.05,.2,1); }
 .hk-pins { position: absolute; left: 0; top: 0; width: 0; height: 0; transition: transform .65s cubic-bezier(.45,.05,.2,1), opacity .3s ease; }
-.hk.drag .hk-cam, .hk.drag .hk-pins, .hk.drag .hk-mf { transition: none; }
+.hk.drag .hk-cam, .hk.drag .hk-pins, .hk.drag .hk-mf { transition: none; } .hk.drag .hk-cam, .hk.drag .hk-pins { will-change: transform; }
 .hk.glide .hk-cam { transition: transform .6s cubic-bezier(.2,.8,.25,1); } .hk.glide .hk-pins { transition: transform .6s cubic-bezier(.2,.8,.25,1), opacity .3s ease; }
 .hk.flying .hk-pins, .hk.back .hk-pins { opacity: 0; pointer-events: none; }
 .hk.lensing .hk-cam, .hk.lensing .hk-pins { visibility: hidden; }
@@ -1882,12 +1898,17 @@ const css = `
 .hk.wide .hk-face b { font-size: 13.5px; } .hk.wide .hk-cm, .hk.wide .hk-cb { min-height: 56px; }
 .hk.wide .hk-cb > span { width: 38px; height: 36px; border-radius: 0 18px 18px 0; } .hk.wide .hj-strip.xs { height: 13px; } .hk.wide .hj-strip.xs .hj-seg { width: 5px; }
 /* the top: title, people, "?" and "Her nu" over the picture */
-.hk-top { position: absolute; left: 0; right: 0; top: 0; z-index: 3; padding: calc(var(--hv-top, 82px) - 10px) 16px 22px; pointer-events: none; background: linear-gradient(180deg, var(--hk-bg) 0%, color-mix(in srgb, var(--hk-bg) 80%, transparent) 60%, color-mix(in srgb, var(--hk-bg) 0%, transparent)); }
+.hk-top { position: absolute; left: 0; right: 0; top: 0; z-index: 3; padding: calc(var(--hv-top, 82px) - 10px) 16px 14px; pointer-events: none; background: linear-gradient(180deg, var(--hk-bg) calc(100% - 16px), rgba(13,12,28,0)); }
 .hk-top > * { pointer-events: auto; }
 .hk .hj-ht h1 { color: var(--ink); } .hk .hj-sum { color: var(--muted); }
 .hk .hj-help { color: var(--ink) !important; background: color-mix(in srgb, var(--ink) 9%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); }
 .hk .hj-home .hj-av { box-shadow: 0 0 0 2px var(--hk-bg); }
 .hk-why { margin-top: 2px !important; color: var(--muted) !important; } .hk-why b { color: var(--ink) !important; } .hk-why .hj-q { background: color-mix(in srgb, var(--ink) 12%, transparent) !important; color: var(--ink) !important; }
+.hk-sub { display: flex; align-items: center; gap: 8px; min-width: 0; } .hk-sub .hj-sum { flex: none; } .hk .hj-ht { min-width: 0; flex: 1 1 0; }
+.hk .hk-why { font-size: 12.5px; letter-spacing: 0; } .hk-ww { margin-left: -3px; } .hk-ww::before { content: "· "; }
+/* (a phone: the room alone beside the count, the whole line behind its "?", with a full finger of target) */
+.hk:not(.wide) .hk-why { min-height: 44px; margin: -14px 0 !important; padding: 0 6px 0 0; gap: 6px; min-width: 0; font-size: 12px; }
+.hk:not(.wide) .hk-why b, .hk:not(.wide) .hk-ww { display: none; } .hk:not(.wide) .hk-wr { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 700; }
 .hk.wide .hk-top { padding: calc(var(--hv-top, 82px) - 12px) 32px 24px; } .hk.wide .hj-ht h1 { font-size: 34px; } .hk.wide .hj-help { width: 56px; height: 56px; }
 /* the small map and the rooms without a place on the picture */
 .hk-mini { position: absolute; left: 12px; bottom: 14px; z-index: 4; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: #0E0D1C; box-shadow: 0 0 0 1px rgba(255,255,255,.3), 0 8px 20px -8px rgba(0,0,0,.65); cursor: pointer; }
@@ -1915,7 +1936,7 @@ const css = `
 .hk-opin { position: absolute; height: 26px; padding: 0 10px; border-radius: 13px; display: flex; align-items: center; white-space: nowrap; font-size: 12px; font-weight: 800; color: #fff; background: rgba(16,14,34,.86); box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); transform-origin: 50% 50%; }
 .hk-opin.on { background: #fff; color: #1B1730; }
 .hk-bn { position: absolute; left: 16px; right: 16px; top: 12px; text-align: center; pointer-events: none; z-index: 2; }
-.hk-bn .hj-hint { margin-top: 22px; } .hk-lens.wide .hk-bn { top: 18px; } .hk-lens.wide .hj-bn-n { font-size: 44px; }
+.hk-bn .hj-bn-s { flex-wrap: wrap; justify-content: center; } .hk-bn .hj-hint { margin-top: 22px; } .hk-lens.wide .hk-bn { top: 18px; } .hk-lens.low .hk-bn { right: auto; width: 190px; } .hk-lens.low .hj-bn-n { font-size: 30px; } .hk-lens.low .hj-hint { flex-direction: column; align-items: center; gap: 10px; } .hk-lens.wide .hj-bn-n { font-size: 44px; }
 .hk-loupe { position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; transition: transform .1s linear; }
 .hk-loupe[hidden] { display: none; }
 .hk-lring { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; background: #0E0D1C; box-shadow: 0 0 0 3px #fff, 0 0 0 7px rgba(20,17,42,.55); }

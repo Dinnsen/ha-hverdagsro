@@ -15,6 +15,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const FE = (f) => pathToFileURL(path.join(ROOT, "custom_components/hverdagsro/frontend", f)).href;
 const C = await import(FE("hv-cheap.js"));
 const Kit = await import(FE("hv-roomkit.js"));
+const HB = await import(FE("hv-husbillede.js"));
 const Mock = await import(pathToFileURL(path.join(ROOT, "tests/frontend/mock-hass.js")).href);
 
 let failed = 0, passed = 0;
@@ -369,6 +370,37 @@ test("usageFrom: a scene's activation is a state change, a light's is off → on
   assert.deepEqual(u["scene.hygge"], { n: 3, days: 3, evenings: 2, typical: "17:02" });
   assert.deepEqual(u["light.stue"], { n: 2, days: 2, evenings: 1, typical: "07:00" });
   assert.deepEqual(u["script.x"], { n: 0, days: 0, evenings: 0, typical: null });
+});
+
+/* ---- the picture of the house (hv-husbillede.js, 0.34.0) */
+test("fitAffine: exact for three corners, least squares for more, nothing on a line", () => {
+  const A = [1.25, 0.1, -45, -0.2, 1.1, 300];
+  const pair = (cm) => ({ cm, px: HB.applyAff(A, cm) });
+  const near = (B) => A.forEach((v, i) => assert.ok(Math.abs(v - B[i]) < 1e-3, `${B}`));
+  near(HB.fitAffine([pair([100, 100]), pair([900, 100]), pair([100, 640])]));
+  near(HB.fitAffine([pair([100, 100]), pair([900, 100]), pair([100, 640]), pair([850, 600])]));
+  assert.equal(HB.fitAffine([pair([0, 0]), pair([100, 100]), pair([200, 200])]), null);
+  assert.equal(HB.fitAffine([pair([0, 0]), pair([100, 100])]), null);
+});
+test("okUrl: a path on Home Assistant or http(s), nothing that can run", () => {
+  assert.equal(HB.okUrl(" /local/hus/dag.webp "), "/local/hus/dag.webp");
+  assert.equal(HB.okUrl("https://example.com/a.png"), "https://example.com/a.png");
+  for (const bad of ["javascript:alert(1)", "//evil.example/a.png", "data:image/png;base64,AA", '/local/a".png', "/local/a b.png", "", null, 7]) assert.equal(HB.okUrl(bad), "");
+});
+test("labelPoint and roomAtPx: the name is inside its room, the smallest room wins", () => {
+  const L = [[0, 0], [100, 0], [100, 20], [20, 20], [20, 100], [0, 100]];
+  assert.ok(HB.inPoly(...HB.labelPoint(L), L));
+  const room = (id, poly, pin) => ({ id, poly, pin, bb: poly && HB.bbox(poly), area: poly ? HB.bbox(poly).w * HB.bbox(poly).h : 0, r: { name: id } });
+  const M = { W: 400, H: 300, rooms: [room("big", [[0, 0], [300, 0], [300, 300], [0, 300]]), room("small", [[100, 100], [150, 100], [150, 150], [100, 150]]), room("pin", null, [380, 280])] };
+  assert.equal(HB.roomAtPx(M, 120, 120), "small");
+  assert.equal(HB.roomAtPx(M, 20, 20), "big");
+  assert.equal(HB.roomAtPx(M, 370, 270), null);
+  assert.equal(HB.roomAtPx(M, 370, 270, 40), "pin");
+});
+test("spatialOrder: every room once, through shared walls, rooms without an outline last", () => {
+  const sq = (id, x, y, w = 100, h = 100) => ({ id, poly: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], pin: [x + w / 2, y + h / 2], bb: HB.bbox([[x, y], [x + w, y + h]]), r: { name: id } });
+  const M = { W: 400, rooms: [sq("c", 200, 0), sq("a", 0, 0), sq("d", 300, 0), sq("b", 100, 0), { id: "shed", poly: null, pin: null, r: { name: "shed" } }] };
+  assert.deepEqual(HB.spatialOrder(M), ["a", "b", "c", "d", "shed"]);
 });
 
 console.log(failed ? `${failed} of ${failed + passed} failed` : `all ${passed} passed`);

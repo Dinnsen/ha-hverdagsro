@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="840" viewBox="0 0 1160 840">
+<!-- The light of one lamp in the living room of fx-house.svg (a light layer), transparent elsewhere. -->
+<defs><radialGradient id="g"><stop offset="0" stop-color="#FFE9C4" stop-opacity=".9"/><stop offset="1" stop-color="#FFC477" stop-opacity="0"/></radialGradient></defs>
+<circle cx="760" cy="290" r="260" fill="url(#g)"/>
+</svg>
