@@ -38,6 +38,13 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Hverdag
         },
         # How many scenes Hverdagsro has seen and keeps the look of (looks.py); which lamps, not who.
         "scene_looks": len(data.get("looks", {})),
+        # The picture of the house (0.34.0): whether it is there and how much is mapped; not the addresses.
+        "husbillede": {
+            "picture": bool(data.get("husbillede", {}).get("day") or data.get("husbillede", {}).get("night")),
+            "fitted": bool(data.get("husbillede", {}).get("affine")),
+            "rooms": len(data.get("husbillede", {}).get("rooms", {})),
+            "lights": len(data.get("husbillede", {}).get("lights", [])),
+        },
         "learned_programs": sum(len(programs) for programs in data.get("appl_learn", {}).values()),
         "days_with_completions": len(data["completions"]),
     }

@@ -73,6 +73,8 @@ def default_data() -> dict[str, Any]:
         "appl_learn": {},
         # How the scenes look: {scene: {"L": {lamp: {on, bri, ct | rgb}}, "at": activation}} (looks.py).
         "looks": {},
+        # Husbillede (0.34.0): the household's own picture of the house for the room picker; {} = none.
+        "husbillede": {},
     }
 
 
@@ -702,6 +704,7 @@ class Family:
             "plans": self.data["plans"],
             "appl_learn": self.data["appl_learn"],
             "looks": self.data["looks"],
+            "husbillede": self.data["husbillede"],
             "points": self.data["points"],
             "game": self.data["game"],
             "gamecfg": self.gamecfg(),

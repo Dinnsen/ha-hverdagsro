@@ -17,6 +17,10 @@ from .const import (
     KID_FEATURES,
     LOOKS,
     MAX_HOUSE_BYTES,
+    MAX_HUSBILLEDE_BYTES,
+    MAX_HUSBILLEDE_LIGHTS,
+    MAX_HUSBILLEDE_POINTS,
+    MAX_HUSBILLEDE_ROOMS,
     MAX_MEMBERS,
     MAX_MISSIONS,
     MAX_PLAYROOM_BYTES,
@@ -499,6 +503,125 @@ def _house(value: Any) -> dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------- Husbillede (0.34.0)
+# A picture is an address the browser can load: a path on Home Assistant (/local/...) or http(s). Nothing that could
+# run (javascript:), nothing that breaks out of an attribute or a CSS url().
+_PIC = re.compile(r"^(/|https?://)[^\s\"'<>()\\`]{0,299}$")
+_ROOM_KEY = re.compile(r"^(area:)?[a-z0-9][a-z0-9_-]{0,47}$")
+_LIGHT = re.compile(r"^(light|switch)\.[a-z0-9_]{1,120}$")
+_COORD = 100_000.0
+
+
+def picture(value: Any) -> str:
+    """A picture's address, or "" for none."""
+    if value in (None, ""):
+        return ""
+    text = str(value).strip()
+    if not _PIC.match(text) or text.lower().startswith("//"):
+        raise vol.Invalid("a picture is a /local/... path or an http(s) address")
+    return text
+
+
+def _num(value: Any, low: float = -_COORD, high: float = _COORD) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float) or value != value:
+        raise vol.Invalid("expected a number")
+    if not low <= value <= high:
+        raise vol.Invalid("number out of range")
+    return round(float(value), 2)
+
+
+def _point(value: Any) -> list[float]:
+    if not isinstance(value, list | tuple) or len(value) != 2:
+        raise vol.Invalid("a point is [x, y]")
+    return [_num(value[0]), _num(value[1])]
+
+
+def _outline(value: Any) -> list[list[float]]:
+    if not isinstance(value, list) or not 3 <= len(value) <= MAX_HUSBILLEDE_POINTS:
+        raise vol.Invalid(f"an outline has 3 to {MAX_HUSBILLEDE_POINTS} corners")
+    return [_point(p) for p in value]
+
+
+def _husbillede(value: Any) -> dict[str, Any]:
+    """The picture of the house: {day, night, size: [w, h], affine: [a, b, c, d, e, f] | None (Husbyggeren cm → picture
+    px: x' = a·x + b·y + c, y' = d·x + e·y + f), anchors: [{cm, px}], rooms: {room id: {poly?, pin?, cut?}},
+    lights: [{entity, url, x?, y?, tints: [{hue, url}]}]}. An empty object is no picture (the room list as before)."""
+    if not isinstance(value, dict):
+        raise vol.Invalid("expected an object")
+    out: dict[str, Any] = {"day": picture(value.get("day")), "night": picture(value.get("night"))}
+    size = value.get("size")
+    if size not in (None, []):
+        if not isinstance(size, list | tuple) or len(size) != 2:
+            raise vol.Invalid("size is [width, height]")
+        out["size"] = [int(_num(size[0], 1, 20_000)), int(_num(size[1], 1, 20_000))]
+    affine = value.get("affine")
+    if affine is not None:
+        if not isinstance(affine, list) or len(affine) != 6:
+            raise vol.Invalid("affine is [a, b, c, d, e, f]")
+        out["affine"] = [round(_num(v, -1e6, 1e6), 6) for v in affine]
+    anchors = value.get("anchors") or []
+    if not isinstance(anchors, list) or len(anchors) > 8:
+        raise vol.Invalid("at most 8 anchor pairs")
+    if anchors:
+        clean_anchors = []
+        for anchor in anchors:
+            if not isinstance(anchor, dict):
+                raise vol.Invalid("an anchor is {cm, px}")
+            clean_anchors.append({"cm": _point(anchor.get("cm")), "px": _point(anchor.get("px"))})
+        out["anchors"] = clean_anchors
+    rooms = value.get("rooms") or {}
+    if not isinstance(rooms, dict) or len(rooms) > MAX_HUSBILLEDE_ROOMS:
+        raise vol.Invalid(f"at most {MAX_HUSBILLEDE_ROOMS} rooms")
+    clean_rooms: dict[str, Any] = {}
+    for key, room in rooms.items():
+        if not isinstance(key, str) or not _ROOM_KEY.match(key) or not isinstance(room, dict):
+            raise vol.Invalid("a room is keyed by its id")
+        item: dict[str, Any] = {}
+        if room.get("poly") not in (None, []):
+            item["poly"] = _outline(room["poly"])
+        if room.get("pin") not in (None, []):
+            item["pin"] = _point(room["pin"])
+        if room.get("cut"):
+            item["cut"] = picture(room["cut"])
+        if room.get("hide"):
+            item["hide"] = True
+        if item:
+            clean_rooms[key] = item
+    out["rooms"] = clean_rooms
+    lights = value.get("lights") or []
+    if not isinstance(lights, list) or len(lights) > MAX_HUSBILLEDE_LIGHTS:
+        raise vol.Invalid(f"at most {MAX_HUSBILLEDE_LIGHTS} light layers")
+    clean_lights: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for light in lights:
+        if not isinstance(light, dict) or not _LIGHT.match(str(light.get("entity", ""))):
+            raise vol.Invalid("a light layer has a light (or switch) entity")
+        entity = str(light["entity"])
+        if entity in seen:
+            raise vol.Invalid(f"{entity} has two light layers")
+        seen.add(entity)
+        layer: dict[str, Any] = {"entity": entity, "url": picture(light.get("url"))}
+        if light.get("x") is not None and light.get("y") is not None:
+            layer["x"], layer["y"] = _num(light["x"]), _num(light["y"])
+        tints = light.get("tints") or []
+        if not isinstance(tints, list) or len(tints) > 6:
+            raise vol.Invalid("at most 6 coloured layers per light")
+        if tints:
+            layer["tints"] = [
+                {"hue": int(_num(t.get("hue"), 0, 360)) % 360, "url": picture(t.get("url"))}
+                for t in tints
+                if isinstance(t, dict) and t.get("url")
+            ]
+        clean_lights.append(layer)
+    out["lights"] = clean_lights
+    if len(json.dumps(out, separators=(",", ":"))) > MAX_HUSBILLEDE_BYTES:
+        raise vol.Invalid("the picture settings are too large")
+    if not out["day"] and not out["night"]:
+        # No picture: nothing else is kept either (the Rum tab is the room list again).
+        return {}
+    return out
+
+
 SECTION_SCHEMAS: dict[str, Any] = {
     "family": vol.All(cv.ensure_list, [MEMBER], vol.Length(max=MAX_MEMBERS), _unique_ids),
     "modules": vol.Schema({vol.In(MODULES): cv.boolean}),
@@ -510,6 +633,7 @@ SECTION_SCHEMAS: dict[str, Any] = {
     "quick": vol.All(cv.ensure_list, [QUICK], vol.Length(max=MAX_QUICK), _unique_ids),
     "routines": _routines,
     "pins": PINS,
+    "husbillede": _husbillede,
 }
 
 

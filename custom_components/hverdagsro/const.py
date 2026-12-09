@@ -79,6 +79,12 @@ MAX_MISSIONS: Final = 300
 MAX_REWARDS: Final = 150
 MAX_LEDGER: Final = 300
 MAX_HOUSE_BYTES: Final = 600_000
+# Husbillede (0.34.0): the household's own picture of the house for the room picker: picture addresses, the fit of
+# Husbyggeren's rooms onto it, room outlines and cut-outs, and a light layer per lamp.
+MAX_HUSBILLEDE_BYTES: Final = 120_000
+MAX_HUSBILLEDE_ROOMS: Final = 80
+MAX_HUSBILLEDE_LIGHTS: Final = 160
+MAX_HUSBILLEDE_POINTS: Final = 64
 KEEP_COMPLETIONS_DAYS: Final = 45
 
 # Sections the panel can save, and who may save them.
@@ -93,6 +99,7 @@ SECTIONS: Final = (
     "quick",
     "routines",
     "pins",
+    "husbillede",
 )
 MAX_QUICK: Final = 40
 MAX_ROUTINES_BYTES: Final = 120_000
