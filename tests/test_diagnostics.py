@@ -22,3 +22,4 @@ async def test_diagnostics(hass: HomeAssistant, init_integration: MockConfigEntr
     assert result["plans"] == {"count": 0, "modes": []}
     assert result["learned_programs"] == 0
     assert result["husbillede"] == {"picture": False, "fitted": False, "rooms": 0, "lights": 0}
+    assert result["husfront"] == {"picture": False, "layers": 0, "windows": 0, "cars": 0}

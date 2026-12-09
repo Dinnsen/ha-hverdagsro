@@ -139,6 +139,8 @@ const platformName = (ctx, id, fallback) => {
   return p ? p.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) : fallback;
 };
 
+/* How many doors, windows and gates are open now (for the page's top, hv-husfront.js). */
+export const openCount = (ctx) => sensors(ctx).filter((x) => ["door", "window", "port"].includes(x.kind) && sState(ctx, x).bad).length;
 function alarmSheet(ctx, modeFirst) {
   const { t, esc, svg } = ctx;
   const id = alarmId(ctx);

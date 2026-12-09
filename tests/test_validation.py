@@ -325,3 +325,72 @@ def test_husbillede() -> None:
     }
     with pytest.raises(vol.Invalid):
         validate_section("husbillede", {**base, "rooms": many})
+
+
+def test_husfront() -> None:
+    """The front of the house (0.35.0): pictures, layers and their conditions, windows, cars and what can be tapped."""
+    assert validate_section("husfront", {}) == {}
+    assert validate_section("husfront", {"windows": [{"room": "stue", "box": [1, 2, 3, 4]}]}) == {}
+    value = validate_section(
+        "husfront",
+        {
+            "day": "/local/front/dag.webp",
+            "night": "/local/front/nat.webp",
+            "size": [1200, 460],
+            "snow": "input_boolean.sne",
+            "eave": [[100, 220], [1100, 180]],
+            "layers": [
+                {"url": "/local/front/port.webp", "at": "back", "when": {"entity": "cover.port", "not": "closed"}},
+                {"url": "/local/front/lys.webp", "at": "light", "light": "light.have"},
+                {"url": "/local/front/spand.webp", "when": [{"entity": "sensor.affald", "max": 1}]},
+                {"url": "/local/front/jul.webp", "at": "front", "occasion": "jul", "when": [{"entity": "light.jul"}]},
+            ],
+            "windows": [{"room": "stue", "box": [10, 20, 60, 80], "path": "M10 20 L60 20 L60 80z", "lamp": [0.5, 2]}],
+            "cars": [
+                {
+                    "name": "Bilen",
+                    "ev": "Bil",
+                    "home": {"entity": "device_tracker.bil", "is": ["home"]},
+                    "soc": "sensor.bil",
+                    "lock": "lock.bil",
+                    "garage": "cover.port",
+                    "image": "/local/front/bil.webp",
+                    "cable": "M827 272 L822 276",
+                    "port": [827, 272],
+                    "badge": [760, 234],
+                    "box": [600, 230, 700, 380],
+                }
+            ],
+            "spots": [{"box": [0, 180, 140, 310], "act": "waste"}, {"box": [1, 1, 9, 9], "entities": ["light.have"]}],
+        },
+    )
+    assert value["layers"][0] == {
+        "url": "/local/front/port.webp",
+        "at": "back",
+        "when": [{"entity": "cover.port", "not": ["closed"]}],
+    }
+    assert value["layers"][1]["light"] == "light.have"
+    assert value["layers"][2]["when"] == [{"entity": "sensor.affald", "max": 1.0}]
+    assert value["layers"][3]["when"] == [{"entity": "light.jul", "is": ["on"]}]
+    assert value["windows"][0]["lamp"] == [0.5, 1.0]
+    assert value["cars"][0]["badge"] == [760.0, 234.0]
+    assert value["spots"][1] == {"box": [1.0, 1.0, 9.0, 9.0], "act": "toggle", "entities": ["light.have"]}
+    base = {"day": "/local/d.png"}
+    for broken in (
+        {**base, "night": "javascript:alert(1)"},
+        {**base, "layers": [{"at": "mid"}]},
+        {**base, "layers": [{"url": "/local/a.png", "at": "over"}]},
+        {**base, "layers": [{"url": "/local/a.png", "when": [{"entity": "nope"}]}]},
+        {**base, "layers": [{"url": "/local/a.png"}] * 41},
+        {**base, "windows": [{"room": "stue", "box": [5, 5, 1, 9]}]},
+        {**base, "windows": [{"room": "stue", "box": [1, 1, 5, 9], "path": 'M0 0" onload="x'}]},
+        {**base, "cars": [{"soc": "sensor.a"}]},
+        {**base, "cars": [{"name": "a"}] * 5},
+        {**base, "spots": [{"box": [0, 0, 5, 5], "act": "unlock"}]},
+        {**base, "spots": [{"box": [0, 0, 5, 5], "act": "toggle"}]},
+        {**base, "eave": [[0, 0]]},
+        {**base, "snow": "sne"},
+        [],
+    ):
+        with pytest.raises(vol.Invalid):
+            validate_section("husfront", broken)

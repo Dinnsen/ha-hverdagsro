@@ -162,7 +162,7 @@ function battery(ctx, m) {
 }
 
 /* The prototype's PRES: home, the text, since when, fresh, the phone's battery. A child without a phone follows a parent. */
-function pres(ctx, m) {
+export function pres(ctx, m) {
   const s = m.person && ctx.st(m.person);
   if (s && !["unknown", "unavailable"].includes(s.state)) {
     const home = s.state === "home";

@@ -45,6 +45,13 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Hverdag
             "rooms": len(data.get("husbillede", {}).get("rooms", {})),
             "lights": len(data.get("husbillede", {}).get("lights", [])),
         },
+        # The front of the house (0.35.0): likewise, how much is set up.
+        "husfront": {
+            "picture": bool(data.get("husfront", {}).get("day") or data.get("husfront", {}).get("night")),
+            "layers": len(data.get("husfront", {}).get("layers", [])),
+            "windows": len(data.get("husfront", {}).get("windows", [])),
+            "cars": len(data.get("husfront", {}).get("cars", [])),
+        },
         "learned_programs": sum(len(programs) for programs in data.get("appl_learn", {}).values()),
         "days_with_completions": len(data["completions"]),
     }

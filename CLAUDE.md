@@ -19,7 +19,7 @@ and data-driven: no family-specific names, entity ids, pictures or house data in
 - `custom_components/hverdagsro/frontend/` — vanilla JS ES modules, no build step. `hverdagsro-panel.js` is the panel
   element; modules register in its MODULES list; `hv-core.js` holds the module contract and ctx API; texts are Danish
   in code with English tables per module (`hv-text.js`, `withModule`). Key modules: `hv-home.js` (Hjem),
-  `hv-hjemrum.js` (room picker), `hv-room5.js` + `hv-r5-*.js` (room page and its layers), `hv-iso.js` (isometric room
+  `hv-hjemrum.js` (room picker), `hv-husfront.js` (the house from the front at the top of the pages), `hv-room5.js` + `hv-r5-*.js` (room page and its layers), `hv-iso.js` (isometric room
   renderer), `hv-rooms.js`, `hv-house.js` (Husbyggeren), `hv-appboard.js` / `hv-appliances.js` (appliances),
   `hv-elpris.js`, `hv-quick.js` (+ menu, routines), `hv-decor.js` (holidays/occasions), `hv-style*.js`.
 - `tests/` — pytest (runs in CI only; no PyPI access in the sandbox) and `tests/frontend/` Playwright smoke runs

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="320" viewBox="0 0 800 320">
+<!-- A made-up house from the front, for the tests of the home page's top (hv-husfront.js). -->
+<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7FB6EE"/><stop offset="1" stop-color="#BFE0FA"/></linearGradient></defs>
+<rect width="800" height="320" fill="url(#s)"/><rect y="240" width="800" height="80" fill="#8DA36E"/>
+<path d="M60 130 L180 60 H620 L740 130 Z" fill="#6A5348"/><rect x="90" y="130" width="620" height="120" fill="#C9BFAF"/>
+<g fill="#26303F"><rect x="130" y="150" width="70" height="60"/><rect x="250" y="150" width="70" height="60"/></g>
+<rect x="380" y="140" width="50" height="110" fill="#6A5348"/><rect x="500" y="150" width="170" height="100" fill="#8B8F96"/></svg>
