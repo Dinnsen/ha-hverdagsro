@@ -615,7 +615,7 @@ function header(panel, { big }) {
   app.classList.toggle("hf", !!mode);
   app.classList.toggle("hf-home", mode === "home");
   app.classList.toggle("hf-sub", mode === "sub");
-  box.hidden = !mode;
+  box.hidden = !mode && !box._leaving;
   ctx.$("hf-info").hidden = !mode;
   ctx.$("hf-back").hidden = mode !== "sub";
   FRONT.mode = mode;

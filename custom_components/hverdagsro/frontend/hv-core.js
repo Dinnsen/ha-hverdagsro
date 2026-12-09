@@ -335,7 +335,8 @@ export function createCtx(host) {
     }
     ctx.host.onNavigate?.();
     ctx.render(true);
-    ctx.host.scroller?.scrollTo({ top: 0, behavior: "smooth" });
+    // (the panel starts a new page at its top; the same page again scrolls there)
+    if (ctx.host.scroller?.scrollTop) ctx.host.scroller.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   ctx.render = (now = false) => ctx.host.requestRender(now);

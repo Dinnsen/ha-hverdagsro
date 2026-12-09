@@ -17,8 +17,6 @@ export default `
 .mini-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .av.sm { width: 28px; height: 28px; font-size: 12px; }
 .av img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
-.view.view-in { animation: hvin .35s cubic-bezier(.2,.9,.3,1) both; }
-@keyframes hvin { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
 .tabs[hidden] { display: none; }
 .hv-who { max-width: 640px; margin: 24px auto; text-align: center; }
 .hv-who .who-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin-top: 18px; }

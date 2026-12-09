@@ -12,7 +12,8 @@ import { loadEv, mountClay, skyHooks } from "./hv-evhouse.js";
 import home from "./hv-home.js";
 import lists from "./hv-lists.js";
 import music from "./hv-music.js";
-import appliances from "./hv-appliances.js";
+import * as Flow from "./hv-flow.js";
+import appliances, { heal as healAppliances } from "./hv-appliances.js";
 import security from "./hv-security.js";
 import house from "./hv-house.js";
 import rooms from "./hv-rooms.js";
@@ -198,7 +199,7 @@ class HverdagsroPanel extends HTMLElement {
   _boot() {
     this._booted = true;
     const root = this.shadowRoot;
-    root.innerHTML = `<style>${css}${css2}${MODULES.map((m) => m.css || "").join("\n")}</style>
+    root.innerHTML = `<style>${css}${css2}${Flow.css}${MODULES.map((m) => m.css || "").join("\n")}</style>
       <div class="hv-app" id="app">
         <header class="hero compact" id="hero">
           <canvas id="sky" aria-hidden="true"></canvas>
@@ -265,6 +266,7 @@ class HverdagsroPanel extends HTMLElement {
     const ctx = this.ctx;
     const first = !ctx.data;
     ctx.data = state;
+    healAppliances(ctx);
     try {
       ctx.viewAs = localStorage.getItem("hverdagsro-as") || null;
     } catch (e) {
@@ -363,6 +365,16 @@ class HverdagsroPanel extends HTMLElement {
     }
     ctx._watch = new Set();
     const view = ctx.views[ctx.view] || { render: () => `<section class="card hv-empty">${svg("more", "ic big")}<h2>${esc(ctx.t("Siden findes ikke"))}</h2></section>` };
+    // a new page: where everything is now, before anything moves (hv-flow.js)
+    const now = `${ctx.view}:${ctx.arg}`, isNew = this._shown !== now;
+    let flow = null;
+    if (isNew && !ctx.views[String(this._shown || "").split(":")[0]]?.keep) {
+      try {
+        flow = Flow.before(this);
+      } catch (err) {
+        console.error("Hverdagsro:", err);
+      }
+    }
     // A full-bleed page (views.x.bleed): the page's own top runs from edge to edge, under the logo, menu and profile.
     let bleed = false;
     try {
@@ -392,14 +404,26 @@ class HverdagsroPanel extends HTMLElement {
       html = `<section class="card hv-empty">${svg("bell", "ic big")}<h2>${esc(ctx.t("Siden kunne ikke vises"))}</h2><p class="t-sub">${esc(err?.message || err)}</p></section>`;
     }
     const main = ctx.$("main");
-    const fresh = this._shown !== `${ctx.view}:${ctx.arg}`;
+    const fresh = isNew || this._shown !== `${ctx.view}:${ctx.arg}`;
+    // the page before is still fading out: the new numbers wait for it
+    if (!fresh && Flow.busy()) {
+      this._flowDirty = true;
+      this._buildTabs();
+      this._header();
+      return;
+    }
     this._shown = `${ctx.view}:${ctx.arg}`;
     const page = `<div class="view v-${esc(ctx.view)}${fresh ? " view-in" : ""}">${html}</div>`;
     // Nothing changed on the page: leave it alone (no flicker, no jump while scrolling).
     const replaced = fresh || page !== this._page;
     if (replaced) {
       this._page = page;
-      if (fresh || view.replace || !main.firstElementChild) main.innerHTML = page;
+      if (fresh) {
+        if (flow) Flow.keepOld(main, flow, page);
+        else main.innerHTML = page;
+        // a new page starts at its top; the change itself is an animation, not a scroll
+        if (this.scrollTop) this.scrollTop = 0;
+      } else if (view.replace || !main.firstElementChild) main.innerHTML = page;
       else {
         // The same page with new numbers: patch it, so nothing jumps, blinks or closes.
         const scrollTop = this.scrollTop;
@@ -409,6 +433,17 @@ class HverdagsroPanel extends HTMLElement {
     }
     this._buildTabs();
     this._header();
+    if (flow) {
+      try {
+        Flow.after(this, flow, () => {
+          if (!this._flowDirty) return;
+          this._flowDirty = false;
+          this.requestRender();
+        });
+      } catch (err) {
+        console.error("Hverdagsro:", err);
+      }
+    }
     try {
       if (replaced) view.after?.(ctx);
     } catch (err) {
@@ -687,9 +722,11 @@ class HverdagsroPanel extends HTMLElement {
     }
     // Me
     const me = ctx.me;
-    ctx.$("me").innerHTML = me
+    const meHtml = me
       ? `${ctx.avatar(me.id)}<span class="nm">${esc(me.name)}</span>`
       : `<span class="av" style="background:#6E4AFF">${esc((ctx.hass.user?.name || "?").charAt(0))}</span><span class="nm">${esc(ctx.hass.user?.name || "")}</span>`;
+    // only when it changed: a picture drawn anew blinks
+    if (meHtml !== this._meHtml) ctx.$("me").innerHTML = this._meHtml = meHtml;
     ctx.$("clock").textContent = hmOf(realNow());
     this._greet(big);
     this._timeline(big);
