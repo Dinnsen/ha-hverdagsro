@@ -9,7 +9,25 @@ Last updated: 2026-12-09. Read `CLAUDE.md` first. Write to the owner in Danish.
   as a bottom sheet on phones (`hv-quick.js`).
 
 ## In progress
-### 0.34.0 — room picker "Kamera" (branch `feat/0.34.0`)
+### 0.34.0 — room picker "Kamera" (branch `feat/0.34.0`, WORK IN PROGRESS, stopped 2026-12-09 18:18)
+State when stopped (pushed as-is, NOT tested end-to-end, NOT released):
+- Done (syntax-checked, not run through smoke/pytest):
+  - Backend: `validation.py` `_husbillede()` schema (day/night picture URLs, size, affine cm→px, anchors, rooms
+    {poly, pin, cut}, lights [{entity, url, x, y, tints:[{hue,url}]}]) with caps in `const.py`
+    (MAX_HUSBILLEDE_*), stored via `family.py`, counted in `diagnostics.py`; tests added in
+    `tests/test_validation.py`, `test_websocket.py`, `test_diagnostics.py` (never run — CI will tell).
+  - Frontend: new `hv-husbillede.js` (config reader `cfgOf`, affine fit from anchor pairs `fitAffine`, room model
+    `model()`, hit-testing `roomAtPx`, light stage `stageHtml`, neighbour order `spatialOrder`, the calibration UI
+    `openCalibrate` and the settings `card`); `hv-settings.js` shows the card; `hverdagsro-panel.js` hook touched.
+- Half done: the Kamera picker itself inside `hv-hjemrum.js` (≈750 new lines: the agent had just started wiring
+  the hooks into the existing Hurtighjul functions). Finish: page with the picture (pan, momentum, minimap, name
+  plates, lit lamps), tap = fly in to the 0.33 room page, sideways to neighbours, hold Rum = recede + lift + loupe,
+  release = fly in; fallback to Hurtighjul when no picture is set.
+- To do after that: `tests/frontend/smoke-kamera.mjs` (generic fixture image, not the owner's), keep
+  `smoke --only hjem,core` green, unit tests, ruff; screenshots vs. the prototype boards `Kamera*` / `Proev` on the
+  canvas; CHANGELOG + manifest 0.34.0; release flow (CLAUDE.md); then configure the owner's install (his settings
+  JSON draft is in the private canvas notes `project/notes/kamera/K-his-settings.json`).
+- The full build brief is in the private canvas notes `project/notes/kamera/K.md` (owner's paths and names).
 The owner chose proposal 3 "Kameraet og linsen" from the design canvas "Hverdagsro – runde 4: Rumvælger på
 husbilledet" (https://claude.ai/artifact/4HNrKxYGSPosNh4RkstXko — boards `Proev`, `Kamera*`, `Kortlaegning`).
 - Rum tab opens the household's own top-down house picture (upright, never rotated: the render's perspective is baked
