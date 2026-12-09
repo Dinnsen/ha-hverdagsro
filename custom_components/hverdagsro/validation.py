@@ -524,12 +524,12 @@ def picture(value: Any) -> str:
     return text
 
 
-def _num(value: Any, low: float = -_COORD, high: float = _COORD) -> float:
+def _num(value: Any, low: float = -_COORD, high: float = _COORD, digits: int = 2) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float) or value != value:
         raise vol.Invalid("expected a number")
     if not low <= value <= high:
         raise vol.Invalid("number out of range")
-    return round(float(value), 2)
+    return round(float(value), digits)
 
 
 def _point(value: Any) -> list[float]:
@@ -560,7 +560,7 @@ def _husbillede(value: Any) -> dict[str, Any]:
     if affine is not None:
         if not isinstance(affine, list) or len(affine) != 6:
             raise vol.Invalid("affine is [a, b, c, d, e, f]")
-        out["affine"] = [round(_num(v, -1e6, 1e6), 6) for v in affine]
+        out["affine"] = [_num(v, -1e6, 1e6, 6) for v in affine]
     anchors = value.get("anchors") or []
     if not isinstance(anchors, list) or len(anchors) > 8:
         raise vol.Invalid("at most 8 anchor pairs")

@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.35.1] - 2026-12-09
+
+### Fixed
+- **Husbillede:** the fit between the drawing from Husbyggeren and the picture is saved in full precision, so rooms and lamps placed by it land where they should on a large house.
+
 ## [0.35.0] - 2026-12-09
 
 ### Added

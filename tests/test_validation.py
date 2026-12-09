@@ -251,7 +251,7 @@ def test_husbillede() -> None:
             "day": " /local/hus/dag.webp ",
             "night": "/local/hus/nat.webp?v=2",
             "size": [1200, 800],
-            "affine": [1.25, 0, -45, 0, 1.25, -45],
+            "affine": [1.25, 0.0123456, -45, 0, 1.25, -45],
             "anchors": [
                 {"cm": [100, 100], "px": [80, 80]},
                 {"cm": [900, 100], "px": [1080, 80]},
@@ -277,6 +277,7 @@ def test_husbillede() -> None:
     )
     assert value["day"] == "/local/hus/dag.webp"
     assert value["size"] == [1200, 800]
+    assert value["affine"] == [1.25, 0.012346, -45.0, 0.0, 1.25, -45.0]  # the fit keeps its precision
     assert value["rooms"]["stue"]["poly"][2] == [1080.0, 455.12]
     assert value["rooms"]["area:kontor"] == {"pin": [1150.0, 700.0]}
     assert "gang" not in value["rooms"]
