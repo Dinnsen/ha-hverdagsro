@@ -588,7 +588,7 @@ async def ws_spotify_search(
 # ------------------------------------------------------------------ music that goes on by itself
 
 _PLAYER = cv.entity_domain("media_player")
-_FOLLOW = {
+_FOLLOW: dict[Any, Any] = {
     vol.Required("account"): cv.string,
     vol.Required("entity_id"): _PLAYER,
     vol.Required("uri"): vol.All(cv.string, vol.Match(URI)),
