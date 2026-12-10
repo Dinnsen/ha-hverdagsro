@@ -1,4 +1,4 @@
-/* Smoke runs for Musik (0.37.0): the record player, its tools in one row, the queue with pictures, what goes on by
+/* Smoke runs for Musik (0.37.1): the record player, its tools in one row, the queue with pictures, what goes on by
    itself, the speakers with their icons, and a song picked from a list. Alone: node tests/frontend/smoke.mjs --only musik */
 const H = "const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const until = async (f, ms = 6000) => { for (let i = 0; i < ms / 100; i++) { try { const v = f(); if (v) return v; } catch (e) { /* not yet */ } await wait(100); } return null; }; await until(() => window.__panel && window.__panel.ctx && window.__panel.ctx.data && window.__panel.shadowRoot.querySelector('.mu')); const root = window.__panel.shadowRoot; const must = (v, why) => { if (!v) throw new Error(why); return v; }; const calls = () => window.__panel.hass.__calls; const ws = (t) => calls().filter((c) => c.type === 'hverdagsro/' + t); const svc = (d, s) => calls().filter((c) => c.type === 'call_service' && c.domain === d && c.service === s);";
 const ev = (body) => `(async () => { ${H} ${body} })()`;
@@ -36,6 +36,24 @@ const FOLLOW = ev(`
   const n = must(await until(() => root.querySelector('.mu-now')), 'nothing said'); n.querySelector('[data-act=mu-only]').click(); must(await until(() => ws('music/stop').length), 'Kun dette'); must(!root.querySelector('.mu-now'), 'still there');
   root.querySelector('.mu-fol [data-id=stop]').click(); await wait(300); root.querySelectorAll('.sp-row [data-act=sp-play]')[3].click(); const d = must(await until(() => ws('music/play')[1]), 'not played again'); must(d.mode === 'stop' && !d.rest, 'stop: ' + JSON.stringify(d)); localStorage.removeItem('hverdagsro-music-follow'); return 'follow ok';
 `);
+/* 0.37.1 – the TV on Musik: only its switch while music plays; the TV itself, with knob and remote, when the speaker's
+   source is the TV or the TV is the one chosen; the record player again when the TV is off. */
+const TV = ev(`
+  const p = window.__panel, go = async (d, s, data) => { await p.hass.callService(d, s, data); p.ctx.render(true); await wait(400); };
+  must(await until(() => root.querySelector('.mu-pa .dk-card + .mu-tv .v5y-tile.tvt.on')), 'no TV switch under the record player'); must(!root.querySelector('.v5y-tvw'), 'a TV while music plays');
+  await go('media_player', 'select_source', { entity_id: 'media_player.stue', source: 'TV' });
+  const set = must(root.querySelector('.mu-pa .mu-tv .v5y-tvw.on'), 'no TV'); must(/fx-tv-art/.test(set.querySelector('.v5y-img').getAttribute('style')), 'no picture'); must(!root.querySelector('.mu-pa .dk-card') && !root.querySelector('.mu-pq'), 'the record player is still there');
+  must(/DR TV/.test(root.querySelector('.mu-z.on small').textContent), 'the row does not say what is on');
+  for (const b of root.querySelectorAll('.mu-tv .v5y-np b, .mu-tv .v5y-rrow button')) { const r = b.getBoundingClientRect(); must(r.right <= innerWidth && r.width > 0, 'outside the screen'); }
+  must(document.documentElement.scrollWidth <= innerWidth + 1, 'wider than the screen');
+  const h = root.querySelector('.mu-tv .v5y-hero').getBoundingClientRect(), k = root.querySelector('.mu-tv .v5y-np').getBoundingClientRect(); must(innerWidth > 800 ? k.left >= h.right : k.top >= h.bottom - 1, 'the TV and its volume are not placed right');
+  root.querySelector('[data-act=v5y-src][data-k=Netflix]').click(); await wait(300); const ss = svc('media_player', 'select_source').pop(); must(ss.data.entity_id === 'media_player.tv_stue' && ss.data.source === 'Netflix', 'source');
+  root.querySelector('.mu-tv .v5y-pad .v5y-pu').click(); await wait(200); must(svc('webostv', 'button').pop().data.button === 'UP', 'd-pad');
+  const v = root.querySelector('.mu-tv [data-in=dk-vol]'); v.value = '41'; v.dispatchEvent(new Event('change', { bubbles: true })); await wait(300); must(svc('media_player', 'volume_set').pop().data.entity_id === 'media_player.stue', 'the volume is not the speaker the sound comes from');
+  root.querySelector('.mu-zones [data-id="media_player.tv_stue"]').click(); await wait(400); must(root.querySelector('.mu-tv .v5y-tvw.on'), 'no TV when the TV is chosen');
+  root.querySelector('.mu-zones [data-id="media_player.stue"]').click(); await wait(300); root.querySelector('.mu-tv [data-act=v5y-tv]').click(); await wait(300); must(svc('media_player', 'turn_off').pop().data.entity_id === 'media_player.tv_stue', 'not turned off');
+  await go('media_player', 'turn_off', { entity_id: 'media_player.tv_stue' }); must(root.querySelector('.mu-pa .dk-card') && !root.querySelector('.mu-tv'), 'the TV is still there when it is off'); return 'tv ok';
+`);
 
 const phone = ["--narrow", "--width", "390"];
 export const runs = [
@@ -46,4 +64,6 @@ export const runs = [
   ["--view", "musik", "--width", "1280", "--eval", SPEAKERS],
   ["--view", "musik", ...phone, "--eval", FOLLOW],
   ["--view", "musik", "--width", "1280", "--eval", FOLLOW],
+  ["--view", "musik", ...phone, "--eval", TV],
+  ["--view", "musik", "--width", "1280", "--dark", "--eval", TV],
 ];

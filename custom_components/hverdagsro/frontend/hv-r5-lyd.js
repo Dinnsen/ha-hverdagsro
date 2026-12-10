@@ -59,9 +59,10 @@ const ARR = { up: `<path d="M6 15l6-6 6 6"/>`, down: `<path d="M6 9l6 6 6-6"/>`,
 
 /* ------------------------------------------------------------------ the room's players */
 /* The speaker (music), the TV (its screen, the boxes that feed it), which one sounds and which one the remote steers. */
-function players(ctx, room) {
+const players = (ctx, room) => playersOf(ctx, roomMedia(ctx, room));
+function playersOf(ctx, ids, { tvFirst = false } = {}) {
   const st = (id) => ctx.hass.states[id];
-  const { list: all, canon } = dedupePlayers(ctx, roomMedia(ctx, room));
+  const { list: all, canon } = dedupePlayers(ctx, ids);
   const list = all.filter((id) => !BAD.has(st(id)?.state));
   const tvs = list.filter((id) => tvLike(ctx, id));
   const show = tvs.length ? tvShow(ctx, tvs) : null;
@@ -71,7 +72,7 @@ function players(ctx, room) {
   const off = (id) => !id || ["off", "standby"].includes(st(id)?.state);
   const tvOn = !!show?.on;
   // a room with only a TV shows the TV, on or off
-  const tvMode = (!!sS && tvSource(sS)) || (!sS && tvs.length > 0) || (tvOn && sS.state !== "playing");
+  const tvMode = (tvFirst && tvs.length > 0) || (!!sS && tvSource(sS)) || (!sS && tvs.length > 0) || (tvOn && sS?.state !== "playing");
   const main = tvMode && !(sS && tvSource(sS)) ? show?.id || screen : spk || show?.id || screen;
   // the remote steers the box that is awake (Apple TV, Chromecast …), else the screen
   const ctl = tvs.find((id) => id !== screen && !off(id)) || (!off(screen) ? screen : null) || show?.id || null;
@@ -217,9 +218,31 @@ function plade(ctx, room, P) {
     const under = toolPanel(ctx, lead, { group, short: true });
     return `<div class="v5y-view">${playerCard(ctx, lead, { group, vols: [P.main] })}${under}${tile ? `<div class="v5y-tiles one">${tile}</div>` : ""}</div>`;
   }
-  const np = nowPlaying(ctx, P), volId = volTarget(ctx, P);
-  return `<div class="v5y-card"><div class="v5y-view"><div class="v5y-hero tv">${tvSet(ctx, P)}</div><div class="v5y-np">${knob(ctx, [volId])}<div class="v5y-nt"><b>${esc(np.title)}</b><span>${esc(np.sub)}</span></div></div>${remote(ctx, room, P, volId)}</div>${tile ? `<div class="v5y-tiles one">${tile}</div>` : ""}</div>`;
+  return tvPlate(ctx, P, tile);
 }
+/* The TV with its volume, its remote and its switch. */
+function tvPlate(ctx, P, tile = tvTile(ctx, P)) {
+  const { esc } = ctx;
+  const np = nowPlaying(ctx, P), volId = volTarget(ctx, P);
+  return `<div class="v5y-card"><div class="v5y-view"><div class="v5y-hero tv">${tvSet(ctx, P)}</div><div class="v5y-np">${knob(ctx, [volId])}<div class="v5y-nt"><b>${esc(np.title)}</b><span>${esc(np.sub)}</span></div></div>${remote(ctx, P, volId)}</div>${tile ? `<div class="v5y-tiles one">${tile}</div>` : ""}</div>`;
+}
+/* Musik: the TV that stands where the chosen players do. { tv, html, what (the app) }: the TV itself when it is on and no music plays
+   there, when the speaker's source is the TV, or when the TV is the one chosen – else only its switch, while it is on. */
+export const tvCard = own("r5-lyd", (ctx, group) => {
+  const lead = group[0], st = (id) => ctx.hass.states[id];
+  const areas = new Set(group.map((id) => ctx.area(id)).filter(Boolean));
+  const near = ctx.entities("media_player").filter((id) => !group.includes(id) && areas.has(ctx.area(id)) && !Array.isArray(st(id)?.attributes?.entity_id));
+  // the speaker the TV sounds through comes first
+  near.sort((a, b) => tvSource(st(b)) - tvSource(st(a)));
+  near.forEach((id) => ctx.st?.(id));
+  const tvFirst = tvLike(ctx, lead);
+  const P = playersOf(ctx, [lead, ...near], { tvFirst });
+  if (BAD.has(st(lead)?.state) || !P.tvs.length) return { tv: false, html: "" };
+  const rem = remoteFor(ctx, P.ctl);
+  if (rem) ctx.st?.(rem);
+  if (P.tvMode && (tvFirst || P.tvOn)) return { tv: true, what: P.tvOn ? P.show?.app || ctx.t("Tv") : "", html: `<div class="v5y-root mu-tv">${tvPlate(ctx, P)}</div>` };
+  return { tv: false, html: P.tvOn ? `<div class="v5y-root mu-tv"><div class="v5y-tiles one">${tvTile(ctx, P)}</div></div>` : "" };
+});
 /* The TV as one switch. */
 function tvTile(ctx, P) {
   const { t, esc } = ctx;
@@ -232,7 +255,7 @@ function tvTile(ctx, P) {
 }
 
 /* The TV's remote: only what the players support. */
-function remote(ctx, room, P, volId) {
+function remote(ctx, P, volId) {
   const { t, esc } = ctx;
   if (!P.tvOn || !P.ctl) return "";
   const cS = ctx.hass.states[P.ctl];
@@ -961,6 +984,14 @@ const css = `
 /* tiles, settings */
 .v5y-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .v5y-tiles.one { grid-template-columns: minmax(0, 1fr); }
+/* on Musik: no side padding of its own; where there is room, the TV beside its volume and remote */
+.v5y-root.mu-tv { padding: 0; container-type: inline-size; }
+.dk-card + .v5y-root.mu-tv { margin-top: 12px; }
+@container (min-width: 640px) {
+  .mu-tv .v5y-view { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 28px; align-items: center; }
+  .mu-tv .v5y-hero { grid-row: 1 / span 2; width: 100%; max-width: 520px; aspect-ratio: 520 / 312; }
+  .mu-tv .v5y-rem { align-self: start; }
+}
 .v5y-tile { min-height: 56px; border: 0; border-radius: 16px; padding: 6px 10px; display: flex; align-items: center; gap: 10px; background: var(--surface-2); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background .3s ease, box-shadow .3s ease; }
 .v5y-tile.tvt.on { background: color-mix(in srgb, #1F64B8 10%, var(--surface)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, #1F64B8 45%, transparent); }
 .v5y-ti { width: 32px; height: 32px; flex: none; border-radius: 10px; background: var(--surface); display: grid; place-items: center; color: #1F64B8; }

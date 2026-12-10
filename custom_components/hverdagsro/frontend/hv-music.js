@@ -12,7 +12,8 @@
 import { esc, hashStr, prng } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { deck, knob, mmss, position, speakerPic } from "./hv-deck.js";
-import { dedupePlayers, mediaPic, picInfo } from "./hv-rooms.js";
+import { dedupePlayers, mediaPic, paintPics, picInfo, tvLike } from "./hv-rooms.js";
+import { tvCard } from "./hv-r5-lyd.js";
 import { own } from "./hv-text.js";
 
 // MediaPlayerEntityFeature
@@ -76,7 +77,21 @@ function kindOf(ctx, id) {
 // ------------------------------------------------------------------ players and zones
 function players(ctx) {
   const chosen = (ctx.data?.settings?.media || []).filter((id) => ctx.hass.states[id]);
-  const list = chosen.length ? chosen : ctx.entities("media_player");
+  const all = ctx.entities("media_player");
+  const list = chosen.length ? [...chosen] : all;
+  // a TV that is on where none of the chosen players stand has its own place in the row
+  if (chosen.length) {
+    const areas = new Set(chosen.map((id) => ctx.area(id)).filter(Boolean));
+    for (const id of all) {
+      if (chosen.includes(id) || !tvLike(ctx, id)) continue;
+      ctx.st(id);
+      const s = ctx.hass.states[id]?.state, ar = ctx.area(id);
+      if ((id === zone || !["off", "standby", "unavailable", "unknown"].includes(s)) && !(ar && areas.has(ar))) {
+        list.push(id);
+        if (ar) areas.add(ar);
+      }
+    }
+  }
   list.forEach((id) => ctx.st(id)); // re-render when one changes
   return list;
 }
@@ -420,17 +435,18 @@ function render(ctx) {
   const zs = zones(ctx, list);
   const live = !Number(a.media_duration);
 
+  const tv = tvCard(ctx, group);
   const zoneBar = `<div class="mu-zones" role="tablist" aria-label="${esc(ctx.t("Vælg afspiller"))}">${zs
     .map((z) => {
       const zs_ = ctx.hass.states[z.id], on = z.members.includes(cur), pl = zs_?.state === "playing", act = ACTIVE.has(zs_?.state);
-      return `<button class="mu-z${act ? "" : " idle"}${on ? " on" : ""}${pl ? " playing" : ""}" role="tab" aria-selected="${on}" data-act="mu-zone" data-id="${esc(z.id)}"><span class="mu-zi dk-well">${spkImg(ctx, z.id)}</span><span><b>${esc(zoneName(ctx, z.members))}</b><small>${esc(stateText(ctx, zs_))}</small></span>${
+      return `<button class="mu-z${act ? "" : " idle"}${on ? " on" : ""}${pl ? " playing" : ""}" role="tab" aria-selected="${on}" data-act="mu-zone" data-id="${esc(z.id)}"><span class="mu-zi dk-well">${spkImg(ctx, z.id)}</span><span><b>${esc(zoneName(ctx, z.members))}</b><small>${esc((on && tv.tv && tv.what) || stateText(ctx, zs_))}</small></span>${
         pl ? `<span class="mu-eq on sm"><i></i><i></i><i></i></span>` : act ? `<span class="mu-zp">${svg("pause")}</span>` : ""
       }</button>`;
     })
     .join("")}</div>`;
 
-  const hero = active ? playerCard(ctx, lead, { group }) : idleCard(ctx, { zs, cur, lead, group });
-  const under = active ? toolPanel(ctx, lead, { group }) : "";
+  const hero = tv.tv ? tv.html : (active ? playerCard(ctx, lead, { group }) : idleCard(ctx, { zs, cur, lead, group })) + tv.html;
+  const under = active && !tv.tv ? toolPanel(ctx, lead, { group }) : "";
 
   // Speakers: presets ("Hele huset" and every area with more than one speaker), then each speaker
   const able = list.filter((id) => has(ctx.hass.states[id], F.GROUPING));
@@ -1625,7 +1641,7 @@ export const quickPlay = (ctx, l, acc, it) => spPlay(ctx, l, acc, it);
 export default {
   id: "music",
   views: {
-    musik: { module: "music", render, title: (ctx) => ctx.t("Musik") },
+    musik: { module: "music", render, title: (ctx) => ctx.t("Musik"), after: (ctx) => paintPics(ctx) },
   },
   acts,
   inputs,
