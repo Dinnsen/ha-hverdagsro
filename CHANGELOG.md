@@ -2,6 +2,24 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.37.0] - 2026-12-10
+
+### Added
+- **One record player, on Musik and in the rooms.** The wooden record player from *Nu spiller* is now on Musik too, and they look and work the same: the album's picture turns in the middle of the record, its sleeve lies half under it, the arm moves inwards as the song plays, and the next song slides its record out of the sleeve. The card takes the album's own colour.
+- **The music goes on by itself.** A song picked in *Udforsk* used to stop after that one song. Now the rest of its list or album follows, and then more from the same artist (up to 25 songs). They are put in the speaker's own queue at once, so it also goes on when the app is closed. *Kun dette* and the switch under the queue take them out again, and *Når nummeret er slut* sets what follows: the album, the artist, similar music (through Music Assistant's radio) or nothing. On Sonos, Music Assistant and Spotify Connect.
+- **Album pictures in the queue**, the song that plays on top, and *Ryd*.
+- **Lydrummet has everything that shapes the sound**, and only what the speaker has: *Klang* as one curve you drag (bass and treble) with presets and balance, *Rundt om jer* (subwoofer and surround) as pillars, *Når I ser tv* (clear speech, night sound, sound in step with the picture) and *Musik*; the rest under *Flere indstillinger*. Also in rooms whose speaker isn't drawn in Husbyggeren.
+- **Speakers look like themselves.** A speaker whose icon in Home Assistant comes from an icon pack (for example *Custom brand icons*, `phu:sonos-arc`) is shown with it, also in the home-screen app.
+
+### Changed
+- Queue, sleep timer, move and group are in one row and open under the player; the sleep timer is chosen (15, 30, 45 or 60 min), and the knob turns a whole group together.
+- *Nu spiller* in a room has no settings any more; they are in Lydrummet.
+- A song picked in Udforsk no longer leaves Udforsk.
+
+### Fixed
+- The settings of a speaker were drawn as huge black cards.
+- The queue left out the next song.
+
 ## [0.36.0] - 2026-12-09
 
 ### Added

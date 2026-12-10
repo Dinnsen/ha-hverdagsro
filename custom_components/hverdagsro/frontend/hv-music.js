@@ -11,12 +11,15 @@
    Inspired by the Sonos card (maxi media player), Mediocre Media Player, Mini Media Player and Mushroom. */
 import { esc, hashStr, prng } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
+import { deck, knob, mmss, position, speakerPic } from "./hv-deck.js";
+import { dedupePlayers, mediaPic, picInfo } from "./hv-rooms.js";
+import { own } from "./hv-text.js";
 
 // MediaPlayerEntityFeature
 const F = {
   PAUSE: 1, SEEK: 2, VOLUME_SET: 4, VOLUME_MUTE: 8, PREVIOUS: 16, NEXT: 32, TURN_ON: 128, TURN_OFF: 256,
   PLAY_MEDIA: 512, SELECT_SOURCE: 2048, STOP: 4096, PLAY: 16384, SHUFFLE: 32768, SOUND_MODE: 65536,
-  BROWSE: 131072, REPEAT: 262144, GROUPING: 524288, ENQUEUE: 2097152,
+  CLEAR: 8192, BROWSE: 131072, REPEAT: 262144, GROUPING: 524288, ENQUEUE: 2097152,
 };
 const LS_ZONE = "hverdagsro-music-zone";
 const ACTIVE = new Set(["playing", "paused", "buffering"]);
@@ -24,11 +27,9 @@ const ACTIVE = new Set(["playing", "paused", "buffering"]);
 let zone = null; // the chosen speaker (entity id)
 let tab = "spiller"; // narrow screens: spiller | hojt | udforsk
 let browse = []; // the browse path: [{ id, type, title }]
-let focus = null;
 
 const has = (s, f) => ((s?.attributes?.supported_features || 0) & f) === f;
 const isTv = (ctx, id) => ctx.hass.states[id]?.attributes?.device_class === "tv" || /\btv\b|fjernsyn|apple tv|chromecast|shield|google tv/i.test(ctx.name(id));
-const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 // ------------------------------------------------------------------ generated covers (when there is no artwork)
 const COVER_PAL = [["#FF6B6B", "#FFD93D"], ["#6C5CE7", "#00CEC9"], ["#0F2027", "#2C9FB0"], ["#F8B195", "#6C5B7B"], ["#11998E", "#38EF7D"], ["#FC5C7D", "#6A82FB"], ["#F7971E", "#FFD200"], ["#1D2B64", "#F8CDDA"], ["#8E2DE2", "#4A00E0"], ["#00B4DB", "#0083B0"], ["#E96443", "#904E95"], ["#3A1C71", "#FFAF7B"]];
@@ -113,24 +114,10 @@ function pickZone(ctx, list) {
   return zone;
 }
 
-function position(s) {
-  const a = s?.attributes || {};
-  if (a.media_position == null) return 0;
-  let p = Number(a.media_position);
-  if (s.state === "playing" && a.media_position_updated_at) p += (Date.now() - new Date(a.media_position_updated_at)) / 1000;
-  return Math.max(0, Math.min(Number(a.media_duration) || p, p));
-}
-
 // The generated cover's seed, like the prototype: the station for live radio, else the album.
 function seedOf(ctx, s, id) {
   const a = s?.attributes || {};
   return (!Number(a.media_duration) ? a.media_channel || a.media_album_name : a.media_album_name || a.media_artist) || a.media_title || ctx.name(id);
-}
-
-function art(ctx, s, seed, label = "") {
-  const pic = s?.attributes?.entity_picture;
-  if (pic) return `<img class="cover" src="${esc(ctx.hass.hassUrl ? ctx.hass.hassUrl(pic) : pic)}" alt="" loading="lazy">`;
-  return cover(seed, label);
 }
 
 function stateText(ctx, s) {
@@ -151,33 +138,76 @@ const queueKind = (ctx, id) => {
   const p = ctx.platform(id);
   return p === "sonos" || p === "music_assistant" ? p : null;
 };
-let mQueue = false; // the queue card is open
+let mPanel = "koe"; // what is open under the player: koe | sov | flyt | grp
+let mAll = false; // the whole queue is shown
 const sleepUntil = {}; // entity → timestamp the sleep timer ends (set from here)
+const sleepSet = {}; // entity → the minutes it was set to
 
 async function respond(ctx, domain, service, entity) {
   const r = await ctx.hass.callWS({ type: "call_service", domain, service, target: { entity_id: entity }, return_response: true });
   return r?.response?.[entity];
 }
 
+/* Read again on the next draw; what is known is shown until then. */
+const stale = (ctx, key) => {
+  if (ctx.cache[key]) ctx.cache[key].at = 0;
+};
+const qSeen = {}; // player → what its queue looked like when it was last read
 function queueOf(ctx, lead) {
   const kind = queueKind(ctx, lead);
   if (!kind) return null;
-  const S = ctx.hass.states[lead];
-  const key = `mu-q:${lead}:${S?.attributes?.media_title || ""}`;
+  const a = ctx.hass.states[lead]?.attributes || {};
+  const key = `mu-q:${lead}`, sig = `${a.queue_size}|${a.media_title}`;
+  if (qSeen[lead] !== sig) {
+    qSeen[lead] = sig;
+    stale(ctx, key);
+    stale(ctx, `mu-fo:${lead}`);
+  }
   const v = ctx.load(key, async () => {
-    if (kind === "sonos") {
-      const items = (await respond(ctx, "sonos", "get_queue", lead)) || [];
-      const at = Number(S?.attributes?.queue_position);
-      const from = Number.isFinite(at) ? at + 1 : 0;
-      return items.slice(from).map((x, i) => ({ title: x.media_title || "", artist: x.media_artist || "", dur: 0, pos: from + i }));
-    }
+    if (kind === "sonos") return ((await respond(ctx, "sonos", "get_queue", lead)) || []).map((x, pos) => ({ title: x.media_title || "", artist: x.media_artist || "", album: x.media_album_name || "", tid: trackId(x.media_content_id), dur: 0, pos }));
     const q = (await respond(ctx, "music_assistant", "get_queue", lead)) || {};
     const n = q.next_item;
     if (!n) return [];
     const mi = n.media_item || {};
-    return [{ title: mi.name || n.name || "", artist: (mi.artists || []).map((a) => a.name).join(", "), dur: n.duration || mi.duration || 0, pos: null }];
+    return [{ title: mi.name || n.name || "", artist: (mi.artists || []).map((x) => x.name).join(", "), dur: n.duration || mi.duration || 0, pos: null }];
   }, 30000);
-  return { kind, items: v || null };
+  if (!v) return { kind, items: null };
+  // Sonos counts the song that plays from 1: the ones after it start at that place.
+  return { kind, items: kind === "sonos" ? v.slice(Number(a.queue_position) || 0) : v };
+}
+
+/* The Spotify id of a song in a speaker's media_content_id (Sonos wraps and quotes it). */
+function trackId(v) {
+  let t = String(v || "");
+  try {
+    t = decodeURIComponent(t);
+  } catch (err) {
+    /* not quoted */
+  }
+  return /spotify:track:([A-Za-z0-9]+)/.exec(t)?.[1] || "";
+}
+/* The pictures of a queue: the song that plays has one, and so has the rest of its album; the others are asked for
+   once, one for each album. */
+const COVERS = new Map(); // Spotify id → url | null
+const albumOf = (x) => (x.album ? `${x.album}|${x.artist}` : "");
+function wantCovers(ctx, rows, now) {
+  const seen = new Set([now.album]), ids = [];
+  for (const x of rows) {
+    const al = albumOf(x);
+    if (!x.tid || COVERS.has(x.tid) || (al && (seen.has(al) || seen.has(x.album)))) continue;
+    if (al) seen.add(al);
+    ids.push(x.tid);
+  }
+  if (!ids.length) return;
+  const got = ctx.load(`mu-cv:${ids.join(",")}`, () => ctx.ws("music/covers", { ids }), 86400000);
+  if (!got) return;
+  for (const id of ids) COVERS.set(id, got.covers?.[id] || null);
+}
+function rowCover(x, rows, now) {
+  let url = COVERS.get(x.tid);
+  if (!url && now.url && x.album && x.album === now.album) url = now.url;
+  if (!url && x.album) url = COVERS.get(rows.find((y) => albumOf(y) === albumOf(x) && COVERS.get(y.tid))?.tid);
+  return url ? `<img class="cover" src="${esc(url)}" alt="" loading="lazy">` : cover(x.album || x.title);
 }
 
 function sleepLeft(id) {
@@ -239,6 +269,141 @@ function quickPicks(ctx, lead) {
   return list.filter((c) => c.can_play).slice(0, 4);
 }
 
+// ------------------------------------------------------------------ the player (Musik, and a room's Nu spiller)
+const isActive = (S) => ACTIVE.has(S?.state) || (!!S?.attributes?.media_title && S?.state !== "off" && S?.state !== "idle");
+const spkImg = (ctx, id) => speakerPic(ctx, id) || spkIcon(kindOf(ctx, id));
+export const speakerImg = spkImg;
+/* Everyone who plays with this one, the leader first. */
+export const speakerGroup = (ctx, id) => groupOf(ctx, id);
+
+/* The record player with its title, volume, controls and tools – the same wherever music is shown. */
+export const playerCard = own("music", (ctx, lead, { group = [lead], vols = group } = {}) => {
+  const S = ctx.st(lead), a = S?.attributes || {};
+  const active = isActive(S), playing = S?.state === "playing" || S?.state === "buffering", live = !Number(a.media_duration);
+  const seed = seedOf(ctx, S, lead), url = active ? mediaPic(ctx, lead) : "";
+  const cols = (url && picInfo(ctx, url)?.cols) || (active ? coverCols(seed) : ["#6E4AFF", "#2CC4B8"]);
+  const pic = () => (!active ? "" : url ? `<img class="cover" src="${esc(url)}" alt="">` : cover(seed, live ? a.media_channel || a.media_album_name || "" : ""));
+  const dur = Number(a.media_duration) || 0, pos = position(S);
+  const from = live ? ctx.t("{name} direkte", { name: a.media_channel || a.media_album_name || a.media_artist || a.source || ctx.t("Radio") }) : "";
+  const sub = !active ? stateText(ctx, S) : live ? a.media_artist || from : [a.media_artist, a.media_album_name].filter(Boolean).join(" · ") || a.media_series_title || a.media_channel || "";
+  const L = `data-lead="${esc(lead)}"`;
+  const ctl = [];
+  if (has(S, F.SHUFFLE)) ctl.push(`<button class="dk-b${a.shuffle ? " sel" : ""}" data-act="mu-shuffle" ${L} aria-pressed="${!!a.shuffle}" aria-label="${esc(ctx.t("Bland"))}">${svg("shuffle")}</button>`);
+  if (has(S, F.PREVIOUS)) ctl.push(`<button class="dk-b big" data-act="mu-prev" ${L} aria-label="${esc(ctx.t("Forrige"))}">${svg("prev")}</button>`);
+  if (has(S, F.PAUSE) || has(S, F.PLAY)) ctl.push(`<button class="dk-pp" data-act="mu-play" ${L} aria-label="${esc(playing ? ctx.t("Pause") : ctx.t("Afspil"))}">${svg(playing ? "pause" : "play")}</button>`);
+  else if (has(S, F.STOP) && playing) ctl.push(`<button class="dk-pp" data-act="mu-stop" ${L} aria-label="${esc(ctx.t("Stop"))}">${svg("x")}</button>`);
+  if (has(S, F.NEXT)) ctl.push(`<button class="dk-b big" data-act="mu-next" ${L} aria-label="${esc(ctx.t("Næste"))}">${svg("next")}</button>`);
+  if (has(S, F.REPEAT)) ctl.push(`<button class="dk-b${a.repeat && a.repeat !== "off" ? " sel" : ""}" data-act="mu-repeat" ${L} aria-label="${esc(ctx.t("{_}Gentag", { _: "" }))}">${svg("repeat")}${a.repeat === "one" ? "<small>1</small>" : ""}</button>`);
+  const bar = !active
+    ? ""
+    : dur
+      ? `<div class="dk-bar"><div class="dk-line"><span class="dk-fill" style="width:${((pos / dur) * 100).toFixed(2)}%"></span>${has(S, F.SEEK) ? `<input class="dk-seek" type="range" min="0" max="${Math.round(dur)}" value="${Math.round(pos)}" data-in="dk-seek" data-id="${esc(lead)}" aria-label="${esc(ctx.t("Position"))}">` : ""}</div><div class="dk-time"><span class="dk-pos">${mmss(pos)}</span><span>${mmss(dur)}</span></div></div>`
+      : `<div class="dk-bar dk-live"><i></i>${esc(ctx.t("Direkte radio"))}</div>`;
+  const tools = active ? toolsOf(ctx, lead) : [];
+  return `<section class="dk-card${playing ? " playing" : ""}" aria-label="${esc(ctx.t("Afspiller"))}" data-tvpic="${esc(url)}" style="--tvc1:${cols[0]}"><div class="dk-in"><div class="dk-stage">${deck(ctx, lead, active ? pic : null)}</div><div class="dk-side">
+    <div class="dk-row">${knob(ctx, vols)}<div class="dk-txt"><b>${esc((active && a.media_title) || ctx.name(lead))}</b><span>${esc(sub)}</span>${bar}</div></div>
+    ${ctl.length ? `<div class="dk-ctl${ctl.length < 4 ? " few" : ""}">${ctl.join("")}</div>` : ""}
+    ${tools.length ? `<div class="dk-tools">${tools.join("")}</div>` : ""}
+  </div></div></section>`;
+});
+
+const groupable = (ctx, lead) => players(ctx).filter((id) => has(ctx.hass.states[id], F.GROUPING) && ctx.platform(id) === ctx.platform(lead));
+/* Which tools this player has: the queue, the sleep timer, move and group – in one row. */
+function toolKeys(ctx, lead) {
+  const S = ctx.hass.states[lead], out = [];
+  const canGroup = has(S, F.GROUPING) && groupable(ctx, lead).some((id) => id !== lead);
+  if (queueKind(ctx, lead)) out.push("koe");
+  if (ctx.platform(lead) === "sonos") out.push("sov");
+  if (canGroup || queueKind(ctx, lead) === "music_assistant") out.push("flyt");
+  if (canGroup) out.push("grp");
+  return out;
+}
+const panelFor = (ctx, lead) => {
+  const keys = toolKeys(ctx, lead);
+  return keys.includes(mPanel) ? mPanel : keys[0] || null;
+};
+function toolsOf(ctx, lead) {
+  const on = panelFor(ctx, lead), S = ctx.hass.states[lead], a = S?.attributes || {};
+  const left = sleepLeft(lead), n = queueOf(ctx, lead)?.items?.length;
+  const what = { koe: ["queue", n ? `${ctx.t("Kø")} · ${n}` : ctx.t("Kø")], sov: ["timer", left ? ctx.t("{n} min", { n: left }) : ctx.t("Sove-timer")], flyt: ["transfer", ctx.t("Flyt")], grp: ["link", ctx.t("Gruppér")] };
+  const out = toolKeys(ctx, lead).map((k) => `<button class="dk-tool" data-act="mu-panel" data-id="${k}" aria-pressed="${k === on}">${svg(what[k][0])}<span>${esc(what[k][1])}</span></button>`);
+  if (!has(S, F.BROWSE) && has(S, F.SELECT_SOURCE) && (a.source_list || []).length) out.push(`<button class="dk-tool" data-act="mu-source" data-lead="${esc(lead)}" aria-pressed="false">${svg("music")}<span>${esc(a.source || ctx.t("Kilde"))}</span></button>`);
+  return out;
+}
+
+/* What the chosen tool opens, under the player. In a room (short) the queue is its next three songs. */
+export const toolPanel = own("music", (ctx, lead, { group = groupOf(ctx, lead), short = false } = {}) => {
+  if (!isActive(ctx.hass.states[lead])) return "";
+  const k = panelFor(ctx, lead);
+  return k === "koe" ? queuePanel(ctx, lead, short) : k === "sov" ? sleepPanel(ctx, lead) : k ? speakerPanel(ctx, lead, group, k) : "";
+});
+
+function queuePanel(ctx, lead, short) {
+  const Q = queueOf(ctx, lead), S = ctx.hass.states[lead], a = S?.attributes || {};
+  if (!Q) return "";
+  const L = `data-lead="${esc(lead)}"`, live = !Number(a.media_duration);
+  const right = short
+    ? `<button class="mu-lk" data-act="mu-open" ${L}>${esc(ctx.t("Hele køen"))}</button>`
+    : Q.items?.length && has(S, F.CLEAR)
+      ? `<button class="mu-lk" data-act="mu-clear" ${L}>${esc(ctx.t("Ryd"))}</button>`
+      : "";
+  const head = `<div class="mu-qh"><h2>${esc(ctx.t("Næste i køen"))}</h2>${right}</div>`;
+  if (Q.items === null) return `<section class="mu-qp">${head}<p class="t-sub">${esc(ctx.t("Henter køen …"))}</p></section>`;
+  const now = { album: a.media_album_name || "", url: mediaPic(ctx, lead), tid: trackId(a.media_content_id) };
+  const sonos = Q.kind === "sonos";
+  const canGo = sonos && !live && !!now.tid && !!spAccounts(ctx)?.length;
+  const added = new Set(canGo ? ctx.load(`mu-fo:${lead}`, () => ctx.ws("music/follow", { entity_id: lead }), 20000)?.ids || [] : []);
+  const mine = Q.items.filter((x) => !added.has(x.tid)), more = Q.items.filter((x) => added.has(x.tid));
+  const cut = short ? 3 : mAll ? 200 : 6;
+  const first = (short ? Q.items : mine).slice(0, cut), next = short ? [] : more.slice(0, mAll ? 200 : 3);
+  wantCovers(ctx, [...first, ...next], now);
+  const row = (x) => `<div class="mu-qr"><button class="mu-qm" ${sonos ? `data-act="mu-qplay" data-id="${x.pos}"` : `data-act="mu-next"`} ${L} aria-label="${esc(ctx.t("Spil {title} nu", { title: x.title }))}">${rowCover(x, Q.items, now)}<span><b>${esc(x.title)}</b><small>${esc(x.artist)}</small></span>${x.dur ? `<i class="num">${mmss(x.dur)}</i>` : ""}</button>${sonos && !short ? `<button class="mu-qx" data-act="mu-qdel" data-id="${x.pos}" ${L} aria-label="${esc(ctx.t("Fjern fra køen"))}">${svg("x")}</button>` : ""}</div>`;
+  const cur = short
+    ? ""
+    : `<div class="mu-qr now"><div class="mu-qm">${now.url ? `<img class="cover" src="${esc(now.url)}" alt="">` : cover(seedOf(ctx, S, lead))}<span><b>${esc(a.media_title || ctx.name(lead))}</b><small>${esc(a.media_artist || "")}</small></span>${a.media_duration ? `<i class="num">${mmss(a.media_duration)}</i>` : ""}</div></div>`;
+  const none = !Q.items.length && !canGo ? `<p class="t-sub">${esc(live ? ctx.t("Radio har ikke en kø.") : ctx.t("Køen er tom."))}</p>` : "";
+  const hidden = mine.length - (short ? mine.length : first.length) + (short ? 0 : more.length - next.length);
+  const all = hidden > 0 ? `<button class="mu-lk mu-qall" data-act="mu-qall">${esc(ctx.t("Vis alle {n}", { n: Q.items.length }))}</button>` : "";
+  const on = more.length > 0;
+  const go = canGo && !short
+    ? `<div class="mu-go"><div class="mu-goh">${INF}<b>${esc(ctx.t("Fortsætter af sig selv"))}</b><button class="toggle" data-act="mu-auto" ${L} data-id="${esc((Q.items[Q.items.length - 1] || now).tid || now.tid)}" aria-pressed="${on}" aria-label="${esc(ctx.t("Fortsætter af sig selv"))}"></button></div>${next.map(row).join("")}</div>`
+    : "";
+  return `<section class="mu-qp">${head}<div class="mu-qrs">${cur}${first.map(row).join("")}</div>${none}${go}${all}</section>`;
+}
+const INF = `<svg class="ic mu-inf" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 8.5a3.5 3.5 0 1 0 0 7c4 0 6-7 10-7a3.5 3.5 0 1 1 0 7c-4 0-6-7-10-7z"/></svg>`;
+
+function sleepPanel(ctx, lead) {
+  const left = sleepLeft(lead), set = sleepSet[lead];
+  return `<section class="card mu-sl"><h2>${esc(ctx.t("Sluk musikken om"))}</h2><div>${[15, 30, 45, 60].map((n) => `<button data-act="mu-sleep" data-lead="${esc(lead)}" data-id="${n}" aria-pressed="${!!left && set === n}"><b>${n}</b><small>${esc(ctx.t("min"))}</small></button>`).join("")}</div></section>`;
+}
+
+/* Move: choose where the music goes. Group: choose who plays along, with each one's volume. */
+function speakerPanel(ctx, lead, group, k) {
+  const ma = queueKind(ctx, lead) === "music_assistant";
+  const flyt = k === "flyt";
+  const ids = flyt ? players(ctx).filter((id) => (ma ? ctx.platform(id) === "music_assistant" : groupable(ctx, lead).includes(id)) && !ctx.unavailable(id)) : groupable(ctx, lead).filter((id) => !ctx.unavailable(id));
+  const rows = ids.map((id) => {
+    const on = flyt ? id === lead : group.includes(id), v = Math.round((ctx.st(id)?.attributes?.volume_level ?? 0) * 100);
+    return `<div class="mu-pr${on ? " on" : ""}"><button data-act="${flyt ? "mu-moveto" : "mu-with"}" data-lead="${esc(lead)}" data-id="${esc(id)}" aria-pressed="${on}"><span class="mu-pw dk-well">${spkImg(ctx, id)}</span><b>${esc(ctx.name(id))}</b>${on ? svg("check") : ""}</button>${
+      !flyt && on && group.length > 1 && has(ctx.hass.states[id], F.VOLUME_SET) ? `<div class="mu-sv"><span class="mu-rw" style="--p:${v}%"><input class="mu-r" type="range" min="0" max="100" value="${v}" data-in="mu-vol" data-id="${esc(id)}" aria-label="${esc(ctx.t("Lydstyrke {name}", { name: ctx.name(id) }))}"></span><b class="num">${v}</b></div>` : ""
+    }</div>`;
+  }).join("");
+  return `<section class="card mu-ps"><h2>${esc(flyt ? ctx.t("Flyt musikken til") : ctx.t("Spil sammen med"))}</h2>${rows}</section>`;
+}
+
+/* Nothing plays: the same record player, still, and what could be put on. */
+function idleCard(ctx, { zs, cur, lead, group }) {
+  const S = ctx.hass.states[lead], off = S?.state === "off" || S?.state === "standby", name = ctx.name(lead);
+  const others = zs.filter((z) => !z.members.includes(cur) && ACTIVE.has(ctx.hass.states[z.id]?.state) && has(ctx.hass.states[z.id], F.GROUPING) && has(S, F.GROUPING));
+  quick = quickPicks(ctx, lead);
+  return `<section class="dk-card" aria-label="${esc(ctx.t("Afspiller"))}" style="--tvc1:#6E4AFF"><div class="dk-in idle"><div class="dk-stage">${deck(ctx, lead, null)}</div><div class="dk-side">
+    <div class="dk-row">${off ? "" : knob(ctx, group)}<div class="dk-txt"><b>${esc(ctx.unavailable(lead) ? ctx.t("{name} svarer ikke", { name }) : off ? ctx.t("{name} er slukket", { name }) : ctx.t("{name} er ledig", { name }))}</b></div></div>
+    ${off && has(S, F.TURN_ON) ? `<div class="mu-tools"><button class="mu-tool on" data-act="mu-poweron" data-id="${esc(lead)}">${svg("power")}${esc(ctx.t("Tænd"))}</button></div>` : ""}
+    ${quick.length ? `<div class="mu-quick">${quick.map((c, i) => `<button class="mu-q" data-act="mu-quick" data-id="${i}">${c.thumbnail ? `<img class="cover" src="${esc(thumbUrl(ctx, c.thumbnail))}" alt="" loading="lazy">` : cover(c.title || String(i), (c.title || "").length < 12 ? c.title : "")}<span>${esc(c.title || "")}</span></button>`).join("")}</div>` : ""}
+    ${others.length ? `<div class="mu-join">${others.map((z) => `<button class="mu-tool" data-act="mu-joinzone" data-id="${esc(z.id)}">${svg("link")}${esc(ctx.t("Spil med {name}", { name: zoneName(ctx, z.members) }))}</button>`).join("")}</div>` : ""}
+  </div></div></section>`;
+}
+
 // ------------------------------------------------------------------ the page
 function render(ctx) {
   const list = players(ctx);
@@ -251,166 +416,73 @@ function render(ctx) {
   const lead = group[0];
   const S = ctx.hass.states[lead];
   const a = S?.attributes || {};
-  const playing = S?.state === "playing" || S?.state === "buffering";
-  const active = ACTIVE.has(S?.state) || (!!a.media_title && S?.state !== "off" && S?.state !== "idle");
-  const seed = seedOf(ctx, S, lead);
-  const [c1, c2] = coverCols(seed);
+  const active = isActive(S);
   const zs = zones(ctx, list);
   const live = !Number(a.media_duration);
 
   const zoneBar = `<div class="mu-zones" role="tablist" aria-label="${esc(ctx.t("Vælg afspiller"))}">${zs
     .map((z) => {
       const zs_ = ctx.hass.states[z.id], on = z.members.includes(cur), pl = zs_?.state === "playing", act = ACTIVE.has(zs_?.state);
-      return act
-        ? `<button class="mu-z${on ? " on" : ""}${pl ? " playing" : ""}" role="tab" aria-selected="${on}" data-act="mu-zone" data-id="${esc(z.id)}">${art(ctx, zs_, seedOf(ctx, zs_, z.id))}<span><b>${esc(zoneName(ctx, z.members))}</b><small>${esc(stateText(ctx, zs_))}</small></span>${
-            pl ? `<span class="mu-eq on sm"><i></i><i></i><i></i></span>` : `<span class="mu-zp">${svg("pause")}</span>`
-          }</button>`
-        : `<button class="mu-z idle${on ? " on" : ""}" role="tab" aria-selected="${on}" data-act="mu-zone" data-id="${esc(z.id)}"><span class="mu-zi">${spkIcon(kindOf(ctx, z.id))}</span><span><b>${esc(zoneName(ctx, z.members))}</b><small>${esc(stateText(ctx, zs_))}</small></span></button>`;
+      return `<button class="mu-z${act ? "" : " idle"}${on ? " on" : ""}${pl ? " playing" : ""}" role="tab" aria-selected="${on}" data-act="mu-zone" data-id="${esc(z.id)}"><span class="mu-zi dk-well">${spkImg(ctx, z.id)}</span><span><b>${esc(zoneName(ctx, z.members))}</b><small>${esc(stateText(ctx, zs_))}</small></span>${
+        pl ? `<span class="mu-eq on sm"><i></i><i></i><i></i></span>` : act ? `<span class="mu-zp">${svg("pause")}</span>` : ""
+      }</button>`;
     })
     .join("")}</div>`;
 
-  const volRow = (id, many) => {
-    const s = ctx.hass.states[id], v = Math.round((s?.attributes?.volume_level ?? 0) * 100), muted = !!s?.attributes?.is_volume_muted;
-    const canVol = has(s, F.VOLUME_SET), canMute = has(s, F.VOLUME_MUTE);
-    if (!canVol && !canMute) return "";
-    return `<div class="mu-vol${muted ? " muted" : ""}">${
-      canMute ? `<button class="mu-mute" data-act="mu-mute" data-id="${esc(id)}" aria-label="${esc(muted ? ctx.t("Slå lyd til i {name}", { name: ctx.name(id) }) : ctx.t("Slå lyd fra i {name}", { name: ctx.name(id) }))}">${svg(muted ? "mute" : "speaker")}</button>` : svg("speaker")
-    }<input type="range" min="0" max="100" value="${v}" data-in="mu-vol" data-id="${esc(id)}" ${canVol ? "" : "disabled"} aria-label="${esc(ctx.t("Lydstyrke {name}", { name: ctx.name(id) }))}"><b class="num">${v}</b><small>${esc(ctx.name(id))}</small>${
-      many && has(s, F.GROUPING) ? `<button class="mu-x" data-act="mu-unjoin" data-id="${esc(id)}" aria-label="${esc(ctx.t("Tag {name} ud af gruppen", { name: ctx.name(id) }))}">${svg("x")}</button>` : ""
-    }</div>`;
-  };
-  const avg = Math.round((group.reduce((t, id) => t + (ctx.hass.states[id]?.attributes?.volume_level ?? 0), 0) / group.length) * 100);
-  const grpVol = `<div class="mu-gv">${
-    group.length > 1 ? `<div class="mu-vol all">${svg("speaker")}<input type="range" min="0" max="100" value="${avg}" data-in="mu-gvol" aria-label="${esc(ctx.t("Lydstyrke for hele gruppen"))}"><b class="num" id="mu-mv">${avg}</b><small>${esc(ctx.t("Alle"))}</small></div>` : ""
-  }${group.map((id) => volRow(id, group.length > 1)).join("")}</div>`;
-
-  const canGroup = has(S, F.GROUPING) && list.some((id) => id !== cur && has(ctx.hass.states[id], F.GROUPING));
-  const Q = active ? queueOf(ctx, lead) : null;
-  let hero;
-  if (active) {
-    const dur = Number(a.media_duration) || 0, pos = position(S);
-    const from = live ? ctx.t("{name} direkte", { name: a.media_channel || a.media_album_name || a.media_artist || a.source || ctx.t("Radio") }) : a.app_name || a.source || "";
-    const src = [zoneName(ctx, group), from].filter(Boolean).join(" · ");
-    const sub = live ? a.media_artist || "" : [a.media_artist, a.media_album_name].filter(Boolean).join(" · ") || a.media_series_title || a.media_channel || "";
-    const ctl = [];
-    if (has(S, F.SHUFFLE)) ctl.push(`<button class="mu-b${a.shuffle ? " on" : ""}" data-act="mu-shuffle" aria-pressed="${!!a.shuffle}" aria-label="${esc(ctx.t("Bland"))}">${svg("shuffle")}</button>`);
-    if (has(S, F.PREVIOUS)) ctl.push(`<button class="mu-b" data-act="mu-prev" aria-label="${esc(ctx.t("Forrige"))}">${svg("prev")}</button>`);
-    if (has(S, F.PAUSE) || has(S, F.PLAY)) ctl.push(`<button class="mu-play" data-act="mu-play" aria-label="${esc(playing ? ctx.t("Pause") : ctx.t("Afspil"))}">${svg(playing ? "pause" : "play")}</button>`);
-    else if (has(S, F.STOP) && playing) ctl.push(`<button class="mu-play" data-act="mu-stop" aria-label="${esc(ctx.t("Stop"))}">${svg("x")}</button>`);
-    if (has(S, F.NEXT)) ctl.push(`<button class="mu-b" data-act="mu-next" aria-label="${esc(ctx.t("Næste"))}">${svg("next")}</button>`);
-    if (has(S, F.REPEAT)) ctl.push(`<button class="mu-b${a.repeat && a.repeat !== "off" ? " on" : ""}" data-act="mu-repeat" aria-label="${esc(ctx.t("{_}Gentag", { _: "" }))}">${svg("repeat")}${a.repeat === "one" ? "<small>1</small>" : ""}</button>`);
-    const tools = [];
-    if (Q) tools.push(`<button class="mu-tool${mQueue ? " on" : ""}" data-act="mu-queue">${svg("queue")}${esc(ctx.t("Kø"))}${Q.items && Q.items.length ? ` <b class="num">${Q.items.length}</b>` : ""}</button>`);
-    if (ctx.platform(lead) === "sonos") {
-      const left = sleepLeft(lead);
-      tools.push(`<button class="mu-tool${left ? " on" : ""}" data-act="mu-sleep">${svg("timer")}${esc(left ? ctx.t("Slukker om {n} min", { n: left }) : ctx.t("Sove-timer"))}</button>`);
-    }
-    if (canGroup || queueKind(ctx, lead) === "music_assistant") tools.push(`<button class="mu-tool" data-act="mu-xfer">${svg("transfer")}${esc(ctx.t("Flyt"))}</button>`);
-    if (canGroup) tools.push(`<button class="mu-tool" data-act="mu-group">${svg("link")}${esc(ctx.t("Gruppér"))}</button>`);
-    if (!has(S, F.BROWSE) && has(S, F.SELECT_SOURCE) && (a.source_list || []).length) tools.push(`<button class="mu-tool" data-act="mu-source">${svg("music")}${esc(a.source || ctx.t("Kilde"))}</button>`);
-    hero = `<section class="mu-hero${playing ? " playing" : ""}" style="--c1:${c1};--c2:${c2}">
-      <div class="mu-bg"><i></i><i></i><i></i></div>
-      <div class="mu-art"><div class="mu-vinyl"><i></i></div><div class="mu-cover">${art(ctx, S, seed, live ? a.media_channel || a.media_album_name || "" : "")}</div></div>
-      <div class="mu-info">
-        <span class="mu-src">${spkIcon(kindOf(ctx, lead))}${esc(src)}</span>
-        <h2>${esc(a.media_title || ctx.name(lead))}</h2>${sub ? `<p>${esc(sub)}</p>` : ""}
-        <div class="mu-eq"><i></i><i></i><i></i><i></i><i></i></div>
-        ${
-          dur
-            ? `<div class="mu-prog"><span class="num" id="mu-pos">${mmss(pos)}</span><input type="range" min="0" max="${Math.round(dur)}" value="${Math.round(pos)}" id="mu-range" data-in="mu-seek" ${has(S, F.SEEK) ? "" : "disabled"} aria-label="${esc(ctx.t("Position"))}"><span class="num">${mmss(dur)}</span></div>`
-            : `<div class="mu-live"><i></i>${esc(ctx.t("Direkte radio"))}</div>`
-        }
-        <div class="mu-ctl">${ctl.join("")}</div>
-        ${tools.length ? `<div class="mu-tools">${tools.join("")}</div>` : ""}
-        ${grpVol}
-      </div></section>`;
-  } else {
-    const off = S?.state === "off" || S?.state === "standby";
-    const others = zs.filter((z) => !z.members.includes(cur) && ACTIVE.has(ctx.hass.states[z.id]?.state) && has(ctx.hass.states[z.id], F.GROUPING) && has(S, F.GROUPING));
-    quick = quickPicks(ctx, lead);
-    const name = ctx.name(lead);
-    hero = `<section class="mu-hero idle" style="--c1:${c1};--c2:${c2}"><div class="mu-bg"><i></i><i></i><i></i></div><div class="mu-art"><div class="mu-cover idle">${spkIcon(kindOf(ctx, lead))}</div></div>
-      <div class="mu-info"><span class="mu-src">${spkIcon(kindOf(ctx, lead))}${esc(name)} · ${esc(lead)}</span><h2>${esc(
-        ctx.unavailable(lead) ? ctx.t("{name} svarer ikke", { name }) : off ? ctx.t("{name} er slukket", { name }) : ctx.t("{name} er ledig", { name })
-      )}</h2><p>${esc(has(S, F.BROWSE) ? ctx.t("Vælg noget i Udforsk, eller lad {name} spille med en anden højttaler.", { name }) : ctx.t("Start musikken i jeres app, eller lad {name} spille med en anden højttaler.", { name }))}</p>
-        ${off && has(S, F.TURN_ON) ? `<div class="mu-tools"><button class="mu-tool on" data-act="mu-poweron" data-id="${esc(lead)}">${svg("power")}${esc(ctx.t("Tænd"))}</button></div>` : ""}
-        ${quick.length ? `<div class="mu-quick">${quick.map((c, i) => `<button class="mu-q" data-act="mu-quick" data-id="${i}">${c.thumbnail ? `<img class="cover" src="${esc(thumbUrl(ctx, c.thumbnail))}" alt="" loading="lazy">` : cover(c.title || String(i), (c.title || "").length < 12 ? c.title : "")}<span>${esc(c.title || "")}</span></button>`).join("")}</div>` : ""}
-        ${others.length ? `<div class="mu-join">${others.map((z) => `<button class="mu-tool" data-act="mu-joinzone" data-id="${esc(z.id)}">${svg("link")}${esc(ctx.t("Spil med {name}", { name: zoneName(ctx, z.members) }))}</button>`).join("")}</div>` : ""}
-        ${grpVol}</div></section>`;
-  }
-
-  // The queue (Sonos, Music Assistant)
-  let queue = "";
-  if (Q && mQueue) {
-    const rows = Q.items;
-    queue = `<section class="card mu-queue"><div class="card-head"><h2>${esc(ctx.t("Næste i køen"))}</h2><span class="meta">${esc(zoneName(ctx, group))}</span></div>${
-      rows === null
-        ? `<p class="t-sub">${esc(ctx.t("Henter køen …"))}</p>`
-        : rows.length
-        ? `<div class="mu-ql">${rows
-            .map((t, i) => {
-              const sonos = Q.kind === "sonos";
-              return `<div class="mu-qi" style="animation-delay:${i * 40}ms"><span class="num">${i + 1}</span>${cover(seed + t.title)}<span><b>${esc(t.title)}</b><small>${esc([t.artist, t.dur ? mmss(t.dur) : ""].filter(Boolean).join(" · "))}</small></span>${
-                sonos
-                  ? `<button class="iconbtn" data-act="mu-qplay" data-id="${t.pos}" aria-label="${esc(ctx.t("Spil {title} nu", { title: t.title }))}">${svg("play")}</button><button class="iconbtn" data-act="mu-qup" data-id="${i}" aria-label="${esc(ctx.t("Flyt op"))}" disabled>${svg("up")}</button><button class="iconbtn" data-act="mu-qdel" data-id="${t.pos}" aria-label="${esc(ctx.t("Fjern fra køen"))}">${svg("x")}</button>`
-                  : `<button class="iconbtn" data-act="mu-next" aria-label="${esc(ctx.t("Spil {title} nu", { title: t.title }))}">${svg("play")}</button>`
-              }</div>`;
-            })
-            .join("")}</div>`
-        : `<p class="t-sub">${esc(live ? ctx.t("Radio har ikke en kø.") : ctx.t("Køen er tom."))}</p>`
-    }</section>`;
-  }
+  const hero = active ? playerCard(ctx, lead, { group }) : idleCard(ctx, { zs, cur, lead, group });
+  const under = active ? toolPanel(ctx, lead, { group }) : "";
 
   // Speakers: presets ("Hele huset" and every area with more than one speaker), then each speaker
-  const groupable = list.filter((id) => has(ctx.hass.states[id], F.GROUPING));
+  const able = list.filter((id) => has(ctx.hass.states[id], F.GROUPING));
   const presets = [];
-  if (has(S, F.GROUPING) && groupable.length > 1) {
+  if (has(S, F.GROUPING) && able.length > 1) {
     const same = (ids) => ids.every((id) => group.includes(id)) && group.length === ids.length;
-    presets.push(`<button class="fchip" data-act="mu-all" aria-pressed="${same(groupable)}">${esc(ctx.t("Hele huset"))}</button>`);
+    presets.push(`<button class="fchip" data-act="mu-all" aria-pressed="${same(able)}">${esc(ctx.t("Hele huset"))}</button>`);
     const byArea = {};
-    for (const id of groupable) {
+    for (const id of able) {
       const ar = ctx.area(id);
       if (ar) (byArea[ar] ||= []).push(id);
     }
     for (const [ar, ids] of Object.entries(byArea)) {
-      if (ids.length < 2 || ids.length === groupable.length) continue;
+      if (ids.length < 2 || ids.length === able.length) continue;
       presets.push(`<button class="fchip" data-act="mu-area" data-id="${esc(ar)}" aria-pressed="${same(ids)}">${esc(ctx.hass.areas?.[ar]?.name || ar)}</button>`);
     }
   }
   const spks = list
     .map((id) => {
-      const s = ctx.hass.states[id], inSel = group.includes(id), pl = s?.state === "playing", act = ACTIVE.has(s?.state), muted = !!s?.attributes?.is_volume_muted;
+      const s = ctx.hass.states[id], inSel = group.includes(id), pl = s?.state === "playing";
       const v = Math.round((s?.attributes?.volume_level ?? 0) * 100);
       const g = groupOf(ctx, id);
-      const canLink = id !== cur && has(s, F.GROUPING) && has(ctx.hass.states[cur], F.GROUPING);
-      const btns = [];
-      if (act && (has(s, F.PAUSE) || has(s, F.PLAY))) btns.push(`<button class="mu-sp" data-act="mu-spk" data-id="${esc(id)}" aria-label="${esc(ctx.t(pl ? "Pause i {name}" : "Afspil i {name}", { name: ctx.name(id) }))}">${svg(pl ? "pause" : "play")}</button>`);
-      else if ((s?.state === "off" || s?.state === "standby") && has(s, F.TURN_ON)) btns.push(`<button class="mu-sp" data-act="mu-poweron" data-id="${esc(id)}" aria-label="${esc(ctx.t("Tænd {name}", { name: ctx.name(id) }))}">${svg("power")}</button>`);
-      if (canLink)
-        btns.push(`<button class="mu-link${inSel ? " on" : ""}" data-act="mu-link" data-id="${esc(id)}" aria-pressed="${inSel}" aria-label="${esc(inSel ? ctx.t("Tag ud af gruppen") : ctx.t("Spil med {name}", { name: zoneName(ctx, group) }))}">${svg("link")}</button>`);
-      else if (id === cur) btns.push(`<span class="mu-here">${esc(ctx.t("Valgt"))}</span>`);
-      if (settingsOf(ctx, id).length) btns.push(`<button class="iconbtn mu-gear" data-act="mu-gear" data-id="${esc(id)}" aria-label="${esc(ctx.t("Klang for {name}", { name: ctx.name(id) }))}">${svg("sliders")}</button>`);
-      const title = s?.attributes?.media_title || "";
-      const small = act ? `${ctx.t(pl ? "Spiller: {title}" : "På pause: {title}", { title })}${g.length > 1 ? ` · ${ctx.t("{n} sammen", { n: g.length })}` : ""}` : stateText(ctx, s);
-      return `<div class="mu-spk${inSel ? " sel" : ""}${pl ? " playing" : ""}${muted ? " muted" : ""}${focus === id ? " focus" : ""}${ctx.unavailable(id) ? " mu-off" : ""}"><button class="mu-si" data-act="mu-zone" data-id="${esc(id)}" aria-label="${esc(ctx.t("Vælg {name}", { name: ctx.name(id) }))}">${spkIcon(kindOf(ctx, id))}</button><button class="mu-sn" data-act="mu-zone" data-id="${esc(id)}"><b>${esc(ctx.name(id))}</b><small>${esc(small)}</small></button>
-        <div class="mu-sb">${btns.join("")}</div>
+      const title = s?.attributes?.media_title || "", bad = ctx.unavailable(id), off = s?.state === "off" || s?.state === "standby";
+      const small = pl ? title || ctx.t("Spiller") : stateText(ctx, s);
+      const btn = bad
+        ? ""
+        : off && has(s, F.TURN_ON)
+          ? `<button class="mu-sp" data-act="mu-poweron" data-id="${esc(id)}" aria-label="${esc(ctx.t("Tænd {name}", { name: ctx.name(id) }))}">${svg("power")}</button>`
+          : has(s, F.PAUSE) || has(s, F.PLAY)
+            ? `<button class="mu-sp" data-act="mu-spk" data-id="${esc(id)}" aria-label="${esc(ctx.t(pl ? "Pause i {name}" : "Afspil i {name}", { name: ctx.name(id) }))}">${svg(pl ? "pause" : "play")}</button>`
+            : "";
+      // a speaker that stands in no room has no Lydrummet: its sound settings are here
+      const gear = !ctx.area(id) && settingsOf(ctx, id).length ? `<button class="iconbtn mu-gear" data-act="mu-gear" data-id="${esc(id)}" aria-label="${esc(ctx.t("Klang for {name}", { name: ctx.name(id) }))}">${svg("sliders")}</button>` : "";
+      return `<article class="mu-sk${pl ? " playing" : ""}${inSel ? " sel" : ""}${bad ? " mu-off" : ""}"><button class="mu-well dk-well" data-act="mu-zone" data-id="${esc(id)}" aria-label="${esc(ctx.t("Vælg {name}", { name: ctx.name(id) }))}">${spkImg(ctx, id)}${pl ? `<span class="mu-eq on sm"><i></i><i></i><i></i></span>` : ""}</button>
+        <div class="mu-sx"><div class="mu-sh"><button class="mu-sn" data-act="mu-zone" data-id="${esc(id)}"><b>${esc(ctx.name(id))}</b><small>${esc(small)}${g.length > 1 ? ` · ${esc(ctx.t("{n} sammen", { n: g.length }))}` : ""}</small></button>${gear}${btn}</div>
         ${
-          has(s, F.VOLUME_SET) || has(s, F.VOLUME_MUTE)
-            ? `<div class="mu-sv">${has(s, F.VOLUME_MUTE) ? `<button class="mu-mute" data-act="mu-mute" data-id="${esc(id)}" aria-label="${esc(muted ? ctx.t("Slå lyd til") : ctx.t("Slå lyd fra"))}">${svg(muted ? "mute" : "speaker")}</button>` : "<span></span>"}<input type="range" min="0" max="100" value="${v}" data-in="mu-vol" data-id="${esc(id)}" ${has(s, F.VOLUME_SET) ? "" : "disabled"} aria-label="${esc(ctx.t("Lydstyrke {name}", { name: ctx.name(id) }))}"><b class="num">${v}</b></div>`
+          has(s, F.VOLUME_SET) && !bad && s.attributes.volume_level != null
+            ? `<div class="mu-sv"><span class="mu-rw" style="--p:${v}%"><input class="mu-r" type="range" min="0" max="100" value="${v}" data-in="mu-vol" data-id="${esc(id)}" aria-label="${esc(ctx.t("Lydstyrke {name}", { name: ctx.name(id) }))}"></span><b class="num">${v}</b></div>`
             : ""
-        }</div>`;
+        }</div></article>`;
     })
     .join("");
 
   return `<div class="mu" data-tab="${tab}">${zoneBar}<div class="seg mu-tabs">${[["spiller", "Afspiller"], ["hojt", "Højttalere"], ["udforsk", "Udforsk"]]
     .map(([k, l]) => `<button data-act="mu-tab" data-id="${k}" aria-pressed="${tab === k}">${esc(ctx.t(l))}</button>`)
     .join("")}</div>
-  <div class="mu-layout"><div class="mu-pa" data-pane="spiller">${hero}${queue}</div>
-  <section class="card mu-pc" id="mu-spk" data-pane="hojt"><div class="card-head"><h2>${esc(ctx.t("Højttalere"))}</h2>${
+  <div class="mu-layout${under ? "" : " solo"}"><div class="mu-pa" data-pane="spiller">${hero}</div>${under ? `<div class="mu-pq" data-pane="spiller">${under}</div>` : ""}
+  <section class="mu-pc bare" id="mu-spk" data-pane="hojt"><div class="card-head"><h2>${esc(ctx.t("Højttalere"))}</h2>${
     ctx.isParent ? `<span class="meta"><button class="lnk" data-go="indstillinger:musik">${esc(ctx.t("Vælg hvilke"))}</button></span>` : ""
   }</div>
     ${presets.length ? `<div class="mu-pre">${presets.join("")}</div>` : ""}
-    <div class="mu-spks">${spks}</div></section>
+    <div class="mu-spks tiles">${spks}</div></section>
   <section class="card mu-pb" data-pane="udforsk">${browsePane(ctx, lead, group)}</section>
   </div></div>`;
 }
@@ -603,7 +675,7 @@ function spPane(ctx, acc, accName, head, seg) {
   else if (!inList) {
     // The account's front page: the library as tiles, and its playlists.
     const pls = spList(ctx, acc, "playlists");
-    body = `<div class="sp-tiles">${SP_HOME.map(([k, l, a, b]) => `<button class="sp-tile" data-act="sp-go" data-id="${k}" style="--a:${a};--b:${b}"><span>${esc(ctx.t(l))}</span></button>`).join("")}</div>`;
+    body = `<div class="sp-tiles">${SP_HOME.map(([k, l, a, b]) => `<button class="sp-tile" data-act="sp-go" data-id="${k}" style="--a:${a};--b:${b}"><span>${esc(ctx.t(l))}</span></button>`).join("")}</div>${followCard(ctx, lead(ctx))}`;
     if (pls.items?.length) body += spSection(ctx, ctx.t("Dine playlister"), pls.items, false, 18) + (pls.items.length > 18 ? `<button class="btn soft sp-all" data-act="sp-go" data-id="playlists">${esc(ctx.t("Alle playlister"))}</button>` : "");
     else if (pls.loading) body += spSkel();
     else if (pls.error) body += `<p class="t-sub">${esc(ctx.t("Spotify svarer ikke: {error}", { error: pls.error }))}</p>`;
@@ -637,7 +709,7 @@ function spPane(ctx, acc, accName, head, seg) {
       body = `${top}${list}${more}${whole}`;
     }
   }
-  return `${head}${seg}${crumbs}${search}<div class="sp-body">${body}</div>`;
+  return `${head}${seg}${crumbs}${search}<div class="sp-body">${body}</div>${inList || q.length >= 2 ? followCard(ctx, lead(ctx)) : ""}`;
 }
 function spAskMore(ctx, acc, here, next) {
   const base = spKey(acc, here.kind, here.id);
@@ -681,18 +753,107 @@ function spSearch(ctx, acc, q) {
   return `${chips}${h || `<p class="t-sub">${esc(ctx.t("Intet fundet."))}</p>`}`;
 }
 
+/* What follows a song that is picked: the rest of its list or album and then the artist's others, the artist's others
+   alone, like music (Music Assistant's radio), or nothing. Chosen on this device. */
+const LS_FOLLOW = "hverdagsro-music-follow";
+const FOLLOWS = ["album", "artist", "radio", "stop"];
+function followMode() {
+  try {
+    const v = localStorage.getItem(LS_FOLLOW);
+    return FOLLOWS.includes(v) ? v : "album";
+  } catch (err) {
+    return "album";
+  }
+}
+/* Music Assistant's own player for the same speaker (its radio plays songs like this one). */
+function radioPlayer(ctx, l) {
+  if (!(ctx.hass.config?.components || []).includes("music_assistant")) return null;
+  if (ctx.platform(l) === "music_assistant") return l;
+  const { canon } = dedupePlayers(ctx, Object.keys(ctx.hass.states).filter((id) => id.startsWith("media_player.")));
+  return Object.keys(canon).find((id) => id !== l && ctx.platform(id) === "music_assistant" && canon[id] === (canon[l] || l) && !ctx.unavailable(id)) || null;
+}
+async function tell(ctx, type, data) {
+  try {
+    return await ctx.ws(type, data);
+  } catch (err) {
+    ctx.toast(ctx.t("Kunne ikke {what}: {error}", { what: "media_player.play_media", error: err?.message || err }));
+    return null;
+  }
+}
+/* The queue is read again now, and while the songs are being added. */
+function refill(ctx, l) {
+  for (const ms of [0, 2500, 8000, 20000])
+    setTimeout(() => {
+      stale(ctx, `mu-q:${l}`);
+      stale(ctx, `mu-fo:${l}`);
+      ctx.render();
+    }, ms);
+}
+async function stopFollow(ctx, l) {
+  if (await tell(ctx, "music/stop", { entity_id: l })) ctx.toast(ctx.t("Stopper efter nummeret"));
+  refill(ctx, l);
+}
+let nowTimer = null;
+const closeNow = (ctx) => {
+  clearTimeout(nowTimer);
+  ctx.qa(".mu-now").forEach((x) => x.remove());
+};
+/* What was put on, and that more follows – with a way out of it. */
+function sayNow(ctx, l, it, text, only) {
+  closeNow(ctx);
+  ctx.qa(".toast").forEach((x) => x.remove());
+  const el = document.createElement("div");
+  el.className = "mu-now";
+  el.setAttribute("role", "status");
+  el.innerHTML = `${spCover(it, " sm")}<span><b>${esc(it.name)}</b><small>${esc(text)}</small></span>${only ? `<button data-act="mu-only" data-id="${esc(l)}">${esc(ctx.t("Kun dette"))}</button>` : ""}`;
+  ctx.root.appendChild(el);
+  nowTimer = setTimeout(() => el.remove(), only ? 9000 : 4000);
+}
+
 /* Plays a Spotify item in the zone: Spotify Connect takes the uri, Music Assistant its own kinds, and the rest (Sonos,
-   Google Cast …) the Spotify integration's media ids, as Home Assistant's own media browser gives them. */
-async function spPlay(ctx, l, acc, it, enqueue) {
+   Google Cast …) the Spotify integration's media ids, as Home Assistant's own media browser gives them. A song is
+   played by Hverdagsro in Home Assistant, which also puts what follows in the speaker's queue. rest: the songs after
+   it in the list it was picked from. */
+async function spPlay(ctx, l, acc, it, enqueue, rest) {
   const p = ctx.platform(l);
+  const mode = followMode();
+  if (!enqueue && it.kind === "track" && ["sonos", "music_assistant", "spotify"].includes(p)) {
+    const radio = mode === "radio" ? radioPlayer(ctx, l) : null;
+    if (radio) {
+      const ok = await ctx.call("music_assistant", "play_media", { entity_id: radio, media_id: it.uri, media_type: "track", radio_mode: true });
+      if (ok) sayNow(ctx, l, it, ctx.t("Fortsætter med lignende"), false);
+      return ok;
+    }
+    const list = mode === "stop" ? [] : (rest || []).slice(0, 50);
+    const r = await tell(ctx, "music/play", { account: acc, entity_id: l, uri: it.uri, mode: mode === "radio" ? "album" : mode, ...(list.length ? { rest: list } : {}) });
+    if (!r) return false;
+    sayNow(ctx, l, it, r.follow ? (list.length ? ctx.t("Fortsætter med listen") : mode === "artist" ? ctx.t("Fortsætter med kunstneren") : ctx.t("Fortsætter med albummet")) : ctx.t("Spiller i {name}", { name: zoneName(ctx, groupOf(ctx, l)) }), r.follow > 0 && p === "sonos");
+    refill(ctx, l);
+    return true;
+  }
   const data = { entity_id: l };
   if (p === "spotify") Object.assign(data, { media_content_id: it.uri, media_content_type: it.kind === "show" ? "show" : it.kind });
   else if (p === "music_assistant") Object.assign(data, { media_content_id: it.uri, media_content_type: { track: "track", album: "album", artist: "artist", playlist: "playlist", show: "podcast", episode: "podcast_episode" }[it.kind] || "music" });
   else Object.assign(data, { media_content_id: `spotify://${acc}/${it.uri}`, media_content_type: `spotify://${it.kind}` });
   if (enqueue) data.enqueue = enqueue;
   const ok = await mp(ctx, "play_media", data);
-  if (ok) ctx.toast(enqueue === "next" ? ctx.t("{title} spiller som det næste", { title: it.name }) : enqueue === "add" ? ctx.t("{title} er lagt i køen", { title: it.name }) : ctx.t("Spiller {title} i {name}", { title: it.name, name: zoneName(ctx, groupOf(ctx, l)) }));
+  if (ok) {
+    ctx.toast(enqueue === "next" ? ctx.t("{title} spiller som det næste", { title: it.name }) : enqueue === "add" ? ctx.t("{title} er lagt i køen", { title: it.name }) : ctx.t("Spiller {title} i {name}", { title: it.name, name: zoneName(ctx, groupOf(ctx, l)) }));
+    refill(ctx, l);
+  }
   return ok;
+}
+/* The songs after this one in the list it is shown in (not in a search, where the next hit is another song). */
+function restOf(i) {
+  const here = spPath[spPath.length - 1];
+  if (!here || spQ.trim() || !["album", "playlist", "liked", "recent", "top_tracks"].includes(here.kind)) return [];
+  return spItems.slice(i + 1).filter((x) => x.kind === "track").map((x) => x.uri);
+}
+function followCard(ctx, l) {
+  const on = followMode(), radio = radioPlayer(ctx, l);
+  const opt = [["album", "Resten af albummet", "Og så mere fra kunstneren"], ["artist", "Mere fra kunstneren", "Kunstnerens mest spillede"], ...(radio ? [["radio", "Lignende musik", "Via Music Assistant"]] : []), ["stop", "Stop", "Kun det ene nummer"]];
+  const cur = opt.some(([k]) => k === on) ? on : "album";
+  return `<section class="mu-fol" role="radiogroup" aria-label="${esc(ctx.t("Når nummeret er slut"))}"><h3>${INF}${esc(ctx.t("Når nummeret er slut"))}</h3>${opt.map(([k, n, sub]) => `<button role="radio" aria-checked="${k === cur}" data-act="mu-follow" data-id="${k}"><i></i><span><b>${esc(ctx.t(n))}</b><small>${esc(ctx.t(sub))}</small></span></button>`).join("")}</section>`;
 }
 const spCur = (ctx) => {
   const l = lead(ctx);
@@ -763,24 +924,6 @@ function gearSheet(ctx, id) {
     <div class="sheet-actions"><button class="btn soft" data-close>${esc(ctx.t("Luk"))}</button></div>`);
 }
 
-// The prototype's muPick: a list of speakers to choose from.
-function muPick(ctx, title, ids, cb) {
-  const s = ctx.sheet(`<h2>${esc(title)}</h2><div class="mu-pickl">${ids
-    .map((id) => {
-      const st = ctx.hass.states[id], act = ACTIVE.has(st?.state);
-      const small = act ? ctx.t(st.state === "playing" ? "Spiller: {title}" : "På pause: {title}", { title: st.attributes.media_title || "" }) : stateText(ctx, st);
-      return `<button data-pick="${esc(id)}">${spkIcon(kindOf(ctx, id))}<span><b>${esc(ctx.name(id))}</b><small>${esc(small)}</small></span></button>`;
-    })
-    .join("")}</div><div class="sheet-actions"><button class="btn soft" data-close>${esc(ctx.t("Luk"))}</button></div>`);
-  s.el.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-pick]");
-    if (b) {
-      s.close();
-      cb(b.dataset.pick);
-    }
-  });
-}
-
 function pickSheet(ctx, title, options, current, onPick) {
   const s = ctx.sheet(`<h2>${esc(title)}</h2><div class="mu-pickl">${options
     .map((o, i) => `<button data-pick="${i}" aria-pressed="${o === current}">${svg(o === current ? "check" : "music")}<span><b>${esc(o)}</b></span></button>`)
@@ -797,6 +940,7 @@ function pickSheet(ctx, title, options, current, onPick) {
 // ------------------------------------------------------------------ actions
 const cur = (ctx) => pickZone(ctx, players(ctx));
 const lead = (ctx) => leaderOf(ctx, cur(ctx));
+const at = (el, ctx) => el?.dataset?.lead || lead(ctx); // the player a button is for: its own, else the page's
 const mp = (ctx, service, data) => ctx.call("media_player", service, data);
 const join = (ctx, leader, ids) => (ids.length ? mp(ctx, "join", { entity_id: leader, group_members: ids }) : Promise.resolve(true));
 const setZone = (id) => {
@@ -819,7 +963,6 @@ const acts = {
     setZone(el.dataset.id);
     browse = [];
     spPath = [];
-    focus = null;
     if (ctx.host.clientWidth < 900) tab = "spiller";
     ctx.render();
   },
@@ -827,42 +970,24 @@ const acts = {
     tab = el.dataset.id;
     ctx.render();
   },
-  "mu-play": (el, e, ctx) => mp(ctx, "media_play_pause", { entity_id: lead(ctx) }),
-  "mu-stop": (el, e, ctx) => mp(ctx, "media_stop", { entity_id: lead(ctx) }),
+  "mu-play": (el, e, ctx) => mp(ctx, "media_play_pause", { entity_id: at(el, ctx) }),
+  "mu-stop": (el, e, ctx) => mp(ctx, "media_stop", { entity_id: at(el, ctx) }),
   "mu-next": (el, e, ctx) => {
-    if (!Number(ctx.hass.states[lead(ctx)]?.attributes?.media_duration) && !has(ctx.hass.states[lead(ctx)], F.NEXT)) return ctx.toast(ctx.t("Radioen har ikke et næste nummer"));
-    return mp(ctx, "media_next_track", { entity_id: lead(ctx) });
+    const l = at(el, ctx);
+    if (!Number(ctx.hass.states[l]?.attributes?.media_duration) && !has(ctx.hass.states[l], F.NEXT)) return ctx.toast(ctx.t("Radioen har ikke et næste nummer"));
+    return mp(ctx, "media_next_track", { entity_id: l });
   },
-  "mu-prev": (el, e, ctx) => mp(ctx, "media_previous_track", { entity_id: lead(ctx) }),
-  "mu-shuffle": (el, e, ctx) => mp(ctx, "shuffle_set", { entity_id: lead(ctx), shuffle: !ctx.hass.states[lead(ctx)]?.attributes?.shuffle }),
+  "mu-prev": (el, e, ctx) => mp(ctx, "media_previous_track", { entity_id: at(el, ctx) }),
+  "mu-shuffle": (el, e, ctx) => mp(ctx, "shuffle_set", { entity_id: at(el, ctx), shuffle: !ctx.hass.states[at(el, ctx)]?.attributes?.shuffle }),
   "mu-repeat": (el, e, ctx) => {
-    const r = ctx.hass.states[lead(ctx)]?.attributes?.repeat || "off";
-    return mp(ctx, "repeat_set", { entity_id: lead(ctx), repeat: { off: "all", all: "one", one: "off" }[r] || "off" });
+    const l = at(el, ctx), r = ctx.hass.states[l]?.attributes?.repeat || "off";
+    return mp(ctx, "repeat_set", { entity_id: l, repeat: { off: "all", all: "one", one: "off" }[r] || "off" });
   },
   "mu-spk": async (el, e, ctx) => {
     const id = el.dataset.id, l = leaderOf(ctx, id), pl = ctx.hass.states[l]?.state === "playing";
     if (await mp(ctx, "media_play_pause", { entity_id: l })) ctx.toast(`${zoneName(ctx, groupOf(ctx, l))}: ${pl ? ctx.t("på pause") : ctx.t("spiller")}`);
   },
   "mu-poweron": (el, e, ctx) => mp(ctx, "turn_on", { entity_id: el.dataset.id }),
-  "mu-mute": (el, e, ctx) => {
-    const id = el.dataset.id;
-    return mp(ctx, "volume_mute", { entity_id: id, is_volume_muted: !ctx.hass.states[id]?.attributes?.is_volume_muted });
-  },
-  "mu-unjoin": async (el, e, ctx) => {
-    const id = el.dataset.id;
-    if (groupOf(ctx, id).length < 2) return ctx.toast(ctx.t("Der skal være mindst én højttaler"));
-    if (id === zone) setZone(groupOf(ctx, id).find((x) => x !== id) || id);
-    if (await mp(ctx, "unjoin", { entity_id: id })) ctx.toast(ctx.t("{name} er taget ud af gruppen", { name: ctx.name(id) }));
-  },
-  "mu-link": async (el, e, ctx) => {
-    const id = el.dataset.id, c = cur(ctx), g = groupOf(ctx, c);
-    if (g.includes(id)) {
-      if (await mp(ctx, "unjoin", { entity_id: id })) ctx.toast(ctx.t("{name} er taget ud af gruppen", { name: ctx.name(id) }));
-    } else if (await join(ctx, g[0], [id])) {
-      focus = id;
-      ctx.toast(ctx.t("{name} spiller nu med", { name: ctx.name(id) }));
-    }
-  },
   "mu-joinzone": async (el, e, ctx) => {
     const target = el.dataset.id, me = cur(ctx);
     if (await join(ctx, leaderOf(ctx, target), [me])) ctx.toast(ctx.t("{name} spiller nu med {other}", { name: ctx.name(me), other: zoneName(ctx, groupOf(ctx, target)) }));
@@ -880,56 +1005,104 @@ const acts = {
     setZone(leader);
     ctx.toast(ctx.t("{area} spiller {title}", { area: ctx.hass.areas?.[area]?.name || area, title: ctx.hass.states[leader]?.attributes?.media_title || ctx.t("sammen") }));
   },
-  "mu-queue": (el, e, ctx) => {
-    mQueue = !mQueue;
-    if (mQueue) ctx.drop(`mu-q:${lead(ctx)}`);
-    ctx.render();
+  "mu-panel": (el, e, ctx) => {
+    mPanel = el.dataset.id;
+    mAll = false;
+    
+    ctx.render(true);
+  },
+  "mu-qall": (el, e, ctx) => {
+    mAll = true;
+    ctx.render(true);
+  },
+  "mu-open": (el, e, ctx) => {
+    setZone(at(el, ctx));
+    tab = "spiller";
+    mPanel = "koe";
+    ctx.go("musik");
   },
   "mu-qplay": async (el, e, ctx) => {
-    if (await ctx.call("sonos", "play_queue", { entity_id: lead(ctx), queue_position: +el.dataset.id })) ctx.drop(`mu-q:${lead(ctx)}`);
+    if (await ctx.call("sonos", "play_queue", { entity_id: at(el, ctx), queue_position: +el.dataset.id })) stale(ctx, `mu-q:${at(el, ctx)}`);
   },
   "mu-qdel": async (el, e, ctx) => {
-    if (await ctx.call("sonos", "remove_from_queue", { entity_id: lead(ctx), queue_position: +el.dataset.id })) {
-      ctx.drop(`mu-q:${lead(ctx)}`);
-      ctx.render();
+    if (await ctx.call("sonos", "remove_from_queue", { entity_id: at(el, ctx), queue_position: +el.dataset.id })) {
+      stale(ctx, `mu-q:${at(el, ctx)}`);
+      ctx.render(true);
     }
   },
-  "mu-qup": () => {},
-  "mu-sleep": async (el, e, ctx) => {
-    const l = lead(ctx), left = sleepLeft(l);
-    const next = left ? { 15: 30, 30: 60 }[[15, 30, 60].find((m) => left <= m)] || 0 : 15;
-    const ok = next ? await ctx.call("sonos", "set_sleep_timer", { entity_id: l, sleep_time: next * 60 }) : await ctx.call("sonos", "clear_sleep_timer", { entity_id: l });
-    if (!ok) return;
-    if (next) sleepUntil[l] = Date.now() + next * 60000;
-    else delete sleepUntil[l];
-    ctx.render();
-    ctx.toast(next ? ctx.t("Musikken slukker om {n} min", { n: next }) : ctx.t("Sove-timeren er slået fra"));
-  },
-  "mu-xfer": (el, e, ctx) => {
-    const l = lead(ctx), g = groupOf(ctx, l), title = ctx.hass.states[l]?.attributes?.media_title || ctx.t("Musikken");
-    const ma = queueKind(ctx, l) === "music_assistant";
-    const ids = players(ctx).filter((id) => !g.includes(id) && (ma ? ctx.platform(id) === "music_assistant" : has(ctx.hass.states[id], F.GROUPING)));
-    if (!ids.length) return ctx.toast(ctx.t("Der er ingen andre højttalere at flytte til"));
-    muPick(ctx, ctx.t("Flyt musikken til"), ids, async (id) => {
-      let ok;
-      if (ma) ok = await ctx.call("music_assistant", "transfer_queue", { entity_id: id, source_player: l });
-      else {
-        ok = await join(ctx, l, [id]);
-        if (ok) for (const m of g) await mp(ctx, "unjoin", { entity_id: m });
+  "mu-clear": (el, e, ctx) => {
+    const l = at(el, ctx);
+    const s = ctx.sheet(`<h2>${esc(ctx.t("Ryd køen?"))}</h2><p class="t-sub">${esc(ctx.t("Musikken i {name} stopper.", { name: ctx.name(l) }))}</p><div class="sheet-actions"><button class="btn soft" data-close>${esc(ctx.t("Luk"))}</button><button class="btn" data-yes>${esc(ctx.t("Ryd"))}</button></div>`);
+    s.el.addEventListener("click", async (ev) => {
+      if (!ev.target.closest("[data-yes]")) return;
+      s.close();
+      if (await mp(ctx, "clear_playlist", { entity_id: l })) {
+        stale(ctx, `mu-q:${l}`);
+        ctx.render(true);
       }
-      if (!ok) return;
-      setZone(id);
-      ctx.toast(ctx.t("{title} spiller nu i {name}", { title, name: ctx.name(id) }));
     });
   },
-  "mu-group": (el, e, ctx) => {
-    tab = "hojt";
-    ctx.render();
-    ctx.$("mu-spk")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  // the songs that follow by themselves: taken out of the queue, or added after its last song
+  "mu-auto": async (el, e, ctx) => {
+    const l = at(el, ctx), on = el.getAttribute("aria-pressed") === "true";
+    el.setAttribute("aria-pressed", String(!on));
+    if (on) await stopFollow(ctx, l);
+    else {
+      const acc = spAccounts(ctx)?.[0]?.id, mode = followMode();
+      const r = await tell(ctx, "music/extend", { account: acc, entity_id: l, uri: `spotify:track:${el.dataset.id}`, mode: mode === "artist" ? "artist" : "album" });
+      if (r && !r.follow) ctx.toast(ctx.t("Der er ikke mere at fortsætte med"));
+      refill(ctx, l);
+    }
+  },
+  "mu-only": async (el, e, ctx) => {
+    closeNow(ctx);
+    await stopFollow(ctx, el.dataset.id);
+  },
+  "mu-follow": (el, e, ctx) => {
+    try {
+      localStorage.setItem(LS_FOLLOW, el.dataset.id);
+    } catch (err) {
+      /* private mode */
+    }
+    ctx.render(true);
+  },
+  "mu-sleep": async (el, e, ctx) => {
+    const l = at(el, ctx), n = +el.dataset.id, off = sleepLeft(l) && sleepSet[l] === n;
+    const ok = off ? await ctx.call("sonos", "clear_sleep_timer", { entity_id: l }) : await ctx.call("sonos", "set_sleep_timer", { entity_id: l, sleep_time: n * 60 });
+    if (!ok) return;
+    if (off) delete sleepUntil[l];
+    else {
+      sleepUntil[l] = Date.now() + n * 60000;
+      sleepSet[l] = n;
+    }
+    ctx.render(true);
+    ctx.toast(off ? ctx.t("Sove-timeren er slået fra") : ctx.t("Musikken slukker om {n} min", { n }));
+  },
+  "mu-moveto": async (el, e, ctx) => {
+    const l = at(el, ctx), id = el.dataset.id, g = groupOf(ctx, l), title = ctx.hass.states[l]?.attributes?.media_title || ctx.t("Musikken");
+    if (id === l) return;
+    let ok;
+    if (queueKind(ctx, l) === "music_assistant") ok = await ctx.call("music_assistant", "transfer_queue", { entity_id: id, source_player: l });
+    else {
+      ok = g.includes(id) || (await join(ctx, l, [id]));
+      if (ok) for (const m of g) if (m !== id) await mp(ctx, "unjoin", { entity_id: m });
+    }
+    if (!ok) return;
+    setZone(id);
+    ctx.toast(ctx.t("{title} spiller nu i {name}", { title, name: ctx.name(id) }));
+    ctx.render(true);
+  },
+  "mu-with": async (el, e, ctx) => {
+    const l = at(el, ctx), id = el.dataset.id, g = groupOf(ctx, l);
+    if (g.includes(id)) {
+      if (g.length < 2) return ctx.toast(ctx.t("Der skal være mindst én højttaler"));
+      if (id === zone) setZone(g.find((x) => x !== id) || id);
+      if (await mp(ctx, "unjoin", { entity_id: id })) ctx.toast(ctx.t("{name} er taget ud af gruppen", { name: ctx.name(id) }));
+    } else if (await join(ctx, l, [id])) ctx.toast(ctx.t("{name} spiller nu med", { name: ctx.name(id) }));
   },
   "mu-quick": (el, e, ctx) => playItem(ctx, lead(ctx), quick[+el.dataset.id]),
   "mu-source": (el, e, ctx) => {
-    const id = lead(ctx), a = ctx.hass.states[id]?.attributes || {};
+    const id = at(el, ctx), a = ctx.hass.states[id]?.attributes || {};
     pickSheet(ctx, ctx.t("Vælg kilde"), a.source_list || [], a.source, (src) => mp(ctx, "select_source", { entity_id: id, source: src }));
   },
   "mu-gear": (el, e, ctx) => gearSheet(ctx, el.dataset.id),
@@ -965,7 +1138,8 @@ const acts = {
   "sp-play": async (el, e, ctx) => {
     const it = spItems[+el.dataset.i], { l, acc } = spCur(ctx);
     if (!it || !acc) return;
-    if (await spPlay(ctx, l, acc, it)) {
+    const ok = await spPlay(ctx, l, acc, it, null, restOf(+el.dataset.i));
+    if (ok && it.kind !== "track") {
       tab = "spiller";
       ctx.render(true);
     }
@@ -1057,30 +1231,11 @@ const inputs = {
     const v = +el.value;
     ctx.qa(`[data-in="mu-vol"][data-id="${CSS.escape(el.dataset.id)}"]`).forEach((r) => {
       if (r !== el) r.value = v;
-      const b = r.nextElementSibling;
+      r.parentElement?.style.setProperty("--p", v + "%");
+      const b = r.closest(".mu-sv")?.querySelector("b");
       if (b) b.textContent = v;
     });
     if (e.type === "change") mp(ctx, "volume_set", { entity_id: el.dataset.id, volume_level: v / 100 });
-  },
-  "mu-gvol": (el, e, ctx) => {
-    const g = groupOf(ctx, cur(ctx)), target = +el.value;
-    const vols = g.map((id) => (ctx.hass.states[id]?.attributes?.volume_level ?? 0) * 100);
-    const avg = vols.reduce((a, b) => a + b, 0) / (vols.length || 1);
-    const next = vols.map((v) => Math.max(0, Math.min(100, Math.round(avg < 1 ? target : (v * target) / avg))));
-    const b = ctx.$("mu-mv");
-    if (b) b.textContent = target;
-    g.forEach((id, i) =>
-      ctx.qa(`[data-in="mu-vol"][data-id="${CSS.escape(id)}"]`).forEach((r) => {
-        r.value = next[i];
-        if (r.nextElementSibling) r.nextElementSibling.textContent = next[i];
-      })
-    );
-    if (e.type === "change") g.forEach((id, i) => mp(ctx, "volume_set", { entity_id: id, volume_level: next[i] / 100 }));
-  },
-  "mu-seek": (el, e, ctx) => {
-    const p = ctx.$("mu-pos");
-    if (p) p.textContent = mmss(+el.value);
-    if (e.type === "change") mp(ctx, "media_seek", { entity_id: lead(ctx), seek_position: +el.value });
   },
   "mu-num": (el, e, ctx) => {
     if (el.nextElementSibling) el.nextElementSibling.textContent = signed(el.value);
@@ -1112,23 +1267,77 @@ const inputs = {
 };
 
 function init(ctx) {
-  // Move the progress bar every second without re-rendering the page; refresh the sleep timer's minutes.
-  setInterval(() => {
-    if (ctx.view !== "musik" || !ctx.hass) return;
-    const r = ctx.$("mu-range"), p = ctx.$("mu-pos");
-    if (!r || !p) return;
-    const s = ctx.hass.states[lead(ctx)];
-    if (s?.state !== "playing") return;
-    const pos = position(s);
-    if (ctx.root.activeElement !== r) r.value = Math.round(pos);
-    p.textContent = mmss(pos);
-  }, 1000);
+  // The sleep timer's minutes.
   setInterval(() => {
     if (ctx.view === "musik" && ctx.hass && Object.keys(sleepUntil).length) ctx.render();
   }, 60000);
 }
 
 const css = `
+/* Musik (0.37.0): the player, what its tools open, the speakers and what follows a song */
+.mu-zi { color: #E3DEF5; } .mu-zi .dk-spk { padding: 2px; box-sizing: border-box; }
+.mu-qp { display: block; min-width: 0; }
+.mu-qh { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; min-height: 44px; }
+.mu-qh h2, .mu-sl h2, .mu-ps h2 { margin: 0; font-family: var(--font-display); font-size: 18px; font-weight: 800; letter-spacing: -.2px; }
+.mu-lk { min-height: 44px; border: 0; background: none; padding: 0 6px; font: inherit; font-size: 14px; font-weight: 700; color: var(--violet); cursor: pointer; }
+.mu-qall { display: block; margin: 4px auto 0; }
+.mu-qr { display: flex; align-items: center; border-radius: 16px; }
+.mu-qr.now { background: color-mix(in srgb, var(--violet) 18%, var(--surface)); }
+.mu-qm { flex: 1; min-width: 0; min-height: 60px; box-sizing: border-box; border: 0; background: none; border-radius: 16px; padding: 6px 10px 6px 6px; display: flex; align-items: center; gap: 12px; text-align: left; font: inherit; color: var(--ink); }
+button.mu-qm { cursor: pointer; }
+.mu-qm .cover { width: 48px; height: 48px; border-radius: 8px; flex: none; object-fit: cover; display: block; }
+.mu-qm > span { flex: 1; min-width: 0; } .mu-qm b, .mu-qm small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .mu-qm b { font-size: 15px; } .mu-qm small { font-size: 13px; color: var(--muted); }
+.mu-qm i { font-style: normal; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mu-qx { width: 44px; height: 44px; flex: none; border: 0; background: none; border-radius: 22px; color: var(--muted); display: grid; place-items: center; cursor: pointer; } .mu-qx .ic { width: 16px; height: 16px; }
+.mu-go { margin-top: 8px; border-radius: 20px; background: var(--surface); padding: 4px 8px 6px; }
+.mu-goh { display: flex; align-items: center; gap: 10px; padding: 0 6px; min-height: 52px; color: var(--petrol); } .mu-goh b { flex: 1; font-size: 14px; color: var(--ink); }
+.mu-goh .toggle[aria-pressed="true"] { background: #6E4AFF; }
+.mu-inf { width: 22px; height: 22px; flex: none; color: var(--petrol); }
+.mu-sl > div { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.mu-sl button { height: 60px; border: 0; border-radius: 16px; background: var(--surface-2); color: var(--ink); font: inherit; cursor: pointer; } .mu-sl button b { display: block; font-size: 18px; line-height: 22px; } .mu-sl button small { font-size: 12px; font-weight: 600; }
+.mu-sl button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.mu-ps h2 { margin-bottom: 8px; }
+.mu-pr { border-radius: 16px; } .mu-pr.on { background: var(--surface-2); }
+.mu-pr > button { width: 100%; min-height: 64px; border: 0; background: none; border-radius: 16px; padding: 6px 12px 6px 6px; display: flex; align-items: center; gap: 12px; text-align: left; font: inherit; font-size: 15px; color: var(--ink); cursor: pointer; } .mu-pr > button b { flex: 1; } .mu-pr > button > .ic { width: 22px; height: 22px; color: var(--petrol); }
+.mu-pw { width: 52px; height: 52px; border-radius: 14px; flex: none; padding: 4px; box-sizing: border-box; } .mu-pw .ic { width: 26px; height: 26px; }
+.mu-pr .mu-sv { padding: 0 14px 6px 12px; }
+.mu-spks.tiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)) !important; gap: 12px !important; }
+.mu-pc.bare { background: none; box-shadow: none; padding: 0; }
+.mu-sk { min-width: 0; border-radius: 26px; background: var(--surface); padding: 12px; display: flex; gap: 14px; align-items: center; box-shadow: var(--shadow); }
+.mu-sk.playing { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--violet) 70%, transparent); }
+.mu-sk.mu-off { opacity: .55; }
+.mu-well { position: relative; width: 112px; height: 112px; flex: none; border: 0; border-radius: 20px; padding: 12px; box-sizing: border-box; cursor: pointer; } .mu-well > .ic { width: 56px; height: 56px; }
+.mu-sk.playing .mu-well { background: radial-gradient(circle at 50% 42%, #5A4A9E, #1F1C2E 74%); }
+.mu-sk.playing .woof { animation: woof .45s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center; }
+.mu-well .mu-eq { position: absolute; left: 12px; bottom: 10px; }
+.mu-sx { flex: 1; min-width: 0; } .mu-sh { display: flex; align-items: center; gap: 8px; min-height: 46px; }
+.mu-sx .mu-sn { flex: 1; min-width: 0; cursor: pointer; font: inherit; } .mu-sx .mu-sn b { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .mu-sx .mu-sn small { font-size: 13px; }
+.mu-sx .mu-sp { width: 46px; height: 46px; flex: none; background: var(--surface-2); color: var(--ink); cursor: pointer; } .mu-sx .mu-sp .ic { width: 20px; height: 20px; fill: currentColor; }
+.mu-sk.playing .mu-sp { background: var(--ink); color: var(--bg); }
+.mu-sx .mu-sv, .mu-pr .mu-sv { display: flex; align-items: center; gap: 10px; grid-template-columns: none; margin-top: 2px; } .mu-sx .mu-sv b, .mu-pr .mu-sv b { width: 26px; text-align: right; font-size: 15px; }
+.mu-rw { flex: 1; min-width: 0; display: block; }
+.mu-r { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 44px; margin: 0; background: transparent; cursor: pointer; }
+.mu-r::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--violet) var(--p, 50%), var(--line) 0); }
+.mu-r::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -9px; border-radius: 12px; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.4); }
+.mu-r::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--violet) var(--p, 50%), var(--line) 0); }
+.mu-r::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: 12px; background: #fff; }
+.mu-fol { margin: 18px 0; border-radius: 24px; background: var(--surface-2); padding: 16px 14px 14px; display: flex; flex-direction: column; gap: 8px; }
+.mu-fol h3 { display: flex; align-items: center; gap: 10px; margin: 0 4px 4px; font-family: var(--font-display); font-size: 18px; font-weight: 800; }
+.mu-fol button { min-height: 60px; border: 2px solid var(--line); border-radius: 18px; background: none; padding: 8px 14px; display: flex; align-items: center; gap: 12px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.mu-fol button i { width: 22px; height: 22px; box-sizing: border-box; flex: none; border-radius: 50%; border: 2px solid var(--muted); display: grid; place-items: center; } .mu-fol button[aria-checked="true"] i { border-color: var(--violet); } .mu-fol button[aria-checked="true"] i::after { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--violet); }
+.mu-fol button[aria-checked="true"] { border-color: var(--violet); background: color-mix(in srgb, var(--violet) 14%, var(--surface)); }
+.mu-fol b, .mu-fol small { display: block; } .mu-fol b { font-size: 15px; } .mu-fol small { font-size: 13px; color: var(--muted); }
+.mu-now { position: fixed; z-index: 70; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); width: calc(100% - 32px); max-width: 460px; box-sizing: border-box; border-radius: 22px; background: #F1EFFA; color: #1B1530; padding: 10px; display: flex; align-items: center; gap: 12px; box-shadow: 0 14px 34px rgba(0,0,0,.45); animation: up .3s both; }
+.mu-now .cover { width: 48px; height: 48px; border-radius: 10px; flex: none; object-fit: cover; } .mu-now > span { flex: 1; min-width: 0; } .mu-now b, .mu-now small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .mu-now b { font-size: 15px; font-weight: 800; } .mu-now small { font-size: 13px; color: #544F6B; }
+.mu-now button { height: 44px; flex: none; border: 0; border-radius: 14px; background: #DDD8F0; color: #1B1530; padding: 0 14px; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+@media (max-width: 899px) { .mu-now { bottom: calc(92px + env(safe-area-inset-bottom, 0px)); } .mu-pq { margin-top: 14px; } }
+@media (min-width: 900px) {
+  .mu-layout { grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); grid-template-areas: "a q" "c q" "b b"; grid-template-rows: auto 1fr; }
+  .mu-layout.solo { grid-template-areas: "a a" "c c" "b b"; }
+  .mu-pq { grid-area: q; min-width: 0; } .mu-pb { max-height: none; }
+  .mu-pq > .mu-qp { border-radius: 28px; background: var(--surface); padding: 10px 12px 12px; } .mu-pq .mu-go { background: var(--surface-2); }
+  .mu-pb .mu-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+}
 /* Udforsk: the sources in one row that scrolls sideways, never wider than the card */
 .mu-pb { min-width: 0; }
 .mu-acc { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; max-width: 100%; }
@@ -1207,6 +1416,30 @@ const css = `
 .mu-acc .av.sm { width: 20px; height: 20px; font-size: 10px; flex: none; }
 `;
 const en = {
+  "{n} min": "{n} min",
+  min: "min",
+  "Hele køen": "The whole queue",
+  "Vis alle {n}": "Show all {n}",
+  "Fortsætter af sig selv": "Goes on by itself",
+  "Sluk musikken om": "Stop the music in",
+  "Spil sammen med": "Play together with",
+  "Ryd køen?": "Clear the queue?",
+  "Musikken i {name} stopper.": "The music in {name} stops.",
+  "Der er ikke mere at fortsætte med": "There is nothing more to go on with",
+  "Stopper efter nummeret": "Stops after the song",
+  "Kun dette": "Only this",
+  "Fortsætter med lignende": "Goes on with similar music",
+  "Fortsætter med listen": "Goes on with the list",
+  "Fortsætter med kunstneren": "Goes on with the artist",
+  "Fortsætter med albummet": "Goes on with the album",
+  "Når nummeret er slut": "When the song ends",
+  "Resten af albummet": "The rest of the album",
+  "Og så mere fra kunstneren": "And then more from the artist",
+  "Mere fra kunstneren": "More from the artist",
+  "Kunstnerens mest spillede": "The artist's most played",
+  "Lignende musik": "Similar music",
+  "Via Music Assistant": "Through Music Assistant",
+  "Kun det ene nummer": "Only the one song",
   Musik: "Music",
   "{name} direkte": "{name} live",
   Radio: "Radio",

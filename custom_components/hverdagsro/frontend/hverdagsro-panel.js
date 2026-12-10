@@ -11,6 +11,7 @@ import { activeDecor, ageOn, occasions, wedName } from "./hv-decor.js";
 import { loadEv, mountClay, skyHooks } from "./hv-evhouse.js";
 import home from "./hv-home.js";
 import lists from "./hv-lists.js";
+import deck from "./hv-deck.js";
 import music from "./hv-music.js";
 import * as Flow from "./hv-flow.js";
 import appliances, { heal as healAppliances } from "./hv-appliances.js";
@@ -43,7 +44,7 @@ import r5app from "./hv-r5-app.js";
 import appboard from "./hv-appboard.js";
 import apphouse from "./hv-apphouse.js";
 
-const MODULES = [home, lists, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse];
+const MODULES = [home, lists, deck, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse];
 
 /* The tabs, in order. [view, label, icon, module flag (or null), who] */
 const PARENT_TABS = [

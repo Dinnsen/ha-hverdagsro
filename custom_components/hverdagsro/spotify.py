@@ -42,6 +42,7 @@ MAX_PLAYLIST_TRACKS = 1000
 MAX_LIKED = 2000
 LIKED_AGE = 6 * 3600
 INDEX_WAIT = 6.0
+MAX_COVERS = 2000
 DATA_KEY = f"{DOMAIN}_spotify"
 
 BROWSE_KINDS = (
@@ -185,6 +186,7 @@ class Spotify:
         self._index: dict[str, dict[str, Any]] = {}
         self._stores: dict[str, Store[dict[str, Any]]] = {}
         self._building: dict[str, asyncio.Task[None]] = {}
+        self._covers: dict[str, str | None] = {}
         self._sem = asyncio.Semaphore(2)
 
     # ------------------------------------------------------------------ accounts and the API
@@ -404,6 +406,61 @@ class Spotify:
         out["total"] = page.get("total")
         out["next"] = self._next(page, offset, len(page.get("items") or []))
         return out
+
+    # ------------------------------------------------------------------ what follows a song, and its picture
+
+    async def after(self, account: str, uri: str, mode: str, limit: int) -> list[str]:
+        """The songs to play after this one: the rest of its album (mode "album"), then more from the artist."""
+        entry = self._entry(account)
+        track = await self._get(entry, f"/tracks/{uri.rsplit(':', 1)[-1]}")
+        out: list[str] = []
+        names = {_fold(str(track.get("name") or ""))}
+        album_id = _d(track.get("album")).get("id")
+        if mode == "album" and album_id:
+            try:
+                page = await self._items(entry, f"/albums/{album_id}/tracks", {"offset": 0})
+                uris = [str(t["uri"]) for t in page.get("items") or [] if isinstance(t, dict) and t.get("uri")]
+                out = uris[uris.index(uri) + 1 :] if uri in uris else [u for u in uris if u != uri]
+            except SpotifyError:
+                out = []
+        artist = next((a for a in track.get("artists") or [] if isinstance(a, dict) and a.get("name")), None)
+        offset = 0
+        while artist and len(out) < limit and offset < 30:
+            # Spotify answers with the most played first (at most 10 at a time).
+            query = {"q": f'artist:"{artist["name"]}"', "type": "track", "limit": 10, "offset": offset}
+            try:
+                res = await self._get(entry, "/search", query)
+            except SpotifyError:
+                break
+            items = [t for t in _d(res.get("tracks")).get("items") or [] if isinstance(t, dict) and t.get("uri")]
+            for t in items:
+                name = _fold(str(t.get("name") or ""))
+                same = any(_d(a).get("id") == artist.get("id") for a in t.get("artists") or [])
+                if same and t["uri"] != uri and t["uri"] not in out and name not in names:
+                    names.add(name)
+                    out.append(str(t["uri"]))
+            if len(items) < 10:
+                break
+            offset += 10
+        return out[:limit]
+
+    async def covers(self, ids: list[str]) -> dict[str, str | None]:
+        """The album pictures of these songs (kept, so a queue is only asked for once)."""
+        entries = self.entries()
+        if not entries:
+            return {}
+
+        async def one(track_id: str) -> None:
+            try:
+                track = await self._get(entries[0], f"/tracks/{track_id}")
+            except SpotifyError:
+                return
+            self._covers[track_id] = _image(_d(track.get("album")).get("images"))
+
+        await asyncio.gather(*(one(i) for i in dict.fromkeys(ids) if i not in self._covers))
+        while len(self._covers) > MAX_COVERS:
+            self._covers.pop(next(iter(self._covers)))
+        return {i: self._covers[i] for i in ids if i in self._covers}
 
     # ------------------------------------------------------------------ searching
 

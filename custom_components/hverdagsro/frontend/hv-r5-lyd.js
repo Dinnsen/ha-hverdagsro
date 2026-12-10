@@ -1,29 +1,31 @@
-/* Hverdagsro – Rum, the Lyd layer (0.32.0, 0.32.1; owner: Agent 1). The contract is in hv-room5.js.
+/* Hverdagsro – Rum, the Lyd layer (0.32.0, 0.37.0). The contract is in hv-room5.js.
    [Nu spiller | Lydrummet]
-   Nu spiller (music and video): a record player while music plays (the record turns, the arm is on it); a TV when the
-   TV is on or is the speaker's source – a generic set on its stand that glows on the wall, with what it shows inside
-   the screen (the picture fitted, or the app's logo on a slow ambient light in the picture's own colours), the app,
-   title and progress as a lower third, and a light that sweeps the glass; off it is a dark glossy screen. Under it
-   the volume as a knob, and for a TV a small remote with only what the players support: the sources/apps, play/pause,
-   previous/next, a d-pad with back and home (remote.send_command on the TV's or box's own remote entity, webostv.button
-   for an LG), volume steps and mute. The TV as one switch, and the speaker's own settings (the config and diagnostic
-   entities on its device) behind "Indstillinger på {device}".
-   Lydrummet: only when the room's speakers or TV are placed in Husbyggeren – the room from above (its walls, doors,
-   windows and furniture as drawn there), turned so the speaker is at the top, and the sound as contour lines into the
-   room: their reach follows the volume, their width the surround level, the bass glows from the subwoofer, balance
-   leans the field, speech enhancement and night sound show; a handle at the tip sets volume (and balance) by drag,
-   chips Lydstyrke · Bredde · Bund · Balance for the numbers the speaker has. Calm pulses only while it plays.
+   Nu spiller (music and video): the same record player as on Musik (hv-music.js playerCard, hv-deck.js) with its tools
+   and the next songs; a TV when the TV is on or is the speaker's source – a generic set on its stand that glows on
+   the wall, with what it shows inside the screen (the picture fitted, or the app's logo on a slow ambient light in the
+   picture's own colours), the app, title and progress as a lower third, and a light that sweeps the glass; off it is a
+   dark glossy screen. Under it the volume as a knob and a small remote with only what the players support: the
+   sources/apps, play/pause, previous/next, a d-pad with back and home (remote.send_command on the TV's or box's own
+   remote entity, webostv.button for an LG), volume steps and mute. The TV as one switch. No settings here.
+   Lydrummet: everything that shapes the sound, and only what this speaker has. The room from above when its speakers or
+   TV are placed in Husbyggeren (its walls, doors, windows and furniture as drawn there), turned so the speaker is at
+   the top, and the sound as contour lines into the room: their reach follows the volume, their width the surround
+   level, the bass glows from the subwoofer, balance leans the field, speech enhancement and night sound show; a handle
+   at the tip sets volume (and balance) by drag. Then Klang (bass and treble as one curve you drag, with presets, and
+   the balance), Rundt om jer (subwoofer and surround as pillars), Når I ser tv, Musik, and the rest under Flere.
    One physical speaker shows once (Music Assistant's second player for a Sonos is the same speaker: hv-rooms.js
    dedupePlayers). Only what the household's own players have. */
 import * as House from "./hv-house.js";
 import { roomMedia, findRoom, meta } from "./hv-roomkit.js";
 import { dedupePlayers, tvLike, tvShow, playerName, paintPics } from "./hv-rooms.js";
 import { own } from "./hv-text.js";
+import { holdVol, knob, setVol, volOf } from "./hv-deck.js";
+import { playerCard, speakerGroup, speakerImg, toolPanel } from "./hv-music.js";
 
 export const LAYER = { key: "lyd", name: "Lyd", icon: "speaker", colorVar: "--ly-lyd", has: (ctx, room) => roomMedia(ctx, room).some((id) => !BAD.has(ctx.hass.states[id]?.state)) };
 
 const BAD = new Set(["unavailable", "unknown"]);
-const S = { tab: {}, open: {}, more: {}, vol: {}, pv: {}, chip: {}, disp: {}, geo: {}, raf: null };
+const S = { tab: {}, more: {}, pv: {}, disp: {}, geo: {}, raf: null };
 const F = { PAUSE: 1, VOLUME_SET: 4, VOLUME_MUTE: 8, PREV: 16, NEXT: 32, TURN_ON: 128, TURN_OFF: 256, VOLUME_STEP: 1024, SELECT_SOURCE: 2048, PLAY: 16384 };
 const has = (s, f) => ((s?.attributes?.supported_features || 0) & f) === f;
 const tvSource = (s) => /tv|hdmi|optical|spdif|arc/i.test(String(s?.attributes?.source || ""));
@@ -37,8 +39,14 @@ const ic = (p, sz = 18, sw = 2.1, fill = "none") => `<svg width="${sz}" height="
 const NOWI = `<circle cx="12" cy="12" r="9"/><path d="M10 8.4v7.2l5.8-3.6z"/>`;
 const ROOMI = `<path d="M3 5a9 9 0 0 0 18 0M7 5a5 5 0 0 0 10 0M10.5 5a1.5 1.5 0 0 0 3 0M3 20h18"/>`;
 const TVI = `<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>`;
-const SLID = `<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>`;
 const CHEV = `<path d="M6 9l6 6 6-6"/>`;
+const TALKI = `<path d="M4 5h16v11H11l-4 4v-4H4zM8 10.5h8"/>`;
+const MOONI = `<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>`;
+const SUBI = `<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/>`;
+const SURI = `<path d="M6 8a8 8 0 0 0 0 8M3 5a13 13 0 0 0 0 14M18 8a8 8 0 0 1 0 8M21 5a13 13 0 0 1 0 14"/><circle cx="12" cy="12" r="2"/>`;
+const NOTEI = `<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>`;
+const MICI = `<path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4"/>`;
+const BATI = `<path d="M3 8h15v8H3zM21 11v2M6 11v2M9 11v2"/>`;
 const PAUSEI = `<rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/>`;
 const PLAYI = `<path d="M8 5l11 7-11 7z"/>`;
 const PREVI = `<path d="M18 6l-8 6 8 6zM6 6v12"/>`;
@@ -115,6 +123,14 @@ function soundSet(ctx, id) {
     bal: find("number", ["balance"], /balance/i),
     sub: find("number", ["sub_gain", "subwoofer_level", "sub_level"], /sub(woofer)?_?(gain|level)/i),
     bass: find("number", ["bass_level", "bass"], /[._]bass(_level)?$/i),
+    treb: find("number", ["treble_level", "treble"], /[._]treble(_level)?$/i),
+    delay: find("number", ["audio_delay"], /audio_delay$/i),
+    loud: find("switch", ["loudness"], /[._]loudness$/i),
+    cross: find("switch", ["cross_fade", "crossfade"], /[._]cross_?fade$/i),
+    auto: find("switch", ["tv_autoplay"], /tv_autoplay$/i),
+    leave: find("switch", ["ungroup_on_autoplay"], /ungroup_on_autoplay$/i),
+    mic: find("binary_sensor", ["microphone"], /[._]microphone$/i),
+    batt: ents.find((e) => e.entity_id.startsWith("sensor.") && ctx.hass.states[e.entity_id].attributes.device_class === "battery")?.entity_id || null,
     sur: find("number", ["surround_level"], /surround_level$/i, /music/i),
     msur: find("number", ["music_surround_level"], /music_surround_level$/i),
     surOn: find("switch", ["surround_enabled"], /surround_enabled$/i),
@@ -138,13 +154,14 @@ export function layer(ctx, room, opts = {}) {
   watch(settingsOf(ctx, P.spk || P.main).items);
   watch([remoteFor(ctx, P.ctl)]);
   const plan = placed(ctx, room, P);
-  const tab = plan && S.tab[room.id] === "rum" ? "rum" : "plade";
-  const sw = plan
+  const rum = !!plan || settingsOf(ctx, P.spk || P.main).items.length > 0;
+  const tab = rum && S.tab[room.id] === "rum" ? "rum" : "plade";
+  const sw = rum
     ? `<div class="v5y-seg" role="group" aria-label="${esc(t("Visning af lyden"))}"><button data-act="v5y-tab" data-k="plade" aria-pressed="${tab === "plade"}">${ic(NOWI)}<span>${esc(t("Nu spiller"))}</span></button><button data-act="v5y-tab" data-k="rum" aria-pressed="${tab === "rum"}">${ic(ROOMI)}<span>${esc(t("Lydrummet"))}</span></button></div>`
     : "";
   const body = tab === "rum" ? lydrum(ctx, room, P, plan) : plade(ctx, room, P);
   return {
-    html: `<div class="v5y-root${opts.layout === "wide" ? " wide" : ""}" data-room="${esc(room.id)}">${sw}<div class="v5y-card">${body}${shared(ctx, room, P)}</div></div>`,
+    html: `<div class="v5y-root${opts.layout === "wide" ? " wide" : ""}" data-room="${esc(room.id)}">${sw}${body}</div>`,
     after: (root) => after(ctx, root),
   };
 }
@@ -170,28 +187,6 @@ function volTarget(ctx, P) {
   if (P.tvMode) return [P.ctl, P.screen, P.main].find((id) => id && has(ctx.hass.states[id], F.VOLUME_SET)) || P.main;
   return P.main;
 }
-const volOf = (ctx, id) => {
-  const s = ctx.hass.states[id];
-  const local = S.vol[id] && S.vol[id].until > Date.now() ? S.vol[id].v : null;
-  return local ?? (s?.attributes?.volume_level != null ? Math.round(s.attributes.volume_level * 100) : null);
-};
-
-function knob(ctx, room, id) {
-  const { t, esc } = ctx;
-  const s = ctx.hass.states[id];
-  const vol = volOf(ctx, id);
-  if (vol == null || !has(s, F.VOLUME_SET)) return "";
-  const a0 = 135, a1 = 405, a = a0 + (vol / 100) * 270, PI = Math.PI / 180;
-  const p = (ang, r) => [50 + r * Math.cos(ang * PI), 50 + r * Math.sin(ang * PI)];
-  const arc = (from, to, r) => {
-    const [x0, y0] = p(from, r), [x1, y1] = p(to, r);
-    return `M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
-  };
-  return `<div class="v5y-kw" data-id="${esc(id)}" data-room="${esc(room.id)}"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="${arc(a0, a1, 44)}" fill="none" stroke="var(--v5y-track)" stroke-width="7" stroke-linecap="round"/>${vol > 0 ? `<path class="v5y-kf" d="${arc(a0, Math.max(a0 + 0.5, a), 44)}" fill="none" stroke="#8B6CFF" stroke-width="7" stroke-linecap="round"/>` : ""}</svg>
-    <div class="v5y-kr"><div class="v5y-kn" style="transform:rotate(${(a - 270).toFixed(1)}deg)"><span></span></div><b>${vol}</b></div>
-    <input class="v5y-sr" type="range" min="0" max="100" value="${vol}" data-in="v5y-vol" data-id="${esc(id)}" aria-label="${esc(t("Lydstyrke på {name}", { name: playerName(ctx, id) }))}" aria-valuetext="${esc(t("{n} procent", { n: vol }))}"></div>`;
-}
-
 /* The TV: a generic set on a slim stand; on, the screen plays what it shows and glows on the wall. */
 const cssUrl = (u) => `url(&quot;${String(u).replace(/["\\]/g, (c) => "\\" + c).replace(/&/g, "&amp;")}&quot;)`;
 function tvSet(ctx, P) {
@@ -215,21 +210,25 @@ function tvSet(ctx, P) {
 }
 
 function plade(ctx, room, P) {
+  const { esc } = ctx;
+  const tile = tvTile(ctx, P);
+  if (!P.tvMode) {
+    const group = speakerGroup(ctx, P.main), lead = group[0] || P.main;
+    const under = toolPanel(ctx, lead, { group, short: true });
+    return `<div class="v5y-view">${playerCard(ctx, lead, { group, vols: [P.main] })}${under}${tile ? `<div class="v5y-tiles one">${tile}</div>` : ""}</div>`;
+  }
+  const np = nowPlaying(ctx, P), volId = volTarget(ctx, P);
+  return `<div class="v5y-card"><div class="v5y-view"><div class="v5y-hero tv">${tvSet(ctx, P)}</div><div class="v5y-np">${knob(ctx, [volId])}<div class="v5y-nt"><b>${esc(np.title)}</b><span>${esc(np.sub)}</span></div></div>${remote(ctx, room, P, volId)}</div>${tile ? `<div class="v5y-tiles one">${tile}</div>` : ""}</div>`;
+}
+/* The TV as one switch. */
+function tvTile(ctx, P) {
   const { t, esc } = ctx;
-  const s = ctx.hass.states[P.main];
-  const playing = s?.state === "playing";
-  const np = nowPlaying(ctx, P);
-  const spin = playing && !P.tvMode;
-  const hero = `<div class="v5y-hero${P.tvMode ? " tv" : ""}${spin ? " spin" : ""}">
-      <div class="v5y-deckw" aria-hidden="true"><div class="v5y-cab"><div class="v5y-wood"></div></div>
-      <div class="v5y-deck"><div class="v5y-plat"></div><div class="v5y-rec"><div class="v5y-lab"><span>${esc(String(s?.attributes?.media_artist || "").slice(0, 22).toUpperCase())}</span><b>${esc(String(s?.attributes?.media_title || "").slice(0, 26))}</b><i></i></div></div><div class="v5y-arm${playing && !P.tvMode ? " on" : ""}"><i></i></div><span class="v5y-led${playing ? " on" : ""}"></span></div></div>
-      ${P.tvs.length || P.tvMode ? tvSet(ctx, P) : ""}
-    </div>`;
-  const controls = P.tvMode
-    ? ""
-    : `<div class="v5y-tr">${has(s, F.PREV) ? `<button class="v5y-rb" data-act="v5y-cmd" data-id="${esc(P.main)}" data-k="media_previous_track" aria-label="${esc(t("Forrige nummer"))}">${ic(PREVI, 18, 2.2)}</button>` : ""}<button class="v5y-pp" data-act="v5y-cmd" data-id="${esc(P.main)}" data-k="media_play_pause" aria-label="${esc(playing ? t("Pause") : t("Afspil"))}">${playing ? ic(PAUSEI, 22, 0, "currentColor") : ic(PLAYI, 22, 0, "currentColor")}</button>${has(s, F.NEXT) ? `<button class="v5y-rb" data-act="v5y-cmd" data-id="${esc(P.main)}" data-k="media_next_track" aria-label="${esc(t("Næste nummer"))}">${ic(NEXTI, 18, 2.2)}</button>` : ""}</div>`;
-  const volId = volTarget(ctx, P);
-  return `<div class="v5y-view">${hero}<div class="v5y-np">${knob(ctx, room, volId)}<div class="v5y-nt"><b>${esc(np.title)}</b><span>${esc(np.sub)}</span>${controls}</div></div>${P.tvMode ? remote(ctx, room, P, volId) : ""}</div>`;
+  const tvS = P.screen && ctx.hass.states[P.screen];
+  if (!tvS) return "";
+  const tvName = playerName(ctx, P.screen);
+  // a TV that can't be turned on from Home Assistant (webOS without its wake-up automation) is only turned off here
+  const noOn = !P.tvOn && !has(tvS, F.TURN_ON);
+  return `<button class="v5y-tile tvt${P.tvOn ? " on" : ""}" data-act="v5y-tv" data-id="${esc(P.screen)}" aria-pressed="${P.tvOn}"${noOn ? " disabled" : ""} aria-label="${esc(P.tvOn ? t("{name} er tændt. Tryk for at slukke", { name: tvName }) : t("{name} er slukket. Tryk for at tænde", { name: tvName }))}"><span class="v5y-ti">${ic(TVI, 18, 2.2)}</span><span class="v5y-tt"><b>${esc(t("Tv"))}</b><small>${esc(P.tvOn ? (P.show?.app ? P.show.app : t("Tændt")) : t("Slukket"))}</small></span><span class="v5y-tg"><i></i></span></button>`;
 }
 
 /* The TV's remote: only what the players support. */
@@ -398,26 +397,12 @@ function fieldShapes(geo, d) {
   const g = geo.g;
   const P = (pts) => "M" + pts.map((p) => geo.W(p[0], p[1]).map(f1).join(" ")).join("L") + "Z";
   const sx = d.sh * 0.5;
-  const rxO = d.R * d.W, cxO = d.sh;
-  const gy = d.R * 0.3, hw = rxO * 0.954;
-  const wide = d.R < 20 ? "M0 0" : (() => {
-    const a = geo.W(cxO - hw, gy), b = geo.W(cxO + hw, gy), a1 = geo.W(cxO - hw + 7, gy - 5), a2 = geo.W(cxO - hw + 7, gy + 5), b1 = geo.W(cxO + hw - 7, gy - 5), b2 = geo.W(cxO + hw - 7, gy + 5);
-    return `M${a.map(f1).join(" ")}L${b.map(f1).join(" ")}M${a1.map(f1).join(" ")}L${a.map(f1).join(" ")}L${a2.map(f1).join(" ")}M${b1.map(f1).join(" ")}L${b.map(f1).join(" ")}L${b2.map(f1).join(" ")}`;
-  })();
-  const tip = geo.W(cxO, d.R), start = geo.W(0, 4);
-  const by = Math.max(24, d.R * 0.9);
-  const bal = Math.abs(d.sh) < 1 ? "M0 0" : (() => {
-    const a = geo.W(0, by), b = geo.W(cxO, by), s = Math.sign(d.sh), b1 = geo.W(cxO - s * 6, by - 5), b2 = geo.W(cxO - s * 6, by + 5);
-    return `M${a.map(f1).join(" ")}L${b.map(f1).join(" ")}M${b1.map(f1).join(" ")}L${b.map(f1).join(" ")}L${b2.map(f1).join(" ")}`;
-  })();
+  const tip = geo.W(d.sh, d.R);
   const [sgx, sgy] = geo.W(d.sh * 0.3, d.R * 0.42);
   return {
     c: [0, 1, 2, 3, 4].map(lobe),
     sub: { cx: f1(sgx), cy: f1(sgy), rx: f1(d.sr * g * Math.min(1, 0.35 + d.R / geo.RMAX)), ry: f1(d.R * 0.55 + 26 * g), transform: `rotate(${deg} ${f1(sgx)} ${f1(sgy)})`, opacity: (d.so * (d.act ? 1 : 0.4)).toFixed(3) },
     sp: { d: P([[-12 * g, 1], [12 * g, 1], [sx + 34 * g, 116 * g], [sx - 34 * g, 116 * g]]), opacity: (d.sp * (d.act ? 0.9 : 0.35)).toFixed(3) },
-    gv: `M${start.map(f1).join(" ")}L${tip.map(f1).join(" ")}`,
-    gw: wide,
-    gb: bal,
     hd: [Math.max(18, Math.min(VW - 18, tip[0])), Math.max(18, Math.min(geo.VH - 18, tip[1]))],
   };
 }
@@ -441,18 +426,14 @@ function openSvg(o) {
   return `<g ${tr}><path d="M${f1(-w / 2)} 0H${f1(w / 2)}" class="v5y-gap" vector-effect="non-scaling-stroke"/><path d="M${f1(-w / 2)} 0L${f1(-w / 2)} ${f1(sd * w)}M${f1(w / 2)} 0A${f1(w)} ${f1(w)} 0 0 ${sd > 0 ? 1 : 0} ${f1(-w / 2)} ${f1(sd * w)}" class="v5y-door" vector-effect="non-scaling-stroke"/></g>`;
 }
 
-function lydrum(ctx, room, P, plan) {
+function planOf(ctx, room, P, plan, { music, src, volId, set }) {
   const { t, esc } = ctx;
-  const music = !P.tvMode;
-  const src = P.spk || P.main;
   // the sounding speaker's drawn place: a soundbar first, else the one nearest the TV, else the first
   const mine = plan.items.filter((i) => i.ent === src && i.type === "speaker");
   const tvIt = plan.items.find((i) => i.type === "tv");
   const near = (i) => (tvIt ? Math.hypot(i.x - tvIt.x, i.y - tvIt.y) : 0);
   const main = mine.find((i) => i.w && i.w > (i.h || i.w) * 2.5) || mine.slice().sort((a, b) => near(a) - near(b))[0] || plan.items.find((i) => i.ent === src) || tvIt || plan.items[0];
   const geo = planGeo(plan, main);
-  const volId = volTarget(ctx, P);
-  const set = soundSet(ctx, src);
   const tgt = fieldTarget(ctx, P, set, geo, music, volId);
   const sS = ctx.hass.states[src], act = music ? sS?.state === "playing" : P.tvOn || sS?.state === "playing";
   tgt.act = act ? 1 : 0;
@@ -499,8 +480,6 @@ function lydrum(ctx, room, P, plan) {
   if (isOn(ctx, set.night)) tags.push([t("Natlyd"), "nt"]);
   if (set.surOn && !isOn(ctx, set.surOn)) tags.push([t("Surround fra"), "off"]);
   if (set.subOn && !isOn(ctx, set.subOn)) tags.push([t("Subwoofer fra"), "off"]);
-  const chips = chipsOf(ctx, set, volId, music);
-  const cur = chips.find((c) => c.k === S.chip[room.id]) || chips[0];
   const canDrag = !!volId && has(ctx.hass.states[volId], F.VOLUME_SET);
   const svg = `<svg viewBox="0 0 ${VW} ${geo.VH}" aria-hidden="true"><defs><clipPath id="v5y-clip-${rid}"><polygon points="${poly}"/></clipPath>
       <radialGradient id="v5y-subg-${rid}" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFB547" stop-opacity=".75"/><stop offset=".55" stop-color="#FFC46B" stop-opacity=".3"/><stop offset="1" stop-color="#FFD58A" stop-opacity="0"/></radialGradient>
@@ -512,10 +491,6 @@ function lydrum(ctx, room, P, plan) {
       <g class="v5y-field">${sh.c.map((d, i) => `<path data-f="c${i}" d="${d}" class="v5y-lobe l${i}${act ? "" : " still"}"/>`).reverse().join("")}</g>
       <path data-f="sp" d="${sh.sp.d}" fill="url(#v5y-speech-${rid})" opacity="${sh.sp.opacity}"/>
       ${act ? [0, 1].map((j) => `<g class="v5y-pulse${j ? " p2" : ""}" style="transform-origin:${f1(ax)}px ${f1(ay)}px"><path data-f="c4" d="${sh.c[4]}" class="v5y-pl"/></g>`).join("") : ""}
-      <path data-f="gv" d="${sh.gv}" class="v5y-guide gv${cur?.k === "vol" ? " on" : ""}"/>
-      <path data-f="gw" d="${sh.gw}" class="v5y-guide gw${cur?.k === "wide" ? " on" : ""}"/>
-      <path data-f="gb" d="${sh.gb}" class="v5y-guide gb${cur?.k === "bal" ? " on" : ""}"/>
-      <ellipse data-f="gs" class="v5y-guide gs${cur?.k === "sub" ? " on" : ""}" cx="${sh.sub.cx}" cy="${sh.sub.cy}" rx="${sh.sub.rx}" ry="${sh.sub.ry}" transform="${sh.sub.transform}"/>
       ${dots.join("")}
     </g>
     <polygon points="${poly}" class="v5y-walls"/>
@@ -525,67 +500,13 @@ function lydrum(ctx, room, P, plan) {
   const legHtml = `<div class="v5y-leg" aria-live="polite"><span>${esc(leg.eye)}</span><b>${esc(leg.main)}</b></div>`;
   const hd = canDrag ? `<div class="v5y-hd" data-room="${esc(room.id)}" style="left:${((sh.hd[0] / VW) * 100).toFixed(2)}%;top:${((sh.hd[1] / geo.VH) * 100).toFixed(2)}%" aria-hidden="true"><span></span></div>` : "";
   const planHtml = `<div class="v5y-plan${act ? " act" : ""}${music ? "" : " tvm"}" data-room="${esc(room.id)}" style="aspect-ratio:${VW} / ${geo.VH}">${svg}${labels.join("")}${tags.length ? `<div class="v5y-tags">${tags.map(([n, k]) => `<span class="v5y-tag ${k}">${esc(n)}</span>`).join("")}</div>` : ""}${legHtml}<span class="v5y-sr2">${esc(leg.sr)}</span>${hd}</div>`;
-  // the chips and the range for the chosen one
-  let shape = "";
-  if (cur) {
-    const r = rangeOf(ctx, cur, set, music, volId);
-    const pct = ((r.v - r.min) / (r.max - r.min || 1)) * 100, fl = r.bip ? Math.min(pct, 50) : 0, fw = r.bip ? Math.abs(pct - 50) : pct;
-    const row = r.off
-      ? `<div class="v5y-off"><span>${esc(r.off)}</span><button data-act="v5y-sw" data-id="${esc(r.onId)}" data-to="on">${esc(t("Slå til"))}</button></div>`
-      : `<div class="v5y-rng"><div class="v5y-rt"><span class="v5y-trk"></span>${r.bip ? `<span class="v5y-mid"></span>` : ""}<span class="v5y-fill${cur.k === "sub" ? " sub" : ""}" style="left:${fl.toFixed(2)}%;width:${fw.toFixed(2)}%"></span><input type="range" min="${r.min}" max="${r.max}" step="${r.step}" value="${r.v}" data-in="v5y-fld" data-k="${cur.k}" data-id="${esc(r.id)}" data-room="${esc(room.id)}" aria-label="${esc(r.label)}" aria-valuetext="${esc(r.show)}"></div><b>${esc(r.show)}</b></div>`;
-    shape = `<div class="v5y-shape">${chips.length > 1 ? `<div class="v5y-chips" role="group" aria-label="${esc(t("Hvad former du"))}">${chips.map((c) => `<button data-act="v5y-chip" data-k="${c.k}" aria-pressed="${c === cur}">${esc(t(c.n))}</button>`).join("")}</div>` : ""}${row}</div>`;
-  }
-  const flags = [set.speech, set.night].filter(Boolean);
-  const fl = flags.length
-    ? `<div class="v5y-flags">${flags.map((id) => {
-        const on = isOn(ctx, id), n = id === set.speech ? t("Taleforstærkning") : t("Natlyd");
-        return `<button class="v5y-flag${on ? " on" : ""}" data-act="v5y-sw" data-id="${esc(id)}" aria-pressed="${on}" aria-label="${esc(t("{name}, {state}", { name: n, state: on ? t("slået til") : t("slået fra") }))}"><span class="v5y-tg"><i></i></span><span><b>${esc(n)}</b><small>${esc(on ? t("Til") : t("Fra"))}</small></span></button>`;
-      }).join("")}</div>`
-    : "";
-  const np = nowPlaying(ctx, P);
-  const s = ctx.hass.states[P.main], playing = s?.state === "playing";
-  return `<div class="v5y-view">${planHtml}${shape}${fl}
-    <div class="v5y-bar">${music || has(s, F.PAUSE) ? `<button class="v5y-pp sm" data-act="v5y-cmd" data-id="${esc(P.main)}" data-k="media_play_pause" aria-label="${esc(playing ? t("Pause") : t("Afspil"))}">${playing ? ic(PAUSEI, 20, 0, "currentColor") : ic(PLAYI, 20, 0, "currentColor")}</button>` : `<span class="v5y-pp sm tvb">${ic(TVI, 20, 2)}</span>`}<span><b>${esc(np.title)}</b><small>${esc(np.sub)}</small></span></div></div>`;
+  return planHtml;
 }
 const sgn = (v) => (v > 0 ? "+" + v : v < 0 ? "−" + Math.abs(v) : "0");
-const balTxt = (ctx, v) => (v === 0 ? ctx.t("Midt") : (v < 0 ? ctx.t("V") : ctx.t("H")) + " " + Math.abs(v));
-function chipsOf(ctx, set, volId, music) {
-  const out = [];
-  if (volId && has(ctx.hass.states[volId], F.VOLUME_SET)) out.push({ k: "vol", n: "Lydstyrke" });
-  if (set.sur || set.msur || set.surOn) out.push({ k: "wide", n: "Bredde" });
-  if (set.sub || set.subOn || set.bass) out.push({ k: "sub", n: "Bund" });
-  if (set.bal) out.push({ k: "bal", n: "Balance" });
-  return out;
-}
-function rangeOf(ctx, c, set, music, volId) {
-  const { t } = ctx;
-  const attr = (id) => ctx.hass.states[id]?.attributes || {};
-  if (c.k === "vol") {
-    const v = volOf(ctx, volId) ?? 0;
-    return { id: volId, min: 0, max: 100, step: 1, v, show: String(v), label: t("Lydstyrke på {name}", { name: playerName(ctx, volId) }) };
-  }
-  if (c.k === "wide") {
-    const id = music ? set.msur || set.sur : set.sur || set.msur;
-    if (set.surOn && !isOn(ctx, set.surOn)) return { off: t("Surround er slået fra"), onId: set.surOn };
-    if (!id) return { off: t("Surround er slået til"), onId: set.surOn };
-    const v = numOf(ctx, id) ?? 0;
-    return { id, min: attr(id).min ?? -15, max: attr(id).max ?? 15, step: attr(id).step ?? 1, v, bip: true, show: sgn(v), label: ctx.name(id) };
-  }
-  if (c.k === "sub") {
-    if (set.subOn && !isOn(ctx, set.subOn)) return { off: t("Subwoofer er slået fra"), onId: set.subOn };
-    const id = set.sub || set.bass;
-    if (!id) return { off: t("Subwoofer er slået til"), onId: set.subOn };
-    const v = numOf(ctx, id) ?? 0;
-    return { id, min: attr(id).min ?? -10, max: attr(id).max ?? 10, step: attr(id).step ?? 1, v, bip: true, show: sgn(v), label: ctx.name(id) };
-  }
-  const id = set.bal, v = numOf(ctx, id) ?? 0;
-  return { id, min: attr(id).min ?? -100, max: attr(id).max ?? 100, step: Math.max(attr(id).step ?? 1, 5), v, bip: true, show: balTxt(ctx, v), label: t("Balance, venstre og højre set fra rummet") };
-}
 /* The words under the field: how far the sound reaches (to the room's own sofa, bed or table, when it has one). */
 function legend(ctx, room, d, tgt, set, music) {
   const { t } = ctx;
   const G = S.geo[room.id], geo = G?.geo;
-  const k = S.chip[room.id] || "vol";
   const vol = G ? volOf(ctx, G.volId) : null;
   const R = tgt.R, rel = geo ? R / geo.RMAX : 0;
   let reach = "";
@@ -597,23 +518,7 @@ function legend(ctx, room, d, tgt, set, music) {
     if (rho <= 1 && rel > 0.93) reach = t("Lyden fylder hele rummet");
   } else reach = rel < 0.3 ? t("Lyden bliver tæt på") : rel < 0.7 ? t("Lyden når midt i rummet") : rel < 0.93 ? t("Lyden når langt ind i rummet") : t("Lyden fylder hele rummet");
   const act = !!tgt.act;
-  let eye, main;
-  const lvl = (music ? numOf(ctx, set.msur) ?? numOf(ctx, set.sur) : numOf(ctx, set.sur) ?? numOf(ctx, set.msur)) ?? 0;
-  if (k === "wide") {
-    eye = t("Bredde");
-    main = set.surOn && !isOn(ctx, set.surOn) ? t("Surround fra") : `${sgn(lvl)} · ${lvl > 0 ? t("bredere") : lvl < 0 ? t("smallere") : t("normal")}`;
-  } else if (k === "sub") {
-    const g = numOf(ctx, set.sub) ?? numOf(ctx, set.bass) ?? 0;
-    eye = t("Bund");
-    main = set.subOn && !isOn(ctx, set.subOn) ? t("Subwoofer fra") : `${sgn(g)} · ${g > 0 ? t("mere bund") : g < 0 ? t("mindre bund") : t("normal")}`;
-  } else if (k === "bal") {
-    const b = numOf(ctx, set.bal) ?? 0;
-    eye = `${t("Balance")} · ${balTxt(ctx, b)}`;
-    main = b === 0 ? t("Midt i rummet") : b < 0 ? t("Mod venstre") : t("Mod højre");
-  } else {
-    eye = `${act ? t("Lydstyrke") : t("På pause")}${vol != null ? ` · ${vol}` : ""}`;
-    main = act ? reach : t("Stille i rummet");
-  }
+  const eye = `${act ? t("Lydstyrke") : t("På pause")}${vol != null ? ` · ${vol}` : ""}`, main = act ? reach : t("Stille i rummet");
   return { eye, main, sr: act ? reach + "." + (isOn(ctx, set.speech) ? " " + t("Tale er fremhævet.") : "") + (isOn(ctx, set.night) ? " " + t("Natlyd er slået til.") : "") : t("Der er stille i rummet.") };
 }
 /* Move the field to new values in place (a frame of the animation, or a finger on the handle). */
@@ -624,13 +529,12 @@ function applyField(planEl, room, d) {
   for (const el of planEl.querySelectorAll("[data-f]")) {
     const f = el.dataset.f;
     if (f[0] === "c") el.setAttribute("d", sh.c[+f.slice(1)]);
-    else if (f === "sub" || f === "gs") {
-      for (const a of ["cx", "cy", "rx", "ry", "transform"]) el.setAttribute(a, sh.sub[a]);
-      if (f === "sub") el.setAttribute("opacity", sh.sub.opacity);
+    else if (f === "sub") {
+      for (const a of ["cx", "cy", "rx", "ry", "transform", "opacity"]) el.setAttribute(a, sh.sub[a]);
     } else if (f === "sp") {
       el.setAttribute("d", sh.sp.d);
       el.setAttribute("opacity", sh.sp.opacity);
-    } else if (f === "gv" || f === "gw" || f === "gb") el.setAttribute("d", sh[f]);
+    }
   }
   const hd = planEl.querySelector(".v5y-hd");
   if (hd && !hd.classList.contains("drag")) {
@@ -689,37 +593,93 @@ function short(ctx, id, dev) {
   return n.charAt(0).toUpperCase() + n.slice(1);
 }
 
-function shared(ctx, room, P) {
+/* ------------------------------------------------------------------ Lydrummet: what shapes the sound */
+const PRESETS = [["Neutral", 0, 0], ["Varm", 4, -2], ["Klar", -2, 4], ["Aften", -4, -1]];
+const CW = 326, CH = 168, CMID = 78, CAMP = 56;
+const lim = (ctx, id) => {
+  const a = ctx.hass.states[id]?.attributes || {};
+  return { min: +(a.min ?? -10), max: +(a.max ?? 10), step: +(a.step ?? 1) || 1 };
+};
+const curveY = (v, l) => CMID - (v / (Math.max(Math.abs(l.min), Math.abs(l.max)) || 1)) * CAMP;
+const curveD = (b, t) => `M0 ${f1(b)}C96 ${f1(b)} 96 ${CMID} 163 ${CMID}C230 ${CMID} 230 ${f1(t)} ${CW} ${f1(t)}`;
+
+function klang(ctx, set) {
   const { t, esc } = ctx;
-  const set = settingsOf(ctx, P.spk || P.main);
-  const tvS = P.screen && ctx.hass.states[P.screen];
-  const tvName = P.screen ? playerName(ctx, P.screen) : t("Tv");
-  // a TV that can't be turned on from Home Assistant (webOS without its wake-up automation) is only turned off here
-  const noOn = !P.tvOn && tvS && !has(tvS, F.TURN_ON);
-  const tile = tvS
-    ? `<button class="v5y-tile tvt${P.tvOn ? " on" : ""}" data-act="v5y-tv" data-id="${esc(P.screen)}" aria-pressed="${P.tvOn}"${noOn ? " disabled" : ""} aria-label="${esc(P.tvOn ? t("{name} er tændt. Tryk for at slukke", { name: tvName }) : t("{name} er slukket. Tryk for at tænde", { name: tvName }))}"><span class="v5y-ti">${ic(TVI, 18, 2.2)}</span><span class="v5y-tt"><b>${esc(t("Tv"))}</b><small>${esc(P.tvOn ? (P.show?.app ? P.show.app : t("Tændt")) : t("Slukket"))}</small></span><span class="v5y-tg"><i></i></span></button>`
-    : "";
-  const open = !!S.open[room.id];
-  const setT = set.items.length
-    ? `<button class="v5y-tile st${open ? " open" : ""}" data-act="v5y-open" aria-expanded="${open}" aria-label="${esc(t("Indstillinger på {device}: {n}", { device: set.dev, n: set.items.length }))}"><span class="v5y-ti v">${ic(SLID, 18, 2.2)}</span><span class="v5y-tt"><b>${esc(set.dev)}</b><small>${esc(t("{n} indstillinger", { n: set.items.length }))}</small></span><span class="v5y-chev">${ic(CHEV, 16, 2.4)}</span></button>`
-    : "";
-  if (!tile && !setT) return "";
-  const rows = (ids) => ids.map((id) => {
-    const s = ctx.hass.states[id], d = id.split(".")[0], n = short(ctx, id, set.dev);
-    if (d === "switch") return `<div class="v5y-set"><span>${esc(n)}</span><button class="v5y-mini${s.state === "on" ? " on" : ""}" data-act="v5y-sw" data-id="${esc(id)}" aria-pressed="${s.state === "on"}" aria-label="${esc(n)}"${BAD.has(s.state) ? " disabled" : ""}><span class="v5y-tg"><i></i></span></button></div>`;
-    if (d === "number") {
-      const a = s.attributes, v = parseFloat(s.state);
-      return `<div class="v5y-set"><span>${esc(n)}</span><span class="v5y-num"><button data-act="v5y-step" data-id="${esc(id)}" data-d="-1" aria-label="${esc(t("{name} ned", { name: n }))}"${!Number.isFinite(v) || v <= (a.min ?? -Infinity) ? " disabled" : ""}>−</button><b>${esc(s.state)}</b><button data-act="v5y-step" data-id="${esc(id)}" data-d="1" aria-label="${esc(t("{name} op", { name: n }))}"${!Number.isFinite(v) || v >= (a.max ?? Infinity) ? " disabled" : ""}>+</button></span></div>`;
-    }
-    if (d === "select") return `<div class="v5y-set"><span>${esc(n)}</span><select data-in="v5y-sel" data-id="${esc(id)}" aria-label="${esc(n)}">${(s.attributes.options || []).map((o) => `<option${o === s.state ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></div>`;
-    return `<div class="v5y-set"><span>${esc(n)}</span><em>${esc(ctx.hass.formatEntityState ? ctx.hass.formatEntityState(s) : s.state)}</em></div>`;
-  }).join("");
-  const more = !!S.more[room.id];
-  const first = set.items.slice(0, 5), rest = set.items.slice(5);
-  const drawer = open && set.items.length
-    ? `<div class="v5y-drawer"><div class="v5y-dh"><b>${esc(t("Indstillinger på {device}", { device: set.dev }))}</b></div>${rows(first)}${rest.length ? `<button class="v5y-more" data-act="v5y-more" aria-expanded="${more}">${esc(more ? t("Færre") : t("Alle {n}", { n: set.items.length }))}</button>${more ? rows(rest) : ""}` : ""}</div>`
-    : "";
-  return `<div class="v5y-tiles${tile && setT ? "" : " one"}">${tile}${setT}</div>${drawer}`;
+  if (!set.bass && !set.treb && !set.bal) return "";
+  const b = numOf(ctx, set.bass) ?? 0, tr = numOf(ctx, set.treb) ?? 0;
+  let curve = "";
+  if (set.bass || set.treb) {
+    const lb = lim(ctx, set.bass), lt = lim(ctx, set.treb), by = curveY(b, lb), ty = curveY(tr, lt), d = curveD(by, ty);
+    const part = (k, id, name, v, l, y) =>
+      !id
+        ? ""
+        : `<span class="v5s-h ${k}" style="top:${((y / CH) * 100).toFixed(2)}%"></span><span class="v5s-l ${k}">${esc(name)} <b>${sgn(v)}</b></span><input class="v5y-sr" type="range" min="${l.min}" max="${l.max}" step="${l.step}" value="${v}" data-in="v5s-num" data-id="${esc(id)}" aria-label="${esc(name)}">`;
+    curve = `<div class="v5s-curve" data-b="${esc(set.bass || "")}" data-t="${esc(set.treb || "")}" data-bv="${b}" data-tv="${tr}"><svg viewBox="0 0 ${CW} ${CH}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="v5s-g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFB547"/><stop offset=".5" stop-color="#9B83FF"/><stop offset="1" stop-color="#2CC4B8"/></linearGradient><linearGradient id="v5s-f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9B83FF" stop-opacity=".42"/><stop offset="1" stop-color="#9B83FF" stop-opacity="0"/></linearGradient></defs><path class="v5s-0" d="M0 ${CMID}H${CW}"/><path class="v5s-a" d="${d}L${CW} ${CH}L0 ${CH}Z" fill="url(#v5s-f)"/><path class="v5s-c" d="${d}" stroke="url(#v5s-g)"/></svg>${part("b", set.bass, t("Bund"), b, lb, by)}${part("t", set.treb, t("Diskant"), tr, lt, ty)}</div>`;
+    if (set.bass && set.treb)
+      curve += `<div class="v5s-pre">${PRESETS.map(([n, pb, pt]) => `<button data-act="v5s-pre" data-b="${esc(set.bass)}" data-t="${esc(set.treb)}" data-bv="${pb}" data-tv="${pt}" aria-pressed="${b === pb && tr === pt}">${esc(t(n))}</button>`).join("")}</div>`;
+  }
+  const bal = set.bal ? `<div class="v5s-bal"><span>${esc(t("Venstre"))}</span>${slider(ctx, { k: "bal", id: set.bal, v: numOf(ctx, set.bal) ?? 0, ...lim(ctx, set.bal), step: Math.max(lim(ctx, set.bal).step, 5), label: t("Balance, venstre og højre set fra rummet"), bip: true })}<span>${esc(t("Højre"))}</span></div>` : "";
+  return `<section class="v5y-card v5s"><h2>${esc(t("Klang"))}</h2>${curve}${bal}</section>`;
+}
+/* A slider that moves the field in the plan while it is dragged. */
+function slider(ctx, { k, id, v, min, max, step, label, bip }) {
+  const { esc } = ctx;
+  const pct = ((v - min) / (max - min || 1)) * 100, fl = bip ? Math.min(pct, 50) : 0, fw = bip ? Math.abs(pct - 50) : pct;
+  return `<div class="v5y-rt"><span class="v5y-trk"></span>${bip ? `<span class="v5y-mid"></span>` : ""}<span class="v5y-fill" style="left:${fl.toFixed(2)}%;width:${fw.toFixed(2)}%"></span><input type="range" min="${min}" max="${max}" step="${step}" value="${v}" data-in="v5y-fld" data-k="${k}" data-id="${esc(id)}" aria-label="${esc(label)}"></div>`;
+}
+/* The subwoofer and the surround speakers as pillars: dragged up and down; a tap turns one with a switch on or off. */
+function around(ctx, set) {
+  const { t, esc } = ctx;
+  const one = (id, sw, icon, name) => {
+    if (!id && !sw) return "";
+    const on = !sw || isOn(ctx, sw), v = id ? numOf(ctx, id) ?? 0 : 0, l = id ? lim(ctx, id) : { min: 0, max: 1, step: 1 };
+    const h = !on ? 0 : id ? ((v - l.min) / (l.max - l.min || 1)) * 100 : 100;
+    return `<div class="v5s-pw"><div class="v5s-pil${on ? "" : " off"}" data-id="${esc(id || "")}" data-sw="${esc(sw || "")}" data-min="${l.min}" data-max="${l.max}" data-step="${l.step}" data-v="${v}"><span class="v5s-pf" style="height:${h.toFixed(1)}%"></span><b>${on ? (id ? sgn(v) : esc(t("Til"))) : esc(t("Fra"))}</b><span class="v5s-pi">${ic(icon, 24, 2)}</span>${id ? `<input class="v5y-sr" type="range" min="${l.min}" max="${l.max}" step="${l.step}" value="${v}" data-in="v5s-num" data-id="${esc(id)}" aria-label="${esc(name)}">` : ""}</div><span>${esc(name)}</span></div>`;
+  };
+  const out = [one(set.sub, set.subOn, SUBI, t("Dyb bas")), one(set.sur, set.surOn, SURI, t("Bag jer, tv")), one(set.msur, set.msur ? set.surOn : null, NOTEI, t("Bag jer, musik"))].filter(Boolean);
+  return out.length ? `<section class="v5y-card v5s"><h2>${esc(t("Rundt om jer"))}</h2><div class="v5s-pils">${out.join("")}</div></section>` : "";
+}
+function row(ctx, id, name) {
+  const { t, esc } = ctx;
+  const s = ctx.hass.states[id], d = id.split(".")[0];
+  if (!s) return "";
+  if (d === "switch") return `<button class="v5s-r" data-act="v5y-sw" data-id="${esc(id)}" role="switch" aria-checked="${s.state === "on"}"${BAD.has(s.state) ? " disabled" : ""}><span>${esc(name)}</span><span class="v5s-tg${s.state === "on" ? " on" : ""}"><i></i></span></button>`;
+  if (d === "number") {
+    const a = s.attributes, v = parseFloat(s.state);
+    return `<div class="v5s-r"><span>${esc(name)}</span><span class="v5s-num"><button data-act="v5y-step" data-id="${esc(id)}" data-d="-1" aria-label="${esc(t("{name} ned", { name }))}"${!Number.isFinite(v) || v <= (a.min ?? -Infinity) ? " disabled" : ""}>−</button><b>${esc(s.state)}</b><button data-act="v5y-step" data-id="${esc(id)}" data-d="1" aria-label="${esc(t("{name} op", { name }))}"${!Number.isFinite(v) || v >= (a.max ?? Infinity) ? " disabled" : ""}>+</button></span></div>`;
+  }
+  if (d === "select") return `<div class="v5s-r"><span>${esc(name)}</span><select data-in="v5y-sel" data-id="${esc(id)}" aria-label="${esc(name)}">${(s.attributes.options || []).map((o) => `<option${o === s.state ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></div>`;
+  return `<div class="v5s-r"><span>${esc(name)}</span><em>${esc(ctx.hass.formatEntityState ? ctx.hass.formatEntityState(s) : s.state)}</em></div>`;
+}
+function lydrum(ctx, room, P, plan) {
+  const { t, esc } = ctx;
+  const src = P.spk || P.main, music = !P.tvMode, volId = volTarget(ctx, P), set = soundSet(ctx, src);
+  const vol = volOf(ctx, volId), used = new Set();
+  const use = (...ids) => ids.filter(Boolean).forEach((id) => used.add(id));
+  const tvs = P.tvs.length > 0 || !!set.speech || !!set.night;
+  const fmt = set.fmt && ctx.hass.states[set.fmt]?.state;
+  const hasFmt = fmt && !/^(no|intet|none|ingen)/i.test(fmt);
+  const volRow = volId && vol != null && has(ctx.hass.states[volId], F.VOLUME_SET) ? `<div class="v5y-rng">${ic(SPKI, 22, 2)}${slider(ctx, { k: "vol", id: volId, v: vol, min: 0, max: 100, step: 1, label: t("Lydstyrke på {name}", { name: playerName(ctx, volId) }) })}<b>${vol}</b></div>` : "";
+  const top = `<section class="v5y-card v5s top"><div class="v5s-top"><span class="v5s-ic dk-well">${speakerImg(ctx, src)}</span><b>${esc(playerName(ctx, src))}</b>${hasFmt ? `<em>${esc(fmt)}</em>` : ""}</div>${plan ? planOf(ctx, room, P, plan, { music, src, volId, set }) : ""}${volRow}</section>`;
+  use(set.bass, set.treb, set.bal, set.sub, set.subOn, set.sur, set.surOn, set.msur, set.loud, set.cross, set.full, set.mic, set.batt, set.fmt);
+  let tv = "";
+  if (tvs) {
+    use(set.speech, set.night, set.delay, set.auto, set.leave);
+    const big = (id, icon, name) => (!id ? "" : `<button class="v5s-big${isOn(ctx, id) ? " on" : ""}" data-act="v5y-sw" data-id="${esc(id)}" role="switch" aria-checked="${isOn(ctx, id)}">${ic(icon, 24, 2)}<span><b>${esc(name)}</b><small>${esc(isOn(ctx, id) ? t("Til") : t("Fra"))}</small></span></button>`);
+    const bigs = big(set.speech, TALKI, t("Tydelig tale")) + big(set.night, MOONI, t("Natlyd"));
+    const rows = (set.delay ? row(ctx, set.delay, t("Lyd følger billedet")) : "") + (set.auto ? row(ctx, set.auto, t("Skift selv til tv-lyd")) : "") + (set.leave ? row(ctx, set.leave, t("Forlad gruppen, når tv tændes")) : "");
+    if (bigs || rows) tv = `<section class="v5y-card v5s"><h2>${esc(t("Når I ser tv"))}</h2>${bigs ? `<div class="v5s-bigs">${bigs}</div>` : ""}${rows}</section>`;
+  }
+  const mrows = (set.loud ? row(ctx, set.loud, t("Fyldig lyd ved lav styrke")) : "") + (set.cross ? row(ctx, set.cross, t("Glidende overgang")) : "") + (set.full ? row(ctx, set.full, t("Fuld lyd bag jer til musik")) : "");
+  const mus = mrows ? `<section class="v5y-card v5s"><h2>${esc(t("Musik"))}</h2>${mrows}</section>` : "";
+  const own_ = settingsOf(ctx, src), rest = own_.items.filter((id) => !used.has(id));
+  const known = { [set.auto]: t("Skift selv til tv-lyd"), [set.leave]: t("Forlad gruppen, når tv tændes"), [set.delay]: t("Lyd følger billedet") };
+  const open = !!S.more[room.id];
+  const more = rest.length ? `<section class="v5y-card v5s flat"><button class="v5s-more" data-act="v5y-more" aria-expanded="${open}"><span>${esc(t("Flere indstillinger"))}</span>${ic(CHEV, 18, 2.4)}</button>${open ? rest.map((id) => row(ctx, id, known[id] || short(ctx, id, own_.dev))).join("") : ""}</section>` : "";
+  const chips = [];
+  if (set.mic) chips.push(`<span>${ic(MICI, 16, 2)}${esc(isOn(ctx, set.mic) ? t("Mikrofon tændt") : t("Mikrofon slukket"))}</span>`);
+  if (set.batt) chips.push(`<span>${ic(BATI, 16, 2)}${esc(Math.round(parseFloat(ctx.hass.states[set.batt].state) || 0))} %</span>`);
+  return `<div class="v5y-view">${top}${klang(ctx, set)}${around(ctx, set)}${tv}${mus}${more}${chips.length ? `<div class="v5s-chips">${chips.join("")}</div>` : ""}</div>`;
 }
 
 /* ------------------------------------------------------------------ acts */
@@ -740,18 +700,6 @@ const acts = {
   "v5y-pad": (el, ev, ctx) =>
     el.dataset.svc === "webostv" ? ctx.call("webostv", "button", { entity_id: el.dataset.id, button: el.dataset.cmd }) : ctx.call("remote", "send_command", { entity_id: el.dataset.id, command: el.dataset.cmd }),
   "v5y-mute": (el, ev, ctx) => ctx.call("media_player", "volume_mute", { entity_id: el.dataset.id, is_volume_muted: !ctx.hass.states[el.dataset.id]?.attributes?.is_volume_muted }),
-  "v5y-chip": (el, ev, ctx) => {
-    const room = roomFrom(ctx, el);
-    if (!room) return;
-    S.chip[room.id] = el.dataset.k;
-    ctx.render(true);
-  },
-  "v5y-open": (el, ev, ctx) => {
-    const room = roomFrom(ctx, el);
-    if (!room) return;
-    S.open[room.id] = !S.open[room.id];
-    ctx.render(true);
-  },
   "v5y-more": (el, ev, ctx) => {
     const room = roomFrom(ctx, el);
     if (!room) return;
@@ -764,6 +712,10 @@ const acts = {
     const to = el.dataset.to || (ctx.hass.states[id]?.state === "on" ? "off" : "on");
     return ctx.call("switch", to === "on" ? "turn_on" : "turn_off", { entity_id: id });
   },
+  "v5s-pre": (el, ev, ctx) => {
+    const d = el.dataset;
+    return Promise.all([setNum(ctx, d.b, +d.bv), setNum(ctx, d.t, +d.tv)]).then(() => ctx.render(true));
+  },
   "v5y-step": (el, ev, ctx) => {
     const s = ctx.hass.states[el.dataset.id];
     if (!s) return;
@@ -771,20 +723,16 @@ const acts = {
     return ctx.call("number", "set_value", { entity_id: el.dataset.id, value: Math.round(v / step) * step });
   },
 };
-const setVol = (ctx, id, v) => {
-  S.vol[id] = { v, until: Date.now() + 5000 };
-  return ctx.call("media_player", "volume_set", { entity_id: id, volume_level: Math.max(0, Math.min(1, v / 100)) });
-};
 const setNum = (ctx, id, v) => {
   S.pv[id] = { v, until: Date.now() + 5000 };
   return ctx.call("number", "set_value", { entity_id: id, value: v });
 };
 /* A finger on the field's range: the field follows at once, Home Assistant gets the value when it is let go. */
 function preview(ctx, room, k, id, v) {
-  const G = S.geo[room];
-  if (!G) return;
-  if (k === "vol") S.vol[id] = { v, until: Date.now() + 5000 };
+  if (k === "vol") holdVol(id, v);
   else S.pv[id] = { v, until: Date.now() + 5000 };
+  const G = S.geo[room];
+  if (!G || !ctx.root.querySelector(`.v5y-plan[data-room="${CSS.escape(room)}"]`)) return;
   const tgt = fieldTarget(ctx, null, G.set, G.geo, G.music, G.volId);
   tgt.act = S.tgt[room]?.act ?? 1;
   S.tgt[room] = tgt;
@@ -798,14 +746,10 @@ function preview(ctx, room, k, id, v) {
   }
 }
 const inputs = {
-  "v5y-vol": (el, ev, ctx) => {
-    if (ev.type !== "change") return;
-    return setVol(ctx, el.dataset.id, +el.value).then(() => ctx.render(true));
-  },
   "v5y-fld": (el, ev, ctx) => {
-    const k = el.dataset.k, id = el.dataset.id, v = +el.value, room = el.dataset.room;
+    const k = el.dataset.k, id = el.dataset.id, v = +el.value, room = el.closest("[data-room]")?.dataset.room || "";
     const b = el.closest(".v5y-rng")?.querySelector("b");
-    if (b) b.textContent = k === "bal" ? balTxt(ctx, v) : k === "vol" ? String(v) : sgn(v);
+    if (b) b.textContent = String(v);
     const fill = el.parentElement?.querySelector(".v5y-fill");
     if (fill) {
       const min = +el.min, max = +el.max, pct = ((v - min) / (max - min || 1)) * 100, bip = k !== "vol";
@@ -816,30 +760,41 @@ const inputs = {
     if (ev.type !== "change") return;
     return (k === "vol" ? setVol(ctx, id, v) : setNum(ctx, id, v)).then(() => ctx.render(true));
   },
+  "v5s-num": (el, ev, ctx) => {
+    if (ev.type === "change") return setNum(ctx, el.dataset.id, +el.value).then(() => ctx.render(true));
+  },
   "v5y-sel": (el, ev, ctx) => {
     if (ev.type !== "change") return;
     return ctx.call("select", "select_option", { entity_id: el.dataset.id, option: el.value });
   },
 };
 
-/* The volume knob and the field's handle: turned and dragged with a finger (bound once for the panel). */
-function bindKnob(ctx) {
+/* The field's handle, the sound curve and the pillars: dragged with a finger (bound once for the panel). */
+function bindDrag(ctx) {
   const root = ctx.root;
   if (root.__v5y) return;
   root.__v5y = true;
-  let g = null, h = null;
-  const val = (kw, e) => {
-    const r = kw.getBoundingClientRect(), x = e.clientX - (r.left + r.width / 2), y = e.clientY - (r.top + r.height / 2);
-    let a = (Math.atan2(y, x) * 180) / Math.PI;
-    a = ((a - 135) % 360 + 360) % 360;
-    if (a > 270) a = a > 315 ? 0 : 270;
-    return Math.round((a / 270) * 100);
-  };
-  const paint = (kw, v) => {
-    const b = kw.querySelector(".v5y-kr b");
-    if (b) b.textContent = v;
-    const kn = kw.querySelector(".v5y-kn");
-    if (kn) kn.style.transform = `rotate(${(135 + v * 2.7 - 270).toFixed(1)}deg)`;
+  let h = null, d = null;
+  /* The curve's two ends and the pillars move by how far the finger has moved, so a touch on the way past changes nothing. */
+  const drag = (e) => {
+    const { el, pil } = d, r = el.getBoundingClientRect(), dy = d.y0 - e.clientY;
+    if (!d.moved && Math.abs(dy) < 5) return;
+    d.moved = true;
+    const l = pil ? { min: +el.dataset.min, max: +el.dataset.max, step: +el.dataset.step || 1 } : lim(ctx, d.id);
+    const range = pil ? (dy / (r.height || 1)) * (l.max - l.min) : (dy / ((r.height || 1) * (CAMP / CH))) * Math.max(Math.abs(l.min), Math.abs(l.max));
+    d.v = Math.max(l.min, Math.min(l.max, Math.round((d.v0 + range) / l.step) * l.step));
+    if (pil) {
+      el.querySelector(".v5s-pf").style.height = (((d.v - l.min) / (l.max - l.min || 1)) * 100).toFixed(1) + "%";
+      el.querySelector("b").textContent = sgn(d.v);
+      return;
+    }
+    const b = d.end === "b" ? d.v : +el.dataset.bv, t = d.end === "t" ? d.v : +el.dataset.tv;
+    const by = curveY(b, lim(ctx, el.dataset.b)), ty = curveY(t, lim(ctx, el.dataset.t)), path = curveD(by, ty);
+    el.querySelector(".v5s-c").setAttribute("d", path);
+    el.querySelector(".v5s-a").setAttribute("d", `${path}L${CW} ${CH}L0 ${CH}Z`);
+    const hd = el.querySelector(`.v5s-h.${d.end}`), tx = el.querySelector(`.v5s-l.${d.end} b`);
+    if (hd) hd.style.top = (((d.end === "b" ? by : ty) / CH) * 100).toFixed(2) + "%";
+    if (tx) tx.textContent = sgn(d.v);
   };
   // the handle at the field's tip: how far down = volume, sideways = balance (when the speaker has one)
   const fromHandle = (e) => {
@@ -875,17 +830,18 @@ function bindKnob(ctx) {
       }
       return;
     }
-    const kw = e.target.closest?.(".v5y-kw");
-    if (!kw) return;
-    e.preventDefault();
-    g = { kw, id: kw.dataset.id, pid: e.pointerId, v: val(kw, e), last: null };
+    const el = e.target.closest?.(".v5s-curve, .v5s-pil");
+    if (!el) return;
+    const pil = el.classList.contains("v5s-pil"), r = el.getBoundingClientRect();
+    const end = pil ? "" : el.dataset.b && (!el.dataset.t || e.clientX - r.left < r.width / 2) ? "b" : "t";
+    const id = pil ? el.dataset.id : el.dataset[end];
+    d = { el, pil, end, id: el.classList.contains("off") ? "" : id, pid: e.pointerId, y0: e.clientY, v0: pil ? +el.dataset.v : +el.dataset[end + "v"], v: null, moved: false };
     ctx._busy = true;
     try {
-      kw.setPointerCapture(e.pointerId);
+      el.setPointerCapture(e.pointerId);
     } catch (err) {
       /* not capturable */
     }
-    paint(kw, g.v);
   });
   root.addEventListener("pointermove", (e) => {
     if (h && e.pointerId === h.pid) {
@@ -895,11 +851,7 @@ function bindKnob(ctx) {
       if (v.bal != null) preview(ctx, h.room, "bal", G.set.bal, v.bal);
       return;
     }
-    if (!g || e.pointerId !== g.pid) return;
-    let v = val(g.kw, e);
-    if (Math.abs(v - g.v) > 50) v = g.v > 50 ? 100 : 0;
-    g.v = v;
-    paint(g.kw, v);
+    if (d && e.pointerId === d.pid && d.id) drag(e);
   });
   const up = (e) => {
     if (h && e.pointerId === h.pid) {
@@ -914,12 +866,14 @@ function bindKnob(ctx) {
       if (x.last.bal != null && x.last.bal !== b0) jobs.push(setNum(ctx, G.set.bal, x.last.bal));
       return Promise.all(jobs).then(() => ctx.render(true));
     }
-    if (!g || e.pointerId !== g.pid) return;
-    const x = g;
-    g = null;
+    if (!d || e.pointerId !== d.pid) return;
+    const x = d;
+    d = null;
     ctx._busy = false;
-    if (e.type === "pointerup") setVol(ctx, x.id, x.v).then(() => ctx.render(true));
-    else ctx.render(true);
+    if (e.type === "pointerup" && x.moved && x.id && x.v != null && x.v !== x.v0) return setNum(ctx, x.id, x.v).then(() => ctx.render(true));
+    const sw = x.el.dataset.sw;
+    if (e.type === "pointerup" && !x.moved && x.pil && sw) return ctx.call("switch", isOn(ctx, sw) ? "turn_off" : "turn_on", { entity_id: sw });
+    ctx.render(true);
   };
   root.addEventListener("pointerup", up);
   root.addEventListener("pointercancel", up);
@@ -933,32 +887,10 @@ const css = `
 .v5y-card { background: var(--surface); border-radius: 24px; padding: 16px; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--r5-card-shadow); }
 .v5y-view { display: flex; flex-direction: column; gap: 14px; animation: v5yfade .35s ease both; }
 @keyframes v5yfade { from { opacity: 0; transform: translateY(6px) } }
-/* the record player and the TV share the stage: one fades into the other */
-.v5y-hero { position: relative; width: 330px; max-width: 100%; aspect-ratio: 330 / 220; margin: 0 auto; }
 .v5y-root.wide .v5y-hero { width: min(100%, 460px); }
-.v5y-deckw { position: absolute; inset: 0; transition: opacity .6s ease, transform .6s ease; }
-.v5y-hero.tv .v5y-deckw { opacity: 0; transform: scale(.94); pointer-events: none; }
-.v5y-cab { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 16px; background: linear-gradient(160deg, #5A3B26, #3A2516); box-shadow: 0 10px 20px -12px rgba(27,23,48,.6); overflow: hidden; }
-.v5y-wood { position: absolute; inset: 0; background: repeating-linear-gradient(172deg, rgba(255,255,255,.03) 0 2px, rgba(255,255,255,0) 2px 7px); }
-.v5y-deck { position: absolute; inset: 0; }
-.v5y-plat { position: absolute; left: 4.2%; top: 3.6%; width: 61.8%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle closest-side, #2B2733 0 94%, rgba(0,0,0,0) 94.5%), repeating-conic-gradient(#B9B4C6 0 2.5deg, #6F6A7E 2.5deg 5deg); box-shadow: 0 6px 14px rgba(0,0,0,.45); }
-.v5y-rec { position: absolute; left: 7.3%; top: 8.2%; width: 55.6%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle closest-side, rgba(0,0,0,0) 0 37%, #121016 37.5% 39%, rgba(0,0,0,0) 39.5% 55%, rgba(0,0,0,.4) 55.5% 56.5%, rgba(0,0,0,0) 57% 76%, rgba(0,0,0,.4) 76.5% 77.5%, rgba(0,0,0,0) 78%), repeating-radial-gradient(circle, #19171E 0 1.2px, #23202A 1.2px 2.4px); box-shadow: inset 0 0 0 2px #0D0C11; }
-.v5y-hero.spin .v5y-rec { animation: v5yspin 1.8s linear infinite; }
-@keyframes v5yspin { to { transform: rotate(360deg) } }
-.v5y-lab { position: absolute; left: 31%; top: 31%; width: 38%; height: 38%; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #FFE2B0, #F2B865); color: #1B1730; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; overflow: hidden; }
-.v5y-lab span { font-size: 6px; font-weight: 800; letter-spacing: .08em; max-width: 90%; white-space: nowrap; overflow: hidden; }
-.v5y-lab b { font-family: var(--font-display); font-size: 10.5px; line-height: 12px; font-weight: 800; max-width: 90%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.v5y-lab i { width: 6px; height: 6px; border-radius: 3px; background: #1B1730; margin-top: 3px; }
-.v5y-arm { position: absolute; left: 84%; top: 7%; width: 4%; height: 64%; transform-origin: 50% 6%; transform: rotate(4deg); transition: transform 1.4s cubic-bezier(.45,0,.25,1); }
-.v5y-arm::before { content: ""; position: absolute; left: -110%; top: -6%; width: 320%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #F2F0F6, #A8A3B7); box-shadow: 0 2px 4px rgba(0,0,0,.4); }
-.v5y-arm i { position: absolute; left: 30%; top: 0; width: 40%; height: 100%; border-radius: 2px; background: linear-gradient(90deg, #E4E1EE, #A8A3B7); }
-.v5y-arm i::after { content: ""; position: absolute; left: -110%; bottom: -4%; width: 320%; height: 9%; border-radius: 2px; background: #6250d6; }
-.v5y-arm.on { transform: rotate(24deg); }
-.v5y-led { position: absolute; left: 3.6%; top: 4.5%; width: 7px; height: 7px; border-radius: 4px; background: #4A4458; }
-.v5y-led.on { background: #2FB57A; box-shadow: 0 0 6px #2FB57A; }
+.v5y-hero { position: relative; width: 330px; max-width: 100%; aspect-ratio: 330 / 220; margin: 0 auto; }
 /* the TV: thin bezel, slim stand, the screen's light on the wall */
-.v5y-tvw { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; opacity: 0; transform: scale(.96); transition: opacity .7s ease .15s, transform .7s ease .15s; pointer-events: none; }
-.v5y-hero.tv .v5y-tvw { opacity: 1; transform: none; pointer-events: auto; }
+.v5y-tvw { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; }
 .v5y-wall { position: absolute; left: -8%; right: -8%; top: -10%; bottom: 2%; border-radius: 50%; background: radial-gradient(closest-side, var(--tvc1), color-mix(in srgb, var(--tvc2) 60%, transparent) 55%, transparent); opacity: 0; filter: blur(22px); transition: opacity 1.2s ease; pointer-events: none; }
 .v5y-tvw.on .v5y-wall { opacity: .72; animation: v5yglow 7s ease-in-out infinite alternate; }
 @keyframes v5yglow { from { opacity: .55; transform: scale(.98) } to { opacity: .85; transform: scale(1.04) } }
@@ -998,14 +930,7 @@ const css = `
 .v5y-stand i { position: absolute; left: 50%; top: 0; width: 12%; height: 11px; transform: translateX(-50%); background: linear-gradient(180deg, #34363F, #1C1D23); clip-path: polygon(30% 0, 70% 0, 100% 100%, 0 100%); }
 .v5y-stand b { position: absolute; left: 50%; bottom: 1px; width: 40%; height: 5px; transform: translateX(-50%); border-radius: 3px; background: linear-gradient(180deg, #3A3C45, #18191E); box-shadow: 0 6px 10px -4px rgba(0,0,0,.5); }
 .v5y-np { min-height: 100px; display: flex; gap: 14px; align-items: center; }
-.v5y-kw { position: relative; width: 100px; height: 100px; flex: none; touch-action: none; cursor: grab; }
-.v5y-kw svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.v5y-kr { position: absolute; left: 16px; top: 16px; width: 68px; height: 68px; border-radius: 34px; background: radial-gradient(circle at 35% 30%, #FFFFFF, #E4E1EE 55%, #C9C4D8); box-shadow: 0 6px 14px -6px rgba(27,23,48,.45), inset 0 -2px 4px rgba(27,23,48,.12); color: #1B1730; }
-.v5y-kn { position: absolute; inset: 0; transition: transform .3s ease; }
-.v5y-kn span { position: absolute; left: 31px; top: 5px; width: 6px; height: 13px; border-radius: 3px; background: #6250d6; }
-.v5y-kr b { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--font-display); font-size: 20px; font-weight: 800; }
 .v5y-sr { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
-.v5y-kw:focus-within .v5y-kr { box-shadow: 0 0 0 3px #8B6CFF; }
 .v5y-nt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .v5y-nt > b { font-family: var(--font-display); font-size: 20px; font-weight: 800; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .v5y-nt > span { font-size: 13px; line-height: 18px; color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1045,20 +970,6 @@ const css = `
 .v5y-tg { position: relative; width: 40px; height: 24px; flex: none; border-radius: 12px; background: var(--line); transition: background .3s ease; }
 .v5y-tg i { position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 9px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .3s ease; }
 .on > .v5y-tg, .on .v5y-tg { background: #1F64B8; } .on > .v5y-tg i, .on .v5y-tg i { transform: translateX(16px); }
-.v5y-flag.on .v5y-tg, .v5y-mini.on .v5y-tg { background: #6250d6; }
-.v5y-chev { display: grid; color: var(--muted); transition: transform .3s ease; } .v5y-tile.open .v5y-chev { transform: rotate(180deg); }
-.v5y-drawer { border-radius: 18px; background: var(--surface-2); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; animation: v5yfade .3s ease both; }
-.v5y-dh b { font-size: 11.5px; font-weight: 800; line-height: 16px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
-.v5y-set { display: flex; align-items: center; gap: 8px; min-height: 44px; }
-.v5y-set > span:first-child { flex: 1; min-width: 0; font-size: 14px; font-weight: 700; line-height: 18px; }
-.v5y-set em { font-style: normal; font-size: 13px; font-weight: 700; color: var(--muted); }
-.v5y-set select { font: inherit; font-size: 13px; font-weight: 700; color: var(--ink); background: var(--surface); border: 1.5px solid var(--line); border-radius: 12px; padding: 8px 10px; min-height: 40px; }
-.v5y-mini { width: 56px; height: 44px; flex: none; border: 0; background: none; padding: 0; display: grid; place-items: center; cursor: pointer; }
-.v5y-num { display: flex; align-items: center; flex: none; }
-.v5y-num button { width: 44px; height: 44px; border: 0; border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; font-size: 18px; font-weight: 800; cursor: pointer; }
-.v5y-num button:disabled { opacity: .4; }
-.v5y-num b { min-width: 36px; text-align: center; font-size: 15px; }
-.v5y-more { height: 44px; margin-top: 4px; border: 0; border-radius: 12px; background: var(--surface); font: inherit; font-weight: 800; font-size: 13px; color: #5B3FD0; cursor: pointer; }
 /* Lydrummet */
 .v5y-plan { position: relative; width: 100%; max-width: 460px; margin: 0 auto; border-radius: 20px; overflow: hidden; background: var(--v5y-floor); touch-action: pan-y; }
 .v5y-plan > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -1078,9 +989,6 @@ const css = `
 .v5y-pulse { transform-box: view-box; animation: v5ypu 5.6s cubic-bezier(.25,.6,.35,1) infinite; opacity: 0; } .v5y-pulse.p2 { animation-delay: 2.8s; }
 .v5y-pl { fill: none; stroke: var(--fc); stroke-width: 2; }
 @keyframes v5ypu { 0% { transform: scale(.15); opacity: 0 } 12% { opacity: .55 } 100% { transform: scale(1); opacity: 0 } }
-.v5y-guide { fill: none; stroke: var(--fc); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity .4s ease; }
-.v5y-guide.gv { stroke-dasharray: 3 4; } .v5y-guide.gs { stroke: #C2410C; stroke-dasharray: 4 6; }
-.v5y-guide.on { opacity: 1; }
 .v5y-dot { fill: #fff; stroke: #6250d6; stroke-width: 3; } .v5y-dot.sat { stroke-width: 2.5; } .v5y-plan.tvm .v5y-dot { stroke: #1F64B8; }
 .v5y-dot.main { fill: #fff; }
 .v5y-bar { fill: #2B2838; }
@@ -1101,60 +1009,76 @@ const css = `
 .v5y-hd span { width: 16px; height: 16px; border-radius: 11px; background: #fff; box-shadow: 0 0 0 3px #6250d6, 0 4px 10px -2px rgba(27,23,48,.45); }
 .v5y-plan.tvm .v5y-hd span { box-shadow: 0 0 0 3px #1F64B8, 0 4px 10px -2px rgba(27,23,48,.45); }
 .v5y-hd.drag { transition: none; cursor: grabbing; background: rgba(98,80,214,.12); }
-.v5y-shape { border-radius: 18px; background: var(--surface-2); padding: 4px; display: flex; flex-direction: column; gap: 4px; }
-.v5y-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 2px; }
-.v5y-chips button { height: 44px; min-width: 0; padding: 0 2px; border: 0; border-radius: 14px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background .3s ease, color .3s ease; }
-.v5y-chips button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 2px 8px rgba(27,23,48,.12); }
-.v5y-rng { display: flex; align-items: center; gap: 10px; padding: 0 8px 0 10px; min-height: 44px; }
+.v5y-rng { display: flex; align-items: center; gap: 12px; padding: 0 4px; min-height: 44px; color: var(--muted); } .v5y-rng b { color: var(--ink); }
 .v5y-rt { position: relative; flex: 1; min-width: 0; height: 44px; }
 .v5y-trk { position: absolute; left: 0; right: 0; top: 19px; height: 6px; border-radius: 3px; background: var(--v5y-track); }
 .v5y-mid { position: absolute; left: calc(50% - 1px); top: 15px; width: 2px; height: 14px; border-radius: 1px; background: var(--v5y-wall); }
 .v5y-fill { position: absolute; top: 19px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, #B9A8FF, #6250d6); }
-.v5y-fill.sub { background: linear-gradient(90deg, #FFD58A, #FFB547); }
 .v5y-rt input { -webkit-appearance: none; appearance: none; position: absolute; left: 0; top: 0; width: 100%; height: 44px; margin: 0; background: transparent; cursor: pointer; }
 .v5y-rt input::-webkit-slider-runnable-track { height: 44px; background: transparent; }
 .v5y-rt input::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: 10px; border-radius: 12px; background: #fff; box-shadow: 0 0 0 2.5px #6250d6, 0 2px 6px rgba(27,23,48,.3); }
 .v5y-rt input::-moz-range-track { background: transparent; }
 .v5y-rt input::-moz-range-thumb { width: 19px; height: 19px; border: 2.5px solid #6250d6; border-radius: 12px; background: #fff; }
-.v5y-rng b { width: 52px; flex: none; text-align: right; font-family: var(--font-display); font-size: 18px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.v5y-off { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px 0 10px; }
-.v5y-off span { flex: 1; min-width: 0; font-size: 13px; font-weight: 700; color: var(--muted); }
-.v5y-off button { height: 44px; padding: 0 14px; border: 0; border-radius: 14px; background: var(--v5y-ink); color: var(--v5y-on-ink); font: inherit; font-weight: 800; font-size: 13px; cursor: pointer; }
-.v5y-flags { display: flex; gap: 8px; }
-.v5y-flag { flex: 1; min-width: 0; min-height: 52px; border: 0; border-radius: 16px; padding: 6px 10px; display: flex; align-items: center; gap: 10px; background: var(--surface-2); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background .3s ease, box-shadow .3s ease; }
-.v5y-flag.on { background: color-mix(in srgb, #8B6CFF 14%, var(--surface)); box-shadow: inset 0 0 0 2px #8B6CFF; }
-.v5y-flag b { display: block; font-size: 13px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .v5y-flag small { display: block; font-size: 11.5px; color: var(--muted); font-weight: 600; }
-.v5y-bar { min-height: 56px; box-sizing: border-box; padding: 6px; border-radius: 18px; background: var(--surface-2); display: flex; align-items: center; gap: 10px; }
-.v5y-bar > span { flex: 1; min-width: 0; } .v5y-bar b { display: block; font-size: 14.5px; line-height: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .v5y-bar small { display: block; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v5y-rng b { width: 32px; flex: none; text-align: right; font-family: var(--font-display); font-size: 18px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* what shapes the sound */
+.v5s { gap: 12px; padding: 18px 16px; min-width: 0; } .v5s.top { padding: 14px 16px 8px; }
+.v5s h2 { margin: 0; font-family: var(--font-display); font-size: 18px; font-weight: 800; letter-spacing: -.2px; line-height: 24px; }
+.v5s-top { display: flex; align-items: center; gap: 12px; } .v5s-top b { flex: 1; min-width: 0; font-size: 17px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v5s-top em { font-style: normal; font-size: 13px; font-weight: 700; border-radius: 12px; padding: 6px 10px; color: var(--petrol); background: color-mix(in srgb, var(--petrol) 14%, var(--surface)); }
+.v5s-ic { width: 52px; height: 52px; flex: none; border-radius: 14px; padding: 5px; box-sizing: border-box; } .v5s-ic .ic { width: 28px; height: 28px; }
+.v5s-curve { position: relative; width: 100%; aspect-ratio: 326 / 168; max-height: 220px; border-radius: 20px; overflow: hidden; background: #131120; touch-action: none; cursor: ns-resize; }
+.v5s-curve svg { position: absolute; inset: 0; width: 100%; height: 100%; } .v5s-0 { stroke: #4A4568; stroke-width: 1; stroke-dasharray: 3 5; } .v5s-c { fill: none; stroke-width: 4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.v5s-h { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; border-radius: 50%; background: #fff; pointer-events: none; } .v5s-h.b { left: 13.5%; box-shadow: 0 0 0 6px rgba(255,181,71,.35), 0 4px 10px rgba(0,0,0,.5); } .v5s-h.t { left: 86.5%; box-shadow: 0 0 0 6px rgba(44,196,184,.35), 0 4px 10px rgba(0,0,0,.5); }
+.v5s-l { position: absolute; bottom: 10px; font-size: 13px; font-weight: 700; pointer-events: none; } .v5s-l.b { left: 14px; color: #FFCB7D; } .v5s-l.t { right: 14px; color: #6FE3D9; }
+.v5s-pre { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.v5s-pre button { height: 44px; min-width: 0; padding: 0; border: 0; border-radius: 14px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; } .v5s-pre button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.v5s-bal { display: flex; align-items: center; gap: 14px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.v5s-pils { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
+.v5s-pw { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--muted); text-align: center; }
+.v5s-pil { position: relative; width: 100%; height: 148px; border-radius: 24px; overflow: hidden; background: color-mix(in srgb, var(--ink) 10%, var(--surface)); touch-action: none; cursor: ns-resize; color: var(--ink); }
+.v5s-pf { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(180deg, #A48DFF, #6E4AFF); }
+.v5s-pil b { position: absolute; left: 0; right: 0; top: 14px; font-size: 20px; font-weight: 800; } .v5s-pi { position: absolute; left: 0; right: 0; bottom: 14px; display: grid; place-items: center; }
+.v5s-pil.off { opacity: .6; }
+.v5s-bigs { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 10px; }
+.v5s-big { height: 96px; min-width: 0; border: 0; border-radius: 22px; padding: 14px; background: var(--surface-2); color: var(--ink); font: inherit; text-align: left; display: flex; flex-direction: column; justify-content: space-between; cursor: pointer; transition: background .2s, color .2s; } .v5s-big.on { background: var(--ink); color: var(--surface); }
+.v5s-big span { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; } .v5s-big b { font-size: 15px; font-weight: 800; } .v5s-big small { font-size: 13px; font-weight: 600; }
+.v5s-r { width: 100%; min-height: 54px; border: 0; background: none; padding: 0; display: flex; align-items: center; gap: 12px; font: inherit; color: var(--ink); text-align: left; } button.v5s-r { cursor: pointer; } .v5s-r + .v5s-r { margin-top: -12px; }
+.v5s-r > span:first-child { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; } .v5s-r em { font-style: normal; font-size: 14px; font-weight: 700; color: var(--muted); } .v5s-r:disabled { opacity: .5; }
+.v5s-tg { position: relative; width: 50px; height: 30px; flex: none; border-radius: 15px; background: color-mix(in srgb, var(--ink) 20%, var(--surface)); transition: background .2s; } .v5s-tg i { position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 12px; background: #fff; transition: transform .2s; } .v5s-tg.on { background: #6E4AFF; } .v5s-tg.on i { transform: translateX(20px); }
+.v5s-num { display: flex; align-items: center; } .v5s-num button { width: 44px; height: 44px; border: 0; border-radius: 22px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 20px; font-weight: 700; cursor: pointer; } .v5s-num button:disabled { opacity: .4; } .v5s-num b { min-width: 40px; text-align: center; font-size: 17px; }
+.v5s-r select { font: inherit; font-size: 14px; font-weight: 700; color: var(--ink); background: var(--surface-2); border: 0; border-radius: 12px; padding: 8px 10px; min-height: 44px; max-width: 55%; }
+.v5s.flat { padding: 4px 16px; } .v5s-more { width: 100%; min-height: 54px; border: 0; background: none; padding: 0; display: flex; align-items: center; justify-content: space-between; font: inherit; font-size: 15px; font-weight: 700; color: var(--ink); cursor: pointer; } .v5s-more svg { transition: transform .3s; } .v5s-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.v5s-chips { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0 6px; font-size: 13px; font-weight: 600; color: var(--muted); } .v5s-chips span { display: flex; align-items: center; gap: 6px; }
 .v5y-root button:focus-visible, .v5y-root select:focus-visible, .v5y-rt input:focus-visible { outline: 2px solid #8B6CFF; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
-  .v5y-hero.spin .v5y-rec, .v5y-ring, .v5y-view, .v5y-drawer, .v5y-rem, .v5y-tag, .v5y-wall, .v5y-amb i, .v5y-scan, .v5y-tvw.logo .v5y-img, .v5y-prog i { animation: none !important; }
+  .v5y-ring, .v5y-view, .v5y-rem, .v5y-tag, .v5y-wall, .v5y-amb i, .v5y-scan, .v5y-tvw.logo .v5y-img, .v5y-prog i { animation: none !important; }
   .v5y-ring { opacity: .35; } .v5y-pulse { display: none; }
-  .v5y-arm, .v5y-deckw, .v5y-tvw, .v5y-hd, .v5y-kn, .v5y-gloss, .v5y-wall { transition: none; }
+  .v5y-hd, .v5s-c, .v5y-gloss, .v5y-wall { transition: none; }
 }
 `;
 
 const en = {
+  Klang: "Sound", Diskant: "Treble", Neutral: "Neutral", Varm: "Warm", Klar: "Clear", Aften: "Evening", "Rundt om jer": "Around you", "Dyb bas": "Deep bass", "Bag jer, tv": "Behind you, TV", "Bag jer, musik": "Behind you, music",
+  "Når I ser tv": "When you watch TV", "Tydelig tale": "Clear speech", "Lyd følger billedet": "Sound in step with the picture", "Skift selv til tv-lyd": "Switch to TV sound by itself", "Forlad gruppen, når tv tændes": "Leave the group when the TV comes on",
+  Musik: "Music", "Fyldig lyd ved lav styrke": "Full sound at low volume", "Glidende overgang": "Crossfade", "Fuld lyd bag jer til musik": "Full sound behind you for music", "Flere indstillinger": "More settings", "Mikrofon tændt": "Microphone on", "Mikrofon slukket": "Microphone off",
   "Visning af lyden": "How to show the sound", "Nu spiller": "Now playing", Lydrummet: "The sound room", Tv: "TV", "Lyd via {name}": "Sound via {name}", "siden {time}": "since {time}", "på pause": "paused",
-  Slukket: "Off", Stille: "Quiet", Tændt: "On", "Lydstyrke på {name}": "Volume on {name}", "{n} procent": "{n} percent", "Forrige nummer": "Previous track", "Næste nummer": "Next track", Pause: "Pause", Afspil: "Play",
-  "Hvad former du": "What you shape", Til: "On", Fra: "Off", "Slå til": "Turn on", "{name}, {state}": "{name}, {state}", "slået til": "on", "slået fra": "off",
+  Slukket: "Off", Stille: "Quiet", Tændt: "On", "Lydstyrke på {name}": "Volume on {name}", "{n} procent": "{n} percent", Pause: "Pause", Afspil: "Play",
+  Til: "On", Fra: "Off",
   "{name} er tændt. Tryk for at slukke": "{name} is on. Tap to turn it off", "{name} er slukket. Tryk for at tænde": "{name} is off. Tap to turn it on",
-  "Indstillinger på {device}: {n}": "Settings on {device}: {n}", "{n} indstillinger": "{n} settings", "Indstillinger på {device}": "Settings on {device}", "{name} ned": "{name} down", "{name} op": "{name} up", Færre: "Fewer", "Alle {n}": "All {n}",
+  "{name} ned": "{name} down", "{name} op": "{name} up",
   "{tv} viser {what}": "{tv} is showing {what}", "{tv} er slukket": "{tv} is off", noget: "something",
   "Kilde på {name}": "Source on {name}", Piletaster: "Arrow keys", Op: "Up", Ned: "Down", Venstre: "Left", Højre: "Right", Vælg: "Select", Tilbage: "Back", Hjem: "Home", Lavere: "Volume down", Højere: "Volume up",
   "Lyd fra på {name}": "Mute {name}", "Fjernbetjening til {name}": "Remote for {name}", "Tilbage på {name}": "Previous on {name}", "Frem på {name}": "Next on {name}", "Pause på {name}": "Pause {name}", "Afspil på {name}": "Play {name}",
-  Lydstyrke: "Volume", Bredde: "Width", Bund: "Bass", Balance: "Balance", "På pause": "Paused", Midt: "Centre", V: "L", H: "R",
-  "Tale fremhævet": "Speech enhanced", Natlyd: "Night sound", Taleforstærkning: "Speech enhancement", "Surround fra": "Surround off", "Subwoofer fra": "Subwoofer off",
-  "Surround er slået fra": "Surround is off", "Surround er slået til": "Surround is on", "Subwoofer er slået fra": "The subwoofer is off", "Subwoofer er slået til": "The subwoofer is on",
+  Lydstyrke: "Volume", Bund: "Bass", "På pause": "Paused",
+  "Tale fremhævet": "Speech enhanced", Natlyd: "Night sound", "Surround fra": "Surround off", "Subwoofer fra": "Subwoofer off",
   "Balance, venstre og højre set fra rummet": "Balance, left and right as seen from the room",
   "Lyden når {seat}": "The sound reaches {seat}", "Lyden når næsten {seat}": "The sound almost reaches {seat}", "Lyden når ikke {seat}": "The sound doesn't reach {seat}", "Lyden bliver tæt på": "The sound stays close",
   "Lyden når midt i rummet": "The sound reaches the middle of the room", "Lyden når langt ind i rummet": "The sound reaches far into the room", "Lyden fylder hele rummet": "The sound fills the whole room",
   sofaen: "the sofa", lænestolen: "the armchair", sækkestolen: "the bean bag", sengen: "the bed", spisebordet: "the dining table", bordet: "the table", skrivebordet: "the desk",
-  bredere: "wider", smallere: "narrower", normal: "normal", "mere bund": "more bass", "mindre bund": "less bass", "Midt i rummet": "Centred in the room", "Mod venstre": "Towards the left", "Mod højre": "Towards the right",
   "Stille i rummet": "Quiet in the room", "Tale er fremhævet.": "Speech is enhanced.", "Natlyd er slået til.": "Night sound is on.", "Der er stille i rummet.": "It is quiet in the room.",
 };
 
 // Its own English texts also when drawn inside another module's page (hv-text.js own()).
 layer = own("r5-lyd", layer);
 
-export default { id: "r5-lyd", views: {}, acts, inputs, css, en, init: bindKnob };
+export default { id: "r5-lyd", views: {}, acts, inputs, css, en, init: bindDrag };
