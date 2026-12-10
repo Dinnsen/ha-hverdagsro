@@ -252,8 +252,8 @@ const css = `
 .dk-pp { width: 66px; height: 66px; flex: none; border: 0; border-radius: 50%; background: #F1EFFA; color: #1B1530; display: grid; place-items: center; box-shadow: 0 8px 18px rgba(0,0,0,.4); cursor: pointer; transition: transform .15s; }
 .dk-pp .ic { width: 28px; height: 28px; fill: currentColor; }
 .dk-b:active, .dk-pp:active { transform: scale(.94); }
-.dk-tools { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
-.dk-tool { height: 62px; min-width: 0; border: 0; border-radius: 16px; padding: 0 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; background: rgba(255,255,255,.1); color: inherit; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: background .2s; }
+.dk-tools { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.dk-tool { height: 62px; min-width: 0; border: 0; border-radius: 16px; padding: 0 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; background: rgba(255,255,255,.1); color: inherit; font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; transition: background .2s; }
 .dk-tool .ic { width: 20px; height: 20px; flex: none; } .dk-tool span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dk-tool[aria-pressed="true"] { background: #F1EFFA; color: #1B1530; }
 .dk-kw { position: relative; width: 104px; height: 104px; flex: none; touch-action: none; cursor: grab; }
@@ -267,7 +267,7 @@ const css = `
 .dk-kw:focus-within .dk-kr { box-shadow: 0 0 0 3px #8B6CFF; }
 .dk-card button:focus-visible { outline: 2px solid #2CC4B8; outline-offset: 2px; }
 @container (min-width: 560px) {
-  .dk-in { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 26px; align-items: center; padding: 10px; }
+  .dk-in { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 22px; align-items: center; padding: 10px; }
   .dk-stage { max-width: none; }
   .dk-in:not(.idle) .dk-row { flex-direction: column; align-items: stretch; gap: 0; }
   .dk-in:not(.idle) .dk-txt { display: contents; }
