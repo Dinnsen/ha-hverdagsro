@@ -54,9 +54,9 @@ export function demoStates() {
     ["have", "Haven", false, { supported_color_modes: ["onoff"] }],
   ])
     add(st(`light.${id}`, on ? "on" : "off", { friendly_name: name, ...extra }));
-  add(st("media_player.stue", "playing", { friendly_name: "Stue", volume_level: 0.32, is_volume_muted: false, media_title: "Solskin", media_artist: "Familiebåndet", media_album_name: "Hverdag", media_duration: 214, media_position: 63, media_position_updated_at: iso(now), supported_features: 4127295, group_members: ["media_player.stue", "media_player.kokken"], source_list: ["Spotify", "Radio"], source: "Spotify" }));
+  add(st("media_player.stue", "playing", { friendly_name: "Stue", volume_level: 0.32, is_volume_muted: false, media_title: "Solskin", media_artist: "Familiebåndet", media_album_name: "Hverdag", media_content_id: "x-sonos-spotify:spotify%3atrack%3aq0?sid=9", queue_position: 1, queue_size: 9, media_duration: 214, media_position: 63, media_position_updated_at: iso(now), supported_features: 4127295, group_members: ["media_player.stue", "media_player.kokken"], source_list: ["Spotify", "Radio"], source: "Spotify" }));
   add(st("media_player.kokken", "playing", { friendly_name: "Køkken", volume_level: 0.25, is_volume_muted: false, media_title: "Solskin", media_artist: "Familiebåndet", supported_features: 4127295, group_members: ["media_player.stue", "media_player.kokken"] }));
-  add(st("media_player.ida", "paused", { friendly_name: "Idas højttaler", volume_level: 0.18, media_title: "Godnathistorie", media_artist: "Radio", supported_features: 4127295 }));
+  add(st("media_player.ida", "paused", { friendly_name: "Idas højttaler", icon: "tst:speaker", volume_level: 0.18, media_title: "Godnathistorie", media_artist: "Radio", supported_features: 4127295 }));
   add(st("media_player.tv_stue", "playing", { friendly_name: "TV i stuen", supported_features: 21437, media_content_type: "tvshow", media_title: "Bamses billedbog", media_series_title: "DR Ramasjang" }));
   add(st("alarm_control_panel.huset", "disarmed", { friendly_name: "Huset", code_arm_required: false, supported_features: 63, code_format: null }));
   add(st("binary_sensor.hoveddor", "off", { friendly_name: "Hoveddør", device_class: "door" }));
@@ -607,6 +607,22 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
       const src = (title, id, type = "app") => ({ title, media_content_id: id, media_content_type: type, can_expand: true, can_play: false, media_class: "app", thumbnail: null });
       return { title: "Sonos", children: [{ title: "Favoritter", media_content_id: "", media_content_type: "favorites", can_expand: true, thumbnail: null }, src("Anna Hansen", "spotify://acc_anna", "spotify://library"), src("Mads", "spotify://acc_mads", "spotify://library"), src("AI generated images", "media-source://ai_task"), src("Ajax Security Photos", "media-source://aegis_ajax"), src("Camera", "media-source://camera"), src("Frigate", "media-source://frigate"), src("Image", "media-source://image"), src("My media", "media-source://media_source"), src("Radio Browser", "media-source://radio_browser"), src("Text-to-speech", "media-source://tts")] };
     }
+    // a Sonos queue: the rest of an album, songs from others, and what Hverdagsro has added to go on with
+    if (t === "call_service" && msg.domain === "sonos" && msg.service === "get_queue") {
+      const q = [["q0", "Solskin", "Hverdag"], ["q1", "Regnvejr", "Hverdag"], ["q2", "Sommerfugl", "Haven"], ["q3", "Havet", "Haven"], ["q4", "Godnat", "Aften"], ["q5", "Månen", "Aften"], ["q6", "Stjerner", "Nat"], ["q7", "Uglen", "Nat"], ["q8", "Ræven", "Nat"]];
+      return { response: { [msg.target.entity_id]: q.filter(([id]) => !store.stopped || !["q6", "q7", "q8"].includes(id)).map(([id, n, al]) => ({ media_title: n, media_artist: "Familiebåndet", media_album_name: al, media_content_id: `x-sonos-spotify:spotify%3atrack%3a${id}?sid=9` })) } };
+    }
+    if (t === "hverdagsro/music/follow") return { ids: store.stopped ? [] : ["q6", "q7", "q8"], busy: false };
+    if (t === "hverdagsro/music/stop") {
+      store.stopped = true;
+      return { removed: 3 };
+    }
+    if (t === "hverdagsro/music/play" || t === "hverdagsro/music/extend") {
+      store.stopped = false;
+      return { follow: msg.mode === "stop" ? 0 : 12 };
+    }
+    if (t === "hverdagsro/music/covers") return { covers: Object.fromEntries(msg.ids.map((id) => [id, "/tests/frontend/fx-tv-app.png"])) };
+    if (t === "lovelace/resources") return [{ type: "module", url: "/tests/frontend/fx-icons.js?v=1" }];
     if (t === "hverdagsro/spotify/accounts") return { accounts: [{ id: "acc_anna", title: "Anna Hansen", name: "Anna", image: null }, { id: "acc_mads", title: "Mads", name: "Mads", image: null }] };
     if (t === "hverdagsro/spotify/browse") {
       const tr = (i) => ({ kind: "track", uri: `spotify:track:t${i}`, name: ["Solskin", "Regnvejr", "Godnat", "Sommerfugl", "Havet"][i % 5] + " " + i, sub: "Familiebåndet", album: "Hverdag", image: null, ms: 180000 + i * 1000 });

@@ -18,6 +18,7 @@ from homeassistant.util import dt as dt_util
 from . import funplay
 from .const import BOARD_SLOTS, DOMAIN, ROLE_PARENT, SECTIONS, SKIN_MODES, SKINS
 from .family import MAX_UNLOCK, Family
+from .music import FOLLOW, TRACK_URI, URI, music
 from .schema import vol
 from .spotify import BROWSE_KINDS, spotify
 from .validation import PLAN_MODES, iso_date
@@ -584,6 +585,85 @@ async def ws_spotify_search(
     connection.send_result(msg["id"], await spotify(hass).search(msg["account"], msg["query"]))
 
 
+# ------------------------------------------------------------------ music that goes on by itself
+
+_PLAYER = cv.entity_domain("media_player")
+_FOLLOW = {
+    vol.Required("account"): cv.string,
+    vol.Required("entity_id"): _PLAYER,
+    vol.Required("uri"): vol.All(cv.string, vol.Match(URI)),
+    vol.Optional("mode", default="album"): vol.In(FOLLOW),
+}
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/music/play",
+        **_FOLLOW,
+        vol.Optional("rest"): vol.All([vol.All(cv.string, vol.Match(TRACK_URI))], vol.Length(max=100)),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_music_play(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Play something from Spotify on a speaker, and let more follow it."""
+    follow = await music(hass).play(
+        msg["account"], msg["entity_id"], msg["uri"], msg["mode"], msg.get("rest"), connection.context(msg)
+    )
+    connection.send_result(msg["id"], {"follow": follow})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "hverdagsro/music/extend", **_FOLLOW})
+@websocket_api.async_response
+@_with_family
+async def ws_music_extend(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Let more follow the last song in a speaker's queue."""
+    follow = await music(hass).extend(
+        msg["account"], msg["entity_id"], msg["uri"], msg["mode"], connection.context(msg)
+    )
+    connection.send_result(msg["id"], {"follow": follow})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "hverdagsro/music/follow", vol.Required("entity_id"): _PLAYER})
+@websocket_api.async_response
+@_with_family
+async def ws_music_follow(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """The songs Hverdagsro has added to a speaker's queue."""
+    connection.send_result(msg["id"], music(hass).following(msg["entity_id"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "hverdagsro/music/stop", vol.Required("entity_id"): _PLAYER})
+@websocket_api.async_response
+@_with_family
+async def ws_music_stop(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Take those songs out of the queue again."""
+    removed = await music(hass).stop(msg["entity_id"], connection.context(msg))
+    connection.send_result(msg["id"], {"removed": removed})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/music/covers",
+        vol.Required("ids"): vol.All([vol.All(cv.string, vol.Match(r"^[A-Za-z0-9]{1,40}$"))], vol.Length(max=100)),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_music_covers(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """The album pictures of the songs in a queue."""
+    connection.send_result(msg["id"], {"covers": await spotify(hass).covers(msg["ids"])})
+
+
 # ------------------------------------------------------------------ Kør billigst: planned starts
 
 
@@ -655,6 +735,11 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_spotify_accounts,
         ws_spotify_browse,
         ws_spotify_search,
+        ws_music_play,
+        ws_music_extend,
+        ws_music_follow,
+        ws_music_stop,
+        ws_music_covers,
         ws_appliance_plan,
         ws_appliance_plan_cancel,
     ):

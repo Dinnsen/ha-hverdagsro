@@ -1,0 +1,49 @@
+/* Smoke runs for Musik (0.37.0): the record player, its tools in one row, the queue with pictures, what goes on by
+   itself, the speakers with their icons, and a song picked from a list. Alone: node tests/frontend/smoke.mjs --only musik */
+const H = "const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const until = async (f, ms = 6000) => { for (let i = 0; i < ms / 100; i++) { try { const v = f(); if (v) return v; } catch (e) { /* not yet */ } await wait(100); } return null; }; await until(() => window.__panel && window.__panel.ctx && window.__panel.ctx.data && window.__panel.shadowRoot.querySelector('.mu')); const root = window.__panel.shadowRoot; const must = (v, why) => { if (!v) throw new Error(why); return v; }; const calls = () => window.__panel.hass.__calls; const ws = (t) => calls().filter((c) => c.type === 'hverdagsro/' + t); const svc = (d, s) => calls().filter((c) => c.type === 'call_service' && c.domain === d && c.service === s);";
+const ev = (body) => `(async () => { ${H} ${body} })()`;
+
+const PLAYER = ev(`
+  must(root.querySelector('.dk.on .dk-slv .cover') && root.querySelector('.dk.on .dk-lab .cover'), 'no album on the deck');
+  const tools = [...root.querySelectorAll('.dk-tool')]; must(tools.length === 4, 'tools: ' + tools.length);
+  must(new Set(tools.map((b) => Math.round(b.getBoundingClientRect().top))).size === 1, 'tools in more than one row');
+  for (const b of tools) { const sp = b.querySelector('span'); must(sp.scrollWidth <= sp.clientWidth + 1, 'cut off: ' + sp.textContent); }
+  const rows = must(await until(() => { const r = [...root.querySelectorAll('.mu-qp .mu-qr')]; return r.length === 9 && r; }), 'queue rows: ' + root.querySelectorAll('.mu-qp .mu-qr').length);
+  must(rows[0].classList.contains('now') && /Solskin/.test(rows[0].textContent) && /Regnvejr/.test(rows[1].textContent), 'the queue does not start after the song that plays');
+  must(await until(() => root.querySelectorAll('.mu-qp .mu-qr img.cover').length >= 6), 'no pictures in the queue');
+  must(root.querySelectorAll('.mu-go .mu-qr').length === 3, 'the songs that follow by themselves are not apart');
+  root.querySelector('[data-act=mu-auto]').click(); must(await until(() => ws('music/stop').length), 'not stopped'); must(await until(() => !root.querySelector('.mu-go .mu-qr')), 'they are still there');
+  root.querySelector('[data-act=mu-auto]').click(); must(await until(() => ws('music/extend').length), 'not extended'); must(ws('music/extend')[0].uri === 'spotify:track:q5', 'extended after ' + ws('music/extend')[0].uri);
+  root.querySelector('[data-act=mu-panel][data-id=sov]').click(); await wait(200); const s30 = must(root.querySelectorAll('[data-act=mu-sleep]')[1], 'no sleep choices'); s30.click(); await wait(300); must(svc('sonos', 'set_sleep_timer')[0].data.sleep_time === 1800, 'sleep timer'); must(/30 min/.test(root.querySelector('[data-act=mu-panel][data-id=sov]').textContent), 'the timer is not on the button');
+  root.querySelector('[data-act=mu-panel][data-id=grp]').click(); await wait(200); const others = [...root.querySelectorAll('[data-act=mu-with]')]; must(others.length === 3, 'group: ' + others.length); others.find((b) => b.getAttribute('aria-pressed') === 'false').click(); await wait(300); must(svc('media_player', 'join')[0].data.group_members[0] === 'media_player.ida', 'not joined');
+  root.querySelector('[data-act=mu-panel][data-id=flyt]').click(); await wait(200); must(root.querySelectorAll('[data-act=mu-moveto]').length === 3, 'move');
+  const v = root.querySelector('[data-in=dk-vol]'); v.value = '58'; v.dispatchEvent(new Event('change', { bubbles: true })); await wait(300); const vs = svc('media_player', 'volume_set'); must(vs.length === 2 && vs.find((c) => c.data.entity_id === 'media_player.kokken').data.volume_level === 0.5, 'the group volume: ' + JSON.stringify(vs.map((c) => c.data)));
+  const root0 = root.querySelector('.hv-app') || root.host; must(document.documentElement.scrollWidth <= innerWidth + 1, 'wider than the screen'); return 'player ok';
+`);
+const SPEAKERS = ev(`
+  root.querySelector('[data-act=mu-tab][data-id=hojt]')?.click(); await wait(300);
+  const t = [...root.querySelectorAll('.mu-sk')]; must(t.length === 4, 'speakers: ' + t.length);
+  const ida = must(t.find((x) => /Idas/.test(x.textContent)), 'no Ida'); must(await until(() => root.querySelector('.mu-sk img.dk-spk')), 'no icon from the pack'); must(/^blob:/.test([...root.querySelectorAll('.mu-sk')].find((x) => /Idas/.test(x.textContent)).querySelector('img.dk-spk').src), 'icon');
+  must(root.querySelector('.mu-sk .mu-well svg.spk'), 'no drawn icon for the others');
+  const r = root.querySelector('.mu-sk [data-in=mu-vol]'); r.value = '40'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); await wait(300); must(svc('media_player', 'volume_set').pop().data.volume_level === 0.4, 'volume'); return 'speakers ok';
+`);
+const FOLLOW = ev(`
+  try { localStorage.removeItem('hverdagsro-music-follow'); } catch (e) {}
+  root.querySelector('[data-act=mu-tab][data-id=udforsk]')?.click(); must(await until(() => root.querySelector('.sp-tiles')), 'no Spotify');
+  must(root.querySelector('.mu-fol [data-id=album][aria-checked=true]'), 'not the rest of the album'); must(!root.querySelector('.mu-fol [data-id=radio]'), 'similar music without Music Assistant');
+  must(await until(() => root.querySelector('.sp-card.playlist')), 'no playlists').click(); const row = must(await until(() => root.querySelectorAll('.sp-row [data-act=sp-play]')[3]), 'no songs'); row.click();
+  const c = must(await until(() => ws('music/play')[0]), 'not played'); must(c.uri === 'spotify:track:t3' && c.rest[0] === 'spotify:track:t4' && c.rest.length === 26 && c.mode === 'album', 'played: ' + JSON.stringify(c).slice(0, 200));
+  const n = must(await until(() => root.querySelector('.mu-now')), 'nothing said'); n.querySelector('[data-act=mu-only]').click(); must(await until(() => ws('music/stop').length), 'Kun dette'); must(!root.querySelector('.mu-now'), 'still there');
+  root.querySelector('.mu-fol [data-id=stop]').click(); await wait(300); root.querySelectorAll('.sp-row [data-act=sp-play]')[3].click(); const d = must(await until(() => ws('music/play')[1]), 'not played again'); must(d.mode === 'stop' && !d.rest, 'stop: ' + JSON.stringify(d)); localStorage.removeItem('hverdagsro-music-follow'); return 'follow ok';
+`);
+
+const phone = ["--narrow", "--width", "390"];
+export const runs = [
+  ["--view", "musik", ...phone, "--eval", PLAYER],
+  ["--view", "musik", "--width", "1280", "--dark", "--eval", PLAYER],
+  ["--view", "musik", "--width", "834", "--lang", "en"],
+  ["--view", "musik", ...phone, "--dark", "--eval", SPEAKERS],
+  ["--view", "musik", "--width", "1280", "--eval", SPEAKERS],
+  ["--view", "musik", ...phone, "--eval", FOLLOW],
+  ["--view", "musik", "--width", "1280", "--eval", FOLLOW],
+];

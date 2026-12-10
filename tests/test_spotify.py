@@ -10,14 +10,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers import config_entry_oauth2_flow
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.helpers import config_entry_oauth2_flow, entity_registry as er
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker, AiohttpClientMockResponse
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
 from custom_components.hverdagsro.const import DOMAIN
+from custom_components.hverdagsro.music import track_id
 from custom_components.hverdagsro.spotify import Spotify, SpotifyError, _fold, _playlist, _track, spotify
 from custom_components.hverdagsro.validation import validate_section
 
@@ -343,3 +344,111 @@ async def test_busy_and_small_pages(
     aioclient_mock.get(_api("/me"), exc=aiohttp.ClientError())
     assert (await sp.accounts())[0]["error"] is True
     assert spotify(hass) is spotify(hass)
+
+
+# ------------------------------------------------------------------ music that goes on by itself
+
+
+def test_track_id() -> None:
+    assert track_id("x-sonos-spotify:spotify%3atrack%3aAb12?sid=9&flags=8232&sn=4") == "Ab12"
+    assert track_id("spotify:track:Ab12") == "Ab12"
+    assert track_id("x-rincon-mp3radio://radio") is None
+    assert track_id(None) is None
+
+
+async def test_music_goes_on(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    spotify_entry: SimpleNamespace,
+    spotify_api: AiohttpClientMocker,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """A song, then the rest of its album and the artist's others, in the speaker's queue."""
+    by = {"id": "r1", "name": "Familiebåndet"}
+    nine = {
+        "uri": "spotify:track:t9",
+        "name": "Ni",
+        "artists": [by],
+        "album": {"id": "a9", "images": [{"url": "nine"}]},
+    }
+    spotify_api.get(_api("/tracks/t9"), json=nine)
+    spotify_api.get(_api("/tracks/t404"), status=404)
+    spotify_api.get(
+        _api("/albums/a9/tracks"),
+        json={"items": [{"uri": "spotify:track:t8"}, {"uri": "spotify:track:t9"}, {"uri": "spotify:track:t10"}]},
+    )
+    er.async_get(hass).async_get_or_create("media_player", "sonos", "rincon", suggested_object_id="stue")
+    stue = "media_player.stue"
+    hass.states.async_set(stue, "playing", {"supported_features": 2097152, "queue_position": 1})
+    played = async_mock_service(hass, "media_player", "play_media")
+    removed = async_mock_service(hass, "sonos", "remove_from_queue")
+
+    async def get_queue(call: ServiceCall) -> ServiceResponse:
+        ids = ("t9", "t10", "t1")
+        return {stue: [{"media_content_id": f"x-sonos-spotify:spotify%3atrack%3a{i}?sid=9"} for i in ids]}
+
+    hass.services.async_register("sonos", "get_queue", get_queue, supports_response=SupportsResponse.ONLY)
+    client = await hass_ws_client(hass)
+    base = {"account": "sp_anna", "entity_id": stue, "uri": "spotify:track:t9"}
+
+    sp = spotify(hass)
+    with patch.object(sp, "_get", wraps=sp._get) as get:
+
+        async def answer(entry: Any, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+            if path == "/search":
+                return {"tracks": {"items": [{**TRACK, "artists": [by]}, {**TRACK2, "artists": [{"id": "other"}]}]}}
+            return await Spotify._get(sp, entry, path, params)
+
+        get.side_effect = answer
+        msg = await _ws(client, 1, type="hverdagsro/music/play", **base)
+        assert msg["success"], msg
+        assert msg["result"] == {"follow": 2}
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert [(c.data["media_content_id"], c.data.get("enqueue")) for c in played] == [
+        ("spotify://sp_anna/spotify:track:t9", None),
+        ("spotify://sp_anna/spotify:track:t10", "add"),
+        ("spotify://sp_anna/spotify:track:t1", "add"),
+    ]
+    msg = await _ws(client, 2, type="hverdagsro/music/follow", entity_id=stue)
+    assert msg["result"] == {"ids": ["t10", "t1"], "busy": False}
+    # Taken out again: from the end, and never the song that plays.
+    msg = await _ws(client, 3, type="hverdagsro/music/stop", entity_id=stue)
+    assert msg["result"] == {"removed": 2}
+    assert [c.data["queue_position"] for c in removed] == [2, 1]
+
+    played.clear()
+    msg = await _ws(client, 4, type="hverdagsro/music/play", **base, mode="stop")
+    assert msg["result"] == {"follow": 0}
+    msg = await _ws(client, 5, type="hverdagsro/music/play", **base, rest=["spotify:track:t9", "spotify:track:t2"])
+    assert msg["result"] == {"follow": 1}
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(played) == 3
+    msg = await _ws(client, 6, type="hverdagsro/music/extend", **{**base, "uri": "spotify:track:t404"})
+    assert msg["result"] == {"follow": 0}
+    msg = await _ws(client, 7, type="hverdagsro/music/play", **{**base, "uri": "https://example.com"})
+    assert not msg["success"]
+
+    msg = await _ws(client, 8, type="hverdagsro/music/covers", ids=["t9", "t404"])
+    assert msg["result"] == {"covers": {"t9": "nine"}}
+
+
+async def test_music_somebody_puts_on_something_else(
+    hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    """The rest is not added to other music, and a speaker without a queue just plays the song."""
+    er.async_get(hass).async_get_or_create("media_player", "sonos", "rincon", suggested_object_id="stue")
+    stue = "media_player.stue"
+    other = {"supported_features": 2097152, "media_content_id": "spotify:track:other"}
+    hass.states.async_set(stue, "playing", other)
+    played = async_mock_service(hass, "media_player", "play_media")
+    client = await hass_ws_client(hass)
+    base = {"account": "sp_anna", "uri": "spotify:track:t1", "rest": [f"spotify:track:x{n}" for n in range(9)]}
+    msg = await _ws(client, 1, type="hverdagsro/music/play", entity_id=stue, **base)
+    assert msg["result"] == {"follow": 9}
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(played) == 4
+    hass.states.async_set("media_player.gammel", "playing", {"supported_features": 0})
+    msg = await _ws(client, 2, type="hverdagsro/music/play", entity_id="media_player.gammel", **base)
+    assert msg["result"] == {"follow": 0}
+    msg = await _ws(client, 3, type="hverdagsro/music/stop", entity_id="media_player.gammel")
+    assert msg["result"] == {"removed": 0}

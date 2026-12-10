@@ -1,8 +1,12 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-09. Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-10. Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.37.0: the shared record player (`hv-deck.js`: deck, volume knob, icon-pack pictures; `playerCard` / `toolPanel` in
+  `hv-music.js`, used by Musik and by `hv-r5-lyd.js`), music that goes on by itself (`music.py`, websocket
+  `hverdagsro/music/*`), queue pictures (`spotify.py` `covers`), Lydrummet with all the sound settings. Design canvas
+  "runde 5". Smoke part `musik`.
 - 0.36.0: page changes (`hv-flow.js`: FLIP of the house at the top, the page before is kept in the DOM as `.hv-old`
   until it has faded; `_render` doesn't patch the page meanwhile), rooms with their real outline (`shapeOf` in
   `hv-iso.js`; the outline traced on the house picture wins), doors and windows in front in Tryghed, cooker hood, lamp /
@@ -22,6 +26,9 @@ Notes for both house pictures:
 - Room pages and Apparater keep their own tops (`bleed`); the day's timeline is not in the house top (as in the design).
 
 ## Next
+- Try "Lignende musik" (Music Assistant's radio) at home with the owner: it is shown only when Music Assistant has its own
+  player for the speaker, and has not been tried on real speakers.
+- Offered, not answered: a "Ny version – tryk for at opdatere" note in the open app after an update.
 - Check with the owner on his phone with his real images: light layers and cut-outs in Kamera, name plates that overlap,
   the car buttons and windows on the house front.
 - Flaky: two Luft smoke runs fail in the first minutes after a full hour ("cursor did not move", `hv-r5-luft.js`).
