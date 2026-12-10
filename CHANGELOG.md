@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.37.1] - 2026-12-10
+
+### Added
+- **The TV on Musik.** When the TV is on – and no music plays where it stands – Musik shows the same TV as the room does, with its volume knob, remote and switch; beside each other on a tablet or PC. While music plays, the TV's switch is under the record player. A TV that is on in a room without one of your chosen players gets its own place in the row of players.
+
 ## [0.37.0] - 2026-12-10
 
 ### Added

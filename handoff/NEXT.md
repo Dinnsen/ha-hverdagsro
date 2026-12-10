@@ -3,6 +3,7 @@
 Last updated: 2026-12-10. Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.37.1: the TV on Musik (`tvCard` in `hv-r5-lyd.js`, used by `render` in `hv-music.js`).
 - 0.37.0: the shared record player (`hv-deck.js`: deck, volume knob, icon-pack pictures; `playerCard` / `toolPanel` in
   `hv-music.js`, used by Musik and by `hv-r5-lyd.js`), music that goes on by itself (`music.py`, websocket
   `hverdagsro/music/*`), queue pictures (`spotify.py` `covers`), Lydrummet with all the sound settings. Design canvas
