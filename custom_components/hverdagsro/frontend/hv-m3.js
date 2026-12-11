@@ -15,6 +15,7 @@
    Exports: cfg3, has3d, roomBin, binUrl, Pool, stage3, mebCard, lampStates, kelvinRgb, sha, put3, drawingOf, syncDrawing */
 import { view3d, dragTurn } from "./hv-m3-view.js";
 import { unpack } from "./hv-m3-bake.js";
+import { RAW, setOwn } from "./hv-m3-ownreg.js";
 import { isoRoom } from "./hv-iso.js";
 import { addTexts, own } from "./hv-text.js";
 import { esc } from "./hv-core.js";
@@ -106,6 +107,24 @@ export async function sha(buf) {
   }
 }
 
+/* the family's own models in the library (0.42): read before a room holding them is made or changed */
+export const mineOf = (ctx) => (Array.isArray(cfg3(ctx).mine) ? cfg3(ctx).mine : []);
+export const libUrl = (id) => `/api/hverdagsro/model3d/lib/${id}`;
+export async function loadMine(ctx) {
+  await Promise.all(
+    mineOf(ctx)
+      .filter((m) => !RAW.has(m.id))
+      .map(async (m) => {
+        try {
+          const res = await ctx.hass.fetchWithAuth(libUrl(m.id));
+          if (res.ok) setOwn(m.id, await res.arrayBuffer());
+        } catch (err) {
+          console.warn("Hverdagsro: a model of the library could not be read", err?.message);
+        }
+      }),
+  );
+}
+
 /* ------------------------------------------------------------------ workers */
 export class Pool {
   constructor(n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1))) {
@@ -115,6 +134,7 @@ export class Pool {
     this.q = [];
     this.seq = 0;
     this.wait = new Map();
+    this.sent = [];
   }
   worker(i) {
     if (!this.ws[i]) {
@@ -159,7 +179,10 @@ export class Pool {
       this.busy[i] = true;
       const id = ++this.seq;
       this.wait.set(id, { ...job, w: i });
-      this.worker(i).postMessage({ ...job.msg, id }, job.transfer);
+      // the family's own models this worker hasn't had yet (a room may hold them)
+      const sent = (this.sent[i] = this.sent[i] || new Set()), own = {};
+      for (const [oid, buf] of RAW) if (!sent.has(oid)) (sent.add(oid), (own[oid] = buf.slice(0)));
+      this.worker(i).postMessage({ ...job.msg, id, ...(Object.keys(own).length ? { own } : {}) }, job.transfer);
     }
   }
   stop() {
@@ -168,6 +191,7 @@ export class Pool {
     for (const job of this.q) job.reject(Object.assign(new Error("stopped"), { code: "stopped" }));
     this.ws = [];
     this.busy = [];
+    this.sent = [];
     this.q = [];
     this.wait.clear();
   }
@@ -532,7 +556,12 @@ function samePlace(items) {
 }
 function mebItems(ctx, room) {
   const cur = (it) => (V.edit.show[it.id] != null ? V.edit.show[it.id] : showOf(ctx, room.id, it.id));
-  return V.R.items.map((it, i) => (it.gone || (!it.lo || it.lo[0] > 1e8) ? null : { it, i, cat: catOf(it), name: nameOf(ctx, room.id, it), src: srcOf(it), show: cur(it) })).filter(Boolean);
+  // the family's own models (0.42) go in the group they were given
+  const ownCat = (it) => {
+    const x = (cfg3(ctx).extra?.[room.id] || []).find((e) => e.id === it.id);
+    return mineOf(ctx).find((m) => m.id === x?.own)?.g || "mob";
+  };
+  return V.R.items.map((it, i) => (it.gone || (!it.lo || it.lo[0] > 1e8) ? null : { it, i, cat: it.fk === "own" ? ownCat(it) : catOf(it), name: nameOf(ctx, room.id, it), src: srcOf(it), show: cur(it) })).filter(Boolean);
 }
 
 /* Møbler lies over the whole page (on a tablet over the right-hand column too): drawn in a holder of its own at the
@@ -680,8 +709,8 @@ export function drawingOf(roomId, R, cfg) {
     }
     if (hidden) continue;
     if (it.lib) {
-      const x = ex.get(it.id), fk = x && LIB2D[x.fk];
-      if (fk) piece(`m3-${roomId}-${it.id}`, nameOfFk(x.fk), fk, x.x, x.z, x.w, x.d, x.turn || 0);
+      const x = ex.get(it.id), fk = x && (x.fk === "own" ? "sideboard" : LIB2D[x.fk]);
+      if (fk) piece(`m3-${roomId}-${it.id}`, x.fk === "own" ? x.name || "" : nameOfFk(x.fk), fk, x.x, x.z, x.w, x.d, x.turn || 0);
       continue;
     }
     // (a file without kinds: by its name; lamps and the smallest things are not furniture in the drawing)

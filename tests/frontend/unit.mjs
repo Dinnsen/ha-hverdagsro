@@ -509,5 +509,209 @@ test("3D-hus 0.39: a closed side, tiles, two rooms as one, library lamps (two fo
     assert.ok(Lib.libraryMesh({ lk: k, x: 0, z: 0, w: 0.5, d: 0.5, h: 0.5 }).some((p) => p.glow), k);
 });
 
+/* ------------------------------------------------------------------ 0.42: own models in the library */
+async function atest(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`ok   ${name}`);
+  } catch (err) {
+    failed++;
+    console.log(`FAIL ${name}\n     ${String(err?.stack || err).split("\n").slice(0, 4).join("\n     ")}`);
+  }
+}
+const Own = await import(FE("hv-m3-own.js"));
+const Reg = await import(FE("hv-m3-ownreg.js"));
+const { deflateSync } = await import("node:zlib");
+const fileOf = (name, data) => ({
+  name,
+  text: async () => (typeof data === "string" ? data : new TextDecoder().decode(data)),
+  arrayBuffer: async () => (typeof data === "string" ? new TextEncoder().encode(data).buffer : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)),
+});
+/* a small binary FBX (7.4): a box with two materials, moved 5 m along x */
+function fbxBox() {
+  const enc = new TextEncoder();
+  const prop = (t, v) => {
+    if (t === "S") {
+      const b = enc.encode(v), o = new Uint8Array(5 + b.length);
+      o[0] = 83;
+      new DataView(o.buffer).setUint32(1, b.length, true);
+      o.set(b, 5);
+      return o;
+    }
+    if (t === "L") {
+      const o = new Uint8Array(9);
+      o[0] = 76;
+      new DataView(o.buffer).setBigInt64(1, BigInt(v), true);
+      return o;
+    }
+    if (t === "I") {
+      const o = new Uint8Array(5);
+      o[0] = 73;
+      new DataView(o.buffer).setInt32(1, v, true);
+      return o;
+    }
+    if (t === "D") {
+      const o = new Uint8Array(9);
+      o[0] = 68;
+      new DataView(o.buffer).setFloat64(1, v, true);
+      return o;
+    }
+    // arrays: d (doubles) or i (ints), packed
+    const raw = t === "d" ? new Uint8Array(new Float64Array(v).buffer) : new Uint8Array(new Int32Array(v).buffer), z = deflateSync(raw);
+    const o = new Uint8Array(13 + z.length), dv = new DataView(o.buffer);
+    o[0] = t.charCodeAt(0);
+    dv.setUint32(1, v.length, true);
+    dv.setUint32(5, 1, true);
+    dv.setUint32(9, z.length, true);
+    o.set(z, 13);
+    return o;
+  };
+  const node = (name, props = [], kids = []) => ({ name, props: props.map(([t, v]) => prop(t, v)), kids });
+  const write = (n, at) => {
+    const nm = enc.encode(n.name), pl = n.props.reduce((a, p) => a + p.length, 0);
+    let p = at + 13 + nm.length + pl;
+    const kidBytes = [];
+    for (const k of n.kids) {
+      const b = write(k, p);
+      kidBytes.push(b);
+      p += b.length;
+    }
+    if (n.kids.length) p += 13;
+    const o = new Uint8Array(p - at), dv = new DataView(o.buffer);
+    dv.setUint32(0, p, true);
+    dv.setUint32(4, n.props.length, true);
+    dv.setUint32(8, pl, true);
+    o[12] = nm.length;
+    o.set(nm, 13);
+    let q = 13 + nm.length;
+    for (const b of n.props) (o.set(b, q), (q += b.length));
+    for (const b of kidBytes) (o.set(b, q), (q += b.length));
+    return o;
+  };
+  const P = (name, ...vals) => node("P", [["S", name], ["S", ""], ["S", ""], ["S", "A"], ...vals]);
+  const v = [0, 0, 0, 1, 0, 0, 1, 2, 0, 0, 2, 0, 0, 0, 0.5, 1, 0, 0.5, 1, 2, 0.5, 0, 2, 0.5];
+  const faces = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+  const pvi = faces.flatMap((f) => [f[0], f[1], f[2], ~f[3]]);
+  const top = [
+    node("GlobalSettings", [], [node("Properties70", [], [P("UnitScaleFactor", ["D", 100]), P("UpAxis", ["I", 1])])]),
+    node("Objects", [], [
+      node("Geometry", [["L", 10], ["S", "Box\x00\x01Geometry"], ["S", "Mesh"]], [node("Vertices", [["d", v]]), node("PolygonVertexIndex", [["i", pvi]]), node("LayerElementMaterial", [["I", 0]], [node("MappingInformationType", [["S", "ByPolygon"]]), node("Materials", [["i", [0, 0, 0, 1, 1, 1]]])])]),
+      node("Model", [["L", 20], ["S", "Box\x00\x01Model"], ["S", "Mesh"]], [node("Properties70", [], [P("Lcl Translation", ["D", 5], ["D", 0], ["D", 0])])]),
+      node("Material", [["L", 30], ["S", "Red\x00\x01Material"], ["S", ""]], [node("Properties70", [], [P("DiffuseColor", ["D", 1], ["D", 0], ["D", 0])])]),
+      node("Material", [["L", 31], ["S", "Blue\x00\x01Material"], ["S", ""]], [node("Properties70", [], [P("DiffuseColor", ["D", 0], ["D", 0], ["D", 1])])]),
+    ]),
+    node("Connections", [], [node("C", [["S", "OO"], ["L", 10], ["L", 20]]), node("C", [["S", "OO"], ["L", 30], ["L", 20]]), node("C", [["S", "OO"], ["L", 31], ["L", 20]]), node("C", [["S", "OO"], ["L", 20], ["L", 0]])]),
+  ];
+  const head = new Uint8Array(27);
+  head.set(enc.encode("Kaydara FBX Binary  \x00\x1a\x00"));
+  new DataView(head.buffer).setUint32(23, 7400, true);
+  const chunks = [head];
+  let at = 27;
+  for (const n of top) {
+    const b = write(n, at);
+    chunks.push(b);
+    at += b.length;
+  }
+  chunks.push(new Uint8Array(13 + 160));
+  const out = new Uint8Array(chunks.reduce((a, c) => a + c.length, 0));
+  let q = 0;
+  for (const c of chunks) (out.set(c, q), (q += c.length));
+  return out;
+}
+const dxfOf = (pairs) => pairs.map(([c, v]) => `${c}\n${v}`).join("\n") + "\n";
+const DXF3D = dxfOf([
+  [0, "SECTION"], [2, "HEADER"], [9, "$INSUNITS"], [70, 5], [0, "ENDSEC"],
+  [0, "SECTION"], [2, "TABLES"], [0, "TABLE"], [2, "LAYER"], [0, "LAYER"], [2, "A"], [70, 0], [62, 1], [0, "LAYER"], [2, "B"], [62, 5], [0, "ENDTAB"], [0, "ENDSEC"],
+  [0, "SECTION"], [2, "BLOCKS"], [0, "BLOCK"], [8, "0"], [2, "TRI"], [10, 0], [20, 0], [30, 0],
+  [0, "POLYLINE"], [8, "B"], [66, 1], [70, 64], [71, 3], [72, 1],
+  [0, "VERTEX"], [8, "B"], [10, 0], [20, 0], [30, 0], [70, 192], [0, "VERTEX"], [8, "B"], [10, 100], [20, 0], [30, 0], [70, 192], [0, "VERTEX"], [8, "B"], [10, 0], [20, 100], [30, 0], [70, 192],
+  [0, "VERTEX"], [8, "B"], [10, 0], [20, 0], [30, 0], [70, 128], [71, 1], [72, 2], [73, 3], [0, "SEQEND"], [0, "ENDBLK"], [0, "ENDSEC"],
+  [0, "SECTION"], [2, "ENTITIES"],
+  [0, "3DFACE"], [8, "A"], [10, 0], [20, 0], [30, 0], [11, 100], [21, 0], [31, 0], [12, 100], [22, 100], [32, 0], [13, 0], [23, 100], [33, 0],
+  [0, "INSERT"], [8, "B"], [2, "TRI"], [10, 0], [20, 0], [30, 80],
+  [0, "MESH"], [8, "A"], [62, 3], [71, 2], [72, 0], [91, 0], [92, 4], [10, 0], [20, 0], [30, 0], [10, 50], [20, 0], [30, 0], [10, 0], [20, 50], [30, 0], [10, 0], [20, 0], [30, 50],
+  [93, 16], [90, 3], [90, 0], [90, 2], [90, 1], [90, 3], [90, 0], [90, 1], [90, 3], [90, 3], [90, 1], [90, 2], [90, 3], [90, 3], [90, 2], [90, 0], [90, 3], [94, 0],
+  [0, "ENDSEC"], [0, "EOF"],
+]);
+
+await atest("Own models 0.42: OBJ with its MTL, the size and colours kept, the stored form read back", async () => {
+  const obj = "mtllib m.mtl\nv 0 0 0\nv 0.8 0 0\nv 0.8 0 0.5\nv 0 0 0.5\nv 0 1.2 0\nv 0.8 1.2 0\nv 0.8 1.2 0.5\nv 0 1.2 0.5\nusemtl oak\nf 1 2 3 4\nf 8 7 6 5\nusemtl black\nf -8 -4 -3 -7\n";
+  const mtl = "newmtl oak\nKd 0.7 0.55 0.38\nnewmtl black\nKd 0.1 0.1 0.1\n";
+  const raw = await Own.readModel([fileOf("Lille kommode.obj", obj), fileOf("m.mtl", mtl)]);
+  assert.equal(raw.name, "Lille kommode");
+  assert.equal(raw.parts.length, 2);
+  const m = Own.shape(raw);
+  assert.deepEqual(m.s, [0.8, 0.5, 1.2]);
+  assert.equal(m.tris, 6);
+  const back = Reg.decodeOwn(Reg.encodeOwn(m));
+  assert.deepEqual(back.s.map((v) => +v.toFixed(3)), [0.8, 0.5, 1.2]);
+  assert.equal(back.parts.reduce((a, p) => a + p.tris.length, 0), 18);
+  for (const p of back.parts) for (const q of p.tris) assert.ok(q[0] >= -0.5 && q[0] <= 0.5 && q[1] >= 0 && q[1] <= 1 && q[2] >= -0.5 && q[2] <= 0.5);
+  // a cm file is read as cm; turned a quarter: width and depth change places
+  const cm = Own.shape({ ...raw, parts: raw.parts.map((p) => ({ ...p, P: p.P.map((v) => v * 100) })), unit: 0 }, { turn: 1 });
+  assert.deepEqual(cm.s, [0.5, 0.8, 1.2]);
+});
+
+await atest("Own models 0.42: a binary FBX (packed arrays, two materials, a moved model)", async () => {
+  const raw = await Own.readModel([fileOf("box.fbx", fbxBox())]);
+  assert.equal(raw.up, "y");
+  assert.equal(raw.unit, 1);
+  assert.equal(raw.parts.length, 2);
+  const xs = raw.parts.flatMap((p) => [...p.P].filter((_, i) => i % 3 === 0));
+  assert.ok(Math.min(...xs) >= 4.99 && Math.max(...xs) <= 6.01, "moved 5 m");
+  const m = Own.shape(raw);
+  assert.deepEqual(m.s, [1, 0.5, 2]);
+  assert.equal(m.tris, 12);
+  // a text FBX is refused with its own reason
+  await assert.rejects(Own.readModel([fileOf("t.fbx", "; FBX 7.4.0 project file\nFBXHeaderExtension:  {\n}")]), (e) => e.code === "fbxtext");
+});
+
+await atest("Own models 0.42: DXF faces, a polyface block put in, a MESH, layer colours; 2D and binary files refused", async () => {
+  const raw = await Own.readModel([fileOf("m.dxf", DXF3D)]);
+  assert.equal(raw.up, "z");
+  assert.equal(raw.unit, 0.01);
+  const n = raw.parts.reduce((a, p) => a + p.P.length / 9, 0);
+  assert.equal(n, 2 + 1 + 4);
+  const cols = raw.parts.map((p) => p.col.map((v) => Math.round(v ** (1 / 2.2) * 255)).join(","));
+  assert.ok(cols.includes("255,0,0"), "layer A red");
+  assert.ok(cols.includes("0,0,255"), "layer B blue");
+  assert.ok(cols.includes("0,255,0"), "the mesh's own green");
+  const m = Own.shape(raw);
+  assert.deepEqual(m.s, [1, 1, 0.8]);
+  const flat = dxfOf([[0, "SECTION"], [2, "ENTITIES"], [0, "LINE"], [8, "0"], [10, 0], [20, 0], [30, 0], [11, 1], [21, 1], [31, 0], [0, "ENDSEC"], [0, "EOF"]]);
+  await assert.rejects(Own.readModel([fileOf("plan.dxf", flat)]), (e) => e.code === "flat");
+  await assert.rejects(Own.readModel([fileOf("b.dxf", "AutoCAD Binary DXF\r\n\x1a\x00")]), (e) => e.code === "dxfbin");
+  await assert.rejects(Own.readModel([fileOf("x.rvt", "x")]), (e) => e.code === "kind");
+});
+
+await atest("Own models 0.42: a .glb, made simpler under the budget, and a library piece made from it", async () => {
+  const raw = await Own.readModel([fileOf("hus.glb", new Uint8Array(M3.boxHouseGlb()))]);
+  const many = { ...raw, parts: raw.parts.map((p) => {
+    // each triangle cut in 64 small ones: far over the budget
+    const o = [];
+    for (let k = 0; k + 8 < p.P.length; k += 9) {
+      const A = [p.P[k], p.P[k + 1], p.P[k + 2]], B = [p.P[k + 3], p.P[k + 4], p.P[k + 5]], C2 = [p.P[k + 6], p.P[k + 7], p.P[k + 8]], N = 8;
+      const at = (i, j) => [0, 1, 2].map((a) => A[a] + ((B[a] - A[a]) * i) / N + ((C2[a] - A[a]) * j) / N);
+      for (let i = 0; i < N; i++) for (let j = 0; i + j < N; j++) {
+        o.push(...at(i, j), ...at(i + 1, j), ...at(i, j + 1));
+        if (i + j + 1 < N) o.push(...at(i + 1, j), ...at(i + 1, j + 1), ...at(i, j + 1));
+      }
+    }
+    return { col: p.col, P: Float32Array.from(o) };
+  }) };
+  const m = Own.shape(many);
+  assert.ok(m.tris <= Own.BUDGET && m.tris > 100, String(m.tris));
+  const id = "a1b2c3d4e5f60718293a4b5c";
+  Reg.setOwn(id, Reg.encodeOwn(m));
+  const piece = Lib.libraryMesh({ fk: "own", own: id, x: 1, z: 2, w: 0.8, d: 0.4, h: 1.5, turn: 0 });
+  const ys = piece.flatMap((p) => p.tris.map((q) => q[1])), xs = piece.flatMap((p) => p.tris.map((q) => q[0]));
+  assert.ok(Math.max(...ys) <= 1.5 + 1e-6 && Math.min(...ys) >= -1e-6);
+  assert.ok(Math.abs(Math.max(...xs) - 1.4) < 0.01 && Math.abs(Math.min(...xs) - 0.6) < 0.01);
+  // not read yet: a plain box in its place
+  const box = Lib.libraryMesh({ fk: "own", own: "ffffffffffffffffffffffff", x: 0, z: 0, w: 0.5, d: 0.5, h: 0.5 });
+  assert.equal(box.length, 1);
+});
+
 console.log(failed ? `${failed} of ${failed + passed} failed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);

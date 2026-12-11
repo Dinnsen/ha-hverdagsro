@@ -5,6 +5,9 @@ The original .glb and the rooms made from it (one small binary per room, built i
 these views only (requires_auth); writing needs a parent or an administrator, the original only an administrator.
 What the panel needs to draw the rooms (which binary, which way round, what is hidden) is in the "model3d" section of
 Hverdagsro's own storage, like Husbyggeren. Logging never names rooms, furniture or entities.
+
+The family's own models in the library (0.42) are read from their model files in the browser and kept here the same
+way: one small binary each ("HVLB"), under lib/, named by its content.
 """
 
 from __future__ import annotations
@@ -24,12 +27,13 @@ from aiohttp import web
 from homeassistant.components.http import KEY_HASS, KEY_HASS_USER, HomeAssistantView
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN, MAX_GLB_BYTES, MAX_ROOM3D_BYTES, MODEL3D_DIR
+from .const import DOMAIN, MAX_GLB_BYTES, MAX_LIB3D_BYTES, MAX_ROOM3D_BYTES, MODEL3D_DIR
 
 _LOGGER = logging.getLogger(__name__)
 
 GLB_NAME = "house.glb"
 ROOMS_DIR = "rooms"
+LIB_DIR = "lib"
 _REV = re.compile(r"^[a-f0-9]{16,40}$")
 _CHUNK = 1 << 20
 # glTF binary: "glTF", version, total length (little endian)
@@ -37,6 +41,7 @@ _GLB_MAGIC = 0x46546C67
 
 URL_GLB = "/api/hverdagsro/model3d/glb"
 URL_ROOM = "/api/hverdagsro/model3d/room/{rev}"
+URL_LIB = "/api/hverdagsro/model3d/lib/{rev}"
 
 
 def base_dir(hass: HomeAssistant) -> Path:
@@ -49,6 +54,10 @@ def glb_path(hass: HomeAssistant) -> Path:
 
 def room_path(hass: HomeAssistant, rev: str) -> Path:
     return base_dir(hass) / ROOMS_DIR / f"{rev}.bin.gz"
+
+
+def lib_path(hass: HomeAssistant, rev: str) -> Path:
+    return base_dir(hass) / LIB_DIR / f"{rev}.bin.gz"
 
 
 def check_header(head: bytes) -> str | None:
@@ -232,8 +241,72 @@ class RoomView(HomeAssistantView):
         )
 
 
+class LibView(HomeAssistantView):
+    """One of the family's own models in the library: store and delete (parents), fetch (signed in)."""
+
+    url = URL_LIB
+    name = "api:hverdagsro:model3d:lib"
+    requires_auth = True
+
+    async def put(self, request: web.Request, rev: str) -> web.Response:
+        hass = request.app[KEY_HASS]
+        if not _allowed(request, "manage"):
+            return _err("not_allowed", HTTPStatus.FORBIDDEN)
+        if not _REV.match(rev):
+            return _err("bad_name", HTTPStatus.BAD_REQUEST)
+        if request.content_length is not None and request.content_length > MAX_LIB3D_BYTES:
+            return _err("too_large", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        body = bytearray()
+        async for chunk in request.content.iter_chunked(_CHUNK):
+            body += chunk
+            if len(body) > MAX_LIB3D_BYTES:
+                return _err("too_large", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        if body[:4] != b"HVLB":
+            return _err("not_model", HTTPStatus.BAD_REQUEST)
+        path = lib_path(hass, rev)
+
+        def write() -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".part")
+            tmp.write_bytes(gzip.compress(bytes(body), 6))
+            os.replace(tmp, path)
+
+        await hass.async_add_executor_job(write)
+        _LOGGER.info("A model was added to the library (%d kB)", len(body) >> 10)
+        return web.json_response({"rev": rev, "size": len(body)})
+
+    async def get(self, request: web.Request, rev: str) -> web.StreamResponse:
+        hass = request.app[KEY_HASS]
+        if not _allowed(request, "view"):
+            return _err("not_allowed", HTTPStatus.FORBIDDEN)
+        if not _REV.match(rev):
+            return _err("bad_name", HTTPStatus.BAD_REQUEST)
+        path = lib_path(hass, rev)
+        if not await hass.async_add_executor_job(path.is_file):
+            return _err("not_found", HTTPStatus.NOT_FOUND)
+        data = await hass.async_add_executor_job(path.read_bytes)
+        return web.Response(
+            body=data,
+            headers={
+                "Content-Type": "application/octet-stream",
+                "Content-Encoding": "gzip",
+                "Cache-Control": "private, max-age=31536000, immutable",
+            },
+        )
+
+    async def delete(self, request: web.Request, rev: str) -> web.Response:
+        hass = request.app[KEY_HASS]
+        if not _allowed(request, "manage"):
+            return _err("not_allowed", HTTPStatus.FORBIDDEN)
+        if not _REV.match(rev):
+            return _err("bad_name", HTTPStatus.BAD_REQUEST)
+        await hass.async_add_executor_job(lambda: lib_path(hass, rev).unlink(missing_ok=True))
+        return web.json_response({"rev": rev, "gone": True})
+
+
 def async_register_views(hass: HomeAssistant) -> None:
     if getattr(hass, "http", None) is None:
         return
     hass.http.register_view(GlbView())
     hass.http.register_view(RoomView())
+    hass.http.register_view(LibView())

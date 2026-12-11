@@ -689,7 +689,7 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
     fetchWithAuth: async (url, init = {}) => {
       const method = (init.method || "GET").toUpperCase();
       calls.push({ type: "fetch", method, url });
-      const m = String(url).match(/^\/api\/hverdagsro\/model3d\/(glb|room\/([a-f0-9]+))$/);
+      const m = String(url).match(/^\/api\/hverdagsro\/model3d\/(glb|room\/([a-f0-9]+)|lib\/([a-f0-9]+))$/);
       if (!m) return fetch(url, init);
       const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
       if (method !== "GET" && !canManage()) return json({ error: "not_allowed" }, 403);
@@ -705,6 +705,21 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
           return json({ kept: false });
         }
         return m3files.has("glb") ? new Response(new ArrayBuffer(16)) : json({ error: "not_found" }, 404);
+      }
+      if (m[3]) {
+        // the library's own models (0.42)
+        const key = "lib:" + m[3];
+        if (method === "PUT") {
+          const b = await new Response(init.body).arrayBuffer();
+          if (new DataView(b).getUint32(0, true) !== 0x424c5648) return json({ error: "not_model" }, 400);
+          m3files.set(key, b);
+          return json({ rev: m[3], size: b.byteLength });
+        }
+        if (method === "DELETE") {
+          m3files.delete(key);
+          return json({ rev: m[3], gone: true });
+        }
+        return m3files.has(key) ? new Response(m3files.get(key).slice(0)) : json({ error: "not_found" }, 404);
       }
       const rev = m[2];
       if (method === "PUT") {
