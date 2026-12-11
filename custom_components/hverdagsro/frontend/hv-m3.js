@@ -139,10 +139,10 @@ export class Pool {
     }
     return this.ws[i];
   }
-  /* on: a given worker (the first one holds the file) or any free one */
-  run(msg, { on = null, transfer = [], progress = null } = {}) {
+  /* on: a given worker (the first one holds the file) or any free one; off: not that one (when there are others) */
+  run(msg, { on = null, off = null, transfer = [], progress = null } = {}) {
     return new Promise((resolve, reject) => {
-      this.q.push({ msg, on, transfer, progress, resolve, reject });
+      this.q.push({ msg, on, off: this.n > 1 ? off : null, transfer, progress, resolve, reject });
       this.next();
     });
   }
@@ -151,7 +151,7 @@ export class Pool {
       const job = this.q[k];
       let i = job.on;
       if (i == null) {
-        i = [...Array(this.n).keys()].find((j) => !this.busy[j]);
+        i = [...Array(this.n).keys()].find((j) => !this.busy[j] && j !== job.off);
         if (i == null) continue;
       } else if (this.busy[i]) continue;
       this.q.splice(k--, 1);
