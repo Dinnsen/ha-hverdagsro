@@ -13,7 +13,7 @@
    Husbyggeren). Drawn only when something changes; one room's view at a time (the others are let go).
 
    Exports: cfg3, has3d, roomBin, binUrl, Pool, stage3, mebCard, lampStates, kelvinRgb, sha, put3 */
-import { view3d } from "./hv-m3-view.js";
+import { view3d, dragTurn } from "./hv-m3-view.js";
 import { unpack } from "./hv-m3-bake.js";
 import { isoRoom } from "./hv-iso.js";
 import { addTexts, own } from "./hv-text.js";
@@ -300,8 +300,23 @@ async function after3(ctx, room, layer, key) {
       return;
     }
   }
+  // drag sideways to turn the room any way round (kept on this device, like Vend)
+  dragTurn(cv, () => (V.canvas === cv ? V.view : null), {
+    onStart: () => {
+      V.turning = true;
+      cv.closest(".r5-room")?.classList.add("m3-turning");
+    },
+    onEnd: (yaw) => {
+      V.turning = false;
+      const q = (((yaw / (Math.PI / 2)) % 4) + 4) % 4;
+      store.set(yawKey(room.id), Math.round(q * 1000) / 1000);
+      cv.closest(".r5-room")?.classList.remove("m3-turning");
+      V.sig = "";
+      ctx.render(true);
+    },
+  });
   const view = V.view, S = view.S;
-  S.yaw = (yawOf(ctx, room.id) * Math.PI) / 2;
+  if (!V.turning) S.yaw = (yawOf(ctx, room.id) * Math.PI) / 2;
   const st = lampStates(ctx, R);
   S.lamps = st.map((s) => ({ on: s.on, b: s.b, c: s.c }));
   const xray = layer !== "lys";
@@ -389,7 +404,7 @@ const acts = {
   // Vend: the room turned a quarter round; remembered on this device
   "m3-turn": (el, ev, ctx) => {
     const id = el.dataset.id;
-    store.set(yawKey(id), (yawOf(ctx, id) + 1) % 4);
+    store.set(yawKey(id), (Math.round(yawOf(ctx, id)) + 1) % 4);
     V.sig = "";
     ctx.render(true);
   },
@@ -413,6 +428,7 @@ const acts = {
 const css = `
 .r5-room .m3-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
 .r5-room .m3-ov { position: absolute; inset: 0; pointer-events: none; }
+.r5-room.m3-turning .m3-ov { visibility: hidden; }
 .r5-room .m3-ov svg.iso3d { position: absolute; inset: 0; width: 100%; height: 100%; }
 .r5-room .m3-ov .iso-chips { pointer-events: auto; }
 .m3-hit { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border: 0; padding: 0; background: transparent; display: grid; place-items: center; pointer-events: auto; cursor: pointer; }

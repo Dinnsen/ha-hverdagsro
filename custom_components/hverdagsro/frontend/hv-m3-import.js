@@ -16,7 +16,7 @@ import { esc } from "./hv-core.js";
 import { addTexts, own } from "./hv-text.js";
 import { houseModel, guessType, LIGHTK } from "./hv-house.js";
 import { Pool, cfg3, put3, webglOk, forgetBin } from "./hv-m3.js";
-import { view3d } from "./hv-m3-view.js";
+import { view3d, dragTurn } from "./hv-m3-view.js";
 import { pack, unpack, editMesh } from "./hv-m3-bake.js";
 import { libraryMesh } from "./hv-m3-lib.js";
 import { inPts, backMap } from "./hv-m3-plan.js";
@@ -366,7 +366,7 @@ function pFurn() {
   const hb = Object.entries(I.keep[I.froom] || {})
     .map(([id, on]) => `<div class="m3i-tg"><b>${esc(H.items.find((x) => x.id === id)?.name || id)}</b>${sw(on, "keep", id)}</div>`)
     .join("");
-  return `<div class="m3i-two f"><div class="m3i-pane list"><div class="m3i-chips">${chips}</div>${file ? `<h3>${esc(t("Fra filen"))}</h3>${file}` : ""}${hb ? `<h3>${esc(t("Fra Husbyggeren"))}</h3>${hb}` : ""}${file || hb ? "" : `<p class="m3i-empty">${esc(t("Ingen møbler i rummet."))}</p>`}</div><div class="m3i-pane view"><canvas class="m3i-cv" aria-label="${esc(t("Rummet i 3D"))}"></canvas>${webglOk() ? "" : `<p class="m3i-empty">${esc(t("Denne enhed kan ikke vise 3D. Rummene tegnes som dukkehus."))}</p>`}</div></div>`;
+  return `<div class="m3i-two f"><div class="m3i-pane list"><div class="m3i-chips">${chips}</div>${file ? `<h3>${esc(t("Fra filen"))}</h3>${file}` : ""}${hb ? `<h3>${esc(t("Fra Husbyggeren"))}</h3>${hb}` : ""}${file || hb ? "" : `<p class="m3i-empty">${esc(t("Ingen møbler i rummet."))}</p>`}</div><div class="m3i-pane view"><canvas class="m3i-cv" aria-label="${esc(t("Rummet i 3D"))}"></canvas>${turnBtn()}${webglOk() ? "" : `<p class="m3i-empty">${esc(t("Denne enhed kan ikke vise 3D. Rummene tegnes som dukkehus."))}</p>`}</div></div>`;
 }
 
 /* ---- 5 Færdig */
@@ -375,27 +375,34 @@ function pDone() {
   const lamps = I.lamps.filter((r) => r.ent !== "skip").reduce((a, r) => a + r.ids.length, 0);
   const est = rooms * 2.6 * 1048576;
   const admin = !!C.hass.user?.is_admin;
-  return `<div class="m3i-two d"><div class="m3i-pane view"><canvas class="m3i-cv" aria-label="${esc(t("Rummet i 3D"))}"></canvas></div><div class="m3i-sum"><div class="m3i-ico ok">${ico(OK, 30, 2.4)}</div><h3 class="m3i-big">${esc(t("Klar til at tage i brug"))}</h3><dl><div><dt>${esc(t("Rum"))}</dt><dd class="num">${rooms}</dd></div><div><dt>${esc(t("Lamper"))}</dt><dd class="num">${lamps}</dd></div><div><dt>${esc(t("Fylder"))}</dt><dd class="num">${esc(t("ca. {n}", { n: fmtMB(est) }))}</dd></div></dl>${admin && I.uploaded ? `<div class="m3i-tg big"><b>${esc(t("Slet originalfilen · {n}", { n: fmtMB(I.size) }))}</b><button class="m3i-sw${I.del ? " on" : ""}" role="switch" aria-checked="${I.del}" data-a="del"><span></span></button></div>` : ""}<p class="m3i-note">${esc(t("Det gamle hus gemmes, så I kan fortryde."))}</p></div></div>`;
+  return `<div class="m3i-two d"><div class="m3i-pane view"><canvas class="m3i-cv" aria-label="${esc(t("Rummet i 3D"))}"></canvas>${turnBtn()}</div><div class="m3i-sum"><div class="m3i-ico ok">${ico(OK, 30, 2.4)}</div><h3 class="m3i-big">${esc(t("Klar til at tage i brug"))}</h3><dl><div><dt>${esc(t("Rum"))}</dt><dd class="num">${rooms}</dd></div><div><dt>${esc(t("Lamper"))}</dt><dd class="num">${lamps}</dd></div><div><dt>${esc(t("Fylder"))}</dt><dd class="num">${esc(t("ca. {n}", { n: fmtMB(est) }))}</dd></div></dl>${admin && I.uploaded ? `<div class="m3i-tg big"><b>${esc(t("Slet originalfilen · {n}", { n: fmtMB(I.size) }))}</b><button class="m3i-sw${I.del ? " on" : ""}" role="switch" aria-checked="${I.del}" data-a="del"><span></span></button></div>` : ""}<p class="m3i-note">${esc(t("Det gamle hus gemmes, så I kan fortryde."))}</p></div></div>`;
 }
+
+const TURN = `<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>`;
+const turnBtn = () => (webglOk() ? `<button class="m3i-turn" data-a="turn" aria-label="${esc(t("Vend rummet"))}"><span>${ico(TURN, 16, 2.4)}${esc(t("Vend"))}</span></button>` : "");
+const previewRoom = () => (I.step === 4 ? I.froom : I.froom || I.rooms.find((r) => r.how !== "none")?.id);
 
 /* ---- the 3D preview (steps 4 and 5): the room built quickly, lit by the panel itself until Færdig */
 async function preview() {
   const cv = I.el?.querySelector(".m3i-cv");
   if (!cv || !webglOk() || !I.pool) return;
-  const id = I.step === 4 ? I.froom : I.froom || I.rooms.find((r) => r.how !== "none")?.id;
+  const id = previewRoom();
   if (!id) return;
   const key = id + "|" + JSON.stringify(I.keep[id] || {});
   try {
     if (!I.prev || I.prev.key !== key) {
       const res = await I.pool.run({ op: "build", room: id, opts: buildOpts(id) }, { on: 0 });
       const buf = pack(res.mesh, null);
-      I.prev = { key, R: unpack(buf) };
+      I.prev = { key, R: unpack(buf), yaw: bestYaw(res.mesh) };
     }
     if (!I.el || !cv.isConnected) return;
     I.view?.dispose();
     I.view = view3d(cv, I.prev.R, { pad: 1.04, dpr: 2, gain: 1.5 });
     if (!I.view) return;
     const S = I.view.S;
+    I.yaw = I.yaw || {};
+    S.yaw = I.yaw[id] != null ? I.yaw[id] : (I.prev.yaw * Math.PI) / 2;
+    dragTurn(cv, () => I.view, { onEnd: (y) => (I.yaw[id] = y) });
     S.lamps = I.prev.R.lamps.map(() => ({ on: 1, b: 0.85, c: [1, 0.72, 0.46] }));
     S.amb = [0.24, 0.24, 0.28];
     S.item = I.prev.R.items.map((it) => (it.lib ? 1 : I.furn[id]?.[it.id] === false ? 0 : 1));
@@ -447,7 +454,9 @@ async function finish(apply = null) {
       const mesh = apply ? apply(r.id, res.mesh) : res.mesh;
       const baked = await I.pool.run({ op: "bake", mesh, quality: globalThis.__hvM3Quality || QUALITY });
       const { rev, bytes } = await put3(C, baked.buf);
-      out[r.id] = { rev, yaw: bestYaw(mesh), bytes };
+      // the way round the family left it in the preview, else the best guess
+      const mine = I.yaw?.[r.id];
+      out[r.id] = { rev, yaw: mine != null ? ((Math.round(mine / (Math.PI / 2)) % 4) + 4) % 4 : bestYaw(mesh), bytes };
       I.saving.done++;
       draw();
     });
@@ -688,6 +697,17 @@ function onClick(e) {
     if (r?.ent && r.ent !== "skip") C.call("light", "turn_on", { entity_id: r.ent, flash: "short" });
     return;
   }
+  if (a === "turn") {
+    const id = previewRoom();
+    if (!I.view || !id) return;
+    I.yaw = I.yaw || {};
+    // a quarter round from where it is
+    const q = Math.round(I.view.S.yaw / (Math.PI / 2)) + 1;
+    I.yaw[id] = (q * Math.PI) / 2;
+    I.view.S.yaw = I.yaw[id];
+    I.view.draw();
+    return;
+  }
   if (a === "froom") {
     I.froom = id;
     I.prev = null;
@@ -892,7 +912,10 @@ const css = `
 .m3i-sw span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 10px; background: #fff; transition: transform .15s; }
 .m3i-sw.on span { background: #6E4AFF; }
 .m3i-sw.on span::after { transform: translateX(18px); }
-.m3i-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.m3i-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
+.m3i-turn { position: absolute; left: 12px; bottom: 12px; height: 44px; padding: 0; border: 0; background: transparent; color: #fff; cursor: pointer; z-index: 2; }
+.m3i-turn > span { height: 34px; padding: 0 14px 0 11px; border-radius: 17px; background: rgba(15,12,32,.72); display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 800; }
+.m3i-turn:focus-visible > span { outline: 2px solid #2CC4B8; outline-offset: 1px; }
 .m3i-sum { display: flex; flex-direction: column; justify-content: center; gap: 12px; }
 .m3i-sum dl { margin: 6px 0 0; border-radius: 18px; background: #1C1A2B; padding: 4px 16px; }
 .m3i-sum dl div { display: flex; justify-content: space-between; padding: 14px 0; font-weight: 700; }
@@ -952,7 +975,7 @@ const en = {
   "Eksportér huset fra jeres 3D-program som .glb (glTF 2) med vægge, døre, vinduer, møbler og lamper. Navne på lamper og møbler hjælper Hverdagsro med at finde dem.": "Export the house from your 3D program as .glb (glTF 2) with walls, doors, windows, furniture and lamps. Names on lamps and furniture help Hverdagsro find them.",
   "Filen bliver på jeres egen Home Assistant og kan kun hentes af voksne, der er logget ind. Rummene laves her i browseren; det tager et par minutter.": "The file stays on your own Home Assistant and can only be fetched by signed-in adults. The rooms are made here in the browser; it takes a few minutes.",
   "I kan altid rette møbler og lamper bagefter i Husbyggeren, og hente en ny fil, når huset ændrer sig.": "You can always correct furniture and lamps afterwards in Husbyggeren, and get a new file when the house changes.",
-  "3D-hus": "3D house", "{n} rum i 3D": "{n} rooms in 3D", "originalen gemt ({n})": "original kept ({n})", "Intet 3D-hus – rummene tegnes som dukkehus": "No 3D house – the rooms are drawn as doll's houses",
+  "3D-hus": "3D house", Vend: "Turn", "Vend rummet": "Turn the room", "{n} rum i 3D": "{n} rooms in 3D", "originalen gemt ({n})": "original kept ({n})", "Intet 3D-hus – rummene tegnes som dukkehus": "No 3D house – the rooms are drawn as doll's houses",
   "Jeres eget 3D-hus: hvert rum i 3D med jeres møbler og lamper.": "Your own 3D house: every room in 3D with your furniture and lamps.",
   "Importér forfra": "Import from scratch", "Fortryd sidste import": "Undo the last import", "Fjern 3D-huset": "Remove the 3D house",
   "Huset er som før sidste import.": "The house is as before the last import.", "Det kunne ikke fortrydes.": "It could not be undone.",

@@ -9,8 +9,8 @@
 import { esc } from "./hv-core.js";
 import { addTexts } from "./hv-text.js";
 import { FURN, LIGHTK, houseModel } from "./hv-house.js";
-import { cfg3, room3, roomBin, put3, Pool, lampStates, forgetBin } from "./hv-m3.js";
-import { view3d } from "./hv-m3-view.js";
+import { cfg3, room3, roomBin, put3, Pool, lampStates, forgetBin, yawOf } from "./hv-m3.js";
+import { view3d, dragTurn } from "./hv-m3-view.js";
 import { pack, unpack, roomMesh, editMesh } from "./hv-m3-bake.js";
 import { libraryMesh } from "./hv-m3-lib.js";
 
@@ -18,6 +18,7 @@ const E = {};
 let C = null;
 const t = (s, v) => C.t(s, v);
 const ico = (d, sz = 20, sw = 2.2) => `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const TURNI = `<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>`;
 const BACK = `<path d="M15 6l-6 6 6 6"/>`, UNDO = `<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-4"/>`;
 const CHAIR = `<path d="M7 3v10h10V3M7 13v8M17 13v8M7 9h10"/>`, PLANT = `<path d="M12 21v-9M12 12c-4 0-6-3-6-7 4 0 6 3 6 7zM12 12c4 0 6-3 6-7-4 0-6 3-6 7z"/><path d="M8 21h8"/>`, FLOORL = `<path d="M8 3h8l-2 6h-4zM12 9v11M8 21h8"/>`;
 const QUICK = [["fk", "chair", "Stol", CHAIR], ["fk", "plant", "Plante", PLANT], ["lk", "floor", "Gulvlampe", FLOORL]];
@@ -36,7 +37,7 @@ export async function openEdit(ctx, roomId) {
   }
   close(true);
   const room = houseModel(ctx).rooms.find((r) => r.id === roomId);
-  Object.assign(E, { room: roomId, name: room?.name || "", rev: r3.rev, R, P: R, sel: null, move: {}, show: {}, add: [], saving: null, drag: null, view: null, n: 0 });
+  Object.assign(E, { room: roomId, name: room?.name || "", rev: r3.rev, R, P: R, sel: null, move: {}, show: {}, add: [], saving: null, drag: null, view: null, n: 0, yaw: null });
   const el = document.createElement("div");
   el.className = "m3e";
   el.setAttribute("role", "dialog");
@@ -84,7 +85,7 @@ function draw() {
     : `<b class="m3e-nm dim">${esc(t("Vælg et møbel eller en lampe"))}</b>`;
   const save = E.saving ? (E.saving.pct != null ? t("Lyset regnes ud … {n} %", { n: Math.round(E.saving.pct * 100) }) : t("Gemmer …")) : t("Gem");
   E.el.innerHTML = `<header class="m3e-h"><button class="m3e-x" data-a="close" aria-label="${esc(t("Tilbage"))}">${ico(BACK)}</button><h2>${esc(t("Husbyggeren"))} <span>· ${esc(E.name)}</span></h2><button class="m3e-btn soft" data-a="reset" ${dirty() && !E.saving ? "" : "disabled"}>${ico(UNDO, 18)}${esc(t("Fortryd alt"))}</button><button class="m3e-btn go" data-a="save" ${dirty() && !E.saving ? "" : "disabled"}>${esc(save)}</button></header>
-<main class="m3e-b"><div class="m3e-plan">${planSvg()}</div><div class="m3e-3d"><canvas class="m3e-cv" role="img" aria-label="${esc(t("Rummet i 3D"))}"></canvas><div class="m3e-top">${tools}</div></div></main>
+<main class="m3e-b"><div class="m3e-plan">${planSvg()}</div><div class="m3e-3d"><canvas class="m3e-cv" role="img" aria-label="${esc(t("Rummet i 3D"))}"></canvas><div class="m3e-top">${tools}</div><button class="m3e-turn" data-a="vend" aria-label="${esc(t("Vend rummet"))}"><span>${ico(TURNI, 16, 2.4)}${esc(t("Vend"))}</span></button></div></main>
 <footer class="m3e-f"><b>${esc(t("Tilføj"))}</b>${QUICK.map(([k, v, lab, ic]) => `<button class="m3e-add" data-a="add" data-k="${k}" data-v="${v}">${ico(ic, 24, 2)}<span>${esc(t(lab))}</span></button>`).join("")}<button class="m3e-add all" data-a="all">${esc(t("Alle møbler og lamper"))}</button></footer>`;
   setTimeout(view, 0);
 }
@@ -128,6 +129,9 @@ async function view() {
   }
   if (!E.view) return;
   const S = E.view.S;
+  if (E.yaw == null) E.yaw = (yawOf(C, E.room) * Math.PI) / 2;
+  S.yaw = E.yaw;
+  dragTurn(cv, () => E.view, { onEnd: (y) => (E.yaw = y) });
   S.lamps = lampStates(C, E.P).map((s) => ({ on: 1, b: Math.max(0.7, s.b), c: s.c }));
   S.amb = [0.24, 0.24, 0.28];
   S.item = E.P.items.map((it, i) => (showOf(it) === 2 ? 0.12 : showOf(it) === 1 ? 0.32 : i === E.sel ? 1 : 1));
@@ -244,6 +248,14 @@ function onClick(e) {
   }
   if (a === "save") return save();
   if (a === "add") return add(b.dataset.k, b.dataset.v);
+  if (a === "vend") {
+    E.yaw = ((Math.round((E.yaw || 0) / (Math.PI / 2)) + 1) * Math.PI) / 2;
+    if (E.view) {
+      E.view.S.yaw = E.yaw;
+      E.view.draw();
+    }
+    return;
+  }
   if (a === "all") return all();
   if (E.sel == null) return;
   const it = E.P.items[E.sel];
@@ -338,7 +350,9 @@ export const css = `
 .m3e-it.hid { opacity: .4; }
 .m3e-it text { fill: #fff; font-size: 26px; font-weight: 800; text-anchor: middle; pointer-events: none; }
 .m3e-3d { position: relative; border-radius: 24px; background: #221C3E; overflow: hidden; min-height: 0; }
-.m3e-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.m3e-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
+.m3e-turn { position: absolute; left: 12px; bottom: 12px; height: 44px; padding: 0; border: 0; background: transparent; color: #fff; cursor: pointer; }
+.m3e-turn > span { height: 34px; padding: 0 14px 0 11px; border-radius: 17px; background: rgba(15,12,32,.72); display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 800; }
 .m3e-top { position: absolute; left: 16px; right: 16px; top: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .m3e-nm { flex: 1; font-size: 19px; font-weight: 800; min-width: 120px; }
 .m3e-nm.dim { color: #A7A3BD; font-size: 15px; }
@@ -368,7 +382,7 @@ const en = {
   "Vælg et møbel eller en lampe": "Choose a piece of furniture or a lamp", "Rummet i 3D": "The room in 3D", Tilføj: "Add", Stol: "Chair", Plante: "Plant", Gulvlampe: "Floor lamp",
   "Alle møbler og lamper": "All furniture and lamps", "Rummet set oppefra. Træk i et møbel for at flytte det.": "The room from above. Drag a piece of furniture to move it.",
   "Rummet er gemt.": "The room is saved.", "Rummet kunne ikke gemmes. Prøv igen.": "The room could not be saved. Try again.", "Luk uden at gemme?": "Close without saving?",
-  "Rummet i 3D kunne ikke hentes.": "The room in 3D could not be fetched.", Lamper: "Lamps", Møbler: "Furniture", Luk: "Close", Lampe: "Lamp",
+  "Rummet i 3D kunne ikke hentes.": "The room in 3D could not be fetched.", Vend: "Turn", "Vend rummet": "Turn the room", Lamper: "Lamps", Møbler: "Furniture", Luk: "Close", Lampe: "Lamp",
 };
 addTexts(en, "m3edit");
 

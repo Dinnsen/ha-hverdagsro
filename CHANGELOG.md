@@ -2,6 +2,16 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.38.1] - 2026-12-11
+
+### Added
+- **Turn a 3D room any way round:** drag sideways on the room (on the room page, in the import's preview and in Husbyggeren with 3D). The way round is kept on the device. *Vend* is now also in the import's preview and in Husbyggeren with 3D, and the way you leave a room in the preview is the way it is first shown.
+
+### Fixed
+- Windows and doors stood without their wall where a room in Husbyggeren is drawn a little off the walls of the 3D file. Each side of the room now follows the file's wall, and the floor reaches it.
+- Rooms with a higher ceiling than the rest of the house (a garage, a room under the roof) were cut at the house's height. Each room now gets its own height.
+- Thin parts of furniture (the bars of a cot, wire shelves) lost their shape. Only heavy pieces are simplified now, and only as much as needed.
+
 ## [0.38.0] - 2026-12-11
 
 ### Added

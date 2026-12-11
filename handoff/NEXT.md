@@ -3,6 +3,10 @@
 Last updated: 2026-12-11. Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.38.1: 3D rooms turn by dragging (`dragTurn` in `hv-m3-view.js`; the room page keeps quarter turns as a float in
+  localStorage `hv-m3-yaw:<room>`), Vend in the import preview and Husbyggeren 3D; `hv-m3-build.js` moves each side
+  onto the file's wall face (`wallFaces`/`shiftPts`), gives each room its own height (`roomHeight`), and simplifies
+  pieces by a triangle budget instead of a fixed cell.
 - 0.38.0: 3D-hus. Import (`hv-m3-import.js`: 5 steps, error page, new-file diff, the card in Indstillinger › Hjemmet),
   the pipeline in workers (`hv-m3-work.js`: `hv-m3-glb.js` parse + texture colours, `hv-m3-plan.js` rooms/lamps/things
   and the match with Husbyggeren, `hv-m3-build.js` one room's mesh, `hv-m3-bake.js` light + the room file format
@@ -37,6 +41,9 @@ Notes for both house pictures:
 - Room pages and Apparater keep their own tops (`bleed`); the day's timeline is not in the house top (as in the design).
 
 ## Next
+- Runde 7 (design first, then build): the near wall (Skjult / Gennemsigtig / Synlig) and a large furnishing library in
+  Hverdagsro (plants, pictures, TVs, speakers, white goods, cabinet modules, kitchens; things on walls).
+- 3D: the owner's office has light strips drawn as thin lines/arcs ("Slukket", "Light Strip"); check after his import.
 - The owner imports his own file (on a PC: Indstillinger › Hjemmet › 3D-hus). Then, in his kitchen, four black chairs on
   each side of the table (Husbyggeren › Køkken-alrum › Møbler og lamper i 3D › Stol). The chairs are not in his file;
   if a new file has them, they come in as "Nyt".
