@@ -33,7 +33,7 @@ const GROUP = new Map(Object.entries(GROUPS).flatMap(([k, v]) => {
   return out;
 }));
 const RX = {
-  lamps: /lampe?r?\b|lampa|luminaire|leuchte|belysning|pendant|pendel|downlight|spot ?light|spots?\b|chandelier|lysekrone|sconce|plafond|light ?strip|led ?strip|\blights?\b|\bph ?\d|panthella|artichoke|\bkogle\b|\bvl ?\d|\bvl ?stud|enigma ?\d|\bpatera\b|\bripls\b|\bnjp\b|\baj ?(floor|table|wall|royal|eklipta)|tolomeo|caravaggio|flowerpot|semi pendant|hue (play|ensis|go|signe|iris|bloom)/i,
+  lamps: /lampe?r?\b|lampa|luminaire|leuchte|belysning|pendant|pendel|downlight|spot ?light|indbygningsspot|loftspot|\bldr ?\d|whitecroft|recessed ?(light|spot)|spots?\b|chandelier|lysekrone|sconce|plafond|light ?strip|led ?strip|\blights?\b|\bph ?\d|panthella|artichoke|\bkogle\b|\bvl ?\d|\bvl ?stud|enigma ?\d|\bpatera\b|\bripls\b|\bnjp\b|\baj ?(floor|table|wall|royal|eklipta)|tolomeo|caravaggio|flowerpot|semi pendant|hue (play|ensis|go|signe|iris|bloom)/i,
   windows: /window|vindue|fenster|fönster|\bvelux\b/i,
   doors: /\bdoors?\b|\bdøre?\b|\bdoere?\b|\btür|dörr|door-?set/i,
   walls: /(^|[^a-zæøåäö])(walls?|mur|væg|vaeg|vægge|wand|vägg|vegg|skillevæg|partition)([^a-zæøåäö]|$)/i,

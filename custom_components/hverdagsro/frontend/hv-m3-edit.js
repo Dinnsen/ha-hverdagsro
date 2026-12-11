@@ -282,7 +282,8 @@ async function ownRead(files) {
     E.own = { raw, up: raw.up, turn: 0, n: raw.name || "", g: "mob", pl: "Gulv", lock: true };
     ownShape(M, true);
   } catch (err) {
-    console.warn("Hverdagsro: model file", err?.code || err?.message);
+    // a file refused for a known reason is said on the page; anything else is worth a line in the console
+    if (!err?.code) console.warn("Hverdagsro: model file", err?.message);
     E.own = { err: err?.code || "broken" };
   }
   if (E.mode === "own") draw();

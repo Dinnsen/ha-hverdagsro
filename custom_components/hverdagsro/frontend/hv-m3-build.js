@@ -192,6 +192,30 @@ export function buildRoom(G, A, room, opts = {}) {
     }
     s.thk = best < 0.7 ? best : 0.12;
   }
+  // the doors and windows in each side, along it (u) – and the wall is at least as thick as they lie deep in it (a
+  // wall whose outer face the file doesn't show still reaches its windows: no gap to the glass, the floor runs out)
+  for (const s of sides) s.ops = [];
+  for (const o of A.ops || []) {
+    const cx = (o.lo[0] + o.hi[0]) / 2, cz = (o.lo[2] + o.hi[2]) / 2, along = o.hi[0] - o.lo[0] > o.hi[2] - o.lo[2];
+    for (const s of sides) {
+      if ((Math.abs(s.d[0]) > 0.5) !== along) continue;
+      const w = (cx - s.p[0]) * s.inn[0] + (cz - s.p[1]) * s.inn[1], u = (cx - s.p[0]) * s.d[0] + (cz - s.p[1]) * s.d[1];
+      if (w < -0.75 || w > 0.15 || u < -0.2 || u > s.len + 0.2) continue;
+      const ws = [[o.lo[0], o.lo[2]], [o.hi[0], o.hi[2]]].map(([x, z]) => (x - s.p[0]) * s.inn[0] + (z - s.p[1]) * s.inn[1]);
+      const us = [[o.lo[0], o.lo[2]], [o.hi[0], o.hi[2]]].map(([x, z]) => (x - s.p[0]) * s.d[0] + (z - s.p[1]) * s.d[1]);
+      s.ops.push([Math.min(...us), Math.max(...us), o.lo[1], o.hi[1]]);
+      const deepest = -Math.min(...ws);
+      if (deepest > s.thk && deepest < 0.7) s.thk = Math.min(0.7, deepest + 0.03);
+    }
+  }
+  // is a piece across a wall's thickness (or flat in it) part of an opening of that side – a reveal, a sill, a lintel
+  const inOp = (s, t2) => {
+    let u = 0;
+    for (const p of t2) u += (p[0] - s.p[0]) * s.d[0] + (p[2] - s.p[1]) * s.d[1];
+    u /= t2.length;
+    return s.ops.some(([u0, u1]) => u > u0 - 0.06 && u < u1 + 0.06);
+  };
+  if (opts.dbg) opts.dbg.sides = sides;
   const offs = (th) => sides.map((s, i) => {
     const a = sides[(i + n - 1) % n], b = s, det = a.inn[0] * b.inn[1] - a.inn[1] * b.inn[0];
     if (Math.abs(det) < 0.1) return [b.p[0] - b.inn[0] * th(b), b.p[1] - b.inn[1] * th(b)];
@@ -363,7 +387,7 @@ export function buildRoom(G, A, room, opts = {}) {
           const t2 = clipTris(clipTris(clipTris(clipTris([a, b, c], (p) => -U(s, p) - 0.02), (p) => U(s, p) - s.len - 0.02), (p) => Wd(s, p) - 1.2), (p) => -Wd(s, p) - s.thk - 0.02);
           if (!t2.length) continue;
           const [mx, mz] = mid(t2);
-          if (inPts(mx, mz, pts) || Wd(s, [mx, 0, mz]) < 0.01) {
+          if (inPts(mx, mz, pts) || (Wd(s, [mx, 0, mz]) < 0.01 && inOp(s, t2))) {
             tri = t2;
             side = s;
             break;
@@ -380,7 +404,9 @@ export function buildRoom(G, A, room, opts = {}) {
             const w = Wd(s, [cx, 0, cz]);
             // the drawing's side can be a little off the wall's face, either way
             if (w < -s.thk - 0.3 || w > 1.2) continue;
-            t2 = clipTris(clipTris([a, b, c], (p) => -U(s, p) - (s.thk + 0.02)), (p) => U(s, p) - s.len - (s.thk + 0.02));
+            // past its ends only as far as the wall it meets there is thick (its cut end), not on into the next room
+            const t0 = sides[(s.i + n - 1) % n].thk, t1 = sides[(s.i + 1) % n].thk;
+            t2 = clipTris(clipTris([a, b, c], (p) => -U(s, p) - (t0 + 0.02)), (p) => U(s, p) - s.len - (t1 + 0.02));
             if (!t2.length) continue;
             const [mx, mz] = mid(t2);
             // a face looking into the room (the wall, the back of a niche); one looking out only when it stands in the
@@ -389,7 +415,8 @@ export function buildRoom(G, A, room, opts = {}) {
           } else if (acr > 0.9) {
             // a reveal: across the wall's thickness
             t2 = clipTris(clipTris(clipTris(clipTris([a, b, c], (p) => Wd(s, p) - 0.01), (p) => -Wd(s, p) - s.thk - 0.03), (p) => -U(s, p) - 0.02), (p) => U(s, p) - s.len - 0.02);
-            if (!t2.length) continue;
+            // only beside a door or window: another wall's end running through this one's corner is no reveal
+            if (!t2.length || !inOp(s, t2)) continue;
           } else continue;
           // a big face can run along several sides of the room: each takes its own stretch
           got.push([t2, s]);

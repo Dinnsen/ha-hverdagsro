@@ -11,6 +11,7 @@ import { roomLights, roomScenes, usage, PRESETS, findRoom, meta, undoScene } fro
 import { setLight, repaint, slotsFor, CT_K, scene } from "./hv-rooms.js";
 import { hexRgb } from "./hv-core.js";
 import { roomToggle, slukAlt } from "./hv-room5.js";
+import { has3d, print3, room3 } from "./hv-m3.js";
 import { own } from "./hv-text.js";
 
 export const LAYER = { key: "lys", name: "Lys", icon: "bulb", colorVar: "--ly-lys", has: (ctx, room) => roomLights(ctx, room).some((l) => !l.noent && l.ent) };
@@ -430,7 +431,38 @@ function isoL(lamps, L) {
   }
   return out;
 }
+/* a room in 3D: the mood drawn on the 3D room (a picture made off the page, put in when it is ready) */
+const PICS3 = new Map(), WAIT3 = new Set();
+function pic3(ctx, room, lamps, L, { w, h, unknown }) {
+  const LL = unknown ? null : isoL(lamps, L);
+  const sig = `${room.id}|${room3(ctx, room.id)?.rev}|${w}x${h}|${JSON.stringify(LL)}|${JSON.stringify(ctx.data?.model3d?.lamps || {})}|${JSON.stringify(ctx.data?.model3d?.things || {})}`;
+  let hsh = 0;
+  for (let i = 0; i < sig.length; i++) hsh = (Math.imul(hsh, 31) + sig.charCodeAt(i)) | 0;
+  const tag = "p" + (hsh >>> 0).toString(36);
+  const img = (url) => `<img class="v5l-3d${unknown ? " unk" : ""}" src="${url}" alt="" aria-hidden="true">`;
+  const got = PICS3.get(sig);
+  if (got?.url) return img(got.url);
+  if (!WAIT3.has(sig)) {
+    WAIT3.add(sig);
+    const lightOf = (ent) => {
+      if (unknown) return { on: 1, b: 0.6, c: [1, 0.86, 0.7] };
+      const v = ent && LL[ent];
+      if (!v || !v.on) return null;
+      return { on: 1, b: Math.max(0.08, (v.bri ?? 70) / 100), c: (v.rgb || [255, 194, 122]).map((x) => Math.max(0.04, x / 255)) };
+    };
+    print3(ctx, room.id, lightOf, w, h).then((url) => {
+      WAIT3.delete(sig);
+      if (!url) return;
+      PICS3.set(sig, { url });
+      if (PICS3.size > 60) PICS3.delete(PICS3.keys().next().value);
+      for (const el of ctx.root.querySelectorAll(`[data-p3="${tag}"]`)) el.outerHTML = img(url);
+    });
+  }
+  return `<span class="v5l-3dw" data-p3="${tag}" aria-hidden="true"></span>`;
+}
 function pic(ctx, room, lamps, L, { w, h, key, unknown = false }) {
+  // the room in 3D (0.42): the prints follow the 3D room, as the room page does
+  if (has3d(ctx, room.id)) return pic3(ctx, room, lamps, L, { w, h, unknown });
   const theme = ctx.host?.getAttribute?.("data-theme") || "";
   const sig = `${room.id}|${key}|${w}x${h}|${unknown ? "u" : ""}|${theme}|${ISO ? "iso" : "v32"}|${JSON.stringify(unknown ? null : L)}`;
   if (S.picHouse !== ctx.data?.house) {
@@ -1572,6 +1604,9 @@ const css = `
 @keyframes v5lfill { from { transform: scaleX(0) } to { transform: scaleX(1) } }
 .v5l-ph { position: relative; display: block; height: 124px; border-radius: 15px; overflow: hidden; background: var(--v5l-pic); }
 .v5l-ph svg.iso { transform: scale(1.22); }
+.v5l-3d { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
+.v5l-3d.unk { opacity: .55; }
+.v5l-3dw { position: absolute; inset: 0; display: block; background: radial-gradient(ellipse 60% 55% at 50% 55%, rgba(255,255,255,.06), rgba(255,255,255,0)); }
 .v5l-ph.unk svg { filter: grayscale(1) contrast(.8); opacity: .85; }
 span.v5l-dusk, span.v5l-tint { position: absolute; inset: 0; pointer-events: none; transition: background .9s ease, opacity .9s ease; }
 span.v5l-dusk { mix-blend-mode: multiply; }
