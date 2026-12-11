@@ -2,6 +2,15 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.43.0] - 2026-12-11
+
+### Added
+- **The room moves.** Over a room in 3D, what runs is shown running: a washing machine's and a tumble dryer's drum turns, a dishwasher shines its light on the floor, an oven glows, a hob's rings glow, a cooker hood draws the air up, a coffee machine steams, a TV that is on lights its screen and speakers that play send out rings. They are found among the room's own things and follow the family's appliances and the room's players by themselves. Calm when the device asks for less motion.
+- **The TV shows what is on.** A TV that is on shows the picture of what it plays (or the app's name and colours) with its progress, on its own screen – each TV in its own size and place.
+
+### Fixed
+- Two TVs in the same place (the file's and a bigger one from the library, say) are now put together under *Samme sted*, so one can be chosen; the screen is shown once, on the bigger.
+
 ## [0.42.0] - 2026-12-11
 
 ### Added

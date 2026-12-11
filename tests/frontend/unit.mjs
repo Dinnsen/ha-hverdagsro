@@ -713,5 +713,20 @@ await atest("Own models 0.42: a .glb, made simpler under the budget, and a libra
   assert.equal(box.length, 1);
 });
 
+await atest("0.43: what runs in a 3D room is found among its things (library kind, file kind, name), hidden things left out", async () => {
+  const M3 = await import(FE("hv-m3.js"));
+  const box = (id, n, extra = {}) => ({ id, n, lo: [0, 0, 0], hi: [0.6, 0.9, 0.6], ...extra });
+  const R = { items: [box("a", "Vaskemaskine"), box("b", "", { fk: "dish" }), box("c", "Ovn", { k: "oven" }), box("d", "Sonos Era", { fk: "sonos" }), box("e", "TV", { k: "tv" }), box("f", "Tørretumbler"), box("g", "Kaffemaskine")] };
+  const ctx = { data: { model3d: { things: { "r1:f": { show: 2 } } } }, hass: { states: {} } };
+  const apps = [{ kind: "washer", on: true }, { kind: "dish", on: false }, { kind: "oven", on: true }, { kind: "dryer", on: true }, { kind: "coffee", on: true }];
+  const got = M3.liveOf(ctx, "r1", R, apps, [{ tv: true, on: true }, { tv: false, playing: true }]).map((x) => x.kind + ":" + x.it.id);
+  assert.deepEqual(got.sort(), ["coffee:g", "oven:c", "speaker:d", "tv:e", "washer:a"]);
+  // a 77" TV hung over the file's 55": the screen once, on the big one; one on another wall too
+  const tvs = { items: [box("t55", "TV", { k: "tv", lo: [0, 1.15, 1.4], hi: [0.09, 1.9, 2.6] }), box("t77", "TV på væg", { fk: "tvw", lo: [0, 1.1, 1.0], hi: [0.05, 2.1, 2.8] }), box("t2", "TV", { fk: "tvw", lo: [3, 1, 0], hi: [3.06, 1.6, 1] })] };
+  assert.deepEqual(M3.liveOf(ctx, "r1", tvs, [], [{ tv: true, on: true }]).map((x) => x.it.id), ["t77", "t2"]);
+  // nothing plays: no TV, no speakers
+  assert.deepEqual(M3.liveOf(ctx, "r1", R, [], [{ tv: true, on: false }]), []);
+});
+
 console.log(failed ? `${failed} of ${failed + passed} failed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);

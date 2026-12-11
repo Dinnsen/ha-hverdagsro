@@ -1,8 +1,11 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-11 (0.42.0). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-11 (0.43.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.43.0: `live`/`liveOf`/`liveSvg` in hv-m3.js (replaces `drums`): an SVG over the canvas (`.m3-live`) drawn on the
+  view's projection; things found by `LIVE_KIND` (library fk, file k, name); appliances by `appliancesInRoom` +
+  `status` key, TV/speakers by `roomMedia`; a library washer/dryer with its own `ent` keeps its `spin` circle.
 - 0.42.0: own library (`hv-m3-own.js` readers GLB/glTF/OBJ+MTL/FBX binary/DXF 3D faces, `shape` into the unit box with
   a triangle budget, `thumbOf`; `hv-m3-ownreg.js` the "HVLB" form and the models read; model3d.py `LibView` lib/;
   model3d `mine` [{id, n, g, s, pl}], extras `fk: "own", own: id`; the pool sends each worker the models once;
@@ -74,7 +77,6 @@ Notes for both house pictures:
 - The owner's furnishing is prepared in his model3d (extra/opts/things/lamps, written over the websocket save, never
   in the repo); it is built when he imports his kept 3D file (Indstillinger › Hjemmet › 3D-hus, on a PC). Then check
   each room with him (alcove in the kitchen, office in the garage, the guest bathroom's walls).
-- 0.43: appliances, TV and music animated (drums of washer/dryer, dishwasher, oven glow, hood, TV screen, speakers).
 - The owner must upload his 3D file again once (it was deleted after the import) and use *Ret 3D-huset* to get the
   0.42 wall fixes and the bathrooms' and kitchen's downlights as lamps; then couple them in the update's list or
   Møbler › Lamper › Lyset følger. Check the guest bathroom's window and the bedroom's terrace door with him.
