@@ -82,7 +82,7 @@ def test_validate_model3d() -> None:
     ):
         try:
             validate_section("model3d", bad)
-        except Exception:  # noqa: BLE001 - any validation error
+        except Exception:
             continue
         raise AssertionError(f"accepted {bad}")
 
