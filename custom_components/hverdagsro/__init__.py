@@ -12,6 +12,7 @@ from .const import DOMAIN, PLATFORMS, STORAGE_KEY, STORAGE_VERSION
 from .family import Family, HverdagsroConfigEntry
 from .looks import Looks
 from .messages import Notifier
+from .model3d import async_register_views, remove_all
 from .osky import Osky
 from .panel import async_register_panel, async_unregister_panel
 from .planner import Planner
@@ -25,6 +26,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the actions and the panel's websocket commands."""
     async_setup_services(hass)
     async_register_websocket(hass)
+    async_register_views(hass)
     return True
 
 
@@ -69,6 +71,9 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Remove the family's stored data with the integration."""
     await Store[dict[str, object]](hass, STORAGE_VERSION, STORAGE_KEY.format(entry_id=entry.entry_id)).async_remove()
     await Store[dict[str, object]](hass, 1, f"{DOMAIN}.osky.{entry.entry_id}").async_remove()
+    # the 3D house's private files (the original and its rooms), when no other Hverdagsro is left
+    if not [other for other in hass.config_entries.async_entries(DOMAIN) if other.entry_id != entry.entry_id]:
+        await hass.async_add_executor_job(remove_all, hass)
 
 
 async def async_remove_config_entry_device(

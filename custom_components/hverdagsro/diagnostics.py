@@ -26,7 +26,11 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Hverdag
         "house": {key: len(data["house"].get(key, [])) for key in ("rooms", "walls", "areas", "items")},
         # The whole drawing (rooms, walls, items with their entities) so a household can share it for support
         # without opening the browser console; names stay as the family typed them, people are not in it.
-        "house_drawing": async_redact_data(data["house"], ("photo", "img", "person", "user_id", "token", "email")),
+        # What came from the 3D file (m3) is left out: only how many (the 3D house below).
+        "house_drawing": async_redact_data(
+            {**data["house"], "items": [item for item in data["house"].get("items", []) if not item.get("m3")]},
+            ("photo", "img", "person", "user_id", "token", "email"),
+        ),
         "appliances": len(data["appliances"]),
         "appliance_list": [
             {key: appliance.get(key) for key in ("id", "entity", "kind", "room", "start")}
@@ -51,6 +55,20 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Hverdag
             "layers": len(data.get("husfront", {}).get("layers", [])),
             "windows": len(data.get("husfront", {}).get("windows", [])),
             "cars": len(data.get("husfront", {}).get("cars", [])),
+        },
+        # The 3D house (0.38.0): only how many; never names, places, geometry, entities or the file.
+        "model3d": {
+            "rooms": len((data.get("model3d") or {}).get("rooms", {})),
+            "furniture": sum(
+                1 for item in data["house"].get("items", []) if item.get("m3") and item.get("type") == "furn"
+            ),
+            "lamps": sum(
+                1 for item in data["house"].get("items", []) if item.get("m3") and item.get("type") == "light"
+            ),
+            "added": sum(len(items) for items in (data.get("model3d") or {}).get("extra", {}).values()),
+            "file_bytes": (data.get("model3d") or {}).get("file", {}).get("size", 0),
+            "file_kept": bool((data.get("model3d") or {}).get("file", {}).get("kept")),
+            "undo": bool(data.get("model3d_undo")),
         },
         "learned_programs": sum(len(programs) for programs in data.get("appl_learn", {}).values()),
         "days_with_completions": len(data["completions"]),
