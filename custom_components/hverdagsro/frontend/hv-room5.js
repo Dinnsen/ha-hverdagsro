@@ -41,6 +41,7 @@ import { roomOrder } from "./hv-hjemrum.js";
 import { allRooms, findRoom, meta, roomLights, roomMedia, roomAir, roomClimate, roomSafety, careItems, alertLevel, personsHome, undoScene, roomEnts, roomToday } from "./hv-roomkit.js";
 import { scene, setLight, repaint, typeName, placing, dedupePlayers, tvLike, tvShow, playerName, paintPics } from "./hv-rooms.js";
 import { isoRoom, isoHas } from "./hv-iso.js";
+import { has3d, stage3, mebCard, editing } from "./hv-m3.js";
 import { appliancesInRoom, status as applStatus } from "./hv-appliances.js";
 import { own } from "./hv-text.js";
 
@@ -85,6 +86,7 @@ const DOOR = `<path d="M6 3h12v18H6z M14 12h.01"/>`;
 const WALK = `<circle cx="13" cy="4.5" r="1.8"/><path d="M10 21l2-6 3 3v4M9 12l2-4 4 2 2 3M11 8l-3 1-1 3"/>`;
 const SHIELD = `<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/>`;
 const EDIT = `<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>`;
+const TURN = `<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>`;
 const APPI = `<rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M4 7h16"/><circle cx="12" cy="14.2" r="4.6"/>`;
 
 /* ------------------------------------------------------------------ the layers this room has */
@@ -220,7 +222,9 @@ export function roomShell(ctx, roomId) {
   const anyOn = real.some((l) => l.on);
   // 0.33.0: the room as a doll's house (hv-iso.js), drawn from Husbyggeren; a family photo or hand-drawn picture
   // that the family keeps (Tilpas) is drawn as before.
-  const iso = isoHas(ctx, room);
+  // 0.38.0: a room with the family's own 3D file is drawn in 3D (hv-m3.js); else the doll's house
+  const d3 = has3d(ctx, room.id);
+  const iso = d3 || isoHas(ctx, room);
   const hostW = ctx.host?.clientWidth || window.innerWidth || 390, hostH = ctx.host?.clientHeight || window.innerHeight || 800;
   const rh = Math.round(Math.max(300, Math.min(460, hostW * 0.84)));
   // the drawing's size: the room box as measured after the last render (afterShell), else an estimate
@@ -229,7 +233,11 @@ export function roomShell(ctx, roomId) {
   const isoH = seen ? seen[1] : wide ? Math.max(340, hostH - 82 - 58 - 12 - 150) : rh;
   const placingLamp = placing(ctx, room);
   let isoAfter = null, svg = "";
-  if (iso) {
+  if (d3) {
+    const r = stage3(ctx, room, layer, isoW, isoH);
+    svg = r.html;
+    isoAfter = r.after;
+  } else if (iso) {
     const r = isoRoom(ctx, room, { layer, w: isoW, h: isoH, prefix: "t", interactive: !placingLamp });
     svg = r.svg;
     isoAfter = r.after || null;
@@ -315,9 +323,9 @@ export function roomShell(ctx, roomId) {
         <div class="r5-tt" aria-live="polite"><h1>${esc(room.name)}</h1><div class="r5-st">${esc(statusLine(ctx, room, layer, lights))}${people}</div></div>
         <button class="r5-ib r5-ting ${level}" data-act="r5-open" data-k="ting" aria-label="${esc(tingAria)}"><span class="r5-halo"></span>${ico(BELL, 22, "r5-bell", 2.1)}${level === "calm" ? `<span class="r5-ok">${ico(CHECK, 10, "", 3.4)}</span>` : `<span class="r5-badge">${esc(badge)}</span>`}</button>
         <button class="r5-ib" data-act="r5-open" data-k="rest" aria-label="${esc(t("Find i rummet: søg i alt det sjældne"))}">${ico(SEARCH, 21, "", 2.3)}</button>${ctx.isParent ? `
-        <button class="r5-ib r5-tune" data-act="room-tune" data-id="${esc(room.id)}" aria-label="${esc(t("Tilpas rummet: navne, skjulte lamper, forsiden, billede og lampernes pladser"))}">${ico(EDIT, 19, "", 2.2)}</button>` : ""}
+        ${d3 ? `<button class="r5-ib r5-tune${editing(room.id) ? " m3on" : ""}" data-act="m3-meb" data-id="${esc(room.id)}" aria-pressed="${editing(room.id)}" aria-label="${esc(t("Møbler: vis, gennemsigtig eller skjul"))}">${ico(EDIT, 19, "", 2.2)}</button>` : `<button class="r5-ib r5-tune" data-act="room-tune" data-id="${esc(room.id)}" aria-label="${esc(t("Tilpas rummet: navne, skjulte lamper, forsiden, billede og lampernes pladser"))}">${ico(EDIT, 19, "", 2.2)}</button>`}` : ""}
       </div>
-      ${cord}${nav}${flash}${rail}
+      ${cord}${nav}${flash}${rail}${d3 ? `<button class="m3-turn" data-act="m3-turn" data-id="${esc(room.id)}" aria-label="${esc(t("Vend rummet"))}"><span>${ico(TURN, 16, "", 2.4)}${esc(t("Vend"))}</span></button>${mebCard(ctx, room)}` : ""}
     </div>
     <div class="r5-nu">${nu}</div>
   </section>
@@ -346,7 +354,16 @@ export function afterShell(ctx) {
       }
   }
   // The doll's house is drawn at the room box's real size: measure it, and draw again when it differs.
-  const box = root.querySelector(".r5-room"), isoEl = box?.querySelector("svg.iso");
+  const box = root.querySelector(".r5-room"), isoEl = box?.querySelector("svg.iso:not(.iso3d)");
+  const cv3 = box?.querySelector("canvas.m3-cv");
+  if (box && cv3) {
+    const bw = Math.round(box.clientWidth), bh = Math.round(box.clientHeight), key = root.classList.contains("wide") ? "wide" : "narrow";
+    const was = UI.box[key];
+    if (bw > 100 && bh > 100 && (!was || Math.abs(was[0] - bw) > 6 || Math.abs(was[1] - bh) > 6)) {
+      UI.box[key] = [bw, bh];
+      setTimeout(() => ctx.render(true), 0);
+    }
+  }
   if (box && isoEl) {
     const bw = Math.round(box.clientWidth), bh = Math.round(box.clientHeight), vb = isoEl.viewBox?.baseVal;
     const key = root.classList.contains("wide") ? "wide" : "narrow";
@@ -883,7 +900,7 @@ const en = {
   "Der er ikke noget i området i Home Assistant endnu.": "There is nothing in the area in Home Assistant yet.", "Der er ikke koblet noget til rummet endnu. Vælg rummets område, eller sæt ting i rummet i Husbyggeren.": "Nothing is linked to the room yet. Choose the room's area, or place things in the room in the House builder.",
   Luk: "Close", "Batteri {v} %": "Battery {v} %", "Svarer ikke": "Not responding", "Ting i {room}": "Things in {room}", Vedligehold: "Upkeep", "Alt er i orden.": "All is well.",
   "Find i rummet": "Find in the room", "Der er ikke noget i rummet i Home Assistant.": "There is nothing in the room in Home Assistant.", "Dagen i rummet": "The day in the room", "Intet endnu i dag.": "Nothing yet today.",
-  "Tilpas rummet: navne, skjulte lamper, forsiden, billede og lampernes pladser": "Customise the room: names, hidden lamps, front page, picture and where the lamps sit", "Tryk der, hvor {name} skal sidde": "Tap where {name} should go", Færdig: "Done",
+  "Tilpas rummet: navne, skjulte lamper, forsiden, billede og lampernes pladser": "Customise the room: names, hidden lamps, front page, picture and where the lamps sit", "Tryk der, hvor {name} skal sidde": "Tap where {name} should go", Færdig: "Done", Vend: "Turn", "Vend rummet": "Turn the room", "Møbler: vis, gennemsigtig eller skjul": "Furniture: show, see-through or hide",
   "Sluk alt · Hverdagsro": "All off · Hverdagsro", "Rummet findes ikke længere": "The room no longer exists", "Til rummene": "To the rooms", "Tændt igen": "On again", Tændt: "On", "Det kan ikke åbnes endnu": "That can't be opened yet",
 };
 

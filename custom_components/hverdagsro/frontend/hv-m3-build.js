@@ -562,6 +562,6 @@ export function buildRoom(G, A, room, opts = {}) {
       return [q.at, q.n, s ? s.inn[0] : 0, s ? s.inn[1] : 0, q.g >= 1000 ? 2 : q.g >= 500 ? 1 : 0, q.g >= 1000 ? q.g - 1000 : 0];
     }),
     tris: order.map((t) => [T[t * 3], T[t * 3 + 1], T[t * 3 + 2]]), triOwn: order.map((t) => O[t]), triCol: order.map((t) => (C[t][0] + C[t][1] + C[t][2]) / 3),
-    items, pts, out: outer, floor: FL, h: H, lamps: lampsHere,
+    items, pts, out: outer, floor: FL, h: H, lamps: lampsHere, map: room.map || null,
   };
 }

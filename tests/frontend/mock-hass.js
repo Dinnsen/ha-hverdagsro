@@ -332,7 +332,7 @@ const USERS = {
   admin: { id: "u-admin", name: "Administrator", is_admin: true },
 };
 
-export function createMockHass({ user = "anna", setup = true, lang = "da", dark = false, seed = null, xp = 0, middagsro = false, husbillede = {}, husfront = {}, extra = null } = {}) {
+export function createMockHass({ user = "anna", setup = true, lang = "da", dark = false, seed = null, xp = 0, middagsro = false, husbillede = {}, husfront = {}, extra = null, model3d = null } = {}) {
   let states = seed?.states || demoStates();
   const reg = seed?.registry || demoRegistry(states);
   // Middagsro (mock=middagsro): the meal plan and the shopping list are Middagsro's, and its panel is there.
@@ -342,6 +342,10 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
   if (!store.husbillede) store.husbillede = husbillede;
   // … and from the front, for the top of the pages (mock=husfront, mock-front.js)
   if (!store.husfront) store.husfront = husfront;
+  // 3D-hus (0.38.0): the room files kept on Home Assistant (model3d.py), here in memory
+  if (model3d) store.model3d = model3d;
+  const m3files = new Map();
+  let m3undo = null;
   for (const s of extra?.(st) || []) states[s.entity_id] = s;
   // a child far enough on to enter every town (xp=… in the address of the harness)
   if (xp && store.game?.ida) store.game.ida.xp = xp;
@@ -401,6 +405,25 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
       setTimeout(push, 10);
       return { value: store[msg.section] };
     }
+    if (t === "hverdagsro/model3d_commit") {
+      if (!canManage()) throw { code: "not_allowed", message: "Ikke tilladt" };
+      m3undo = { house: store.house, model3d: store.model3d || {} };
+      store.house = msg.house;
+      store.model3d = msg.model3d;
+      store.model3d_undo = true;
+      setTimeout(push, 10);
+      return { house: store.house, model3d: store.model3d };
+    }
+    if (t === "hverdagsro/model3d_undo") {
+      if (msg.clear) store.model3d = {};
+      else if (m3undo) Object.assign(store, m3undo);
+      const done = !!(msg.clear || m3undo);
+      m3undo = null;
+      store.model3d_undo = false;
+      setTimeout(push, 10);
+      return { done };
+    }
+    if (t === "hverdagsro/model3d_file") return { kept: m3files.has("glb"), size: m3files.get("glb") || 0 };
     if (t === "hverdagsro/setup_done") {
       store.setup_done = true;
       setTimeout(push, 10);
@@ -662,6 +685,37 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
     formatEntityState: (s) => s?.state,
     formatEntityAttributeValue: (s, a) => s?.attributes?.[a],
     callWS: ws,
+    // the 3D house's private files (model3d.py): the original and the rooms, in memory; private fixtures from disk
+    fetchWithAuth: async (url, init = {}) => {
+      const method = (init.method || "GET").toUpperCase();
+      calls.push({ type: "fetch", method, url });
+      const m = String(url).match(/^\/api\/hverdagsro\/model3d\/(glb|room\/([a-f0-9]+))$/);
+      if (!m) return fetch(url, init);
+      const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
+      if (method !== "GET" && !canManage()) return json({ error: "not_allowed" }, 403);
+      if (m[1] === "glb") {
+        if (method === "PUT") {
+          const b = await new Response(init.body).arrayBuffer();
+          if (b.byteLength < 12 || new DataView(b).getUint32(0, true) !== 0x46546c67) return json({ error: "not_glb" }, 400);
+          m3files.set("glb", b.byteLength);
+          return json({ size: b.byteLength });
+        }
+        if (method === "DELETE") {
+          m3files.delete("glb");
+          return json({ kept: false });
+        }
+        return m3files.has("glb") ? new Response(new ArrayBuffer(16)) : json({ error: "not_found" }, 404);
+      }
+      const rev = m[2];
+      if (method === "PUT") {
+        const b = await new Response(init.body).arrayBuffer();
+        m3files.set(rev, b);
+        return json({ rev, size: b.byteLength });
+      }
+      if (m3files.has(rev)) return new Response(m3files.get(rev).slice(0));
+      const r = await fetch(`./private/m3/${rev}.bin`).catch(() => null);
+      return r && r.ok ? r : json({ error: "not_found" }, 404);
+    },
     callService: async (domain, service, data) => {
       calls.push({ type: "call_service", domain, service, data });
       const ids = [].concat(data?.entity_id || []);

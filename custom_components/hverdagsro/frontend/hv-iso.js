@@ -1198,6 +1198,29 @@ function viewOf(M, w, h, cover = false) {
   const mt = (a) => "matrix(" + a.map((v) => Math.round(v * 1000) / 1000).join(" ") + ")";
   return { s, ox, oy, P, w, h, mF: mt([C * s, 0.5 * s, -C * s, 0.5 * s, ox, oy]), mW: (w) => (w.side === "w" || w.side === "e" ? mt([(w.m - 1) * C * s, (w.m + 1) * 0.5 * s, 0, -s, ox + w.c * C * s, oy + w.c * 0.5 * s]) : mt([(1 - w.m) * C * s, (1 + w.m) * 0.5 * s, 0, -s, ox - w.c * C * s, oy + w.c * 0.5 * s])), WP: (w, a, z = 0) => (w.side === "w" || w.side === "e" ? P(wallAtA(w, a), a, z) : P(a, wallAtA(w, a), z)) };
 }
+/* The same, through an affine 3D projection (0.38.0): world.toWorld(planX, planY) → [x, z] in the 3D file's metres,
+   world.floor, world.aff = [a, b, c, d, e, f, g, h]: screen x = a·x + b·y + c·z + d, y = e·x + f·y + g·z + h. */
+function viewAff(M, world, w, h) {
+  const T = turnOf(M.k, M.b), A = world.aff, fl = world.floor || 0;
+  const at = (x, y) => world.toWorld(...T.from(x, y));
+  const o = at(0, 0), ex = at(1, 0), ey = at(0, 1);
+  const X0 = [ex[0] - o[0], ex[1] - o[1]], Y0 = [ey[0] - o[0], ey[1] - o[1]];
+  // iso (x, y, z) → screen, as one affine map: [x-coefficient, y-, z-, constant] for screen x and y
+  const row = (r) => [A[r] * X0[0] + A[r + 2] * X0[1], A[r] * Y0[0] + A[r + 2] * Y0[1], A[r + 1], A[r] * o[0] + A[r + 1] * fl + A[r + 2] * o[1] + A[r + 3]];
+  const R0 = row(0), R1 = row(4);
+  const P = (x, y, z = 0) => [R0[0] * x + R0[1] * y + R0[2] * z + R0[3], R1[0] * x + R1[1] * y + R1[2] * z + R1[3]];
+  const s = Math.max(8, Math.hypot(R0[2], R1[2]));
+  const mt = (a) => "matrix(" + a.map((v) => Math.round(v * 1000) / 1000).join(" ") + ")";
+  const p0 = P(0, 0);
+  return {
+    s, ox: p0[0], oy: p0[1], P, w, h,
+    mF: mt([R0[0], R1[0], R0[1], R1[1], R0[3], R1[3]]),
+    mW: (wl) => (wl.side === "w" || wl.side === "e"
+      ? mt([R0[0] * wl.m + R0[1], R1[0] * wl.m + R1[1], R0[2], R1[2], R0[0] * wl.c + R0[3], R1[0] * wl.c + R1[3]])
+      : mt([R0[0] + R0[1] * wl.m, R1[0] + R1[1] * wl.m, R0[2], R1[2], R0[1] * wl.c + R0[3], R1[1] * wl.c + R1[3]])),
+    WP: (wl, a, z = 0) => (wl.side === "w" || wl.side === "e" ? P(wallAtA(wl, a), a, z) : P(a, wallAtA(wl, a), z)),
+  };
+}
 /* a box: the faces you see (x1 side, y1 front, top) */
 function box(V, x0, y0, x1, y1, z0, z1, top, front, side, o = {}) {
   const P = V.P;
@@ -2407,8 +2430,10 @@ function render(ctx, room, opts = {}) {
   const k = `iso${String(opts.prefix || "").replace(/[^a-z0-9_-]/gi, "")}-${String(room.id).replace(/[^a-z0-9]/gi, "_")}`;
   const M = modelOf(ctx, room);
   const cover = opts.fit === "cover";
-  const V = viewOf(M, w, h, cover);
-  const B = baseOf(ctx, M, V, k, cover ? "c" : "");
+  // 0.38.0: over a 3D room (hv-m3.js) only the layer is drawn, through the 3D view's own projection
+  const W3 = opts.world && typeof opts.world.toWorld === "function" && Array.isArray(opts.world.aff) ? opts.world : null;
+  const V = W3 ? viewAff(M, W3, w, h) : viewOf(M, w, h, cover);
+  const B = baseOf(ctx, M, V, k, W3 ? "w" + W3.aff.map((v) => v.toFixed(1)).join(",") : cover ? "c" : "");
   const st = stateOf(ctx, room, M, opts.L, layer, LIVE.get(M));
   const FX = layerFx(ctx, M, V, B, layer, st, k);
   const xray = layer !== "lys";
@@ -2486,6 +2511,11 @@ ${FX.defs.join("")}</defs>`;
   const blend = layer === "lys" ? "mix-blend-mode:screen" : "";
   const data = [V.ox, V.oy, V.s, M.k, ...M.b, M.W, M.D].map((v) => Math.round(v * 1000) / 1000).join(",");
   const tvLit = layer === "lyd" ? M.tvs.map((t, i) => (st.tv[i]?.on && isBack(t.side) ? `<g transform="${V.mW(M.wallAt(t.side, t.at, (t.a0 + t.a1) / 2))}">${dyn["T" + i]}</g>` : "")).join("") : "";
+  if (W3) {
+    // the room itself is the 3D drawing under this: only the layer (not Lys: the 3D room shows its own light) and chips
+    const fx3 = layer === "lys" ? "" : `<g class="iso-fx"><g transform="${V.mF}" clip-path="url(#${k}-clipF)">${FX.fxF.join("")}</g>${[...FX.fxWalls].map(([w2, a]) => `<g transform="${V.mW(w2)}">${a.join("")}</g>`).join("")}${FX.fxS.join("")}</g>`;
+    return { svg: `<svg class="iso iso3d iso-${layer}${still ? " still" : ""}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" data-room="${escA(room.id)}" data-k="${k}" aria-hidden="true"><style>${CSS}</style>${defs}${fx3}${chips ? `<g class="iso-chips">${chips}</g>` : ""}</svg>` };
+  }
   const svg = `<svg class="iso iso-${layer}${still ? " still" : ""}${xray ? " xray" : ""}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid ${cover ? "slice" : "meet"}" data-room="${escA(room.id)}" data-iso="${data}" data-k="${k}" role="img" aria-label="${escA(ctx.t("{name} som dukkehus", { name: room.name }))}"><style>${CSS}</style>${defs}
 <g class="iso-base" filter="url(#${k}-dim)">${body}</g>
 <g class="iso-fx" style="${blend}"><g transform="${V.mF}" clip-path="url(#${k}-clipF)">${FX.fxF.join("")}</g>${[...FX.fxWalls].map(([w2, a]) => `<g transform="${V.mW(w2)}">${a.join("")}</g>`).join("")}${FX.fxS.join("")}</g>${tvLit}

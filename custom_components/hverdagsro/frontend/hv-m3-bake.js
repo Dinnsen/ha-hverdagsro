@@ -311,12 +311,14 @@ export function pack(mesh, light) {
   for (let i = 0; i < nv; i++) if (mesh.emi[i][0] === 99) emi[i * 4 + 1] = Math.round(Math.max(0, Math.min(1, (mesh.pos[i][1] - mesh.floor) / 2.3)) * 255);
   const ix = mesh.F;
   const meta = {
-    v: 1, lo, sc, nv, nt: ix.length / 3, nl, dm, pts: mesh.pts, out: mesh.out, floor: mesh.floor, H: mesh.h, gr: mesh.groups,
+    v: 2, lo, sc, nv, nt: ix.length / 3, nl, dm, pts: mesh.pts, out: mesh.out, floor: mesh.floor, H: mesh.h, gr: mesh.groups, map: mesh.map || null,
     lamps: mesh.lamps.slice(0, MAXL).map((L) => ({ id: L.id, kind: L.kind, p: L.p, n: L.name, ent: L.ent || "" })),
     items: mesh.items.map((it) => ({ id: it.id, n: it.n, lo: it.lo, hi: it.hi, lamp: it.lamp, lib: it.lib || 0, show: it.show || 0 })),
   };
   const js = new TextEncoder().encode(JSON.stringify(meta)), head = 12 + js.length + ((4 - (js.length % 4)) % 4);
-  const parts = [pos, nrm, col, emi, d, ix];
+  const ownA = new Int8Array(nv);
+  for (let i = 0; i < nv; i++) ownA[i] = Math.max(-8, Math.min(127, mesh.own[i] ?? -1));
+  const parts = [pos, nrm, col, emi, d, ix, ownA];
   const size = head + parts.reduce((s, p) => s + p.byteLength, 0), buf = new ArrayBuffer(size), u8 = new Uint8Array(buf), dv = new DataView(buf);
   u8.set([72, 86, 51, 68]);
   dv.setUint32(4, 1, true);
@@ -340,5 +342,110 @@ export function unpack(buf) {
     return a;
   };
   const nv = meta.nv;
-  return { ...meta, pos: take(Uint16Array, nv * 4), nrm: take(Int8Array, nv * 4), col: take(Uint8Array, nv * 4), emi: take(Uint8Array, nv * 4), d: take(Uint8Array, nv * MAXL), ix: take(Uint32Array, meta.nt * 3) };
+  const R = { ...meta, pos: take(Uint16Array, nv * 4), nrm: take(Int8Array, nv * 4), col: take(Uint8Array, nv * 4), emi: take(Uint8Array, nv * 4), d: take(Uint8Array, nv * MAXL), ix: take(Uint32Array, meta.nt * 3) };
+  R.own = meta.v >= 2 && at + nv <= buf.byteLength ? take(Int8Array, nv) : null;
+  return R;
+}
+
+/* A stored room back as a mesh (to light it again after a change in Husbyggeren). */
+export function roomMesh(R) {
+  const nv = R.nv, pos = [], nrm = [], col = [], emi = [], own = [];
+  for (let i = 0; i < nv; i++) {
+    pos.push([0, 1, 2].map((a) => R.lo[a] + (R.pos[i * 4 + a] / 65535) * R.sc));
+    const n = [R.nrm[i * 4] / 127, R.nrm[i * 4 + 1] / 127, R.nrm[i * 4 + 2] / 127], l = Math.hypot(...n) || 1;
+    nrm.push(n.map((v) => v / l));
+    col.push([0, 1, 2].map((a) => (R.col[i * 4 + a] / 255) ** 2.2));
+    emi.push([R.emi[i * 4], R.emi[i * 4 + 1] / 255]);
+    own.push(R.own ? R.own[i] : R.emi[i * 4] > 0 && R.emi[i * 4] < 99 ? R.emi[i * 4] - 1 : -1);
+  }
+  const mesh = {
+    pos, nrm, col, emi, own, F: new Uint32Array(R.ix), groups: R.gr.map((q) => q.slice()), pts: R.pts, out: R.out, floor: R.floor, h: R.H, map: R.map || null,
+    lamps: R.lamps.map((L) => ({ id: L.id, kind: L.kind, p: L.p.slice(), name: L.n, ent: L.ent || "" })),
+    items: R.items.map((it) => ({ ...it, lo: it.lo.slice(), hi: it.hi.slice() })),
+  };
+  return withTris(mesh);
+}
+function withTris(mesh) {
+  const F = mesh.F, nt = F.length / 3;
+  mesh.tris = [];
+  mesh.triOwn = [];
+  mesh.triCol = [];
+  for (let t = 0; t < nt; t++) {
+    const a = F[t * 3], b = F[t * 3 + 1], c = F[t * 3 + 2];
+    mesh.tris.push([mesh.pos[a], mesh.pos[b], mesh.pos[c]]);
+    mesh.triOwn.push(mesh.own[a]);
+    const k = (v) => (mesh.col[v][0] + mesh.col[v][1] + mesh.col[v][2]) / 3;
+    mesh.triCol.push((k(a) + k(b) + k(c)) / 3);
+  }
+  return mesh;
+}
+
+/* Changes from Husbyggeren: furniture and lamps moved or turned ({ move: { item: [dx, dz, turn] } }), and things
+   from the library ({ add: [{ id, name, fk | lk, x, z, w, d, h, turn, y?, ent? }] }, made by libraryMesh). */
+export function editMesh(mesh, edits = {}, libraryMesh = null) {
+  const lib = libraryMesh || editMesh.library;
+  for (const [key, mv] of Object.entries(edits.move || {})) {
+    const it = +key, item = mesh.items[it];
+    if (!item || !mv) continue;
+    const [dx, dz, turn] = [mv[0] || 0, mv[1] || 0, mv[2] || 0];
+    const cx = (item.lo[0] + item.hi[0]) / 2, cz = (item.lo[2] + item.hi[2]) / 2, ca = Math.cos(turn), sa = Math.sin(turn);
+    const seen = new Set();
+    for (const q of mesh.groups) {
+      if (q[4] !== 2 || q[5] !== it) continue;
+      for (let i = q[0]; i < q[0] + q[1]; i++) seen.add(mesh.F[i]);
+    }
+    for (const v of seen) {
+      const p = mesh.pos[v], n = mesh.nrm[v], rx = p[0] - cx, rz = p[2] - cz;
+      mesh.pos[v] = [cx + rx * ca - rz * sa + dx, p[1], cz + rx * sa + rz * ca + dz];
+      mesh.nrm[v] = [n[0] * ca - n[2] * sa, n[1], n[0] * sa + n[2] * ca];
+    }
+    item.lo = [item.lo[0] + dx, item.lo[1], item.lo[2] + dz];
+    item.hi = [item.hi[0] + dx, item.hi[1], item.hi[2] + dz];
+    if (item.lamp != null && mesh.lamps[item.lamp]) {
+      const L = mesh.lamps[item.lamp], rx = L.p[0] - cx, rz = L.p[2] - cz;
+      L.p = [cx + rx * ca - rz * sa + dx, L.p[1], cz + rx * sa + rz * ca + dz];
+    }
+  }
+  for (const x of edits.add || []) {
+    const parts = lib ? lib(x, mesh.floor) : null;
+    if (!parts) continue;
+    const it = mesh.items.length;
+    let li = null;
+    if (x.lk && mesh.lamps.length < MAXL) {
+      li = mesh.lamps.length;
+      const kind = { spot: "spot", ceiling: "ceiling", flat: "ceiling", floor: "floor", domefl: "floor", table: "table", mush: "table", ball: "table", wall: "wall" }[x.lk] || "pendant";
+      const y = kind === "floor" ? 1.35 : kind === "table" ? 0.95 : kind === "wall" ? 1.6 : x.y != null ? x.y - 0.2 : mesh.h - 0.6;
+      mesh.lamps.push({ id: x.id, kind, p: [x.x, mesh.floor + y, x.z], name: x.name || "", ent: x.ent || "" });
+    }
+    const at = mesh.F.length, ix = [];
+    let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    for (const part of parts) {
+      const T = part.tris;
+      for (let k = 0; k + 2 < T.length; k += 3) {
+        const a = T[k], b = T[k + 1], c = T[k + 2];
+        const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]], l = Math.hypot(...n);
+        if (l < 1e-12) continue;
+        for (const p of [a, b, c]) {
+          ix.push(mesh.pos.length);
+          mesh.pos.push(p);
+          mesh.nrm.push(n.map((v) => v / l));
+          mesh.col.push(part.col);
+          mesh.emi.push(part.glow && li != null ? [li + 1, 1] : [0, 0]);
+          mesh.own.push(li != null ? li : -1);
+          for (let q = 0; q < 3; q++) {
+            lo[q] = Math.min(lo[q], p[q]);
+            hi[q] = Math.max(hi[q], p[q]);
+          }
+        }
+      }
+    }
+    const F2 = new Uint32Array(at + ix.length);
+    F2.set(mesh.F);
+    F2.set(ix, at);
+    mesh.F = F2;
+    mesh.groups.push([at, ix.length, 0, 0, 2, it]);
+    mesh.items.push({ id: x.id, n: x.name || "", lo, hi, lamp: li ?? undefined, lib: 1, show: 0 });
+  }
+  return withTris(mesh);
 }
