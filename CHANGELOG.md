@@ -2,6 +2,24 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.39.0] - 2026-12-11
+
+### Added
+- **Furnish a 3D room in Hverdagsro.** Husbyggeren with 3D has a library with search and categories: furniture, lamps, plants, pictures, TVs, speakers, white goods, cabinets, kitchen, bathroom, children's rooms, garage and decoration, each with a picture, its sizes and where it goes (floor, wall, ceiling or on a piece of furniture). *Sæt i rummet* puts it in the room; *Gem* lights it up.
+- **A piece's size, its wall and *Vis altid*:** change width, depth, height and height above the floor of anything from the library. Pictures and mirrors get their wall, height to the middle, size and frame. Anything on a wall can be shown even when its wall is cut away.
+- **Cabinets along a wall:** the modules side by side (open, doors, drawers, appliance), their width and height, wall cabinets above, colour and worktop.
+- **The room itself:** close a wall that is open in the 3D file, tiles on chosen walls, a room drawn together with the room inside it or next to it (an office in the garage, an alcove in the kitchen), and the floor (boards, tiles or smooth). These make the room again from the 3D file, when it is kept.
+- **The wall towards you, and its windows and doors:** *Vis*, *Gennemsigtig* or *Skjul* in *Møbler*, with *Tilføj* straight to the library.
+- Lamps from the library light the room and follow a light in Home Assistant; a long pendant with light up and down follows two. A washing machine or tumble dryer that follows its status turns its drum while it runs.
+- Walls standing inside a room (a shower's walls, a partition) are drawn.
+
+### Changed
+- An import keeps what was set up before it: the library pieces, how each room is made, hidden things, moved lamps and lamps left out.
+
+### Fixed
+- Narrow gaps beside windows in thick outer walls, and the floor stopping short of doors and floor-length windows.
+- A thin piece floating over windows that reach the ceiling.
+
 ## [0.38.1] - 2026-12-11
 
 ### Added

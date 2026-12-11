@@ -44,7 +44,10 @@ const IMPORT = ev(`
   const y0 = P.ctx.data.model3d.rooms[id].yaw; await click('.m3-turn'); await wait(800); must(localStorage.getItem('hv-m3-yaw:' + id) === String((y0 + 1) % 4), 'Vend is not remembered');
   await click('.r5-tune'); const meb = await until(() => $('.m3-meb')); must(meb, 'no Møbler');
   must(box(meb).bottom <= innerHeight && box(meb).top >= 0, 'Møbler is outside the screen');
-  const seg = $('.m3-seg[data-v="1"]'); if (seg) { await click(seg); await wait(900); }
+  must($('[data-act="m3-near"][data-id="0"]') && $('[data-act="m3-near"][data-id="1"]'), 'no Væg mod dig / Vinduer og døre');
+  await click('[data-act="m3-near"][data-id="0"][data-v="1"]'); await wait(700);
+  must(P.ctx.data.model3d.opts?.[id]?.near === 1 || await until(() => P.ctx.data.model3d.opts?.[id]?.near === 1, 2500), 'Væg mod dig is not kept');
+  const seg = $('.m3-seg[data-act="m3-show"][data-v="1"]'); if (seg) { await click(seg); await wait(900); }
   await click('.m3-done'); await wait(900);
   const lyd = $('.r5-ly[data-k="lyd"]') || $('.r5-ly:not(.on)'); if (lyd) { lyd.click(); await wait(1800); must($('canvas.m3-cv') && $('canvas.m3-cv').width > 300, 'the 3D room went with the layer'); }
   words(); wide();
@@ -66,13 +69,23 @@ const UPDATE = ev(`
   const { openEdit } = await import('/custom_components/hverdagsro/frontend/hv-m3-edit.js');
   await openEdit(P.ctx, id);
   must(await until(() => $('.m3e')), 'no Husbyggeren with 3D'); words(); small();
-  await click('.m3e-add[data-v="chair"]'); await wait(500);
+  await click('.m3e-btn[data-a="lib"]'); must(await until(() => $('.m3e-pane.lib')), 'no library');
+  must($$('.m3e-card').length > 5 && getComputedStyle($('.m3e-th')).backgroundImage.includes('hv-m3-lib'), 'no pictures in the library');
+  const q = $('.m3e-search input'); q.value = 'stol'; q.dispatchEvent(new Event('input', { bubbles: true })); await wait(300);
+  must($$('.m3e-card').length >= 1, 'search finds no chair');
+  await click('.m3e-chip[data-v="0"]'); await click('.m3e-card[data-c="0"][data-v="5"]');
+  must($('.m3e-btn[data-a="put"]'), 'no Sæt i rummet'); small();
+  await click('.m3e-btn[data-a="put"]'); await wait(500);
+  must($('.m3e-put'), 'no word that it is in the room');
+  await click('[data-a="plan"]'); await wait(400);
   must($('.m3e-it.sel'), 'the new chair is not chosen');
+  must($$('.m3e-dim').length === 4, 'no size of the chair');
+  await click('.m3e-dim button[data-k="w"][data-v="5"]'); await wait(300);
   await click('.m3e-tb[data-a="turn"]');
   await click('.m3e-btn[data-a="save"]');
   must(await until(() => !$('.m3e'), 90000), 'Gem did not finish');
   const m2 = await until(() => P.ctx.data.model3d.rooms[id].rev !== rev && P.ctx.data.model3d, 4000); must(m2, 'the room was not lit again');
-  must((m2.extra[id] || []).some((x) => x.fk === 'chair'), 'the chair is not kept');
+  must((m2.extra[id] || []).some((x) => x.fk === 'chair' && Math.abs(x.w - 0.5) < 0.011), 'the chair (and its new width) is not kept');
   return 'new file, Husbyggeren 3D: chair added and lit';
 `);
 

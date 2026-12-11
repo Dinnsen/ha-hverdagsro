@@ -805,7 +805,7 @@ function lamp(x) {
       break;
     case "spot": add(lathe([[0, 0], [0.05, 0], [0, 0.005]], 0, 0, 14), SHADE, true); break;
     case "ceiling": case "flat": add(lathe([[0, 0], [0.2, 0.0], [0.18, -0.08], [0, -0.09]], 0, 0, 24), SHADE, true); break;
-    case "wall": case "updown": case "swing": case "cloud": add(box(-0.06, -0.08, 0, 0.06, 0.08, 0.12, 0.02), SHADE, true); break;
+    case "wall": case "updown": case "swing": add(box(-0.06, -0.08, 0, 0.06, 0.08, 0.12, 0.02), SHADE, true); break;
     case "tv": {
       const w = Math.max(0.6, x.w), h = w * 0.58;
       add(box(-w / 2, 0.08, -0.03, w / 2, 0.08 + h, 0.01, 0.006), lin([0.05, 0.05, 0.06]));

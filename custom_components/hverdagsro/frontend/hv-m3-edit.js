@@ -1,30 +1,36 @@
-/* Hverdagsro – Husbyggeren med 3D (0.38.0): move and turn the furniture and lamps of a 3D room, make them
-   see-through or hide them, and add furniture and lamps from Hverdagsro's own library – with the room in 3D beside
-   the plan. Prototype: "Husbygger3D" (runde 6). On Gem the room's light is worked out again in a worker
-   (hv-m3-work.js "rebake") and the room file replaced; until then the moved and new things are lit by the panel.
-   The corrections are also kept in ctx.data.model3d (things: dx, dz, turn, show; extra: the library pieces), so a
-   new file of the house keeps them (hv-m3-import.js).
+/* Hverdagsro – Husbyggeren med 3D (0.38.0, 0.39.0): move and turn the furniture and lamps of a 3D room, make them
+   see-through or hide them, furnish it from Hverdagsro's own library (hv-m3-cat.js), change a piece's size, its wall
+   and frame, the cabinets along a wall, and how the room is made (walls closed, tiles, rooms drawn with it, the floor).
+   Prototypes: "Husbygger3D" (runde 6), "runde 7: Møblér i 3D" (Bibliotek, Billede, Skabe, Rum, Stykke).
+   On Gem the room's light is worked out again in a worker (hv-m3-work.js "rebake"); a change to how the room is made
+   builds it again from the house's 3D file (kept on Home Assistant, "read" + "build" + "bake"). The corrections are
+   also kept in ctx.data.model3d (things, extra, opts), so a new file of the house keeps them (hv-m3-import.js).
 
-   Exports: openEdit(ctx, roomId) */
+   Exports: openEdit(ctx, roomId, { lib }) */
 import { esc } from "./hv-core.js";
 import { addTexts } from "./hv-text.js";
-import { FURN, LIGHTK, houseModel } from "./hv-house.js";
+import { houseModel } from "./hv-house.js";
 import { cfg3, room3, roomBin, put3, Pool, lampStates, forgetBin, yawOf } from "./hv-m3.js";
 import { view3d, dragTurn } from "./hv-m3-view.js";
 import { pack, unpack, roomMesh, editMesh } from "./hv-m3-bake.js";
-import { libraryMesh } from "./hv-m3-lib.js";
+import { libraryMesh, libraryLamps } from "./hv-m3-lib.js";
+import { CAT, CELL_W, CELL_H, COLS, footOf, EN as CAT_EN } from "./hv-m3-cat.js";
 
 const E = {};
 let C = null;
 const t = (s, v) => C.t(s, v);
+const SPRITE = new URL("./hv-m3-lib.webp", import.meta.url).href;
 const ico = (d, sz = 20, sw = 2.2) => `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-const TURNI = `<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>`;
-const BACK = `<path d="M15 6l-6 6 6 6"/>`, UNDO = `<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-4"/>`;
-const CHAIR = `<path d="M7 3v10h10V3M7 13v8M17 13v8M7 9h10"/>`, PLANT = `<path d="M12 21v-9M12 12c-4 0-6-3-6-7 4 0 6 3 6 7zM12 12c4 0 6-3 6-7-4 0-6 3-6 7z"/><path d="M8 21h8"/>`, FLOORL = `<path d="M8 3h8l-2 6h-4zM12 9v11M8 21h8"/>`;
-const QUICK = [["fk", "chair", "Stol", CHAIR], ["fk", "plant", "Plante", PLANT], ["lk", "floor", "Gulvlampe", FLOORL]];
-const SIZE_L = { floor: [0.45, 0.45, 1.5], table: [0.3, 0.3, 0.5], pendant: [0.45, 0.45, 0.3], ceiling: [0.4, 0.4, 0.1], spot: [0.12, 0.12, 0.05], wall: [0.25, 0.2, 0.3] };
+const TURNI = `<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>`, BACK = `<path d="M15 6l-6 6 6 6"/>`, FWD = `<path d="M9 6l6 6-6 6"/>`;
+const UNDO = `<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-4"/>`, PLUS = `<path d="M12 5v14M5 12h14"/>`, X = `<path d="M6 6l12 12M18 6L6 18"/>`;
+const SEARCH = `<path d="M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14zM20 20l-4-4"/>`, TRASH = `<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>`, CHECK = `<path d="M5 12l5 5 9-10"/>`;
+const Q = `<path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/>`, HOME = `<path d="M4 11l8-7 8 7v9H4z"/>`;
+// what hangs on a wall (the picture panel for pictures and mirrors); cabinet modules (the cabinet panel)
+const PICS = new Set(["pic", "canvas", "mirror"]);
+const MODS = new Set(["modo", "modc", "modd", "tallc", "wallc", "kbase", "ksink", "washer", "dryer", "dish", "fridge", "frfr", "freezer", "winec"]);
+const WALLY = new Set(["pic", "canvas", "mirror", "tvw", "spkw", "wallc", "hood", "nsw", "wallunit", "vanityw", "hang", "soap", "tubtap", "niche", "sonos", "hooks", "dryw", "screen"]);
 
-export async function openEdit(ctx, roomId) {
+export async function openEdit(ctx, roomId, o = {}) {
   C = ctx;
   const r3 = room3(ctx, roomId);
   if (!r3) return;
@@ -37,7 +43,10 @@ export async function openEdit(ctx, roomId) {
   }
   close(true);
   const room = houseModel(ctx).rooms.find((r) => r.id === roomId);
-  Object.assign(E, { room: roomId, name: room?.name || "", rev: r3.rev, R, P: R, sel: null, move: {}, show: {}, add: [], saving: null, drag: null, view: null, n: 0, yaw: null });
+  Object.assign(E, {
+    room: roomId, name: room?.name || "", rev: r3.rev, R, P: R, sel: null, move: {}, show: {}, add: [], edits: {}, del: new Set(), opts: null, saving: null, view: null, n: 0, yaw: null,
+    mode: o.lib ? "lib" : "plan", lib: { cat: 0, item: -1, v: 0, pl: null, q: "" }, put: null, help: {}, mod: null, glb: null, near: null,
+  });
   const el = document.createElement("div");
   el.className = "m3e";
   el.setAttribute("role", "dialog");
@@ -47,6 +56,8 @@ export async function openEdit(ctx, roomId) {
   E.el = el;
   ctx._busy = true;
   el.addEventListener("click", onClick);
+  el.addEventListener("input", onInput);
+  el.addEventListener("change", onChange);
   el.addEventListener("pointerdown", onDown);
   addEventListener("keydown", onKey, true);
   draw();
@@ -67,27 +78,240 @@ function onKey(e) {
   if (!E.el) return;
   if (e.key === "Escape" && !E.saving) {
     e.stopPropagation();
+    if (E.mode !== "plan") {
+      E.mode = "plan";
+      return draw();
+    }
     close();
   }
 }
-const dirty = () => Object.keys(E.move).length || Object.keys(E.show).length || E.add.length;
-const items = () => E.P.items.map((it, i) => ({ ...it, i })).filter((it) => !it.gone);
+const dirty = () => Object.keys(E.move).length || Object.keys(E.show).length || E.add.length || Object.keys(E.edits).length || E.del.size || !!E.opts;
+const items = () => E.P.items.map((it, i) => ({ ...it, i })).filter((it) => !it.gone && !E.del.has(it.i));
 const showOf = (it) => (E.show[it.id] != null ? E.show[it.id] : cfg3(C).things?.[`${E.room}:${it.id}`]?.show || 0);
+const T = (s) => (C.lang === "en" ? CAT_EN[s] || s : s);
+const roomOpts = () => E.opts || cfg3(C).opts?.[E.room] || {};
+
+/* a library piece as it is now: from what was added in this session, or the room's saved list, with this session's
+   changes; null for a thing of the file */
+function pieceOf(it) {
+  if (!it) return null;
+  const a = E.add.find((x) => x.id === it.id);
+  if (a) return a;
+  const ex = (cfg3(C).extra?.[E.room] || []).find((x) => x.id === it.id);
+  return ex ? { ...ex, ...(E.edits[it.id] || {}) } : null;
+}
+function catOf(x) {
+  for (const c of CAT) for (const item of c.items) if (item.v === (x.fk || x.lk) && item.k === (x.fk ? "fk" : "lk")) return item;
+  return null;
+}
+
+/* ------------------------------------------------------------------ drawing */
+const thumb = (i, sz) => {
+  const h = (sz * CELL_H) / CELL_W;
+  return `<span class="m3e-th" aria-hidden="true" style="width:${sz}px;height:${h.toFixed(0)}px;background-image:url(${SPRITE});background-size:${COLS * sz}px auto;background-position:${-(i % COLS) * sz}px ${(-Math.floor(i / COLS) * h).toFixed(1)}px"></span>`;
+};
+const seg = (list, label, act) =>
+  `<div class="m3e-seg" role="group" aria-label="${esc(label)}">${list.map(([v, lab, on]) => `<button data-a="${act}" data-v="${esc(v)}" aria-pressed="${!!on}" class="${on ? "on" : ""}">${esc(lab)}</button>`).join("")}</div>`;
+const sw = (on, act, label) => `<button class="m3e-sw${on ? " on" : ""}" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}" data-a="${act}"><span></span></button>`;
+const qb = (k, label) => `<button class="m3e-q" data-a="help" data-v="${k}" aria-pressed="${!!E.help[k]}" aria-label="${esc(label)}">${ico(Q, 17)}</button>`;
+const tip = (k, text) => (E.help[k] ? `<p class="m3e-tip">${esc(text)}</p>` : "");
 
 function draw() {
   if (!E.el) return;
   const wide = (C.host?.clientWidth || innerWidth) >= 900;
   E.el.classList.toggle("wide", wide);
-  const sel = E.sel != null ? E.P.items[E.sel] : null;
-  const sh = sel ? showOf(sel) : 0;
-  const tools = sel
-    ? `<b class="m3e-nm">${esc(sel.n || t("Møbel"))}</b><div class="m3e-tools"><button class="m3e-tb" data-a="turn">${esc(t("Drej"))}</button><button class="m3e-tb${sh === 1 ? " on" : ""}" data-a="see" aria-pressed="${sh === 1}">${esc(t("Gennemsigtig"))}</button><button class="m3e-tb${sh === 2 ? " on" : ""}" data-a="hide" aria-pressed="${sh === 2}">${esc(t(sh === 2 ? "Vis" : "Skjul"))}</button></div>`
-    : `<b class="m3e-nm dim">${esc(t("Vælg et møbel eller en lampe"))}</b>`;
-  const save = E.saving ? (E.saving.pct != null ? t("Lyset regnes ud … {n} %", { n: Math.round(E.saving.pct * 100) }) : t("Gemmer …")) : t("Gem");
-  E.el.innerHTML = `<header class="m3e-h"><button class="m3e-x" data-a="close" aria-label="${esc(t("Tilbage"))}">${ico(BACK)}</button><h2>${esc(t("Husbyggeren"))} <span>· ${esc(E.name)}</span></h2><button class="m3e-btn soft" data-a="reset" ${dirty() && !E.saving ? "" : "disabled"}>${ico(UNDO, 18)}${esc(t("Fortryd alt"))}</button><button class="m3e-btn go" data-a="save" ${dirty() && !E.saving ? "" : "disabled"}>${esc(save)}</button></header>
-<main class="m3e-b"><div class="m3e-plan">${planSvg()}</div><div class="m3e-3d"><canvas class="m3e-cv" role="img" aria-label="${esc(t("Rummet i 3D"))}"></canvas><div class="m3e-top">${tools}</div><button class="m3e-turn" data-a="vend" aria-label="${esc(t("Vend rummet"))}"><span>${ico(TURNI, 16, 2.4)}${esc(t("Vend"))}</span></button></div></main>
-<footer class="m3e-f"><b>${esc(t("Tilføj"))}</b>${QUICK.map(([k, v, lab, ic]) => `<button class="m3e-add" data-a="add" data-k="${k}" data-v="${v}">${ico(ic, 24, 2)}<span>${esc(t(lab))}</span></button>`).join("")}<button class="m3e-add all" data-a="all">${esc(t("Alle møbler og lamper"))}</button></footer>`;
+  E.el.classList.toggle("rum", E.mode === "rum");
+  E.el.classList.toggle("libm", E.mode === "lib");
+  const save = E.saving ? (E.saving.pct != null ? t("Lyset regnes ud … {n} %", { n: Math.round(E.saving.pct * 100) }) : E.saving.txt || t("Gemmer …")) : t("Gem");
+  const left = E.mode === "lib" ? libPanel() : E.mode === "pic" ? picPanel() : E.mode === "mod" ? modPanel() : E.mode === "rum" ? rumPanel() : `<div class="m3e-plan">${planSvg()}</div>`;
+  const put = E.put ? `<div class="m3e-put" role="status">${ico(CHECK, 18, 2.8)}<span>${esc(t("{name} står i rummet. Gem lyser det op.", { name: E.put }))}</span></div>` : "";
+  E.el.innerHTML = `<header class="m3e-h"><button class="m3e-x" data-a="close" aria-label="${esc(t("Tilbage"))}">${ico(BACK)}</button><h2>${esc(t("Husbyggeren"))} <span>· ${esc(E.name)}</span></h2><button class="m3e-btn soft" data-a="reset" ${dirty() && !E.saving ? "" : "disabled"}>${ico(UNDO, 18)}<span>${esc(t("Fortryd alt"))}</span></button><button class="m3e-btn go" data-a="save" ${dirty() && !E.saving ? "" : "disabled"}>${esc(save)}</button></header>
+<main class="m3e-b"><div class="m3e-left">${left}</div><div class="m3e-3d"><canvas class="m3e-cv" role="img" aria-label="${esc(t("Rummet i 3D"))}"></canvas>${put}<button class="m3e-turn" data-a="vend" aria-label="${esc(t("Vend rummet"))}"><span>${ico(TURNI, 16, 2.4)}${esc(t("Vend"))}</span></button></div></main>
+<footer class="m3e-f">${bar()}</footer>`;
   setTimeout(view, 0);
+}
+
+/* the bar at the bottom: what is chosen in the library, the chosen piece, or the way to the library and the room */
+function bar() {
+  if (E.mode === "lib") {
+    const L = E.lib, c = CAT[L.cat], it = L.item >= 0 ? c.items[L.item] : null;
+    if (!it) return `<p class="m3e-none">${esc(t("Vælg noget i biblioteket"))}</p>`;
+    const v = it.vars ? it.vars[Math.min(L.v, it.vars.length - 1)] : null, s = v ? v.s : it.s, pl = L.pl || it.pl;
+    const vars = it.vars ? `<div class="m3e-vars" role="group" aria-label="${esc(t("Størrelse"))}">${it.vars.map((x, i) => `<button data-a="var" data-v="${i}" aria-pressed="${i === L.v}" class="${i === L.v ? "on" : ""}">${esc(T(x.l))}</button>`).join("")}</div>` : "";
+    const pls = it.opts ? seg(it.opts.map((p) => [p, T(p), p === pl]), t("Placering"), "pl") : "";
+    return `<div class="m3e-sel">${thumb(it.th, 110)}<div class="m3e-sn"><b>${esc(T(it.n))}</b><span>${esc(sizeTxt(s))} · ${esc(T(pl))}</span></div>${vars}${pls}<span class="m3e-sp"></span><button class="m3e-btn go big" data-a="put">${esc(t("Sæt i rummet"))}</button></div>`;
+  }
+  const it = E.sel != null ? E.P.items[E.sel] : null;
+  if (it && !E.del.has(E.sel)) return pieceBar(it);
+  return `<div class="m3e-links"><button class="m3e-btn soft big" data-a="lib">${ico(PLUS, 18, 2.6)}${esc(t("Tilføj fra biblioteket"))}</button><button class="m3e-btn soft big" data-a="rum">${ico(HOME, 18, 2.2)}${esc(t("Rummet"))}</button><span class="m3e-hint">${esc(t("Vælg et møbel eller en lampe"))}</span></div>`;
+}
+const sizeTxt = (s) => (s[0] && s[2] ? `${Math.round(s[0] * 100)} × ${Math.round((s[1] > 0.1 ? s[1] : s[2]) * 100)} cm` : "");
+
+/* a chosen piece: its name, Drej and Fjern; a library piece's size and Vis altid; a lamp's or machine's entities */
+function pieceBar(it) {
+  const x = pieceOf(it), sh = showOf(it);
+  const name = esc(it.n || (x ? T(catOf(x)?.n || "") : "") || t("Møbel"));
+  if (!x) {
+    return `<div class="m3e-sel"><div class="m3e-sn wide"><b>${name}</b><span>${esc(t(it.lamp != null ? "Lampe fra 3D-filen" : "Fra 3D-filen"))}</span></div><div class="m3e-tools"><button class="m3e-tb" data-a="turn">${esc(t("Drej"))}</button><button class="m3e-tb${sh === 1 ? " on" : ""}" data-a="see" aria-pressed="${sh === 1}">${esc(t("Gennemsigtig"))}</button><button class="m3e-tb${sh === 2 ? " on" : ""}" data-a="hide" aria-pressed="${sh === 2}">${esc(t(sh === 2 ? "Vis" : "Skjul"))}</button></div></div>`;
+  }
+  const cat = catOf(x), wall = WALLY.has(x.fk) || x.lk === "mirrorl" || x.lk === "wall";
+  const dims = [["w", t("Bredde")], ["d", t("Dybde")], ["h", t("Højde")], ["y", t("Over gulvet")]]
+    .map(([k, lab]) => {
+      const v = Math.round((x[k] ?? (k === "y" ? 0 : 0.5)) * 100);
+      return `<div class="m3e-dim"><span>${esc(lab)}</span><div><button data-a="dim" data-k="${k}" data-v="-5" aria-label="${esc(t("Mindre"))}">−</button><b>${v} cm</b><button data-a="dim" data-k="${k}" data-v="5" aria-label="${esc(t("Større"))}">+</button></div></div>`;
+    })
+    .join("");
+  const ents = x.lk ? entRows(x) : x.fk === "washer" || x.fk === "dryer" ? entRows(x, true) : "";
+  const pin = wall || x.hung ? `<div class="m3e-pin"><div class="m3e-pinh"><b>${esc(t("Vis altid"))}</b>${qb("pin", t("Hvad betyder Vis altid?"))}${sw(!!x.pin, "pin", t("Vis altid"))}</div>${tip("pin", t("Vises, selv når væggen bag den er skjult, så du kan se den fra denne side."))}</div>` : "";
+  return `<div class="m3e-sel piece"><div class="m3e-sn"><b>${name}</b><span>${esc(t(wall ? "Hænger på væggen" : cat?.pl === "Loft" ? "I loftet" : "Står på gulvet"))}</span><div class="m3e-tools"><button class="m3e-tb sm" data-a="turn">${esc(t("Drej"))}</button><button class="m3e-tb sm red" data-a="remove">${esc(t("Fjern"))}</button></div></div><div class="m3e-dims">${dims}</div>${ents}${pin}</div>`;
+}
+/* which lamp (or machine) of Home Assistant a library piece follows; an Ensis has one for its light down and one up */
+function entRows(x, machine = false) {
+  const hass = C.hass, ids = Object.keys(hass.states);
+  const pick = machine ? ids.filter((e) => /^(sensor|binary_sensor|switch|select)\./.test(e) && /wash|vask|dry|tørre|tumble|operation|program/i.test(e)) : ids.filter((e) => e.startsWith("light."));
+  pick.sort((a, b) => C.name(a).localeCompare(C.name(b)));
+  const one = (k, lab, cur) => `<label class="m3e-ent"><span>${esc(lab)}</span><select data-a="ent" data-k="${k}"><option value="">${esc(t("Ingen"))}</option>${pick.map((e) => `<option value="${esc(e)}"${e === cur ? " selected" : ""}>${esc(C.name(e))}</option>`).join("")}</select></label>`;
+  return `<div class="m3e-ents">${x.lk === "ensis" ? one("ent", t("Ned"), x.ent) + one("ent2", t("Op"), x.ent2) : one("ent", t(machine ? "Følger" : "Lyset følger"), x.ent)}</div>`;
+}
+
+/* ---- the library (left: search, categories, the pieces) */
+function libPanel() {
+  const L = E.lib, q = L.q.trim().toLowerCase();
+  const list = q ? CAT.flatMap((c, ci) => c.items.map((it, ii) => ({ it, ci, ii }))).filter((x) => T(x.it.n).toLowerCase().includes(q) || x.it.n.toLowerCase().includes(q)) : CAT[L.cat].items.map((it, ii) => ({ it, ci: L.cat, ii }));
+  const cats = CAT.map((c, i) => `<button class="m3e-chip${!q && i === L.cat ? " on" : ""}" data-a="cat" data-v="${i}" aria-pressed="${!q && i === L.cat}">${esc(T(c.c))}</button>`).join("");
+  const grid = list
+    .map(({ it, ci, ii }) => {
+      const on = ci === L.cat && ii === L.item;
+      return `<button class="m3e-card${on ? " on" : ""}" data-a="item" data-c="${ci}" data-v="${ii}" aria-pressed="${on}">${thumb(it.th, 96)}<b>${esc(T(it.n))}</b><span>${esc(it.vars ? t("{n} størrelser", { n: it.vars.length }) : sizeTxt(it.s))}</span></button>`;
+    })
+    .join("");
+  return `<section class="m3e-pane lib" aria-label="${esc(t("Bibliotek"))}"><div class="m3e-ph"><h2>${esc(t("Bibliotek"))}</h2><button class="m3e-ix" data-a="plan" aria-label="${esc(t("Luk biblioteket"))}">${ico(X)}</button></div><label class="m3e-search">${ico(SEARCH, 18)}<input type="search" data-a="q" value="${esc(L.q)}" placeholder="${esc(t("Søg, fx TV eller plante"))}" aria-label="${esc(t("Søg i biblioteket"))}"></label><div class="m3e-chips">${cats}</div><div class="m3e-grid">${grid || `<p class="m3e-empty">${esc(t("Intet fundet"))}</p>`}</div></section>`;
+}
+
+/* ---- a picture on the wall: its wall, height, size and frame */
+const PIC_H = [1.25, 1.5, 1.75], PIC_S = [[0.5, 0.7], [0.7, 1.0], [1.0, 0.7]], FRAMES = [["Sort", "#141414"], ["Eg", "#b8895b"], ["Hvid", "#edebe6"], ["Ingen", ""]];
+function picPanel() {
+  const it = E.P.items[E.sel], x = pieceOf(it);
+  if (!x) return `<div class="m3e-plan">${planSvg()}</div>`;
+  const mid = (x.y || 0) + (x.h || 0.7) / 2;
+  const hi = PIC_H.findIndex((h) => Math.abs(h - mid) < 0.06), si = PIC_S.findIndex(([w, h]) => Math.abs(w - x.w) < 0.02 && Math.abs(h - (x.h || 0)) < 0.02);
+  const fi = FRAMES.findIndex(([, c]) => (c || "") === (x.col || (x.fk === "pic" ? "#141414" : "")));
+  const sides = wallsOf(), si2 = sideAt(x);
+  const name = T(catOf(x)?.n || "Plakat");
+  return `<section class="m3e-pane" aria-label="${esc(name)}"><div class="m3e-ph">${thumb(catOf(x)?.th || 0, 72)}<div class="m3e-pt"><h2>${esc(name)}</h2><span>${esc(sizeTxt([x.w, 0, x.h || 0.7]))} · ${esc(t("på væggen"))}</span></div><button class="m3e-ib" data-a="remove" aria-label="${esc(t("Fjern"))}">${ico(TRASH, 18)}</button><button class="m3e-ib" data-a="plan" aria-label="${esc(t("Færdig"))}">${ico(X, 18)}</button></div>
+<div class="m3e-fld"><b>${esc(t("Væg"))}</b><div class="m3e-step"><button data-a="wall" data-v="-1" aria-label="${esc(t("Forrige væg"))}">${ico(BACK, 18)}</button><b>${esc(sides[si2]?.name || "")}</b><button data-a="wall" data-v="1" aria-label="${esc(t("Næste væg"))}">${ico(FWD, 18)}</button></div></div>
+<div class="m3e-fld"><b>${esc(t("Højde til midten"))}</b>${seg(PIC_H.map((h, i) => [i, `${String(h.toFixed(2)).replace(".", ",")} m`, i === hi]), t("Højde til midten"), "pich")}</div>
+<div class="m3e-fld"><b>${esc(t("Størrelse"))}</b>${seg(PIC_S.map(([w, h], i) => [i, `${Math.round(w * 100)} × ${Math.round(h * 100)}`, i === si]), t("Størrelse"), "pics")}</div>
+<div class="m3e-fld"><b>${esc(t("Ramme"))}</b><div class="m3e-frames" role="group" aria-label="${esc(t("Ramme"))}">${FRAMES.map(([n, c], i) => `<button data-a="frame" data-v="${i}" aria-pressed="${i === fi}" class="${i === fi ? "on" : ""}"><span style="background:${c || "transparent"}"></span>${esc(t(n))}</button>`).join("")}</div></div>
+<span class="m3e-sp"></span><p class="m3e-foot">${esc(t("Træk {name} i 3D for at flytte den langs væggen.", { name: name.toLowerCase() }))}</p></section>`;
+}
+
+/* ---- cabinets along a wall: the modules in a row, wall cabinets over them */
+const MT = ["Åben", "Låger", "Skuffer", "Hvidevare"], MW = [40, 50, 60, 80, 100], MH = ["Under", "Over", "Høj"];
+const typeOf = (x) => (x.fk === "modo" ? "Åben" : x.fk === "modd" ? "Skuffer" : ["washer", "dryer", "dish", "fridge", "frfr", "freezer", "winec"].includes(x.fk) ? "Hvidevare" : "Låger");
+const heightOf = (x) => (x.fk === "wallc" ? "Over" : (x.h || 0.88) > 1.5 ? "Høj" : "Under");
+function modRow(x0) {
+  // the modules on the same wall as x0, in order along it
+  const s = wallsOf()[sideAt(x0)];
+  if (!s) return { s: null, row: [] };
+  const all = [...(cfg3(C).extra?.[E.room] || []).map((x) => ({ ...x, ...(E.edits[x.id] || {}) })), ...E.add].filter((x) => MODS.has(x.fk) && !delId(x.id) && sideAt(x) === s.i);
+  const u = (x) => (x.x - s.p[0]) * s.d[0] + (x.z - s.p[1]) * s.d[1];
+  all.sort((a, b) => u(a) - u(b));
+  return { s, row: all, u };
+}
+const delId = (id) => [...E.del].some((i) => E.P.items[i]?.id === id);
+function modPanel() {
+  const it = E.P.items[E.sel], x = pieceOf(it);
+  if (!x) return `<div class="m3e-plan">${planSvg()}</div>`;
+  const { s, row } = modRow(x);
+  const len = s ? s.len : 3, k = 300 / Math.max(len * 100, 300);
+  const box = (m) => {
+    const on = m.id === x.id, ty = typeOf(m), hh = heightOf(m), app = ty === "Hvidevare";
+    return `<button class="m3e-mod${on ? " on" : ""}${app ? " app" : ty === "Åben" ? " open" : ""}" data-a="modsel" data-id="${esc(m.id)}" aria-pressed="${on}" aria-label="${esc(T(catOf(m)?.n || ty))}, ${Math.round(m.w * 100)} cm" style="width:${Math.max(18, Math.round(m.w * 100 * k) - 3)}px;height:${hh === "Høj" ? 80 : hh === "Over" ? 28 : 44}px">${esc(app ? "" : t(ty))}</button>`;
+  };
+  const low = row.filter((m) => heightOf(m) !== "Over"), top = row.filter((m) => heightOf(m) === "Over");
+  const used = Math.round(low.reduce((a, m) => a + m.w * 100, 0));
+  const ty = typeOf(x), wd = Math.round(x.w * 100), hh = heightOf(x);
+  return `<section class="m3e-pane" aria-label="${esc(t("Skabe på væggen"))}"><div class="m3e-ph"><h2>${esc(s?.name || t("Væggen"))}</h2><span class="m3e-used">${esc(t("{a} af {b} cm", { a: used, b: Math.round(len * 100) }))}</span><button class="m3e-ix" data-a="plan" aria-label="${esc(t("Færdig"))}">${ico(X)}</button></div>
+<div class="m3e-strip">${top.length ? `<div class="m3e-row top">${top.map(box).join("")}</div>` : ""}<div class="m3e-row">${low.map(box).join("")}<button class="m3e-modadd" data-a="modadd" aria-label="${esc(t("Tilføj modul"))}">${ico(PLUS, 16, 2.6)}</button></div></div>
+<div class="m3e-fld"><b>${esc(t("Modul"))}</b>${seg(MT.map((m) => [m, t(m), m === ty]), t("Modul"), "mtype")}</div>
+<div class="m3e-fld"><b>${esc(t("Bredde"))}</b>${seg(MW.map((w) => [w, String(w), w === wd]), t("Bredde"), "mwidth")}</div>
+<div class="m3e-fld"><b>${esc(t("Højde"))}</b>${seg(MH.map((m) => [m, t(m), m === hh]), t("Højde"), "mheight")}</div>
+<span class="m3e-sp"></span><div class="m3e-mrow"><button class="m3e-btn soft" data-a="mcol">${esc(t("Farve"))}</button><button class="m3e-btn soft" data-a="mtop">${esc(t("Bordplade"))}</button><button class="m3e-ib" data-a="remove" aria-label="${esc(t("Fjern modul"))}">${ico(TRASH, 18)}</button></div></section>`;
+}
+
+/* ---- the room: walls closed, tiles, rooms drawn with it, the floor */
+function rumPanel() {
+  const o = roomOpts(), sides = wallsOf(), kept = E.glb?.kept;
+  const shut = new Set(o.shut || []), tiles = new Set((o.tiles || []).filter((x) => !Array.isArray(x)));
+  const walls = sides
+    .map((s) => `<div class="m3e-wall"><div><b>${esc(s.name)}</b><span>${esc(s.open && !shut.has(s.i) ? t("Åben i 3D-filen") : " ")}</span></div><em>${esc(t("Lukket"))}</em>${sw(!s.open || shut.has(s.i), `shut" data-v="${s.i}`, t("{name} lukket", { name: s.name }))}</div>`)
+    .join("");
+  const tch = sides.map((s) => `<button class="m3e-chip${tiles.has(s.i) ? " on" : ""}" data-a="tile" data-v="${s.i}" aria-pressed="${tiles.has(s.i)}">${esc(s.name)}</button>`).join("");
+  const near = (E.near || []).map((r) => `<button class="m3e-chip${(o.with || []).includes(r.id) ? " on" : ""}" data-a="with" data-v="${esc(r.id)}" aria-pressed="${(o.with || []).includes(r.id)}">${esc(r.name)}</button>`).join("") || `<span class="m3e-dim2">${esc(t(E.near ? "Ingen rum ved siden af" : "Finder rummene ved siden af …"))}</span>`;
+  const fl = o.floor || "";
+  const note = kept === false ? `<p class="m3e-tip warn">${esc(t("Det kræver 3D-filen. Indlæs den igen under Indstillinger › Hjemmet › 3D-hus."))}</p>` : "";
+  return `<section class="m3e-pane rum" aria-label="${esc(E.name)}"><div class="m3e-ph"><h2>${esc(E.name)}</h2><button class="m3e-link" data-a="plan">${esc(t("Færdig"))}</button></div>${note}
+<div class="m3e-sh"><b>${esc(t("Vægge"))}</b>${qb("w", t("Hvad betyder Lukket?"))}</div>${tip("w", t("En væg, der er åben i 3D-filen, kan lukkes her. Døre og vinduer bliver, hvor de er."))}${walls}
+<div class="m3e-sh"><b>${esc(t("Fliser på væggen"))}</b></div><div class="m3e-chips">${tch}</div>
+<div class="m3e-sh"><b>${esc(t("Vis sammen med"))}</b>${qb("s", t("Hvad betyder Vis sammen med?"))}</div>${tip("s", t("Et rum, der ligger i dette rum eller åbner sig mod det, vises i samme billede."))}<div class="m3e-chips">${near}</div>
+<div class="m3e-sh"><b>${esc(t("Gulv"))}</b></div>${seg([["boards", t("Planker"), fl === "boards"], ["tiles", t("Fliser"), fl === "tiles"], ["epoxy", t("Glat"), fl === "epoxy"]], t("Gulv"), "floor")}</section>`;
+}
+
+/* the room's walls (its sides on the floor): where they are, which way they look, a name, and whether the file leaves
+   most of it open */
+function wallsOf() {
+  if (E._walls && E._walls.R === E.R) return E._walls.list;
+  const pts = E.R.pts, n = pts.length;
+  let a2 = 0;
+  for (let i = 0; i < n; i++) a2 += pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1];
+  const ccw = a2 > 0 ? 1 : -1, count = {};
+  const list = pts.map((p, i) => {
+    const q = pts[(i + 1) % n], len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, d = [(q[0] - p[0]) / len, (q[1] - p[1]) / len];
+    const inn = [-d[1] * ccw, d[0] * ccw];
+    const nm = Math.abs(inn[0]) > Math.abs(inn[1]) ? (inn[0] > 0 ? "Vest" : "Øst") : inn[1] > 0 ? "Nord" : "Syd";
+    count[nm] = (count[nm] || 0) + 1;
+    return { i, p, q, d, len, inn, nm };
+  });
+  // how much of each side has wall in the stored room (its wall groups' area against the side's)
+  const area = list.map(() => 0);
+  for (const g of E.R.gr) {
+    if (g[4] !== 0 || !(g[2] || g[3])) continue;
+    const s = list.findIndex((s) => Math.abs(s.inn[0] - g[2]) < 0.05 && Math.abs(s.inn[1] - g[3]) < 0.05);
+    if (s < 0) continue;
+    for (let k = g[0]; k < g[0] + g[1]; k += 3) {
+      const P = [0, 1, 2].map((j) => posOf(E.R, E.R.ix[k + j]));
+      const u = [P[1][0] - P[0][0], P[1][1] - P[0][1], P[1][2] - P[0][2]], v = [P[2][0] - P[0][0], P[2][1] - P[0][1], P[2][2] - P[0][2]];
+      area[s] += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2;
+    }
+  }
+  const seen = {};
+  for (const s of list) {
+    seen[s.nm] = (seen[s.nm] || 0) + 1;
+    s.name = t(s.nm) + (count[s.nm] > 1 ? " " + seen[s.nm] : "");
+    // several sides can look the same way: their wall area is shared out by length
+    const same = list.filter((o) => o.nm === s.nm && Math.abs(o.inn[0] - s.inn[0]) < 0.05), tot = same.reduce((a, o) => a + o.len, 0);
+    s.open = s.len > 0.8 && area[s.i] / Math.max(0.01, (s.len / tot) * tot * (E.R.H || 2.4)) < 0.35;
+  }
+  E._walls = { R: E.R, list };
+  return list;
+}
+const posOf = (R, v) => [0, 1, 2].map((a) => R.lo[a] + (R.pos[v * 4 + a] / 65535) * R.sc);
+/* the side a piece stands with its back to (or the nearest) */
+function sideAt(x) {
+  const sides = wallsOf(), ca = Math.cos(x.turn || 0), sa = Math.sin(x.turn || 0), bx = x.x + sa * ((x.d || 0.3) / 2), bz = x.z - ca * ((x.d || 0.3) / 2);
+  let best = 0, bd = 1e9;
+  for (const s of sides) {
+    const rx = bx - s.p[0], rz = bz - s.p[1], along = rx * s.d[0] + rz * s.d[1], off = Math.abs(rx * s.inn[0] + rz * s.inn[1]);
+    const d = off + Math.max(0, -along, along - s.len) + (Math.abs(-sa * s.inn[0] + ca * s.inn[1]) > 0.9 ? 0 : 0.5);
+    if (d < bd) [bd, best] = [d, s.i];
+  }
+  return best;
+}
+/* a place against side s: its middle (or u along it), turned with its back to the wall */
+function onWall(s, w, d, u = null) {
+  const at = u == null ? s.len / 2 : Math.max(w / 2, Math.min(s.len - w / 2, u));
+  return { x: +(s.p[0] + s.d[0] * at + s.inn[0] * (d / 2)).toFixed(3), z: +(s.p[1] + s.d[1] * at + s.inn[1] * (d / 2)).toFixed(3), turn: +Math.atan2(-s.inn[0], s.inn[1]).toFixed(4) };
 }
 
 /* the room from above: its floor, its walls and the things in it (metres of the file × 100) */
@@ -131,36 +355,75 @@ async function view() {
   const S = E.view.S;
   if (E.yaw == null) E.yaw = (yawOf(C, E.room) * Math.PI) / 2;
   S.yaw = E.yaw;
-  dragTurn(cv, () => E.view, { onEnd: (y) => (E.yaw = y) });
+  dragTurn(cv, () => (E.drag3 ? null : E.view), { onEnd: (y) => (E.yaw = y) });
   S.lamps = lampStates(C, E.P).map((s) => ({ on: 1, b: Math.max(0.7, s.b), c: s.c }));
   S.amb = [0.24, 0.24, 0.28];
-  S.item = E.P.items.map((it, i) => (showOf(it) === 2 ? 0.12 : showOf(it) === 1 ? 0.32 : i === E.sel ? 1 : 1));
+  S.item = E.P.items.map((it, i) => (E.del.has(i) ? 0 : showOf(it) === 2 ? 0.12 : showOf(it) === 1 ? 0.32 : 1));
+  const o = roomOpts();
+  S.near = 2 - (o.near ?? 2);
+  S.nearOp = 2 - (o.nearOp ?? o.near ?? 2);
   S.off = {};
   for (const [i, m] of Object.entries(E.move)) S.off[i] = m;
   E.view.draw();
 }
 
-/* what is added is put into the room's preview (its light from before is kept; the new things are lit by the panel) */
+/* what is added or changed is put into the room's preview (its light from before is kept; the new things are lit by
+   the panel): pieces changed in this session are taken out and put in again as they are now */
 function rebuild() {
-  const mesh = editMesh(roomMesh(E.R), { add: E.add }, libraryMesh);
+  const changed = Object.keys(E.edits);
+  const remove = E.R.items.map((it, i) => (changed.includes(it.id) ? i : -1)).filter((i) => i >= 0);
+  const again = changed.map((id) => pieceOf({ id })).filter(Boolean);
+  const mesh = editMesh(roomMesh(E.R), { remove, add: [...again, ...E.add] }, libraryMesh, libraryLamps);
   E.P = unpack(pack(mesh, null, E.R));
+  // the same piece is chosen again (its index can have changed)
+  if (E.selId) E.sel = E.P.items.findIndex((it) => it.id === E.selId && !it.gone);
+}
+function select(i) {
+  E.sel = i;
+  E.selId = i != null ? E.P.items[i]?.id : null;
+  const x = i != null ? pieceOf(E.P.items[i]) : null;
+  if (E.mode !== "rum" && E.mode !== "lib") E.mode = x && PICS.has(x.fk) ? "pic" : x && MODS.has(x.fk) ? "mod" : "plan";
+}
+/* change a library piece (in this session's additions, or as an edit of a saved one) */
+function change(x, patch) {
+  const a = E.add.find((y) => y.id === x.id);
+  if (a) Object.assign(a, patch);
+  else E.edits[x.id] = { ...(E.edits[x.id] || {}), ...patch };
+  rebuild();
 }
 
-function add(kind, v, name) {
-  const R = E.R, pts = R.pts;
-  const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cz = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+/* ---- the library: put the chosen piece in the room */
+function put() {
+  const L = E.lib, it = CAT[L.cat].items[L.item];
+  if (!it) return;
+  const v = it.vars ? it.vars[Math.min(L.v, it.vars.length - 1)] : null, s = v ? v.s : it.s, pl = L.pl || it.pl;
   const id = `x${Date.now().toString(36)}${E.n++}`;
-  let x;
-  if (kind === "lk") {
-    const L = LIGHTK[v], base = L?.[2] || "floor", s = SIZE_L[base] || SIZE_L.floor;
-    x = { id, name: name || t(L?.[0] || "Lampe"), lk: v, x: cx + 0.6 + 0.4 * E.add.length, z: cz + 0.3, w: s[0], d: s[1], h: s[2], turn: 0, ...(base === "pendant" || base === "ceiling" || base === "spot" ? { y: R.H } : {}) };
+  const R = E.R, H = R.H || 2.4;
+  const x = { id, name: T(it.n), [it.k]: it.v, w: s[0], d: s[1], h: s[2], turn: 0, ...(it.x || {}), ...(v?.x || {}) };
+  if (pl === "Væg") {
+    // on the wall the viewer sees best (it looks most towards the viewer), the longest of those
+    const ya = Math.PI * 0.75 + (E.yaw || 0), vx = Math.sin(ya), vz = Math.cos(ya);
+    const sides = wallsOf().filter((w) => w.inn[0] * vx + w.inn[1] * vz > 0.2);
+    const sd = (sides.length ? sides : wallsOf()).reduce((a, b) => (b.len > a.len ? b : a));
+    // a picture or a mirror: its middle at 1,50 m
+    Object.assign(x, onWall(sd, x.w, x.d), { y: PICS.has(x.fk) ? +(1.5 - x.h / 2).toFixed(3) : footOf(it, pl, H) });
   } else {
-    const F = FURN[v] || ["Møbel", 60, 60];
-    x = { id, name: name || t(F[0]), fk: v, x: cx + 0.6 + 0.4 * E.add.length, z: cz + 0.3, w: F[1] / 100, d: F[2] / 100, h: 0.8, turn: 0 };
+    const pts = R.pts, cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cz = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+    Object.assign(x, { x: +(cx + 0.3 * (E.add.length % 3)).toFixed(3), z: +(cz + 0.25 * (E.add.length % 2)).toFixed(3) });
+    const y = footOf(it, pl, H);
+    if (y) x.y = y;
   }
   E.add.push(x);
   rebuild();
-  E.sel = E.P.items.findIndex((it) => it.id === id);
+  // the new piece is the chosen one (for the bar when the library is closed)
+  E.sel = E.P.items.findIndex((y) => y.id === id);
+  E.selId = id;
+  E.put = T(it.n);
+  clearTimeout(E.putT);
+  E.putT = setTimeout(() => {
+    E.put = null;
+    draw();
+  }, 4000);
   draw();
 }
 
@@ -170,52 +433,69 @@ async function save() {
   E.saving = { pct: 0 };
   draw();
   try {
-    // moves of what was added before Gem are its own place (it is new): only the stored things are moved
     const nOld = E.R.items.length;
     const move = {}, added = E.add.map((x) => ({ ...x }));
     for (const [i, m] of Object.entries(E.move)) {
-      if (+i < nOld) move[i] = m;
+      if (+i < nOld && !E.edits[E.R.items[+i]?.id]) move[i] = m;
       else {
-        const a = added[+i - nOld];
-        if (a) Object.assign(a, { x: a.x + m[0], z: a.z + m[1], turn: (a.turn || 0) + (m[2] || 0) });
+        // something new or changed: its own place moves
+        const it = E.P.items[+i], a = added.find((x) => x.id === it?.id) || (it && E.edits[it.id] ? (E.edits[it.id] = { ...E.edits[it.id] }) : null);
+        const base = a && (added.includes(a) ? a : pieceOf(it));
+        if (a && base) Object.assign(a, { x: +(base.x + m[0]).toFixed(3), z: +(base.z + m[1]).toFixed(3), turn: +((base.turn || 0) + (m[2] || 0)).toFixed(4) });
       }
     }
-    let buf = null;
-    if (Object.keys(move).length || added.length) {
-      E.pool = E.pool || new Pool(1);
-      const res = await fetchBuf();
-      const out = await E.pool.run({ op: "rebake", buf: res, edits: { move, add: added }, quality: 0.35 }, { transfer: [res], progress: (p) => {
-        E.saving.pct = p;
-        const b = E.el?.querySelector('[data-a="save"]');
-        if (b) b.textContent = t("Lyset regnes ud … {n} %", { n: Math.round(p * 100) });
-      } });
-      buf = out.buf;
-    }
-    E.saving = { pct: null };
-    draw();
+    const gone = new Set([...E.del].map((i) => E.P.items[i]?.id).filter(Boolean));
+    // the saved list of library pieces after this session
     const m = JSON.parse(JSON.stringify(cfg3(C)));
     m.things = m.things || {};
     m.extra = m.extra || {};
     m.rooms = m.rooms || {};
+    const extra = (m.extra[E.room] || []).filter((x) => !gone.has(x.id)).map((x) => ({ ...x, ...(E.edits[x.id] || {}) }));
+    for (const a of added) if (!gone.has(a.id)) extra.push(a);
+    const clean = (x) => {
+      const o = { ...x };
+      for (const k of ["x", "z", "turn", "w", "d", "h", "y"]) if (o[k] != null) o[k] = +(+o[k]).toFixed(3);
+      return o;
+    };
+    m.extra[E.room] = extra.map(clean);
+    for (const [id, v] of Object.entries(E.show)) m.things[`${E.room}:${id}`] = { ...(m.things[`${E.room}:${id}`] || {}), show: v };
+    for (const [i, mv] of Object.entries(move)) {
+      const it = E.R.items[+i];
+      if (!it || extra.some((x) => x.id === it.id)) continue;
+      const k = `${E.room}:${it.id}`, cur = m.things[k] || { show: 0 };
+      m.things[k] = { ...cur, dx: +((cur.dx || 0) + mv[0]).toFixed(3), dz: +((cur.dz || 0) + mv[1]).toFixed(3), turn: +((cur.turn || 0) + (mv[2] || 0)).toFixed(3) };
+    }
+    // moved library pieces keep their new place in the list
+    for (const [i, mv] of Object.entries(move)) {
+      const it = E.R.items[+i], ex = it && m.extra[E.room].find((x) => x.id === it.id);
+      if (ex) Object.assign(ex, { x: +(ex.x + mv[0]).toFixed(3), z: +(ex.z + mv[1]).toFixed(3), turn: +((ex.turn || 0) + (mv[2] || 0)).toFixed(4) });
+    }
+    if (E.opts) {
+      m.opts = m.opts || {};
+      m.opts[E.room] = { ...(m.opts[E.room] || {}), ...E.opts };
+    }
+    E.pool = E.pool || new Pool(1);
+    let buf = null;
+    if (E.opts) {
+      // how the room is made changed: it is made again from the house's 3D file
+      buf = await remake(m);
+    } else {
+      const changed = Object.keys(E.edits).filter((id) => !gone.has(id));
+      const remove = E.R.items.map((it, i) => (gone.has(it.id) || changed.includes(it.id) ? i : -1)).filter((i) => i >= 0);
+      const add = [...m.extra[E.room].filter((x) => changed.includes(x.id)), ...added.filter((x) => !gone.has(x.id))];
+      if (Object.keys(move).length || add.length || remove.length) {
+        const res = await fetchBuf();
+        const out = await E.pool.run({ op: "rebake", buf: res, edits: { move, add, remove }, quality: 0.35 }, { transfer: [res], progress: progress });
+        buf = out.buf;
+      }
+    }
+    E.saving = { pct: null };
+    draw();
     if (buf) {
       const { rev, bytes } = await put3(C, buf);
       m.rooms[E.room] = { ...(m.rooms[E.room] || {}), rev, bytes };
       forgetBin(E.rev);
     }
-    for (const [i, mv] of Object.entries(move)) {
-      const it = E.R.items[+i];
-      if (!it) continue;
-      const k = `${E.room}:${it.id}`, cur = m.things[k] || { show: 0 };
-      // a library piece keeps its new place in extra; a thing of the file keeps how far it was moved
-      const ex = (m.extra[E.room] || []).find((x) => x.id === it.id);
-      if (ex) Object.assign(ex, { x: ex.x + mv[0], z: ex.z + mv[1], turn: (ex.turn || 0) + (mv[2] || 0) });
-      else m.things[k] = { ...cur, dx: +((cur.dx || 0) + mv[0]).toFixed(3), dz: +((cur.dz || 0) + mv[1]).toFixed(3), turn: +((cur.turn || 0) + (mv[2] || 0)).toFixed(3) };
-    }
-    for (const [id, v] of Object.entries(E.show)) {
-      const k = `${E.room}:${id}`, cur = m.things[k] || {};
-      m.things[k] = { ...cur, show: v };
-    }
-    if (added.length) m.extra[E.room] = [...(m.extra[E.room] || []), ...added.map((x) => ({ id: x.id, name: x.name, ...(x.fk ? { fk: x.fk } : { lk: x.lk }), x: +x.x.toFixed(3), z: +x.z.toFixed(3), w: x.w, d: x.d, h: x.h || 0.8, turn: +(x.turn || 0).toFixed(3) }))];
     await C.save("model3d", m);
     close();
     C.toast(t("Rummet er gemt."));
@@ -223,8 +503,36 @@ async function save() {
     console.error("Hverdagsro:", err);
     E.saving = null;
     draw();
-    C.toast(t("Rummet kunne ikke gemmes. Prøv igen."));
+    C.toast(t(err?.code === "nofile" ? "Det kræver 3D-filen. Indlæs den igen under Indstillinger › Hjemmet › 3D-hus." : "Rummet kunne ikke gemmes. Prøv igen."));
   }
+}
+function progress(p) {
+  if (!E.saving) return;
+  E.saving.pct = p;
+  const b = E.el?.querySelector('[data-a="save"]');
+  if (b) b.textContent = t("Lyset regnes ud … {n} %", { n: Math.round(p * 100) });
+}
+/* the room made again from the house's 3D file (kept on Home Assistant), with everything the family set up */
+async function remake(m) {
+  const res = await C.hass.fetchWithAuth("/api/hverdagsro/model3d/glb");
+  if (!res.ok) throw Object.assign(new Error("glb " + res.status), { code: "nofile" });
+  E.saving = { txt: t("Læser 3D-filen …") };
+  draw();
+  const glb = await res.arrayBuffer();
+  await E.pool.run({ op: "read", buf: glb, house: houseModel(C) }, { on: 0, transfer: [glb] });
+  const H = houseModel(C), o = m.opts[E.room] || {}, ents = {}, skip = [], things = {}, move = {};
+  for (const [id, v] of Object.entries(m.lamps || {})) v.skip ? skip.push(id) : (ents[id] = v.ent || "");
+  for (const [k, v] of Object.entries(m.things || {})) {
+    const [rid, id] = k.split(":");
+    if (rid !== E.room) continue;
+    if (v.show === 2) things[id] = { show: 2 };
+    if (v.dx || v.dz || v.turn || v.dy) move[id] = [v.dx || 0, v.dz || 0, v.turn || 0, v.dy || 0];
+  }
+  const opts = { rtype: H.rooms.find((r) => r.id === E.room)?.rtype || "", ents, skipLamps: skip, things, extra: m.extra[E.room] || [], shut: o.shut || [], tiles: o.tiles || [], with: o.with || [], floor: o.floor || null, move };
+  E.saving = { pct: 0 };
+  const built = await E.pool.run({ op: "build", room: E.room, opts }, { on: 0 });
+  const baked = await E.pool.run({ op: "bake", mesh: built.mesh, quality: 0.4 }, { on: 0, progress });
+  return baked.buf;
 }
 async function fetchBuf() {
   const res = await C.hass.fetchWithAuth(`/api/hverdagsro/model3d/room/${E.rev}`);
@@ -232,22 +540,69 @@ async function fetchBuf() {
   return res.arrayBuffer();
 }
 
+/* the rooms next to this one (their outlines in the file touch or overlap this one's), for Vis sammen med */
+async function neighbours() {
+  if (E.near) return;
+  const me = E.R.pts, out = [];
+  const near = (P, Q) => P.some((p) => Q.some((q, i) => {
+    const r = Q[(i + 1) % Q.length], dx = r[0] - q[0], dz = r[1] - q[1], L = dx * dx + dz * dz || 1;
+    const k = Math.max(0, Math.min(1, ((p[0] - q[0]) * dx + (p[1] - q[1]) * dz) / L));
+    return Math.hypot(p[0] - q[0] - k * dx, p[1] - q[1] - k * dz) < 0.45;
+  }));
+  const rooms = houseModel(C).rooms;
+  for (const [id, r] of Object.entries(cfg3(C).rooms || {})) {
+    if (id === E.room) continue;
+    try {
+      const R = await roomBin(C, r.rev);
+      if (near(me, R.pts) || near(R.pts, me)) out.push({ id, name: rooms.find((x) => x.id === id)?.name || id });
+    } catch (err) {
+      /* a room that cannot be fetched is left out */
+    }
+  }
+  E.near = out;
+  if (E.mode === "rum") draw();
+}
+
 /* ---- events */
+function onInput(e) {
+  const el = e.target;
+  if (el.dataset.a === "q") {
+    E.lib.q = el.value;
+    const pos = el.selectionStart;
+    draw();
+    const n = E.el.querySelector('[data-a="q"]');
+    if (n) {
+      n.focus();
+      n.setSelectionRange(pos, pos);
+    }
+  }
+}
+function onChange(e) {
+  const el = e.target;
+  if (el.dataset.a === "ent" && E.sel != null) {
+    const x = pieceOf(E.P.items[E.sel]);
+    if (x) change(x, { [el.dataset.k]: el.value || "" });
+    draw();
+  }
+}
 function onClick(e) {
   const b = e.target.closest("[data-a]");
-  if (!b || b.disabled) return;
-  const a = b.dataset.a;
+  if (!b || b.disabled || b.tagName === "SELECT" || b.tagName === "INPUT") return;
+  const a = b.dataset.a, v = b.dataset.v;
   if (a === "close") {
     if (E.saving) return;
     if (dirty() && !confirm(t("Luk uden at gemme?"))) return;
     return close();
   }
   if (a === "reset") {
-    Object.assign(E, { move: {}, show: {}, add: [], P: E.R, sel: null });
+    Object.assign(E, { move: {}, show: {}, add: [], edits: {}, del: new Set(), opts: null, P: E.R, sel: null, selId: null, mode: "plan" });
     return draw();
   }
   if (a === "save") return save();
-  if (a === "add") return add(b.dataset.k, b.dataset.v);
+  if (a === "help") {
+    E.help[v] = !E.help[v];
+    return draw();
+  }
   if (a === "vend") {
     E.yaw = ((Math.round((E.yaw || 0) / (Math.PI / 2)) + 1) * Math.PI) / 2;
     if (E.view) {
@@ -256,40 +611,148 @@ function onClick(e) {
     }
     return;
   }
-  if (a === "all") return all();
+  if (a === "lib" || a === "plan" || a === "rum") {
+    const from = E.mode;
+    E.mode = a;
+    if (a === "rum") {
+      if (!E.glb) C.ws("model3d_file").then((r) => ((E.glb = r || {}), E.mode === "rum" && draw())).catch(() => (E.glb = { kept: false }));
+      neighbours();
+    }
+    if (a === "plan" && from !== "lib") E.sel = E.selId = null;
+    return draw();
+  }
+  // the library
+  if (a === "cat") return ((E.lib = { ...E.lib, cat: +v, item: -1, v: 0, pl: null, q: "" }), draw());
+  if (a === "item") return ((E.lib = { ...E.lib, cat: +b.dataset.c, item: +v, v: 0, pl: null }), draw());
+  if (a === "var") return ((E.lib.v = +v), draw());
+  if (a === "pl") return ((E.lib.pl = v), draw());
+  if (a === "put") return put();
+  // the room
+  if (a === "shut" || a === "tile" || a === "with" || a === "floor") {
+    const o = JSON.parse(JSON.stringify(roomOpts()));
+    if (a === "shut") {
+      const s = new Set(o.shut || []);
+      s.has(+v) ? s.delete(+v) : s.add(+v);
+      o.shut = [...s].sort((p, q) => p - q);
+    } else if (a === "tile") {
+      const s = new Set((o.tiles || []).filter((x) => !Array.isArray(x)));
+      s.has(+v) ? s.delete(+v) : s.add(+v);
+      o.tiles = [...(o.tiles || []).filter((x) => Array.isArray(x) && !s.has(x[0])), ...[...s].sort((p, q) => p - q)];
+    } else if (a === "with") {
+      const s = new Set(o.with || []);
+      s.has(v) ? s.delete(v) : s.add(v);
+      o.with = [...s];
+    } else o.floor = o.floor === v ? undefined : v;
+    E.opts = o;
+    return draw();
+  }
   if (E.sel == null) return;
-  const it = E.P.items[E.sel];
+  const it = E.P.items[E.sel], x = pieceOf(it);
   if (a === "turn") {
+    if (x && !E.move[E.sel]) {
+      change(x, { turn: +((x.turn || 0) + Math.PI / 2).toFixed(4) });
+      return draw();
+    }
     const m = E.move[E.sel] || [0, 0, 0];
     E.move[E.sel] = [m[0], m[1], (m[2] || 0) + Math.PI / 2];
     return draw();
   }
-  if (a === "see") {
-    E.show[it.id] = showOf(it) === 1 ? 0 : 1;
+  if (a === "see") return ((E.show[it.id] = showOf(it) === 1 ? 0 : 1), draw());
+  if (a === "hide") return ((E.show[it.id] = showOf(it) === 2 ? 0 : 2), draw());
+  if (a === "remove") {
+    if (x && E.add.includes(x)) {
+      E.add.splice(E.add.indexOf(x), 1);
+      rebuild();
+    } else if (x) E.del.add(E.sel);
+    else E.show[it.id] = 2;
+    E.sel = E.selId = null;
+    E.mode = "plan";
     return draw();
   }
-  if (a === "hide") {
-    E.show[it.id] = showOf(it) === 2 ? 0 : 2;
+  if (!x) return;
+  if (a === "dim") {
+    const k = b.dataset.k, cur = x[k] ?? (k === "y" ? 0 : 0.5), nv = Math.max(k === "y" ? 0 : 0.02, Math.round((cur + +v / 100) * 100) / 100);
+    change(x, { [k]: nv });
+    return draw();
+  }
+  if (a === "pin") return (change(x, { pin: !x.pin }), draw());
+  if (a === "pich") {
+    const mid = PIC_H[+v];
+    return (change(x, { y: +(mid - (x.h || 0.7) / 2).toFixed(3) }), draw());
+  }
+  if (a === "pics") {
+    const [w, h] = PIC_S[+v], mid = (x.y || 0) + (x.h || 0.7) / 2;
+    return (change(x, { w, h, y: +(mid - h / 2).toFixed(3) }), draw());
+  }
+  if (a === "frame") return (change(x, { col: FRAMES[+v][1] || undefined }), draw());
+  if (a === "wall") {
+    const sides = wallsOf(), i = (sideAt(x) + +v + sides.length) % sides.length;
+    return (change(x, onWall(sides[i], x.w, x.d || 0.04)), draw());
+  }
+  // cabinets along a wall
+  if (a === "modsel") {
+    const i = E.P.items.findIndex((y) => y.id === b.dataset.id && !y.gone);
+    if (i >= 0) select(i);
+    return draw();
+  }
+  if (a === "mtype" || a === "mwidth" || a === "mheight") {
+    const hh = a === "mheight" ? v : heightOf(x), ty = a === "mtype" ? v : typeOf(x);
+    const fk = ty === "Åben" ? "modo" : ty === "Skuffer" ? "modd" : ty === "Hvidevare" ? (["washer", "dryer", "dish", "fridge", "frfr", "freezer", "winec"].includes(x.fk) ? x.fk : "washer") : hh === "Over" ? "wallc" : hh === "Høj" ? "tallc" : "kbase";
+    const p = { fk, ...(a === "mwidth" ? { w: +v / 100 } : {}) };
+    if (hh === "Over") Object.assign(p, { y: 1.45, h: 0.7, d: 0.35 });
+    else if (hh === "Høj") Object.assign(p, { y: undefined, h: fk === "modo" || fk === "modd" ? 2.0 : 2.2, d: 0.6 });
+    else Object.assign(p, { y: undefined, h: fk === "modd" || fk === "modo" ? 0.8 : 0.88, d: 0.6 });
+    change(x, p);
+    relay(x);
+    return draw();
+  }
+  if (a === "modadd") {
+    const { s, row, u } = modRow(x);
+    if (!s) return;
+    const low = row.filter((m) => heightOf(m) !== "Over"), last = low[low.length - 1] || x;
+    const id = `x${Date.now().toString(36)}${E.n++}`, w = 0.6;
+    const nx = { id, name: T("Modul med låger"), fk: last.fk === "kbase" || last.fk === "ksink" ? "kbase" : "modc", w, d: last.d || 0.6, h: last.h || 2.0, col: last.col, top: last.top, ...onWall(s, w, last.d || 0.6, u(last) + last.w / 2 + w / 2) };
+    E.add.push(nx);
+    rebuild();
+    select(E.P.items.findIndex((y) => y.id === id));
+    return draw();
+  }
+  if (a === "mcol") {
+    const cols = ["#ecebe7", "#8b8c8e", "#3a3d44", "#6e7178", "#c9b79c"], i = (cols.indexOf(x.col || "#ecebe7") + 1) % cols.length;
+    for (const m of modRow(x).row) change(m, { col: cols[i] });
+    return draw();
+  }
+  if (a === "mtop") {
+    const tops = ["#2a2b2d", "#ecebe7", "#8a6a4a", "#9a9a98"], i = (tops.indexOf(x.top || "#2a2b2d") + 1) % tops.length;
+    for (const m of modRow(x).row) if (["kbase", "ksink", "kisland"].includes(m.fk)) change(m, { top: tops[i] });
     return draw();
   }
 }
-function all() {
-  const f = Object.entries(FURN).map(([k, v]) => `<button class="m3e-pick" data-close data-k="fk" data-v="${esc(k)}">${esc(t(v[0]))}</button>`).join("");
-  const l = Object.entries(LIGHTK).filter(([, v]) => ["ceiling", "pendant", "spot", "floor", "table", "wall"].includes(v[2])).map(([k, v]) => `<button class="m3e-pick" data-close data-k="lk" data-v="${esc(k)}">${esc(t(v[0]))}</button>`).join("");
-  const sh = C.sheet(`<div class="sheet-h"><h2>${esc(t("Alle møbler og lamper"))}</h2><button class="btn soft" data-close>${esc(t("Luk"))}</button></div><h3 class="m3e-sh">${esc(t("Lamper"))}</h3><div class="m3e-picks">${l}</div><h3 class="m3e-sh">${esc(t("Møbler"))}</h3><div class="m3e-picks">${f}</div>`, { wide: true });
-  sh.el.addEventListener("click", (e) => {
-    const p = e.target.closest(".m3e-pick");
-    if (p) add(p.dataset.k, p.dataset.v);
-  });
+/* the modules of a wall after a width changed: side by side again from where the row starts */
+function relay(x) {
+  const { s, row, u } = modRow(x);
+  if (!s) return;
+  for (const part of [row.filter((m) => heightOf(m) !== "Over"), row.filter((m) => heightOf(m) === "Over")]) {
+    if (!part.length) continue;
+    let at = u(part[0]) - part[0].w / 2;
+    for (const m of part) {
+      const p = onWall(s, m.w, m.d || 0.6, at + m.w / 2);
+      if (Math.abs(p.x - m.x) > 0.002 || Math.abs(p.z - m.z) > 0.002) change(m, { x: p.x, z: p.z, turn: p.turn });
+      at += m.w;
+    }
+  }
 }
-/* drag a thing on the plan */
+
+/* drag a thing on the plan; in 3D, a chosen thing on a wall is dragged along its wall */
 function onDown(e) {
+  const cv = e.target.closest?.(".m3e-cv");
+  if (cv && E.sel != null) return drag3(e, cv);
   const g = e.target.closest?.(".m3e-it");
   const svg = E.el?.querySelector(".m3e-svg");
   if (!g || !svg || E.saving) return;
   e.preventDefault();
   const i = +g.dataset.i;
-  E.sel = i;
+  select(i);
   const M = svg.getScreenCTM();
   if (!M) return draw();
   const at = (ev) => {
@@ -326,6 +789,39 @@ function onDown(e) {
   addEventListener("pointerup", up);
   draw();
 }
+function drag3(e, cv) {
+  const it = E.P.items[E.sel], x = pieceOf(it);
+  if (!x || !E.view || !(WALLY.has(x.fk) || x.lk === "mirrorl")) return;
+  const s = wallsOf()[sideAt(x)];
+  const r = cv.getBoundingClientRect(), c = [(it.lo[0] + it.hi[0]) / 2, (it.lo[1] + it.hi[1]) / 2, (it.lo[2] + it.hi[2]) / 2];
+  const p0 = E.view.px(c);
+  // only from on (or near) the piece
+  if (!p0 || Math.hypot(e.clientX - r.left - p0[0], e.clientY - r.top - p0[1]) > 60) return;
+  const p1 = E.view.px([c[0] + s.d[0], c[1], c[2] + s.d[1]]), dv = [p1[0] - p0[0], p1[1] - p0[1]], dd = dv[0] * dv[0] + dv[1] * dv[1] || 1;
+  e.preventDefault();
+  e.stopPropagation();
+  E.drag3 = true;
+  const x0 = e.clientX, y0 = e.clientY, i = E.sel, m0 = E.move[i] || [0, 0, 0];
+  const mv = (ev) => {
+    const k = ((ev.clientX - x0) * dv[0] + (ev.clientY - y0) * dv[1]) / dd;
+    E.move[i] = [+(m0[0] + s.d[0] * k).toFixed(3), +(m0[1] + s.d[1] * k).toFixed(3), m0[2] || 0];
+    E.view.S.off = { ...E.view.S.off, [i]: E.move[i] };
+    E.view.draw();
+  };
+  const up = () => {
+    E.drag3 = false;
+    removeEventListener("pointermove", mv);
+    removeEventListener("pointerup", up);
+    const m = E.move[i];
+    if (m) {
+      delete E.move[i];
+      change(x, { x: +(x.x + m[0]).toFixed(3), z: +(x.z + m[1]).toFixed(3) });
+    }
+    draw();
+  };
+  addEventListener("pointermove", mv);
+  addEventListener("pointerup", up);
+}
 
 export const css = `
 .m3e { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: #0F0E19; color: #F1EFFA; font-family: var(--font-body, Inter, system-ui, sans-serif); }
@@ -333,11 +829,17 @@ export const css = `
 .m3e-h h2 { flex: 1; min-width: 0; margin: 0; font-size: 21px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .m3e-h h2 span { color: #A7A3BD; }
 .m3e-x { width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; background: #1C1A2B; color: #F1EFFA; display: grid; place-items: center; cursor: pointer; }
-.m3e-btn { height: 48px; padding: 0 20px; border: 0; border-radius: 16px; font: inherit; font-size: 15px; font-weight: 800; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: #F1EFFA; background: #24213A; }
+.m3e-btn { height: 48px; padding: 0 20px; border: 0; border-radius: 16px; font: inherit; font-size: 15px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; color: #F1EFFA; background: #24213A; flex: none; }
 .m3e-btn.go { background: #6E4AFF; }
+.m3e-btn.big { height: 52px; border-radius: 18px; }
 .m3e-btn[disabled] { opacity: .45; cursor: default; }
-.m3e-b { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr; grid-template-rows: 1fr 1.2fr; gap: 16px; padding: 16px 12px; }
-.m3e.wide .m3e-b { grid-template-columns: 380px 1fr; grid-template-rows: none; padding: 18px 24px; gap: 20px; }
+.m3e-b { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1.1fr); gap: 12px; padding: 12px; }
+.m3e-b > .m3e-3d { order: -1; }
+.m3e.wide .m3e-b { grid-template-columns: 380px 1fr; grid-template-rows: none; padding: 18px 24px 8px; gap: 20px; }
+.m3e.wide .m3e-b > .m3e-3d { order: 0; }
+.m3e.wide.rum .m3e-b { grid-template-columns: 1fr 478px; }
+.m3e.wide.rum .m3e-b > .m3e-3d { order: -1; }
+.m3e-left { min-height: 0; display: grid; }
 .m3e-plan { border-radius: 24px; background: #15223A; padding: 12px; min-height: 0; display: grid; }
 .m3e-svg { width: 100%; height: 100%; touch-action: none; }
 .m3e-wall { fill: #F4F1EA; }
@@ -353,36 +855,135 @@ export const css = `
 .m3e-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
 .m3e-turn { position: absolute; left: 12px; bottom: 12px; height: 44px; padding: 0; border: 0; background: transparent; color: #fff; cursor: pointer; }
 .m3e-turn > span { height: 34px; padding: 0 14px 0 11px; border-radius: 17px; background: rgba(15,12,32,.72); display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 800; }
-.m3e-top { position: absolute; left: 16px; right: 16px; top: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.m3e-nm { flex: 1; font-size: 19px; font-weight: 800; min-width: 120px; }
-.m3e-nm.dim { color: #A7A3BD; font-size: 15px; }
-.m3e-tools { display: flex; gap: 8px; }
-.m3e-tb { height: 44px; padding: 0 16px; border: 0; border-radius: 14px; background: rgba(36,33,58,.92); color: #F1EFFA; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+.m3e-put { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); max-width: calc(100% - 32px); box-sizing: border-box; min-height: 48px; padding: 8px 16px; border-radius: 26px; background: #F1EFFA; color: #15122A; font-size: 14px; font-weight: 800; display: flex; align-items: center; gap: 10px; box-shadow: 0 12px 30px -8px rgba(0,0,0,.6); }
+.m3e-put svg { color: #1F9D6B; flex: none; }
+.m3e-pane { border-radius: 24px; background: #191726; padding: 14px 16px; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; scrollbar-width: none; }
+.m3e-pane.lib { padding: 14px 14px 0; gap: 10px; overflow: hidden; }
+.m3e-ph { display: flex; align-items: center; gap: 12px; }
+.m3e-ph h2 { margin: 0; flex: 1; font-size: 18px; font-weight: 800; min-width: 0; }
+.m3e-pt { flex: 1; min-width: 0; } .m3e-pt h2 { flex: none; } .m3e-pt span { color: #A7A3BD; font-size: 13px; font-weight: 600; }
+.m3e-ix { width: 44px; height: 44px; margin: -6px -6px -6px 0; border: 0; border-radius: 22px; background: transparent; color: #A7A3BD; display: grid; place-items: center; cursor: pointer; }
+.m3e-ib { width: 46px; height: 46px; flex: none; border: 0; border-radius: 14px; background: #221F33; color: #A7A3BD; display: grid; place-items: center; cursor: pointer; }
+.m3e-link { height: 44px; padding: 0 4px; border: 0; background: transparent; color: #9B83FF; font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; }
+.m3e-search { height: 44px; flex: none; border-radius: 14px; background: #221F33; padding: 0 12px; display: flex; align-items: center; gap: 8px; color: #A7A3BD; }
+.m3e-search input { flex: 1; min-width: 0; height: 40px; border: 0; background: transparent; color: #F1EFFA; font: inherit; font-size: 15px; outline: none; }
+.m3e-chips { display: flex; flex-wrap: wrap; gap: 6px 2px; flex: none; padding: 4px 2px; }
+.m3e-chip { height: 44px; padding: 0 12px; border: 4px solid transparent; background-clip: padding-box; border-radius: 22px; background-color: #221F33; margin: -4px -2px; color: #F1EFFA; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.m3e-chip.on { background-color: #F1EFFA; color: #15122A; }
+.m3e-grid { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; margin: 0 -4px; padding: 0 4px 14px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-content: start; }
+.m3e-card { height: 128px; border: 2px solid transparent; border-radius: 16px; background: #221F33; color: #F1EFFA; padding: 6px 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; overflow: hidden; font: inherit; cursor: pointer; }
+.m3e-card.on { border-color: #9B83FF; background: #2E2A45; }
+.m3e-card b { max-width: 100%; font-size: 12px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m3e-card span:not(.m3e-th) { max-width: 100%; color: #A7A3BD; font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m3e-th { display: block; flex: none; background-repeat: no-repeat; border-radius: 10px; }
+.m3e-empty { grid-column: 1 / -1; margin: 20px 0; color: #A7A3BD; font-size: 14px; text-align: center; }
+.m3e-f { flex: none; min-height: 100px; padding: 8px 24px calc(14px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; }
+.m3e-none { margin: 0; color: #A7A3BD; font-size: 15px; font-weight: 700; }
+.m3e-links { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; width: 100%; }
+.m3e-hint { color: #A7A3BD; font-size: 14px; font-weight: 700; }
+.m3e-sel { flex: 1; min-width: 0; border-radius: 22px; background: #191726; padding: 8px 14px 8px 8px; display: flex; align-items: center; gap: 14px; }
+.m3e-sel.piece { padding: 12px 18px; gap: 22px; }
+.m3e-sn { width: 190px; flex: none; min-width: 0; }
+.m3e-sn.wide { width: auto; flex: 1; }
+.m3e-sn b { display: block; font-size: 17px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m3e-sn span { color: #A7A3BD; font-size: 13px; font-weight: 600; }
+.m3e-sp { flex: 1; }
+.m3e-vars { display: flex; gap: 6px; flex: none; overflow-x: auto; scrollbar-width: none; }
+.m3e-vars button { height: 44px; min-width: 52px; padding: 0 10px; border: 0; border-radius: 14px; background: #221F33; color: #fff; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; flex: none; }
+.m3e-vars button.on { background: #6E4AFF; }
+.m3e-seg { display: flex; border-radius: 14px; background: #221F33; padding: 2px; flex: none; }
+.m3e-seg button { flex: 1; height: 44px; padding: 0 12px; border: 0; border-radius: 11px; background: transparent; color: #A7A3BD; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; white-space: nowrap; }
+.m3e-seg button.on { background: #6E4AFF; color: #fff; }
+.m3e-tools { display: flex; gap: 8px; margin-top: 8px; }
+.m3e-tb { height: 44px; padding: 0 16px; border: 0; border-radius: 14px; background: #2E2A45; color: #F1EFFA; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+.m3e-tb.sm { height: 44px; padding: 0 12px; border: 4px solid transparent; background-clip: padding-box; border-radius: 22px; font-size: 13px; margin: -4px 0; }
+.m3e-tb.red { color: #FCA5A5; }
 .m3e-tb.on { background: #6E4AFF; }
-.m3e-f { flex: none; padding: 12px 24px calc(14px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: 12px; overflow-x: auto; }
-.m3e-f > b { font-size: 18px; font-weight: 800; margin-right: 18px; flex: none; }
-.m3e-add { width: 128px; height: 92px; flex: none; border: 1.5px solid rgba(255,255,255,.12); border-radius: 18px; background: #15131F; color: #F1EFFA; font: inherit; font-weight: 800; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
-.m3e-add svg { color: #9B83FF; }
-.m3e-add.all { width: auto; padding: 0 26px; border-style: dashed; white-space: nowrap; }
-.m3e-picks { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.m3e-pick { height: 44px; padding: 0 14px; border: 0; border-radius: 14px; background: var(--surface-2, #24213A); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
-.m3e-sh { margin: 12px 0 8px; font-size: 15px; }
-.m3e button:focus-visible { outline: 2px solid #2CC4B8; outline-offset: 2px; }
-.m3e:not(.wide) .m3e-h { padding: env(safe-area-inset-top, 0px) 12px 0; gap: 8px; }
+.m3e-dims { display: flex; gap: 10px; flex: 1; min-width: 0; }
+.m3e-dim { flex: 1; min-width: 0; }
+.m3e-dim > span { display: block; color: #A7A3BD; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
+.m3e-dim > div { height: 46px; display: flex; align-items: center; border-radius: 14px; background: #221F33; }
+.m3e-dim button { width: 44px; height: 46px; border: 0; background: transparent; color: #F1EFFA; font: inherit; font-size: 22px; font-weight: 700; cursor: pointer; flex: none; }
+.m3e-dim b { flex: 1; text-align: center; font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.m3e-pin { width: 236px; flex: none; border-left: 1px solid #2D2A42; padding-left: 18px; }
+.m3e-pinh { display: flex; align-items: center; gap: 8px; } .m3e-pinh b { flex: 1; font-size: 15px; font-weight: 800; }
+.m3e-q { width: 32px; height: 44px; border: 0; padding: 0; background: transparent; color: #A7A3BD; display: grid; place-items: center; cursor: pointer; flex: none; }
+.m3e-tip { margin: 0; padding: 8px 10px; border-radius: 12px; background: #221F33; color: #A7A3BD; font-size: 12px; line-height: 1.4; }
+.m3e-tip.warn { color: #FCD34D; }
+.m3e-sw { width: 52px; height: 44px; flex: none; border: 6px solid transparent; border-left: 0; border-right: 0; background-clip: padding-box; border-radius: 22px; padding: 3px; background-color: #3A3654; display: flex; justify-content: flex-start; cursor: pointer; }
+.m3e-sw.on { background-color: #6E4AFF; justify-content: flex-end; }
+.m3e-sw span { width: 26px; height: 26px; border-radius: 13px; background: #fff; display: block; }
+.m3e-ents { display: flex; flex-direction: column; gap: 6px; flex: none; width: 220px; }
+.m3e-ent { display: flex; flex-direction: column; gap: 4px; } .m3e-ent > span { color: #A7A3BD; font-size: 12px; font-weight: 700; }
+.m3e-ent select { height: 40px; border: 0; border-radius: 12px; background: #221F33; color: #F1EFFA; font: inherit; font-size: 14px; padding: 0 10px; }
+.m3e-fld { display: flex; flex-direction: column; gap: 6px; } .m3e-fld > b { font-size: 13px; font-weight: 800; color: #A7A3BD; }
+.m3e-step { height: 46px; border-radius: 14px; background: #221F33; display: flex; align-items: center; }
+.m3e-step button { width: 46px; height: 46px; border: 0; background: transparent; color: #F1EFFA; display: grid; place-items: center; cursor: pointer; }
+.m3e-step b { flex: 1; text-align: center; font-size: 14px; font-weight: 800; }
+.m3e-frames { display: flex; gap: 8px; }
+.m3e-frames button { flex: 1; height: 56px; border: 2px solid transparent; border-radius: 14px; background: #221F33; color: #F1EFFA; font: inherit; font-size: 12px; font-weight: 800; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; }
+.m3e-frames button.on { border-color: #9B83FF; }
+.m3e-frames span { width: 18px; height: 18px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); }
+.m3e-foot { margin: 0; color: #A7A3BD; font-size: 12px; line-height: 1.4; }
+.m3e-used { color: #A7A3BD; font-size: 13px; font-weight: 700; }
+.m3e-strip { display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 16px; background: #120F22; }
+.m3e-row { display: flex; gap: 3px; align-items: flex-end; min-height: 44px; overflow-x: auto; scrollbar-width: none; }
+.m3e-row.top { min-height: 28px; align-items: flex-start; }
+.m3e-mod { flex: none; min-width: 18px; border: 2px solid transparent; border-radius: 6px; background: #ECEAF2; padding: 0; color: #15122A; font: inherit; font-size: 10px; font-weight: 800; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer; }
+.m3e-mod.open { background: #3A3554; color: #F1EFFA; } .m3e-mod.app { background: #D9D7DE; } .m3e-mod.on { border-color: #9B83FF; }
+.m3e-modadd { width: 30px; height: 44px; flex: none; border: 2px dashed #2E2A45; border-radius: 6px; background: transparent; color: #9B83FF; padding: 0; display: grid; place-items: center; cursor: pointer; }
+.m3e-mrow { display: flex; gap: 8px; } .m3e-mrow .m3e-btn { flex: 1; height: 46px; border-radius: 14px; }
+.m3e-sh { display: flex; align-items: center; height: 36px; margin-top: 4px; } .m3e-sh b { flex: 1; font-size: 13px; font-weight: 800; color: #A7A3BD; text-transform: uppercase; letter-spacing: .04em; }
+.m3e-pane.rum { gap: 6px; }
+.m3e-wall { min-height: 52px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #2D2A42; }
+.m3e-wall > div { flex: 1; min-width: 0; } .m3e-wall > div b { display: block; font-size: 15px; font-weight: 700; } .m3e-wall > div span { display: block; color: #A7A3BD; font-size: 12px; font-weight: 600; }
+.m3e-wall em { font-style: normal; color: #A7A3BD; font-size: 13px; font-weight: 700; }
+.m3e-dim2 { color: #A7A3BD; font-size: 13px; }
+.m3e button:focus-visible, .m3e input:focus-visible, .m3e select:focus-visible { outline: 2px solid #2CC4B8; outline-offset: 2px; }
+.m3e:not(.wide) .m3e-h { padding: env(safe-area-inset-top, 0px) 12px 0; gap: 8px; height: 60px; }
 .m3e:not(.wide) .m3e-h h2 { font-size: 17px; }
+.m3e:not(.wide) .m3e-h .m3e-btn.soft span { display: none; }
 .m3e:not(.wide) .m3e-btn { padding: 0 12px; font-size: 14px; }
-.m3e:not(.wide) .m3e-f { padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
-.m3e:not(.wide) .m3e-f > b { display: none; }
-.m3e:not(.wide) .m3e-add { width: 96px; height: 76px; }
+.m3e:not(.wide) .m3e-f { padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px)); min-height: 0; }
+.m3e:not(.wide) .m3e-sel { flex-wrap: wrap; gap: 10px; padding: 10px 12px; }
+.m3e:not(.wide) .m3e-sel .m3e-th { display: none; }
+.m3e:not(.wide) .m3e-sn { width: auto; flex: 1; }
+.m3e:not(.wide) .m3e-dims { flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1fr; }
+.m3e:not(.wide) .m3e-pin, .m3e:not(.wide) .m3e-ents { width: 100%; border: 0; padding: 0; }
+.m3e:not(.wide) .m3e-vars { flex: 1 1 100%; order: 3; }
+.m3e:not(.wide) .m3e-links .m3e-hint { display: none; }
+.m3e:not(.wide) .m3e-links .m3e-btn { flex: 1; }
+.m3e:not(.wide).libm .m3e-b { grid-template-rows: 26vh minmax(0, 1fr); }
+.m3e:not(.wide) .m3e-pane.lib .m3e-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 4px 14px; }
+.m3e:not(.wide) .m3e-pane.lib .m3e-chip { flex: none; }
+.m3e:not(.wide).libm .m3e-sel { padding: 8px 4px; background: transparent; }
+.m3e:not(.wide).libm .m3e-sel .m3e-seg, .m3e:not(.wide).libm .m3e-sel .m3e-sp { display: none; }
+.m3e:not(.wide).libm .m3e-sel .m3e-sn b { font-size: 16px; }
+.m3e:not(.wide).libm .m3e-sel .m3e-btn.big { height: 48px; border-radius: 16px; padding: 0 18px; }
 `;
 
 const en = {
   "Husbyggeren · {name}": "Husbyggeren · {name}", Husbyggeren: "Husbyggeren", Tilbage: "Back", "Fortryd alt": "Undo all", Gem: "Save", "Gemmer …": "Saving …",
   "Lyset regnes ud … {n} %": "Working out the light … {n} %", Drej: "Turn", Gennemsigtig: "See-through", Skjul: "Hide", Vis: "Show", Møbel: "Furniture",
-  "Vælg et møbel eller en lampe": "Choose a piece of furniture or a lamp", "Rummet i 3D": "The room in 3D", Tilføj: "Add", Stol: "Chair", Plante: "Plant", Gulvlampe: "Floor lamp",
-  "Alle møbler og lamper": "All furniture and lamps", "Rummet set oppefra. Træk i et møbel for at flytte det.": "The room from above. Drag a piece of furniture to move it.",
+  "Vælg et møbel eller en lampe": "Choose a piece of furniture or a lamp", "Rummet i 3D": "The room in 3D", Tilføj: "Add", "Rummet set oppefra. Træk i et møbel for at flytte det.": "The room from above. Drag a piece of furniture to move it.",
   "Rummet er gemt.": "The room is saved.", "Rummet kunne ikke gemmes. Prøv igen.": "The room could not be saved. Try again.", "Luk uden at gemme?": "Close without saving?",
-  "Rummet i 3D kunne ikke hentes.": "The room in 3D could not be fetched.", Vend: "Turn", "Vend rummet": "Turn the room", Lamper: "Lamps", Møbler: "Furniture", Luk: "Close", Lampe: "Lamp",
+  "Rummet i 3D kunne ikke hentes.": "The room in 3D could not be fetched.", Vend: "Turn", "Vend rummet": "Turn the room", Lampe: "Lamp",
+  "{name} står i rummet. Gem lyser det op.": "{name} is in the room. Save lights it up.", "Vælg noget i biblioteket": "Choose something in the library", Størrelse: "Size", Placering: "Placement",
+  "Sæt i rummet": "Put in the room", "Tilføj fra biblioteket": "Add from the library", Rummet: "The room", "Lampe fra 3D-filen": "Lamp from the 3D file", "Fra 3D-filen": "From the 3D file",
+  Bredde: "Width", Dybde: "Depth", Højde: "Height", "Over gulvet": "Above the floor", Mindre: "Smaller", Større: "Larger", "Vis altid": "Always show", "Hvad betyder Vis altid?": "What does Always show mean?",
+  "Vises, selv når væggen bag den er skjult, så du kan se den fra denne side.": "Shown even when the wall behind it is hidden, so you can see it from this side.",
+  "Hænger på væggen": "Hangs on the wall", "I loftet": "In the ceiling", "Står på gulvet": "Stands on the floor", Fjern: "Remove", Ingen: "None", Ned: "Down", Op: "Up", Følger: "Follows", "Lyset følger": "The light follows",
+  Bibliotek: "Library", "Luk biblioteket": "Close the library", "Søg, fx TV eller plante": "Search, e.g. TV or plant", "Søg i biblioteket": "Search the library", "Intet fundet": "Nothing found", "{n} størrelser": "{n} sizes",
+  "på væggen": "on the wall", Væg: "Wall", "Forrige væg": "Previous wall", "Næste væg": "Next wall", "Højde til midten": "Height to the middle", Ramme: "Frame", Sort: "Black", Eg: "Oak", Hvid: "White",
+  "Træk {name} i 3D for at flytte den langs væggen.": "Drag the {name} in 3D to move it along the wall.", Åben: "Open", Låger: "Doors", Skuffer: "Drawers", Hvidevare: "Appliance", Under: "Base", Over: "Wall", Høj: "Tall",
+  "Skabe på væggen": "Cabinets on the wall", Væggen: "The wall", "{a} af {b} cm": "{a} of {b} cm", "Tilføj modul": "Add module", Modul: "Module", Farve: "Colour", Bordplade: "Worktop", "Fjern modul": "Remove module",
+  Nord: "North", Øst: "East", Syd: "South", Vest: "West", "Åben i 3D-filen": "Open in the 3D file", Lukket: "Closed", "{name} lukket": "{name} closed", Vægge: "Walls", "Hvad betyder Lukket?": "What does Closed mean?",
+  "En væg, der er åben i 3D-filen, kan lukkes her. Døre og vinduer bliver, hvor de er.": "A wall that is open in the 3D file can be closed here. Doors and windows stay where they are.",
+  "Fliser på væggen": "Tiles on the wall", "Vis sammen med": "Show together with", "Hvad betyder Vis sammen med?": "What does Show together with mean?",
+  "Et rum, der ligger i dette rum eller åbner sig mod det, vises i samme billede.": "A room inside this room, or open to it, is shown in the same picture.",
+  "Ingen rum ved siden af": "No rooms next to it", "Finder rummene ved siden af …": "Finding the rooms next to it …", Gulv: "Floor", Planker: "Boards", Fliser: "Tiles", Glat: "Smooth", Færdig: "Done",
+  "Det kræver 3D-filen. Indlæs den igen under Indstillinger › Hjemmet › 3D-hus.": "This needs the 3D file. Load it again under Settings › Home › 3D house.", "Læser 3D-filen …": "Reading the 3D file …",
+  "Modul med låger": "Module with doors",
 };
 addTexts(en, "m3edit");
 

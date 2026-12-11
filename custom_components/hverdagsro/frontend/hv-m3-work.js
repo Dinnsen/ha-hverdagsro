@@ -3,7 +3,8 @@
 
    messages in → out (each answer carries the message's own id):
      { op: "read", buf, house }      → { summary } | { err }   the file is kept here for "build"
-     { op: "build", room, opts }     → { mesh }                 one room, ready to be lit ("bake")
+     { op: "build", room, opts }     → { mesh }                 one room, ready to be lit ("bake"); opts: rtype, ents,
+                                                                skipLamps, things, extra, shut, tiles, floor, with, move
      { op: "bake", mesh, quality }   → { buf }                  the room as it is stored (ArrayBuffer, transferred)
      { op: "rebake", buf, edits, quality } → { buf }            a stored room after moves and additions (Husbyggeren)
    Progress goes out as { id, progress: 0–1 }. */
@@ -47,7 +48,13 @@ self.onmessage = async (ev) => {
       const ids = [room.id, ...withR.map((r) => r.id)];
       const lamps = A.lamps.filter((L) => ids.includes(L.room) && !(o.skipLamps || []).includes(L.id)).map((L) => ({ ...L, ent: (o.ents || {})[L.id] || "" }));
       const one = withR.length ? { ...room, pts: unionPts([room.pts, ...withR.map((r) => r.pts)]) } : room;
-      const mesh = buildRoom(G, A, one, { rtype: o.rtype, lamps, things: o.things || {}, extra: o.extra || [], shut: o.shut || [], tiles: o.tiles || [] });
+      let mesh = buildRoom(G, A, one, { rtype: o.rtype, lamps, things: o.things || {}, extra: o.extra || [], shut: o.shut || [], tiles: o.tiles || [], floor: o.floor || null });
+      // lamps and things the family moved (o.move: { item id: [dx, dz, turn, dy] })
+      if (o.move && Object.keys(o.move).length) {
+        const mv = {};
+        mesh.items.forEach((it, i) => o.move[it.id] && (mv[i] = o.move[it.id]));
+        if (Object.keys(mv).length) mesh = editMesh(mesh, { move: mv }, libraryMesh, libraryLamps);
+      }
       self.postMessage({ id, mesh });
     } else if (m.op === "bake") {
       const light = bake(m.mesh, { quality: m.quality ?? 1, progress });

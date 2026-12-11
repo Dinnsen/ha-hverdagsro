@@ -182,7 +182,7 @@ export function buildRoom(G, A, room, opts = {}) {
   const H = roomHeight(faceAt, A.h, FL);
   // how thick each wall is: the wall's face on the other side, else 12 cm
   for (const s of sides) {
-    let best = 0.45;
+    let best = 0.7;
     for (const f of A.faces || []) {
       const ax = Math.abs(s.d[0]) > Math.abs(s.d[1]) ? 1 : 0; // the side lies along x → a face z = v
       if (f.ax !== ax) continue;
@@ -190,7 +190,7 @@ export function buildRoom(G, A, room, opts = {}) {
       const u0 = Math.min(s.p[1 - ax], s.q[1 - ax]), u1 = Math.max(s.p[1 - ax], s.q[1 - ax]);
       if (dist > 0.05 && dist < best && Math.min(u1, f.b) - Math.max(u0, f.a) > 0.2) best = dist;
     }
-    s.thk = best < 0.45 ? best : 0.12;
+    s.thk = best < 0.7 ? best : 0.12;
   }
   const offs = (th) => sides.map((s, i) => {
     const a = sides[(i + n - 1) % n], b = s, det = a.inn[0] * b.inn[1] - a.inn[1] * b.inn[0];
@@ -278,7 +278,7 @@ export function buildRoom(G, A, room, opts = {}) {
     return c.map((v) => Math.max(0.05, Math.min(0.8, v)));
   };
   const capCol = [0.9, 0.89, 0.87];
-  const deep = (x, z) => inPts(x, z, pts) && sides.every((s) => distSeg(x, z, s.p, s.q) > 0.08);
+  const deep = (x, z) => inPts(x, z, pts) && sides.every((s) => distSeg(x, z, s.p, s.q) > 0.25);
   // tiles on a wall (opts.tiles: the sides; in a bathroom the walls standing in the room too)
   const tileOn = (opts.tiles || []).map((t) => (Array.isArray(t) ? t : [t, -1, 1e9])), tileBase = [0.6, 0.585, 0.56];
   const tiled = { size: tileOn.length, has: (i) => tileOn.some((t) => t[0] === i) };
@@ -317,14 +317,24 @@ export function buildRoom(G, A, room, opts = {}) {
       else put(tri, wallTone(m), grp, -3);
     }
   };
+  // a face of a wall standing inside the room is whole: all its triangles in one plane go together
+  const planeKey = (a, N) => [N[0], N[1], N[2], (N[0] * a[0] + N[1] * a[1] + N[2] * a[2]) / 2].map((v) => Math.round(v * 30)).join();
   const pick = (W, horiz) => {
+    const inner = new Set();
+    for (let k = 0; k < W.length; k += 9) {
+      const a = [W[k], W[k + 1], W[k + 2]], b = [W[k + 3], W[k + 4], W[k + 5]], c = [W[k + 6], W[k + 7], W[k + 8]];
+      const nn = cross(sub3(b, a), sub3(c, a)), l = Math.hypot(...nn);
+      if (l < 1e-8 || Math.abs(nn[1] / l) > 0.5 || !deep((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3)) continue;
+      if ([a, b, c].every((p) => inside(p[0], p[2], 0.1))) inner.add(planeKey(a, nn.map((v) => v / l)));
+    }
     for (let k = 0; k < W.length; k += 9) {
       const a = [W[k], W[k + 1], W[k + 2]], b = [W[k + 3], W[k + 4], W[k + 5]], c = [W[k + 6], W[k + 7], W[k + 8]];
       const nn = cross(sub3(b, a), sub3(c, a)), l = Math.hypot(...nn);
       if (l < 1e-8) continue;
       const N = nn.map((v) => v / l), cx = (a[0] + b[0] + c[0]) / 3, cy = (a[1] + b[1] + c[1]) / 3, cz = (a[2] + b[2] + c[2]) / 3;
       // a wall standing inside the room (a shower's wall, a partition): always there, cut at the ceiling with a top
-      if (deep(cx, cz)) {
+      const deepHere = Math.abs(N[1]) > 0.5 ? deep(cx, cz) : inner.has(planeKey(a, N));
+      if (deepHere && [a, b, c].every((p) => inside(p[0], p[2], 0.1))) {
         if (horiz && N[1] < 0.5) continue;
         const wm2 = G.mats[W.mats ? W.mats[k / 9] : -1];
         if (wm2 && (wm2.clear > 0.5 || /glass|glas\b/i.test(wm2.name))) continue;
@@ -594,7 +604,17 @@ export function buildRoom(G, A, room, opts = {}) {
     const o0 = outer[i], o1 = outer[(i + 1) % n], l0 = low[i], l1 = low[(i + 1) % n];
     const P = (u, y, w) => [s.p[0] + s.d[0] * u - s.inn[0] * w, y, s.p[1] + s.d[1] * u - s.inn[1] * w];
     const span = (u, y, ends, w) => (u <= 0.001 ? [ends[0][0], y, ends[0][1]] : u >= s.len - 0.001 ? [ends[1][0], y, ends[1][1]] : P(u, y, w));
-    for (const [a, b] of along(s, "top")) {
+    // no top over a window or door that reaches the ceiling (it would float over the opening)
+    const tall = (A.ops || []).filter((o) => o.hi[1] >= FL + H - 0.05 && opSide(o) === s).map((o) => {
+      const us = [[o.lo[0], o.lo[2]], [o.hi[0], o.hi[2]]].map(([x, z]) => (x - s.p[0]) * s.d[0] + (z - s.p[1]) * s.d[1]);
+      return [Math.min(...us), Math.max(...us)];
+    });
+    const tops = along(s, "top").flatMap(([a, b]) => {
+      let parts = [[a, b]];
+      for (const [c, d] of tall) parts = parts.flatMap(([p, q]) => (d <= p || c >= q ? [[p, q]] : [[p, c], [d, q]].filter(([x, y]) => y - x > 0.04)));
+      return parts;
+    });
+    for (const [a, b] of tops) {
       // in runs of the same height, with a step between them
       let u0 = a;
       while (u0 < b - 1e-4) {
@@ -778,6 +798,12 @@ export function buildRoom(G, A, room, opts = {}) {
       for (const q of part.tris) for (let j = 0; j < 3; j++) (lo[j] = Math.min(lo[j], q[j])), (hi[j] = Math.max(hi[j], q[j]));
     }
     Object.assign(items[it], { lo, hi, lib: 1, ...(li.length ? { lamp: li[0] } : {}) });
+    // a washing machine or tumble dryer that follows an entity: where its door is, for the turning drum
+    if ((x.fk === "washer" || x.fk === "dryer") && x.ent) {
+      const H2 = x.h || 0.85, R2 = Math.min(x.w || 0.6, H2) * 0.31, t = x.turn || 0, ca = Math.cos(t), sa = Math.sin(t), fz = (x.d || 0.6) / 2 + 0.031;
+      items[it].spin = { c: [+(x.x - sa * fz).toFixed(3), +(FL + (x.y || 0) + H2 * 0.45).toFixed(3), +(x.z + ca * fz).toFixed(3)], u: [+(ca * R2).toFixed(3), 0, +(sa * R2).toFixed(3)], r: +R2.toFixed(3) };
+      items[it].ent = x.ent;
+    }
     // what hangs on a wall goes with that wall when the wall towards the viewer is cut away
     // (x.hung: a thing in a window sill or on a shelf in the wall goes with it too)
     if ((HUNG.has(x.fk) || x.hung || x.lk === "mirrorl" || x.lk === "wall") && !x.pin) {

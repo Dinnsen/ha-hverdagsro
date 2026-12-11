@@ -3,6 +3,17 @@
 Last updated: 2026-12-11. Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.39.0: furnishing in 3D (design canvas "runde 7: Møblér i 3D"). `hv-m3-cat.js` the library (categories, sizes, placement;
+  pictures in `hv-m3-lib.webp`, made by `tests/frontend/tools/thumbs.mjs`), `hv-m3-lib.js` the pieces and lamps
+  (`libraryLamps`: where a library lamp shines; an Ensis-like pendant gives two lamps, kinds `ensis`/`up`), Husbyggeren
+  (`hv-m3-edit.js`: library, piece bar with size and *Vis altid*, picture panel, cabinet modules along a wall, the room
+  panel), the room page's Møbler (`nearOf`: the near wall and its openings; the turning drum `drums`).
+  `hv-m3-build.js`: walls inside a room (`deep`), holes in a wall filled (slivers ≤ 30 cm, enclosed holes, or whole sides
+  in `opts.shut`), floor into openings, tiles (`opts.tiles`: sides or [side, u0, u1]), floor kinds, wall thickness up to
+  70 cm (window reveals in outer walls), no cap over tall openings. `hv-m3-plan.js` `unionPts` (rooms drawn together,
+  `opts.with`). `hv-m3-bake.js` `editMesh` `remove` and lifted moves (`dy`). model3d gains `opts` (per room: shut, tiles,
+  with, floor, near, nearOp), lamps `skip`, things `dy`, library pieces' own fields (`validation.py`).
+  The import (`buildOpts`) uses what was set up before (extra, opts, hidden things, moved lamps, skipped lamps).
 - 0.38.1: 3D rooms turn by dragging (`dragTurn` in `hv-m3-view.js`; the room page keeps quarter turns as a float in
   localStorage `hv-m3-yaw:<room>`), Vend in the import preview and Husbyggeren 3D; `hv-m3-build.js` moves each side
   onto the file's wall face (`wallFaces`/`shiftPts`), gives each room its own height (`roomHeight`), and simplifies
@@ -41,8 +52,10 @@ Notes for both house pictures:
 - Room pages and Apparater keep their own tops (`bleed`); the day's timeline is not in the house top (as in the design).
 
 ## Next
-- Runde 7 (design first, then build): the near wall (Skjult / Gennemsigtig / Synlig) and a large furnishing library in
-  Hverdagsro (plants, pictures, TVs, speakers, white goods, cabinet modules, kitchens; things on walls).
+- The owner's furnishing is prepared in his model3d (extra/opts/things/lamps, written over the websocket save, never
+  in the repo); it is built when he imports his kept 3D file (Indstillinger › Hjemmet › 3D-hus, on a PC). Then check
+  each room with him (alcove in the kitchen, office in the garage, the guest bathroom's walls).
+- Selecting a piece by tapping it in 3D (now on the plan only); the plan is hidden while the picture or cabinet panel is open.
 - 3D: the owner's office has light strips drawn as thin lines/arcs ("Slukket", "Light Strip"); check after his import.
 - The owner imports his own file (on a PC: Indstillinger › Hjemmet › 3D-hus). Then, in his kitchen, four black chairs on
   each side of the table (Husbyggeren › Køkken-alrum › Møbler og lamper i 3D › Stol). The chairs are not in his file;

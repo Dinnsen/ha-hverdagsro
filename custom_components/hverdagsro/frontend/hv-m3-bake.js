@@ -204,6 +204,7 @@ export function bake(mesh, opts = {}) {
     const nx = N[i * 3], ny = N[i * 3 + 1], nz = N[i * 3 + 2], ox = P[i * 3] + nx * 0.006, oy = P[i * 3 + 1] + ny * 0.006, oz = P[i * 3 + 2] + nz * 0.006;
     for (let l = 0; l < nl; l++) {
       const L = lamps[l], K = LAMPK[L.kind] || LAMPK.pendant, dir = K.up ? [0, 1, 0] : [0, -1, 0];
+      if (L.off) continue;
       let sum = 0;
       for (let m = 0; m < Ms; m++) {
         let jx, jy, jz;
@@ -319,8 +320,8 @@ export function pack(mesh, light, keep = null) {
   const ix = mesh.F;
   const meta = {
     v: 2, lo, sc, nv, nt: ix.length / 3, nl, dm, pts: mesh.pts, out: mesh.out, floor: mesh.floor, H: mesh.h, gr: mesh.groups, map: mesh.map || null,
-    lamps: mesh.lamps.slice(0, MAXL).map((L) => ({ id: L.id, kind: L.kind, p: L.p, n: L.name, ent: L.ent || "" })),
-    items: mesh.items.map((it) => ({ id: it.id, n: it.n, lo: it.lo, hi: it.hi, lamp: it.lamp, lib: it.lib || 0, show: it.show || 0, ...(it.wall ? { wall: it.wall } : {}) })),
+    lamps: mesh.lamps.slice(0, MAXL).map((L) => ({ id: L.id, kind: L.kind, p: L.p, n: L.name, ent: L.ent || "", ...(L.off ? { off: 1 } : {}) })),
+    items: mesh.items.map((it) => ({ id: it.id, n: it.n, lo: it.lo, hi: it.hi, lamp: it.lamp, lib: it.lib || 0, show: it.show || 0, ...(it.wall ? { wall: it.wall } : {}), ...(it.spin ? { spin: it.spin, ent: it.ent || "" } : {}), ...(it.gone ? { gone: 1 } : {}) })),
   };
   const js = new TextEncoder().encode(JSON.stringify(meta)), head = 12 + js.length + ((4 - (js.length % 4)) % 4);
   const ownA = new Int8Array(nv);
@@ -367,7 +368,7 @@ export function roomMesh(R) {
   }
   const mesh = {
     pos, nrm, col, emi, own, F: new Uint32Array(R.ix), groups: R.gr.map((q) => q.slice()), pts: R.pts, out: R.out, floor: R.floor, h: R.H, map: R.map || null,
-    lamps: R.lamps.map((L) => ({ id: L.id, kind: L.kind, p: L.p.slice(), name: L.n, ent: L.ent || "" })),
+    lamps: R.lamps.map((L) => ({ id: L.id, kind: L.kind, p: L.p.slice(), name: L.n, ent: L.ent || "", ...(L.off ? { off: 1 } : {}) })),
     items: R.items.map((it) => ({ ...it, lo: it.lo.slice(), hi: it.hi.slice() })),
   };
   return withTris(mesh);
@@ -412,6 +413,14 @@ export function editMesh(mesh, edits = {}, libraryMesh = null, libraryLamps = nu
       const L = mesh.lamps[item.lamp], rx = L.p[0] - cx, rz = L.p[2] - cz;
       L.p = [cx + rx * ca - rz * sa + dx, L.p[1] + dy, cz + rx * sa + rz * ca + dz];
     }
+  }
+  // what is taken away (a library piece removed, or one that is made again in another size): its triangles go
+  for (const it of edits.remove || []) {
+    const item = mesh.items[it];
+    if (!item) continue;
+    mesh.groups = mesh.groups.filter((q) => !(q[4] === 2 && q[5] === it));
+    item.gone = 1;
+    for (const L of mesh.lamps) if (L.id === item.id || L.id.startsWith(item.id + ":")) L.off = 1;
   }
   for (const x of edits.add || []) {
     const parts = lib ? lib(x, mesh.floor) : null;
