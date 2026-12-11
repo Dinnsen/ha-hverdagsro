@@ -321,7 +321,7 @@ export function pack(mesh, light, keep = null) {
   const meta = {
     v: 2, lo, sc, nv, nt: ix.length / 3, nl, dm, pts: mesh.pts, out: mesh.out, ops: mesh.ops || [], floor: mesh.floor, H: mesh.h, gr: mesh.groups, map: mesh.map || null,
     lamps: mesh.lamps.slice(0, MAXL).map((L) => ({ id: L.id, kind: L.kind, p: L.p, n: L.name, ent: L.ent || "", ...(L.off ? { off: 1 } : {}) })),
-    items: mesh.items.map((it) => ({ id: it.id, n: it.n, lo: it.lo, hi: it.hi, lamp: it.lamp, lib: it.lib || 0, show: it.show || 0, ...(it.wall ? { wall: it.wall } : {}), ...(it.spin ? { spin: it.spin, ent: it.ent || "" } : {}), ...(it.gone ? { gone: 1 } : {}) })),
+    items: mesh.items.map((it) => ({ id: it.id, n: it.n, lo: it.lo, hi: it.hi, lamp: it.lamp, lib: it.lib || 0, show: it.show || 0, ...(it.k ? { k: it.k } : {}), ...(it.fk ? { fk: it.fk } : {}), ...(it.wall ? { wall: it.wall } : {}), ...(it.spin ? { spin: it.spin, ent: it.ent || "" } : {}), ...(it.gone ? { gone: 1 } : {}) })),
   };
   const js = new TextEncoder().encode(JSON.stringify(meta)), head = 12 + js.length + ((4 - (js.length % 4)) % 4);
   const ownA = new Int8Array(nv);
