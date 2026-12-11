@@ -476,5 +476,38 @@ test("3D-hus: a room is built, lit, stored and read back; moved and added things
   assert.equal(P.emi[(P.nv - 1) * 4 + 2], 255);
 });
 
+test("3D-hus 0.39: a closed side, tiles, two rooms as one, library lamps (two for a pendant with light up and down), pieces taken away", () => {
+  const stue = A3.rooms.find((r) => r.id === "stue"), kok = A3.rooms.find((r) => r.id === "kokken");
+  const plain = Build.buildRoom(G3, A3, stue, { rtype: "living" });
+  const wallTris = (m, side) => m.groups.filter((q) => q[4] === 0 && q[5] === 0 && Math.abs(q[2] - side[0]) + Math.abs(q[3] - side[1]) < 0.05).reduce((a, q) => a + q[1], 0);
+  // closing every side adds wall where the file has none (the door between the rooms stays a door)
+  const shut = Build.buildRoom(G3, A3, stue, { rtype: "living", shut: [0, 1, 2, 3] });
+  const total = (m) => m.groups.filter((q) => q[4] === 0).reduce((a, q) => a + q[1], 0);
+  assert.ok(total(shut) >= total(plain), `${total(shut)} < ${total(plain)}`);
+  // a bathroom's floor and a tiled side: joints are drawn
+  const bath = Build.buildRoom(G3, A3, kok, { rtype: "bath", tiles: [0] });
+  assert.ok(bath.tris.length > plain.tris.length * 0.5);
+  // the two rooms as one outline: its area is about both rooms'
+  const both = Plan.unionPts([stue.pts, kok.pts]);
+  const area = (P) => Math.abs(Plan.areaOf(P));
+  assert.ok(Math.abs(area(both) - area(stue.pts) - area(kok.pts)) < 0.12 * (area(stue.pts) + area(kok.pts)), `${area(both)}`);
+  // library lamps light the room; an Ensis gives two (down and up)
+  const extra = [{ id: "e1", lk: "ensis", x: 2, z: 2.5, w: 1.2, d: 0.06, h: 0.7, y: 2.4 }, { id: "p1", lk: "panthella", x: 1, z: 1, w: 0.3, d: 0.3, h: 0.34 }, { id: "w1", fk: "pic", x: 2, z: plain.pts[0][1] + 0.015, w: 0.5, d: 0.03, h: 0.7, y: 1.2 }];
+  const m = Build.buildRoom(G3, A3, stue, { rtype: "living", lamps: [], extra });
+  assert.deepEqual(m.lamps.map((L) => L.kind), ["ensis", "up", "table"]);
+  assert.ok(m.items.find((it) => it.id === "w1").wall, "a picture goes with its wall");
+  // a piece taken away: its triangles and its lamps go
+  const R = Bake.unpack(Bake.pack(m, Bake.bake(m, { quality: 0.05 })));
+  const i = R.items.findIndex((it) => it.id === "e1");
+  const m2 = Bake.editMesh(Bake.roomMesh(R), { remove: [i] }, Lib.libraryMesh, Lib.libraryLamps);
+  assert.ok(!m2.groups.some((q) => q[4] === 2 && q[5] === i));
+  assert.equal(m2.lamps.filter((L) => L.off).length, 2);
+  // every piece of the library can be made
+  for (const k of ["vitrine", "wallunit", "winec", "washer", "wardp", "wardl", "cot", "jbed", "toys", "montana", "kisland", "vanityw", "lounge", "trolley", "gym", "screen", "proj", "hooks", "dryw", "niche", "soap", "deco", "kdeco", "tdeco", "sofabed", "rugroad", "coffeem", "kdoor", "hoodc", "sonos", "pc", "pad2", "exball", "tubtap"])
+    assert.ok(Lib.libraryMesh({ fk: k, x: 0, z: 0, w: 0.8, d: 0.5, h: 1 }).some((p) => p.tris.length > 0), k);
+  for (const k of ["ensis", "panthella", "ph80", "cloud", "balloon", "ripls", "drum", "mirrorl", "strip"])
+    assert.ok(Lib.libraryMesh({ lk: k, x: 0, z: 0, w: 0.5, d: 0.5, h: 0.5 }).some((p) => p.glow), k);
+});
+
 console.log(failed ? `${failed} of ${failed + passed} failed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);

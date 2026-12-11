@@ -327,8 +327,12 @@ async function after3(ctx, room, layer, key) {
   S.sky = [0.08 + 0.4 * day, 0.085 + 0.42 * day, 0.11 + 0.45 * day];
   S.win = day > 0.3 ? [0.42 * day, 0.6 * day, 0.75 * day] : [0.03, 0.05, 0.13];
   S.item = R.items.map((it) => SHOW_A[V.edit?.room === room.id && V.edit.show[it.id] != null ? V.edit.show[it.id] : showOf(ctx, room.id, it.id)]);
+  // the wall towards the viewer and its windows and doors: Vis, Gennemsigtig or Skjul (Møbler)
+  const nw = nearOf(ctx, room.id);
+  S.near = 2 - nw[0];
+  S.nearOp = 2 - nw[1];
   // (the page is patched: a canvas whose size attributes were taken away is blank and must be drawn again)
-  const sig = JSON.stringify([S.yaw, S.lamps, S.gray, day.toFixed(2), S.item, cv.clientWidth, cv.clientHeight, cv.width, cv.height]);
+  const sig = JSON.stringify([S.yaw, S.lamps, S.gray, day.toFixed(2), S.item, S.near, S.nearOp, cv.clientWidth, cv.clientHeight, cv.width, cv.height]);
   if (sig !== V.sig) {
     V.sig = sig;
     const t0 = performance.now();
@@ -346,6 +350,7 @@ async function after3(ctx, room, layer, key) {
     }
   }
   // the layer and the lamp buttons are drawn through the view's projection: learn it, then draw the page again once
+  drums(ctx, room, cv, view, R);
   const A = view.affine().map((v) => Math.round(v * 100) / 100);
   const k2 = `${room.id}|${Math.round(cv.clientWidth)}x${Math.round(cv.clientHeight)}|${yawOf(ctx, room.id)}`;
   const old = V.aff[k2];
@@ -356,6 +361,42 @@ async function after3(ctx, room, layer, key) {
     setTimeout(() => ctx.render(true), 0);
   }
 }
+/* A washing machine or a tumble dryer that is running: its drum turns (drawn over the canvas, on the door's circle as
+   the view projects it). Running: the piece's entity (ent) is on or reports a running state. */
+const RUNNING = /^(on|run|running|active|drying|washing|rinsing|spinning|kører|program|inprogress|in_progress)$/i;
+function drums(ctx, room, cv, view, R) {
+  const host = cv.parentElement;
+  if (!host) return;
+  const want = [];
+  R.items.forEach((it, i) => {
+    if (!it.spin || !it.ent || V.edit?.room === room.id) return;
+    const st = ctx.hass.states[it.ent];
+    if (!st || !RUNNING.test(String(st.state).replace(/\s+/g, ""))) return;
+    const d = it.spin;
+    const c = view.px(d.c), a = view.px([d.c[0] + d.u[0], d.c[1] + d.u[1], d.c[2] + d.u[2]]), b = view.px([d.c[0], d.c[1] + d.r, d.c[2]]);
+    if (!c || !a || !b) return;
+    const k = 0.78 / 50;
+    want.push(`<div class="m3-drum" aria-hidden="true" style="left:${c[0].toFixed(1)}px;top:${c[1].toFixed(1)}px;transform:matrix(${((a[0] - c[0]) * k).toFixed(4)},${((a[1] - c[1]) * k).toFixed(4)},${((b[0] - c[0]) * k).toFixed(4)},${((b[1] - c[1]) * k).toFixed(4)},0,0)"><i></i></div>`);
+  });
+  let box = host.querySelector(".m3-drums");
+  const html = want.join("");
+  if (!html) return box?.remove();
+  if (!box) {
+    box = document.createElement("div");
+    box.className = "m3-drums";
+    host.appendChild(box);
+  }
+  if (box.dataset.h !== html) {
+    box.innerHTML = html;
+    box.dataset.h = html;
+  }
+}
+/* the wall towards the viewer and its openings: [wall, openings], 0 vis, 1 gennemsigtig, 2 skjul */
+export function nearOf(ctx, roomId) {
+  const o = cfg3(ctx).opts?.[roomId] || {}, e = V.edit?.room === roomId ? V.edit.near : null;
+  const w = e?.[0] ?? o.near ?? 2;
+  return [w, e?.[1] ?? o.nearOp ?? w];
+}
 /* the room box as last measured (hv-room5.js reads it) */
 export const UIroom = { box: null };
 
@@ -363,17 +404,21 @@ export const UIroom = { box: null };
 export const mebCard = own("m3", (ctx, room) => {
   const { t } = ctx;
   if (V.edit?.room !== room.id || !V.R || V.room !== room.id) return "";
-  const items = V.R.items.filter((it) => it.lamp == null);
+  const seg = (cur, act, id, label) =>
+    `<div class="m3-segs" role="group" aria-label="${esc(label)}">${[t("Vis"), t("Gennemsigtig"), t("Skjul")]
+      .map((lab, k) => `<button class="m3-seg${cur === k ? " on" : ""}" data-act="${act}" data-id="${esc(id)}" data-v="${k}" aria-pressed="${cur === k}">${esc(lab)}</button>`)
+      .join("")}</div>`;
+  const items = V.R.items.filter((it) => it.lamp == null && !it.gone);
   const rows = items
     .map((it) => {
       const cur = V.edit.show[it.id] != null ? V.edit.show[it.id] : showOf(ctx, room.id, it.id);
-      const opt = [t("Vis"), t("Gennemsigtig"), t("Skjul")]
-        .map((lab, k) => `<button class="m3-seg${cur === k ? " on" : ""}" data-act="m3-show" data-id="${esc(it.id)}" data-v="${k}" aria-pressed="${cur === k}">${esc(lab)}</button>`)
-        .join("");
-      return `<div class="m3-row"><b>${esc(it.n || t("Møbel"))}</b><div class="m3-segs" role="group" aria-label="${esc(it.n || t("Møbel"))}">${opt}</div></div>`;
+      return `<div class="m3-row"><b>${esc(it.n || t("Møbel"))}</b>${seg(cur, "m3-show", it.id, it.n || t("Møbel"))}</div>`;
     })
     .join("");
-  return `<section class="m3-meb" aria-label="${esc(t("Møbler"))}"><div class="m3-mh"><h2>${esc(t("Møbler"))}</h2><button class="m3-done" data-act="m3-meb" data-id="${esc(room.id)}">${esc(t("Færdig"))}</button></div><div class="m3-rows">${rows || `<p class="m3-none">${esc(t("Ingen møbler i rummet."))}</p>`}</div></section>`;
+  const nw = nearOf(ctx, room.id);
+  const help = V.edit.help ? `<p class="m3-help">${esc(t("Væg mod dig er væggen nærmest dig. Vend rummet for at se en anden væg."))}</p>` : "";
+  const add = ctx.isParent ? `<button class="m3-add" data-act="m3-add" data-id="${esc(room.id)}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>${esc(t("Tilføj"))}</button>` : "";
+  return `<section class="m3-meb" aria-label="${esc(t("Møbler"))}"><div class="m3-mh"><h2>${esc(t("Møbler"))}</h2><button class="m3-q" data-act="m3-help" aria-pressed="${!!V.edit.help}" aria-label="${esc(t("Hvad er Væg mod dig?"))}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/></svg></button><span class="m3-sp"></span>${add}<button class="m3-done" data-act="m3-meb" data-id="${esc(room.id)}">${esc(t("Færdig"))}</button></div>${help}<div class="m3-row"><b>${esc(t("Væg mod dig"))}</b>${seg(nw[0], "m3-near", "0", t("Væg mod dig"))}</div><div class="m3-row"><b>${esc(t("Vinduer og døre"))}</b>${seg(nw[1], "m3-near", "1", t("Vinduer og døre"))}</div><div class="m3-line"></div><div class="m3-rows">${rows || `<p class="m3-none">${esc(t("Ingen møbler i rummet."))}</p>`}</div></section>`;
 });
 export const editing = (roomId) => V.edit?.room === roomId;
 
@@ -385,6 +430,11 @@ function saveShows(ctx) {
     if (!e) return;
     const m = JSON.parse(JSON.stringify(cfg3(ctx)));
     m.things = m.things || {};
+    if (e.near) {
+      m.opts = m.opts || {};
+      const o = (m.opts[e.room] = { ...(m.opts[e.room] || {}) });
+      [o.near, o.nearOp] = [e.near[0], e.near[1]];
+    }
     for (const [id, v] of Object.entries(e.show)) {
       const k = `${e.room}:${id}`;
       const cur = m.things[k] || {};
@@ -416,6 +466,28 @@ const acts = {
     } else V.edit = { room: id, show: {} };
     ctx.render(true);
   },
+  "m3-near": (el, ev, ctx) => {
+    if (!V.edit) return;
+    const cur = nearOf(ctx, V.edit.room), v = +el.dataset.v || 0;
+    // the openings follow the wall until they are set on their own
+    V.edit.near = el.dataset.id === "0" ? [v, cur[1] === cur[0] ? v : cur[1]] : [cur[0], v];
+    V.sig = "";
+    saveShows(ctx);
+    ctx.render(true);
+  },
+  "m3-help": (el, ev, ctx) => {
+    if (!V.edit) return;
+    V.edit.help = !V.edit.help;
+    ctx.render(true);
+  },
+  // Tilføj: Husbyggeren for this room, with the library open
+  "m3-add": async (el, ev, ctx) => {
+    const id = el.dataset.id;
+    saveShows(ctx);
+    V.edit = null;
+    const { openEdit } = await import("./hv-m3-edit.js");
+    openEdit(ctx, id, { lib: true });
+  },
   "m3-show": (el, ev, ctx) => {
     if (!V.edit) return;
     V.edit.show[el.dataset.id] = +el.dataset.v || 0;
@@ -441,8 +513,8 @@ const css = `
 .m3-turn svg { width: 16px; height: 16px; }
 .m3-turn:focus-visible > span { outline: 2px solid #fff; outline-offset: 1px; }
 .r5.wide .m3-turn { top: auto; bottom: 10px; left: 148px; }
-.m3-meb { position: fixed; left: 16px; right: 16px; bottom: calc(70px + env(safe-area-inset-bottom, 0px)); z-index: 60; max-height: 266px; box-sizing: border-box; border-radius: 22px; background: #191726; color: #F1EFFA; padding: 6px 12px 4px; box-shadow: 0 16px 34px -10px rgba(0,0,0,.7), inset 0 0 0 1px rgba(255,255,255,.08); display: flex; flex-direction: column; }
-.r5.wide .m3-meb { bottom: 24px; left: 24px; right: auto; width: 358px; }
+.m3-meb { position: fixed; left: 16px; right: 16px; bottom: calc(70px + env(safe-area-inset-bottom, 0px)); z-index: 60; max-height: 330px; box-sizing: border-box; border-radius: 22px; background: #191726; color: #F1EFFA; padding: 6px 12px 4px; box-shadow: 0 16px 34px -10px rgba(0,0,0,.7), inset 0 0 0 1px rgba(255,255,255,.08); display: flex; flex-direction: column; }
+.r5.wide .m3-meb { bottom: 24px; left: auto; right: 24px; width: 474px; max-height: 620px; }
 .m3-mh { height: 44px; display: flex; align-items: center; flex: none; }
 .m3-mh h2 { margin: 0; flex: 1; font-size: 17px; font-weight: 800; }
 .m3-done { height: 44px; padding: 0 8px; border: 0; background: transparent; color: #9B83FF; font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; }
@@ -453,6 +525,17 @@ const css = `
 .m3-seg { height: 44px; padding: 0 9px; border: 0; border-radius: 12px; background: transparent; color: #A7A3BD; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .m3-seg.on { background: #6E4AFF; color: #fff; }
 .m3-none { color: #A7A3BD; font-size: 14px; margin: 8px 0 12px; }
+.m3-q { width: 36px; height: 44px; border: 0; padding: 0; background: transparent; color: #A7A3BD; display: grid; place-items: center; cursor: pointer; }
+.m3-sp { flex: 1; }
+.m3-add { height: 44px; padding: 0 12px 0 9px; border: 5px solid transparent; background-clip: padding-box; border-radius: 22px; background-color: #2E2A45; color: #F1EFFA; font: inherit; font-size: 14px; font-weight: 800; display: flex; align-items: center; gap: 5px; cursor: pointer; }
+.m3-mh h2 { flex: none; }
+.m3-help { margin: 0 0 6px; padding: 8px 10px; border-radius: 12px; background: #221F33; color: #A7A3BD; font-size: 12px; line-height: 1.4; }
+.m3-line { height: 1px; flex: none; background: #2D2A42; margin: 2px 0; }
+.m3-drums { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.m3-drum { position: absolute; width: 100px; height: 100px; margin: -50px 0 0 -50px; border-radius: 50%; overflow: hidden; background: radial-gradient(circle at 50% 50%, #1b2130 0, #0d1018 70%); }
+.m3-drum i { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 0deg, #5d7aa8 0 40deg, transparent 40deg 120deg, #c9c3b6 120deg 170deg, transparent 170deg 240deg, #8a5a5a 240deg 290deg, transparent 290deg); opacity: .75; animation: m3spin 1.1s linear infinite; }
+@keyframes m3spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .m3-drum i { animation-duration: 6s; } }
 .r5-ib.r5-tune.m3on { box-shadow: 0 0 0 2px #9B83FF; }
 `;
 
@@ -471,6 +554,11 @@ const en = {
   Vend: "Turn",
   "Vend rummet": "Turn the room",
   "Møbler: vis, gennemsigtig eller skjul": "Furniture: show, see-through or hide",
+  "Væg mod dig": "Wall towards you",
+  "Vinduer og døre": "Windows and doors",
+  "Hvad er Væg mod dig?": "What is the wall towards you?",
+  "Væg mod dig er væggen nærmest dig. Vend rummet for at se en anden væg.": "The wall towards you is the wall nearest you. Turn the room to see another wall.",
+  Tilføj: "Add",
 };
 addTexts(en, "m3");
 

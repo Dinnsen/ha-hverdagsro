@@ -70,11 +70,35 @@ export function view3d(cv, R, o = {}) {
     return a;
   });
   const B = { p: buf(R.pos), n: buf(R.nrm), c: buf(R.col), e: buf(R.emi), d0: buf(dsplit[0]), d1: buf(dsplit[1]), d2: buf(dsplit[2]), d3: buf(dsplit[3]) };
+  // a wall side's window and door frames get a group of their own (kind 3), so the wall towards the viewer and its
+  // openings can be shown apart
+  if (R.own && !R.split) {
+    const ix = R.ix.slice(), gr = [];
+    for (const q of R.gr) {
+      if (q[4] !== 0 || !(q[2] || q[3])) {
+        gr.push(q);
+        continue;
+      }
+      const fr = [], rest = [];
+      for (let t = q[0]; t < q[0] + q[1]; t += 3) (R.own[R.ix[t]] === -4 ? fr : rest).push(R.ix[t], R.ix[t + 1], R.ix[t + 2]);
+      if (!fr.length) {
+        gr.push(q);
+        continue;
+      }
+      ix.set(fr, q[0]);
+      ix.set(rest, q[0] + fr.length);
+      gr.push([q[0], fr.length, q[2], q[3], 3, q[5]]);
+      if (rest.length) gr.push([q[0] + fr.length, rest.length, q[2], q[3], 0, q[5]]);
+    }
+    R.ix = ix;
+    R.gr = gr;
+    R.split = true;
+  }
   const X = buf(R.ix, g.ELEMENT_ARRAY_BUFFER), Q = buf(new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]));
   const ATT = [["p", 3, g.UNSIGNED_SHORT, true, 8], ["n", 4, g.BYTE, true, 0], ["c", 4, g.UNSIGNED_BYTE, true, 0], ["e", 4, g.UNSIGNED_BYTE, true, 0], ["d0", 4, g.UNSIGNED_BYTE, true, 0], ["d1", 4, g.UNSIGNED_BYTE, true, 0], ["d2", 4, g.UNSIGNED_BYTE, true, 0], ["d3", 4, g.UNSIGNED_BYTE, true, 0]];
   const LOC = Object.fromEntries(ATT.map((a) => [a[0], g.getAttribLocation(P, a[0])]));
   const U = {}, un = (p, n) => U[n + (p === P ? "" : "@")] || (U[n + (p === P ? "" : "@")] = g.getUniformLocation(p, n));
-  const S = { yaw: 0, lamps: R.lamps.map(() => ({ on: 1, b: 1, c: [1, 0.75, 0.5] })), amb: [0.17, 0.175, 0.215], sky: [0.09, 0.095, 0.12], win: [0.03, 0.05, 0.13], glass: 0.6, gray: 0, tint: [1, 1, 1], item: [], off: {} };
+  const S = { yaw: 0, lamps: R.lamps.map(() => ({ on: 1, b: 1, c: [1, 0.75, 0.5] })), amb: [0.17, 0.175, 0.215], sky: [0.09, 0.095, 0.12], win: [0.03, 0.05, 0.13], glass: 0.6, gray: 0, tint: [1, 1, 1], item: [], off: {}, near: 0, nearOp: null };
   const xs = R.pts.map((a) => a[0]), zs = R.pts.map((a) => a[1]);
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2;
   const el = ((o.el || 35) * Math.PI) / 180;
@@ -137,7 +161,9 @@ export function view3d(cv, R, o = {}) {
       const k = Math.min((R.dm[i] || 1) * l.b * (o.gain || 1), 2.6 * l.b);
       for (let c = 0; c < 3; c++) LL[i * 3 + c] = l.c[c] * k;
     });
-    g.uniform3fv(un(P, "L"), LL);
+    // a wall towards the viewer is seen from outside: no lamp light on it, only the room's ambient
+    const L0 = new Float32Array(48), lit = (on) => g.uniform3fv(un(P, "L"), on ? LL : L0);
+    lit(true);
     g.uniform3fv(un(P, "LP"), LP);
     g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, X);
     const ya = (o.base ?? Math.PI * 0.75) + S.yaw, vx = Math.sin(ya), vz = Math.cos(ya), late = [];
@@ -148,17 +174,30 @@ export function view3d(cv, R, o = {}) {
       g.drawElements(g.TRIANGLES, q[1], g.UNSIGNED_INT, q[0] * 4);
     };
     g.uniform1f(un(P, "al"), 1);
+    // the walls towards the viewer: cut away (near 0), see-through (1) or there (2)
+    // ... and its windows and doors (frames and glass) on their own: nearOp, or as the wall
+    const A3 = [0, 0.24, 1], NEAR_A = A3[S.near || 0], OP_A = A3[S.nearOp ?? S.near ?? 0], front = [];
     for (const q of R.gr) {
-      if ((q[2] || q[3]) && q[2] * vx + q[3] * vz < 0.04) continue;
-      const a = q[4] === 1 ? S.glass : q[4] === 2 && S.item[q[5]] != null ? S.item[q[5]] : 1;
+      const wl = q[4] === 2 && R.items[q[5]] && R.items[q[5]].wall;
+      const isNear = wl ? wl[0] * vx + wl[1] * vz < 0.04 : (q[2] || q[3]) && q[2] * vx + q[3] * vz < 0.04, na = q[4] === 1 || q[4] === 3 ? OP_A : NEAR_A;
+      if (isNear && !na) continue;
+      let a = q[4] === 1 ? S.glass : q[4] === 2 && S.item[q[5]] != null ? S.item[q[5]] : 1;
+      if (isNear) a = q[4] === 1 ? Math.min(a, na) : a * na;
       if (a <= 0) continue;
-      if (a < 1) late.push([q, a]);
+      if (a < 1) late.push([q, a, isNear && !wl]);
+      else if (isNear && !wl) front.push(q);
       else one(q);
+    }
+    if (front.length) {
+      lit(false);
+      for (const q of front) one(q);
+      lit(true);
     }
     if (late.length) {
       g.enable(g.BLEND);
       g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
-      for (const [q, a] of late) {
+      for (const [q, a, nr] of late) {
+        lit(!nr);
         g.colorMask(false, false, false, false);
         one(q);
         g.colorMask(true, true, true, true);
@@ -167,6 +206,7 @@ export function view3d(cv, R, o = {}) {
         one(q);
         g.depthFunc(g.LESS);
       }
+      lit(true);
       g.disable(g.BLEND);
     }
     for (const [n] of ATT) if (LOC[n] >= 0) g.disableVertexAttribArray(LOC[n]);
@@ -200,7 +240,7 @@ export function view3d(cv, R, o = {}) {
     if (it >= 0 && S.item[it] === 0) return true;
     const L = R.lamps[i];
     // a lamp that sits outside the room's floor (a niche) shows only when its wall is drawn
-    return !inside(L.p[0], L.p[2]) && R.gr.some((q) => (q[2] || q[3]) && q[2] * vx + q[3] * vz < 0.04 && near(L.p, q));
+    return !S.near && !S.nearOp && !inside(L.p[0], L.p[2]) && R.gr.some((q) => (q[2] || q[3]) && q[2] * vx + q[3] * vz < 0.04 && near(L.p, q));
   }
   const inside = (x, z) => {
     let c = false;

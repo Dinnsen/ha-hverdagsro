@@ -681,3 +681,82 @@ function grouped(list) {
   }
   return out;
 }
+
+/* Two or more rooms drawn as one (a garage with the office built into it, a kitchen with its alcove): the outline of
+   all of them together, as a list of points like a room's own. */
+export function unionPts(polys) {
+  const C = 0.05, all = polys.flat();
+  const x0 = Math.min(...all.map((p) => p[0])) - 5 * C, z0 = Math.min(...all.map((p) => p[1])) - 5 * C;
+  const nx = Math.ceil((Math.max(...all.map((p) => p[0])) - x0) / C) + 10, nz = Math.ceil((Math.max(...all.map((p) => p[1])) - z0) / C) + 10;
+  const on = new Uint8Array(nx * nz);
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const x = x0 + (i + 0.5) * C, z = z0 + (j + 0.5) * C;
+    if (polys.some((P) => inPts(x, z, P))) on[j * nx + i] = 1;
+  }
+  // the walls between them belong to the whole: close gaps up to a wall's thickness
+  const grow = (src, v) => {
+    const o = src.slice();
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      if (src[j * nx + i] === v) continue;
+      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const i2 = i + a, j2 = j + b;
+        if (i2 >= 0 && j2 >= 0 && i2 < nx && j2 < nz && src[j2 * nx + i2] === v) {
+          o[j * nx + i] = v;
+          break;
+        }
+      }
+    }
+    return o;
+  };
+  let g = on;
+  if (polys.length > 1) {
+    for (let r = 0; r < 4; r++) g = grow(g, 1);
+    for (let r = 0; r < 4; r++) g = grow(g, 0);
+  }
+  const at = (i, j) => i >= 0 && j >= 0 && i < nx && j < nz && g[j * nx + i];
+  // the cells' outer edges, each going round its cell the same way, joined into loops
+  const next = new Map(), key = (i, j) => i * 100003 + j;
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    if (!at(i, j)) continue;
+    if (!at(i, j - 1)) next.set(key(i, j), [i + 1, j]);
+    if (!at(i + 1, j)) next.set(key(i + 1, j), [i + 1, j + 1]);
+    if (!at(i, j + 1)) next.set(key(i + 1, j + 1), [i, j + 1]);
+    if (!at(i - 1, j)) next.set(key(i, j + 1), [i, j]);
+  }
+  let best = [];
+  const used = new Set();
+  for (const k0 of next.keys()) {
+    if (used.has(k0)) continue;
+    const loop = [];
+    let k = k0, i = Math.floor(k0 / 100003), j = k0 % 100003;
+    while (!used.has(k) && next.has(k)) {
+      used.add(k);
+      loop.push([x0 + i * C, z0 + j * C]);
+      [i, j] = next.get(k);
+      k = key(i, j);
+    }
+    if (loop.length > best.length) best = loop;
+  }
+  // stairs back into straight (and slanting) sides, corners back onto the rooms' own corners
+  const rdp = (P, a, b, eps, out) => {
+    let m = -1, dm = 0;
+    for (let i = a + 1; i < b; i++) {
+      const d = distSeg(P[i][0], P[i][1], P[a], P[b]);
+      if (d > dm) [dm, m] = [d, i];
+    }
+    if (dm > eps) {
+      rdp(P, a, m, eps, out);
+      rdp(P, m, b, eps, out);
+    } else out.push(P[a]);
+  };
+  const out = [];
+  rdp([...best, best[0]], 0, best.length, C * 1.3, out);
+  return out.map((p) => {
+    let q = p, d = C * 1.8;
+    for (const c of all) {
+      const e = Math.hypot(c[0] - p[0], c[1] - p[1]);
+      if (e < d) [d, q] = [e, c];
+    }
+    return [q[0], q[1]];
+  }).reduce((a, p) => (a.length && Math.hypot(p[0] - a[a.length - 1][0], p[1] - a[a.length - 1][1]) < 0.1 ? a : [...a, p]), []);
+}

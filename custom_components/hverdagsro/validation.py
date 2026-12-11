@@ -787,6 +787,28 @@ _ENT3 = re.compile(r"^[a-z_]+\.[a-z0-9_]{1,120}$")
 _KIND3 = re.compile(r"^[a-z0-9_-]{1,24}$")
 
 
+_HEX3 = re.compile(r"^#[0-9a-fA-F]{6}$")
+# what a library piece may carry besides its place and size (0.39): numbers, colours, yes/no, words
+_EXTRA_NUM3 = {
+    "y": (-5, 20),
+    "ctop": (0, 3),
+    "ret": (0, 10),
+    "rd": (0, 5),
+    "side": (-1, 1),
+    "seed": (0, 999),
+    "coats": (0, 20),
+    "long": (0, 3),
+    "chaise": (0, 3),
+    "rooms": (1, 8),
+    "sink": (-10, 10),
+    "basin": (-5, 5),
+}
+_EXTRA_HEX3 = ("col", "top", "frame", "tap", "bed", "art")
+_EXTRA_BOOL3 = ("pin", "hung", "round", "canopy", "down", "clothes", "spin", "tower")
+_EXTRA_WORD3 = ("fill", "kind")
+_FLOOR3 = ("boards", "tiles", "epoxy")
+
+
 def _key3(value: Any) -> str:
     text = str(value)
     if not _KEY3.match(text):
@@ -829,7 +851,7 @@ def _model3d(value: Any) -> dict[str, Any]:
         if not isinstance(thing, dict):
             raise vol.Invalid("expected an object")
         item: dict[str, Any] = {"show": int(_num(thing.get("show", 0), 0, 2, 0))}
-        for axis in ("dx", "dz", "turn"):
+        for axis in ("dx", "dz", "turn", "dy"):
             if thing.get(axis):
                 item[axis] = _num(thing[axis], -100, 100, 3)
         out["things"][_key3(key)] = item
@@ -861,8 +883,28 @@ def _model3d(value: Any) -> dict[str, Any]:
                 if not _ENT3.match(str(item["ent"])):
                     raise vol.Invalid("not an entity id")
                 one["ent"] = str(item["ent"])
+            if item.get("ent2"):
+                if not _ENT3.match(str(item["ent2"])):
+                    raise vol.Invalid("not an entity id")
+                one["ent2"] = str(item["ent2"])
             if item.get("name"):
                 one["name"] = str(item["name"]).strip()[:60]
+            for key2, (low, high) in _EXTRA_NUM3.items():
+                if item.get(key2) is not None and item.get(key2) is not False:
+                    one[key2] = _num(item[key2], low, high, 3)
+            for key2 in _EXTRA_HEX3:
+                if item.get(key2):
+                    if not _HEX3.match(str(item[key2])):
+                        raise vol.Invalid("a colour is #rrggbb")
+                    one[key2] = str(item[key2])
+            for key2 in _EXTRA_BOOL3:
+                if item.get(key2):
+                    one[key2] = True
+            for key2 in _EXTRA_WORD3:
+                if item.get(key2):
+                    if not _KIND3.match(str(item[key2])):
+                        raise vol.Invalid("unknown kind")
+                    one[key2] = str(item[key2])
             clean.append(one)
         out["extra"][_key3(key)] = clean
     lamps = value.get("lamps") or {}
@@ -874,7 +916,49 @@ def _model3d(value: Any) -> dict[str, Any]:
         ent = str(lamp.get("ent") or "")
         if ent and not _ENT3.match(ent):
             raise vol.Invalid("not an entity id")
-        out["lamps"][_key3(key)] = {"ent": ent}
+        out["lamps"][_key3(key)] = {"ent": ent, **({"skip": True} if lamp.get("skip") else {})}
+    # how each room is made from the file (0.39): sides closed, tiled stretches, rooms drawn with it, the floor, and
+    # the wall towards the viewer and its openings (0 vis, 1 gennemsigtig, 2 skjul)
+    opts = value.get("opts") or {}
+    if not isinstance(opts, dict) or len(opts) > MAX_MODEL3D_ROOMS:
+        raise vol.Invalid("expected an object")
+    out_opts: dict[str, Any] = {}
+    for key, room in opts.items():
+        if not isinstance(room, dict):
+            raise vol.Invalid("expected an object")
+        one = {}
+        shut = room.get("shut") or []
+        if not isinstance(shut, list) or len(shut) > 64:
+            raise vol.Invalid("expected a list")
+        if shut:
+            one["shut"] = sorted({int(_num(v, 0, 63, 0)) for v in shut})
+        tiles = room.get("tiles") or []
+        if not isinstance(tiles, list) or len(tiles) > 64:
+            raise vol.Invalid("expected a list")
+        clean_t: list[Any] = []
+        for t in tiles:
+            if isinstance(t, list) and len(t) == 3:
+                clean_t.append([int(_num(t[0], 0, 63, 0)), _num(t[1], 0, 100, 3), _num(t[2], 0, 100, 3)])
+            else:
+                clean_t.append(int(_num(t, 0, 63, 0)))
+        if clean_t:
+            one["tiles"] = clean_t
+        joined = room.get("with") or []
+        if not isinstance(joined, list) or len(joined) > 8:
+            raise vol.Invalid("expected a list")
+        if joined:
+            one["with"] = [_key3(v) for v in joined]
+        if room.get("floor"):
+            if room["floor"] not in _FLOOR3:
+                raise vol.Invalid("unknown floor")
+            one["floor"] = room["floor"]
+        for key2 in ("near", "nearOp"):
+            if room.get(key2) is not None:
+                one[key2] = int(_num(room[key2], 0, 2, 0))
+        if one:
+            out_opts[_key3(key)] = one
+    if out_opts:
+        out["opts"] = out_opts
     return out
 
 

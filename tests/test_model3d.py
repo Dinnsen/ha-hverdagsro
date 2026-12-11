@@ -86,6 +86,84 @@ def test_validate_model3d() -> None:
         raise AssertionError(f"accepted {bad}")
 
 
+def test_validate_model3d_furnishing() -> None:
+    """0.39: library pieces with their colours and options, lamps with two lights, and how rooms are made."""
+    clean = validate_section(
+        "model3d",
+        {
+            "things": {"stue:t1": {"show": 0, "dx": -1.6, "dy": 0.16}},
+            "extra": {
+                "stue": [
+                    {
+                        "id": "x1",
+                        "fk": "wallunit",
+                        "x": 1,
+                        "z": 2,
+                        "w": 1.5,
+                        "d": 0.3,
+                        "h": 2,
+                        "col": "#5b351f",
+                        "ctop": 0.44,
+                        "pin": True,
+                    },
+                    {
+                        "id": "x2",
+                        "lk": "ensis",
+                        "x": 1,
+                        "z": 2,
+                        "w": 1.2,
+                        "d": 0.06,
+                        "h": 0.7,
+                        "y": 2.2,
+                        "ent": "light.ned",
+                        "ent2": "light.op",
+                    },
+                    {
+                        "id": "x3",
+                        "fk": "modo",
+                        "x": 1,
+                        "z": 2,
+                        "w": 0.8,
+                        "d": 0.6,
+                        "h": 1.45,
+                        "fill": "hang",
+                        "hung": 1,
+                        "unknown": "dropped",
+                    },
+                ]
+            },
+            "lamps": {"l1": {"ent": "", "skip": True}},
+            "opts": {
+                "sove": {"shut": [3, 3], "tiles": [0, [1, 1.0, 2.0]], "with": ["kontor"], "floor": "tiles", "near": 1}
+            },
+        },
+    )
+    one, lamp, mod = clean["extra"]["stue"]
+    assert one["col"] == "#5b351f" and one["ctop"] == 0.44 and one["pin"] is True
+    assert lamp["ent2"] == "light.op" and lamp["y"] == 2.2
+    assert mod["fill"] == "hang" and mod["hung"] is True and "unknown" not in mod
+    assert clean["things"]["stue:t1"]["dy"] == 0.16
+    assert clean["lamps"]["l1"] == {"ent": "", "skip": True}
+    assert clean["opts"]["sove"] == {
+        "shut": [3],
+        "tiles": [0, [1, 1.0, 2.0]],
+        "with": ["kontor"],
+        "floor": "tiles",
+        "near": 1,
+    }
+    for bad in (
+        {"extra": {"stue": [{"id": "x", "fk": "pic", "col": "red"}]}},
+        {"extra": {"stue": [{"id": "x", "lk": "ensis", "ent2": "nope"}]}},
+        {"opts": {"sove": {"floor": "carpet"}}},
+        {"opts": {"sove": {"with": ["bad key!"]}}},
+    ):
+        try:
+            validate_section("model3d", bad)
+        except Exception:
+            continue
+        raise AssertionError(f"accepted {bad}")
+
+
 async def test_glb_upload_fetch_delete(
     hass: HomeAssistant, init_integration: MockConfigEntry, hass_client: ClientSessionGenerator
 ) -> None:

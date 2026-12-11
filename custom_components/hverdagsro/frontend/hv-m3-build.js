@@ -11,7 +11,8 @@
        emi   per triangle: [lamp index + 1, strength] for what glows; 99 = a window's glass */
 import { trisOf } from "./hv-m3-glb.js";
 import { areaOf, inPts, distSeg } from "./hv-m3-plan.js";
-import { libraryMesh } from "./hv-m3-lib.js";
+import { libraryMesh, libraryLamps } from "./hv-m3-lib.js";
+const HUNG = new Set(["pic", "canvas", "mirror", "tvw", "spkw", "wallc", "hood", "nsw", "wallunit", "vanityw", "hang", "soap", "tubtap", "niche", "sonos", "hooks", "dryw", "screen", "panel"]);
 
 const GLOW = /opal|acryl|glow|\bglass\b|\bled\b|diffus|frosted|white_?op|wht_?op|glossy_?wh|plastic_?white|hard_?shiny_?plastic_?whi|cloudy|lampshade|shade/i;
 const WOODISH = /wood|oak|eg\b|teak|walnut|ash|birch|træ|trae|holz/i;
@@ -153,6 +154,18 @@ function simplify(T, M, cell) {
 }
 
 /* ------------------------------------------------------------------ the room */
+/* a thin strip (x, z) cut to the room: pieces whose middle lies inside */
+function clipPoly(q, pts) {
+  const out = [], L = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]), n = Math.max(1, Math.ceil(L / 0.05));
+  for (let i = 0; i < n; i++) {
+    const t0 = i / n, t1 = (i + 1) / n, P = (t, a, b) => [q[a][0] + (q[b][0] - q[a][0]) * t, q[a][1] + (q[b][1] - q[a][1]) * t];
+    const a = P(t0, 0, 1), b = P(t1, 0, 1), c = P(t1, 3, 2), d = P(t0, 3, 2);
+    if (!inPts((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, pts)) continue;
+    out.push([a, b, c], [a, c, d]);
+  }
+  return out;
+}
+const TILE = 0.6;
 export function buildRoom(G, A, room, opts = {}) {
   const n = room.pts.length, FL = A.floor;
   const ccw = areaOf(room.pts) > 0 ? 1 : -1;
@@ -169,7 +182,7 @@ export function buildRoom(G, A, room, opts = {}) {
   const H = roomHeight(faceAt, A.h, FL);
   // how thick each wall is: the wall's face on the other side, else 12 cm
   for (const s of sides) {
-    let best = 0.45;
+    let best = 0.7;
     for (const f of A.faces || []) {
       const ax = Math.abs(s.d[0]) > Math.abs(s.d[1]) ? 1 : 0; // the side lies along x → a face z = v
       if (f.ax !== ax) continue;
@@ -177,7 +190,7 @@ export function buildRoom(G, A, room, opts = {}) {
       const u0 = Math.min(s.p[1 - ax], s.q[1 - ax]), u1 = Math.max(s.p[1 - ax], s.q[1 - ax]);
       if (dist > 0.05 && dist < best && Math.min(u1, f.b) - Math.max(u0, f.a) > 0.2) best = dist;
     }
-    s.thk = best < 0.45 ? best : 0.12;
+    s.thk = best < 0.7 ? best : 0.12;
   }
   const offs = (th) => sides.map((s, i) => {
     const a = sides[(i + n - 1) % n], b = s, det = a.inn[0] * b.inn[1] - a.inn[1] * b.inn[0];
@@ -220,19 +233,21 @@ export function buildRoom(G, A, room, opts = {}) {
   };
 
   /* ---- the floor: boards (or tiles in a bathroom) */
-  const bath = /bath|toilet/.test(opts.rtype || "");
+  // the floor: tiles in a bathroom or utility room, a smooth floor in a garage, boards elsewhere (opts.floor: one of them)
+  const kindF = opts.floor || (/bath|toilet|utility/.test(opts.rtype || "") ? "tiles" : /garage/.test(opts.rtype || "") ? "epoxy" : "boards");
+  const bath = kindF === "tiles", epoxy = kindF === "epoxy";
   const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
   const long = x1 - x0 > z1 - z0;
-  const base = bath ? [0.46, 0.47, 0.48] : opts.floorCol || [0.4, 0.27, 0.165];
+  const base = opts.floorCol || (bath ? [0.58, 0.57, 0.55] : epoxy ? [0.6, 0.6, 0.58] : [0.4, 0.27, 0.165]);
   let seed = 4;
   const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-  const pw = bath ? 0.3 : 0.16, pl = bath ? 0.3 : 2;
+  const pw = bath ? TILE : 0.16, pl = bath ? TILE : 2;
   const fl = [];
   for (let a = long ? z0 : x0, hi = long ? z1 : x1; a < hi - 1e-6; a += pw) {
     const b = Math.min(hi, a + pw);
-    for (let s = (long ? x0 : z0) - rnd() * pl; s < (long ? x1 : z1); s += pl) {
-      const kk = bath ? 0.93 + 0.12 * rnd() : 0.86 + 0.28 * rnd(), e = s + pl, col = base.map((v) => v * kk);
+    for (let s = bath ? (long ? x0 : z0) : (long ? x0 : z0) - rnd() * pl; s < (long ? x1 : z1); s += pl) {
+      const kk = bath ? 0.97 + 0.05 * rnd() : epoxy ? 0.99 + 0.02 * rnd() : 0.86 + 0.28 * rnd(), e = s + pl, col = base.map((v) => v * kk);
       for (let g = Math.max(s, long ? x0 : z0); g < Math.min(e, long ? x1 : z1) - 1e-6; g += 0.16) {
         const h2 = Math.min(g + 0.16, e, long ? x1 : z1);
         const q = long ? [[g, a], [h2, a], [h2, b], [g, b]] : [[a, g], [b, g], [b, h2], [a, h2]];
@@ -240,6 +255,16 @@ export function buildRoom(G, A, room, opts = {}) {
         if (!inPts(cx, cz, pts)) continue;
         fl.push({ q, col });
       }
+    }
+  }
+  // the joints between the tiles
+  if (bath) {
+    const J = 0.0035, jc = base.map((v) => v * 0.72), lines = [];
+    for (let a = (long ? z0 : x0) + pw; a < (long ? z1 : x1) - 1e-3; a += pw) lines.push(long ? [[x0, a - J], [x1, a - J], [x1, a + J], [x0, a + J]] : [[a - J, z0], [a + J, z0], [a + J, z1], [a - J, z1]]);
+    for (let a = (long ? x0 : z0) + pl; a < (long ? x1 : z1) - 1e-3; a += pl) lines.push(long ? [[a - J, z0], [a + J, z0], [a + J, z1], [a - J, z1]] : [[x0, a - J], [x1, a - J], [x1, a + J], [x0, a + J]]);
+    for (const q of lines) {
+      const t = clipPoly(q, pts);
+      for (const tri of t) put(up(tri.map(([x, z]) => [x, FL + 0.0012, z]), [0, 1, 0]), jc, -1, -3);
     }
   }
   for (const { q, col } of fl) put(up(quad(...q.map(([x, z]) => [x, FL, z])), [0, 1, 0]), col, -1, -3);
@@ -252,12 +277,76 @@ export function buildRoom(G, A, room, opts = {}) {
     if (!c || (c[0] + c[1] + c[2]) / 3 > 0.45 || /^default/i.test(M.name)) return wallCol;
     return c.map((v) => Math.max(0.05, Math.min(0.8, v)));
   };
+  const capCol = [0.9, 0.89, 0.87];
+  const deep = (x, z) => inPts(x, z, pts) && sides.every((s) => distSeg(x, z, s.p, s.q) > 0.25);
+  // tiles on a wall (opts.tiles: the sides; in a bathroom the walls standing in the room too)
+  const tileOn = (opts.tiles || []).map((t) => (Array.isArray(t) ? t : [t, -1, 1e9])), tileBase = [0.6, 0.585, 0.56];
+  const tiled = { size: tileOn.length, has: (i) => tileOn.some((t) => t[0] === i) };
+  const tiledAt = (s, tri) => {
+    const u = tri.reduce((v, p) => v + (p[0] - s.p[0]) * s.d[0] + (p[2] - s.p[1]) * s.d[1], 0) / 3;
+    return tileOn.some((t) => t[0] === s.i && u >= t[1] - 0.01 && u <= t[2] + 0.01);
+  };
+  const tileCol = (tri, ax) => {
+    const m = [(tri[0][0] + tri[1][0] + tri[2][0]) / 3, (tri[0][1] + tri[1][1] + tri[2][1]) / 3, (tri[0][2] + tri[1][2] + tri[2][2]) / 3];
+    const h = Math.floor(ax(m) / TILE + 1e-3) * 73856093 ^ Math.floor((m[1] - FL) / TILE + 1e-3) * 19349663;
+    return tileBase.map((v) => v * (0.965 + 0.05 * (((h >>> 0) % 997) / 997)));
+  };
+  // tile: true for all of it, or a side (its triangles on a tiled stretch of it)
+  // cut along the tiles' joints, so each tile is one colour
+  const alongOf = (list) => {
+    const n = cross(sub3(list[1], list[0]), sub3(list[2], list[0])), l = Math.hypot(n[0], n[2]) || 1;
+    return (p) => (p[0] * -n[2] + p[2] * n[0]) / l + 1000;
+  };
+  const byTiles = (list, ax) => {
+    let out = list;
+    for (const axis of [ax, (p) => p[1] - FL]) {
+      const vals = out.map(axis), lo = Math.floor(Math.min(...vals) / TILE), hi = Math.ceil(Math.max(...vals) / TILE);
+      for (let k = lo + 1; k < hi; k++) {
+        const cut = k * TILE;
+        out = [...clipTris(out, (p) => axis(p) - cut), ...clipTris(out, (p) => cut - axis(p))];
+      }
+    }
+    return out;
+  };
+  const putWall = (t3, m, grp, tile) => {
+    const ax = alongOf(t3), st = tile ? subdiv(byTiles(t3, ax), 0.17) : subdiv(t3, 0.17);
+    if (!tile) return put(st, wallTone(m), grp, -3);
+    for (let k = 0; k < st.length; k += 3) {
+      const tri = [st[k], st[k + 1], st[k + 2]];
+      if (tile === true || tiledAt(tile, tri)) put(tri, tileCol(tri, ax), grp, -3);
+      else put(tri, wallTone(m), grp, -3);
+    }
+  };
+  // a face of a wall standing inside the room is whole: all its triangles in one plane go together
+  const planeKey = (a, N) => [N[0], N[1], N[2], (N[0] * a[0] + N[1] * a[1] + N[2] * a[2]) / 2].map((v) => Math.round(v * 30)).join();
   const pick = (W, horiz) => {
+    const inner = new Set();
+    for (let k = 0; k < W.length; k += 9) {
+      const a = [W[k], W[k + 1], W[k + 2]], b = [W[k + 3], W[k + 4], W[k + 5]], c = [W[k + 6], W[k + 7], W[k + 8]];
+      const nn = cross(sub3(b, a), sub3(c, a)), l = Math.hypot(...nn);
+      if (l < 1e-8 || Math.abs(nn[1] / l) > 0.5 || !deep((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3)) continue;
+      if ([a, b, c].every((p) => inside(p[0], p[2], 0.1))) inner.add(planeKey(a, nn.map((v) => v / l)));
+    }
     for (let k = 0; k < W.length; k += 9) {
       const a = [W[k], W[k + 1], W[k + 2]], b = [W[k + 3], W[k + 4], W[k + 5]], c = [W[k + 6], W[k + 7], W[k + 8]];
       const nn = cross(sub3(b, a), sub3(c, a)), l = Math.hypot(...nn);
       if (l < 1e-8) continue;
       const N = nn.map((v) => v / l), cx = (a[0] + b[0] + c[0]) / 3, cy = (a[1] + b[1] + c[1]) / 3, cz = (a[2] + b[2] + c[2]) / 3;
+      // a wall standing inside the room (a shower's wall, a partition): always there, cut at the ceiling with a top
+      const deepHere = Math.abs(N[1]) > 0.5 ? deep(cx, cz) : inner.has(planeKey(a, N));
+      if (deepHere && [a, b, c].every((p) => inside(p[0], p[2], 0.1))) {
+        if (horiz && N[1] < 0.5) continue;
+        const wm2 = G.mats[W.mats ? W.mats[k / 9] : -1];
+        if (wm2 && (wm2.clear > 0.5 || /glass|glas\b/i.test(wm2.name))) continue;
+        if (horiz) {
+          const yy = Math.min(cy, FL + H);
+          put(up([a, b, c].map((p) => [p[0], yy, p[2]]), [0, 1, 0]), capCol, -1, -3);
+        } else {
+          const t3 = clipTris([a, b, c], (p) => p[1] - (FL + H));
+          if (t3.length) putWall(t3, W.mats ? W.mats[k / 9] : -1, -1, bath && tiled.size > 0);
+        }
+        continue;
+      }
       if (Math.min(a[1], b[1], c[1]) > FL + H + 0.01 || Math.max(a[1], b[1], c[1]) < FL + 0.005) continue;
       let tri = null, side = null;
       const got = [];
@@ -313,7 +402,7 @@ export function buildRoom(G, A, room, opts = {}) {
         const t3 = clipTris(t0, (p) => p[1] - (FL + H));
         if (!t3.length) continue;
         if (glass) put(subdiv(t3, 0.4), [0.1, 0.16, 0.3], 500 + s.i, -2, [99, 0.5]);
-        else put(subdiv(t3, 0.17), wallTone(W.mats ? W.mats[k / 9] : -1), s.i, -3);
+        else putWall(t3, W.mats ? W.mats[k / 9] : -1, s.i, tiled.has(s.i) ? s : false);
       }
     }
   };
@@ -354,6 +443,142 @@ export function buildRoom(G, A, room, opts = {}) {
     }
   }
 
+  /* ---- what the model leaves open in a wall: a sliver beside a window, a hole, or a whole side the family closes
+     (opts.shut: the sides to close, as the model was made open there); and the floor runs on into each opening */
+  const opSide = (o) => {
+    const cx = (o.lo[0] + o.hi[0]) / 2, cz = (o.lo[2] + o.hi[2]) / 2;
+    const s = nearSide(cx, cz);
+    const d = distSeg(cx, cz, s.p, s.q), u = (cx - s.p[0]) * s.d[0] + (cz - s.p[1]) * s.d[1];
+    if (d > s.thk + 0.35 || u < -0.3 || u > s.len + 0.3) return null;
+    if (Math.abs((o.hi[0] - o.lo[0]) - (o.hi[2] - o.lo[2])) > 0.05 && (Math.abs(s.d[0]) > 0.5) !== (o.hi[0] - o.lo[0] > o.hi[2] - o.lo[2])) return null;
+    return s;
+  };
+  const shut = new Set(opts.shut || []), CELL = 0.05, floorAdd = [];
+  sides.forEach((s) => {
+    const nu = Math.max(1, Math.round(s.len / CELL)), cu = s.len / nu, ny = Math.max(1, Math.ceil(H / CELL)), cy = H / ny;
+    const g = new Uint8Array(nu * ny);
+    const U = (p) => (p[0] - s.p[0]) * s.d[0] + (p[2] - s.p[1]) * s.d[1], Wd = (p) => (p[0] - s.p[0]) * s.inn[0] + (p[2] - s.p[1]) * s.inn[1];
+    const mark = (tri, v) => {
+      const P2 = tri.map((p) => [U(p) / cu, (p[1] - FL) / cy]);
+      const [a, b, c] = P2, den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+      if (Math.abs(den) < 1e-9) return;
+      const i0 = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0]))), i1 = Math.min(nu - 1, Math.ceil(Math.max(a[0], b[0], c[0])));
+      const j0 = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1]))), j1 = Math.min(ny - 1, Math.ceil(Math.max(a[1], b[1], c[1])));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const x = i + 0.5, y = j + 0.5, l1 = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / den, l2 = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / den;
+        if (l1 >= -0.02 && l2 >= -0.02 && 1 - l1 - l2 >= -0.02) g[j * nu + i] = Math.max(g[j * nu + i], v);
+      }
+    };
+    for (let k = 0; k < GR.length; k++) {
+      if (GR[k] !== s.i && GR[k] !== 500 + s.i) continue;
+      const tri = [T[k * 3], T[k * 3 + 1], T[k * 3 + 2]], nn = cross(sub3(tri[1], tri[0]), sub3(tri[2], tri[0])), l = Math.hypot(...nn) || 1;
+      if ((nn[0] * s.inn[0] + nn[2] * s.inn[1]) / l < 0.5) continue;
+      const w = Wd([(tri[0][0] + tri[1][0] + tri[2][0]) / 3, 0, (tri[0][2] + tri[1][2] + tri[2][2]) / 3]);
+      if (w < -s.thk - 0.06 || w > 0.06) continue;
+      mark(tri, 1);
+      if (Math.abs(w) < 0.03) mark(tri, 3);
+    }
+    for (const o of A.ops || []) {
+      if (opSide(o) !== s) continue;
+      const us = [[o.lo[0], o.lo[2]], [o.hi[0], o.hi[2]], [o.lo[0], o.hi[2]], [o.hi[0], o.lo[2]]].map(([x, z]) => U([x, 0, z]));
+      const u0 = Math.max(0, Math.floor(Math.min(...us) / cu + 0.3)), u1 = Math.min(nu - 1, Math.ceil(Math.max(...us) / cu - 0.3) - 1);
+      const y0 = Math.max(0, Math.floor((o.lo[1] - FL) / cy + 0.3)), y1 = Math.min(ny - 1, Math.ceil((o.hi[1] - FL) / cy - 0.3) - 1);
+      for (let j = y0; j <= y1; j++) for (let i = u0; i <= u1; i++) if (!g[j * nu + i]) g[j * nu + i] = 2;
+    }
+    // the wall reaches up to topAt; above that it is open on purpose
+    const lim = Array.from({ length: nu }, (_, i) => Math.min(ny, Math.round((topAt(s, (i + 0.5) * cu) - FL) / cy)));
+    const seen = new Uint8Array(nu * ny), fill = new Uint8Array(nu * ny);
+    for (let st = 0; st < nu * ny; st++) {
+      if (g[st] || seen[st] || Math.floor(st / nu) >= lim[st % nu]) continue;
+      const comp = [st];
+      seen[st] = 1;
+      let floor = false, top = false, end = false, umin = 1e9, umax = -1;
+      for (let h = 0; h < comp.length; h++) {
+        const c = comp[h], i = c % nu, j = Math.floor(c / nu);
+        umin = Math.min(umin, i);
+        umax = Math.max(umax, i);
+        if (j === 0) floor = true;
+        if (j + 1 >= lim[i]) top = true;
+        if (i === 0 || i === nu - 1) end = true;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const i2 = i + di, j2 = j + dj;
+          if (i2 < 0 || i2 >= nu || j2 < 0 || j2 >= lim[i2]) continue;
+          const c2 = j2 * nu + i2;
+          if (g[c2] || seen[c2]) continue;
+          seen[c2] = 1;
+          comp.push(c2);
+        }
+      }
+      if (shut.has(s.i) || (umax - umin + 1) * cu <= 0.3 || (!floor && !top && !end)) for (const c of comp) fill[c] = 1;
+    }
+    const P = (u, y, w = 0) => [s.p[0] + s.d[0] * u - s.inn[0] * w, y, s.p[1] + s.d[1] * u - s.inn[1] * w];
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nu; ) {
+        if (!fill[j * nu + i]) {
+          i++;
+          continue;
+        }
+        let e = i;
+        while (e < nu && fill[j * nu + e]) e++;
+        const y0 = FL + j * cy, y1 = FL + (j + 1) * cy;
+        const q4 = up(quad(P(i * cu, y0), P(e * cu, y0), P(e * cu, y1), P(i * cu, y1)), [s.inn[0], 0, s.inn[1]]);
+        if (tiled.has(s.i)) putWall(q4, -1, s.i, s);
+        else put(subdiv(q4, 0.17), wallCol, s.i, -3);
+        // a closed side gets its top
+        if (shut.has(s.i) && (j + 1 >= lim[i] || j === ny - 1)) put(up(quad(P(i * cu, y1), P(e * cu, y1), P(e * cu, y1, s.thk), P(i * cu, y1, s.thk)), [0, 1, 0]), capCol, s.i);
+        i = e;
+      }
+    }
+    // the joints of a tiled wall, on its face
+    if (tiled.has(s.i)) {
+      const J = 0.0035, jc = tileBase.map((v) => v * 0.7), onT = (i) => tileOn.some((t) => t[0] === s.i && (i + 0.5) * cu >= t[1] && (i + 0.5) * cu <= t[2]);
+      const face = (c) => (g[c] === 3 || fill[c]) && onT(c % nu);
+      const a0 = s.p[0] * -s.inn[1] + s.p[1] * s.inn[0] + 1000, sg = s.d[0] * -s.inn[1] + s.d[1] * s.inn[0];
+      const us = [];
+      for (let k = Math.ceil(Math.min(a0, a0 + sg * s.len) / TILE); k * TILE <= Math.max(a0, a0 + sg * s.len); k++) us.push((k * TILE - a0) / sg);
+      for (const t of us) {
+        if (t < 0.02 || t > s.len - 0.02) continue;
+        const i = Math.min(nu - 1, Math.round(t / cu));
+        for (let j = 0; j < ny; ) {
+          if (!face(j * nu + i)) {
+            j++;
+            continue;
+          }
+          let e = j;
+          while (e < ny && face(e * nu + i)) e++;
+          put(up(quad(P(t - J, FL + j * cy, -0.0015), P(t + J, FL + j * cy, -0.0015), P(t + J, FL + e * cy, -0.0015), P(t - J, FL + e * cy, -0.0015)), [s.inn[0], 0, s.inn[1]]), jc, s.i, -3);
+          j = e;
+        }
+      }
+      for (let t = TILE; t < H - 0.02; t += TILE) {
+        const j = Math.min(ny - 1, Math.round(t / cy));
+        for (let i = 0; i < nu; ) {
+          if (!face(j * nu + i)) {
+            i++;
+            continue;
+          }
+          let e = i;
+          while (e < nu && face(j * nu + e)) e++;
+          put(up(quad(P(i * cu, FL + t - J, -0.0015), P(e * cu, FL + t - J, -0.0015), P(e * cu, FL + t + J, -0.0015), P(i * cu, FL + t + J, -0.0015)), [s.inn[0], 0, s.inn[1]]), jc, s.i, -3);
+          i = e;
+        }
+      }
+    }
+    // the floor goes on through the wall where it is open at the floor (a door, a window to the floor, a passage)
+    for (let i = 0; i < nu; ) {
+      const open = (q) => q < nu && g[q] !== 1 && g[q] !== 3 && !fill[q] && g[nu + q] !== 1 && g[nu + q] !== 3 && !fill[nu + q];
+      if (!open(i)) {
+        i++;
+        continue;
+      }
+      let e = i;
+      while (open(e)) e++;
+      if ((e - i) * cu > 0.12) floorAdd.push(quad(P(i * cu, FL), P(e * cu, FL), P(e * cu, FL, s.thk), P(i * cu, FL, s.thk)));
+      i = e;
+    }
+  });
+  for (const q of floorAdd) put(up(q, [0, 1, 0]), base.map((v) => v * 0.97), -1, -3);
+
   /* ---- the top of each wall and the low edge that is always there (where there is wall) */
   const along = (s, y, gap = 0.02) => {
     // where the side has wall at height y: from the walls cut there
@@ -374,12 +599,22 @@ export function buildRoom(G, A, room, opts = {}) {
     }
     return out.filter(([a, b]) => b - a > 0.04);
   };
-  const capCol = [0.9, 0.89, 0.87], edgeCol = [0.62, 0.6, 0.58], rim = [0.3, 0.19, 0.11];
+  const edgeCol = [0.62, 0.6, 0.58], rim = [0.3, 0.19, 0.11];
   sides.forEach((s, i) => {
     const o0 = outer[i], o1 = outer[(i + 1) % n], l0 = low[i], l1 = low[(i + 1) % n];
     const P = (u, y, w) => [s.p[0] + s.d[0] * u - s.inn[0] * w, y, s.p[1] + s.d[1] * u - s.inn[1] * w];
     const span = (u, y, ends, w) => (u <= 0.001 ? [ends[0][0], y, ends[0][1]] : u >= s.len - 0.001 ? [ends[1][0], y, ends[1][1]] : P(u, y, w));
-    for (const [a, b] of along(s, "top")) {
+    // no top over a window or door that reaches the ceiling (it would float over the opening)
+    const tall = (A.ops || []).filter((o) => o.hi[1] >= FL + H - 0.05 && opSide(o) === s).map((o) => {
+      const us = [[o.lo[0], o.lo[2]], [o.hi[0], o.hi[2]]].map(([x, z]) => (x - s.p[0]) * s.d[0] + (z - s.p[1]) * s.d[1]);
+      return [Math.min(...us), Math.max(...us)];
+    });
+    const tops = along(s, "top").flatMap(([a, b]) => {
+      let parts = [[a, b]];
+      for (const [c, d] of tall) parts = parts.flatMap(([p, q]) => (d <= p || c >= q ? [[p, q]] : [[p, c], [d, q]].filter(([x, y]) => y - x > 0.04)));
+      return parts;
+    });
+    for (const [a, b] of tops) {
       // in runs of the same height, with a step between them
       let u0 = a;
       while (u0 < b - 1e-4) {
@@ -422,7 +657,7 @@ export function buildRoom(G, A, room, opts = {}) {
     const cx = (t.lo[0] + t.hi[0]) / 2, cz = (t.lo[2] + t.hi[2]) / 2;
     return inPts(cx, cz, pts) || t.room === room.id;
   });
-  const lampsHere = opts.lamps || [];
+  const lampsHere = (opts.lamps || []).slice();
   const colOf = (m, kind) => {
     const M = G.mats[m];
     if (!M) return [0.5, 0.5, 0.5];
@@ -499,11 +734,8 @@ export function buildRoom(G, A, room, opts = {}) {
   };
   // windows and doors in the walls of the room
   for (const o of A.ops || []) {
-    const cx = (o.lo[0] + o.hi[0]) / 2, cz = (o.lo[2] + o.hi[2]) / 2;
-    const s = nearSide(cx, cz);
-    const d = distSeg(cx, cz, s.p, s.q), u = (cx - s.p[0]) * s.d[0] + (cz - s.p[1]) * s.d[1];
-    if (d > s.thk + 0.35 || u < -0.3 || u > s.len + 0.3) continue;
-    if (Math.abs((o.hi[0] - o.lo[0]) - (o.hi[2] - o.lo[2])) > 0.05 && (Math.abs(s.d[0]) > 0.5) !== (o.hi[0] - o.lo[0] > o.hi[2] - o.lo[2])) continue;
+    const s = opSide(o);
+    if (!s) continue;
     addNode([o.node], "op", s.i, -4);
     if (o.glass) {
       // the pane: the model's own glass, flat in the wall
@@ -553,8 +785,46 @@ export function buildRoom(G, A, room, opts = {}) {
     const it = itemOf(x.id, x.name || "");
     const m = libraryMesh(x, FL);
     if (!m) continue;
-    for (const part of m) put(part.tris, part.col, 1000 + it, x.lamp != null ? x.lamp : -1, part.glow && x.lamp != null ? [x.lamp + 1, 1] : null);
-    Object.assign(items[it], { lo: [x.x - x.w / 2, FL, x.z - x.d / 2], hi: [x.x + x.w / 2, FL + (x.h || 1), x.z + x.d / 2], lib: 1 });
+    // a lamp from the library lights the room as the file's lamps do (an Ensis has two: down and up)
+    let li = x.lamp != null ? [x.lamp] : [];
+    if (x.lk && x.lamp == null) li = libraryLamps(x, FL, H).map((L, j) => {
+      lampsHere.push({ id: j ? `${x.id}:${j}` : x.id, name: x.name || "", kind: L.kind, p: L.p, lo: L.p, hi: L.p, ent: (j ? x.ent2 : x.ent) || "", lib: 1 });
+      return lampsHere.length - 1;
+    });
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    for (const part of m) {
+      const l = li.length ? li[Math.min(li.length - 1, part.glow === 2 ? 1 : 0)] : null;
+      put(part.tris, part.col, 1000 + it, l != null ? l : -1, part.glow && l != null ? [l + 1, 1] : null);
+      for (const q of part.tris) for (let j = 0; j < 3; j++) (lo[j] = Math.min(lo[j], q[j])), (hi[j] = Math.max(hi[j], q[j]));
+    }
+    Object.assign(items[it], { lo, hi, lib: 1, ...(li.length ? { lamp: li[0] } : {}) });
+    // a washing machine or tumble dryer that follows an entity: where its door is, for the turning drum
+    if ((x.fk === "washer" || x.fk === "dryer") && x.ent) {
+      const H2 = x.h || 0.85, R2 = Math.min(x.w || 0.6, H2) * 0.31, t = x.turn || 0, ca = Math.cos(t), sa = Math.sin(t), fz = (x.d || 0.6) / 2 + 0.031;
+      items[it].spin = { c: [+(x.x - sa * fz).toFixed(3), +(FL + (x.y || 0) + H2 * 0.45).toFixed(3), +(x.z + ca * fz).toFixed(3)], u: [+(ca * R2).toFixed(3), 0, +(sa * R2).toFixed(3)], r: +R2.toFixed(3) };
+      items[it].ent = x.ent;
+    }
+    // what hangs on a wall goes with that wall when the wall towards the viewer is cut away
+    // (x.hung: a thing in a window sill or on a shelf in the wall goes with it too)
+    if ((HUNG.has(x.fk) || x.hung || x.lk === "mirrorl" || x.lk === "wall") && !x.pin) {
+      let best = null;
+      for (const s of sides) {
+        const rx = x.x - s.p[0], rz = x.z - s.p[1], along = rx * s.d[0] + rz * s.d[1], off = rx * s.inn[0] + rz * s.inn[1];
+        if (along < -0.2 || along > s.len + 0.2 || off < -0.5 || off > (x.d || 0.3) / 2 + 0.2) continue;
+        if (!best || off < best.off) best = { off, n: s.inn };
+      }
+      if (best) items[it].wall = [+best.n[0].toFixed(3), +best.n[1].toFixed(3)];
+    } else if (!x.lk && !x.pin && hi[1] - FL > 1.5) {
+      // a tall piece with its back to a wall (a wardrobe, a tall cabinet) would hide the room when that wall is cut away
+      const ca = Math.cos(x.turn || 0), sa = Math.sin(x.turn || 0), bx = x.x + sa * ((x.d || 0.5) / 2), bz = x.z - ca * ((x.d || 0.5) / 2);
+      for (const s of sides) {
+        const rx = bx - s.p[0], rz = bz - s.p[1], along = rx * s.d[0] + rz * s.d[1], off = rx * s.inn[0] + rz * s.inn[1];
+        if (along > 0 && along < s.len && Math.abs(off) < 0.12 && Math.abs(-sa * s.inn[0] + ca * s.inn[1]) > 0.9) {
+          items[it].wall = [+s.inn[0].toFixed(3), +s.inn[1].toFixed(3)];
+          break;
+        }
+      }
+    }
   }
 
   /* ---- the plain triangle list: welded points, normals */

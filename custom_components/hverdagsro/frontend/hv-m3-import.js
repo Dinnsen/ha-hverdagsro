@@ -269,7 +269,8 @@ function setup(sum) {
   I.keep = {};
   for (const th of sum.things) {
     if (!th.room) continue;
-    (I.furn[th.room] = I.furn[th.room] || {})[th.id] = true;
+    // a thing hidden before (Husbyggeren, or prepared before the import) starts off
+    (I.furn[th.room] = I.furn[th.room] || {})[th.id] = cfg3(C).things?.[`${th.room}:${th.id}`]?.show !== 2;
   }
   for (const r of I.rooms) {
     const hb = hbRoom(r.id);
@@ -417,8 +418,21 @@ function buildOpts(roomId) {
   for (const r of I.lamps) for (const id of r.ids) r.ent === "skip" ? skip.push(id) : (ents[id] = r.ent);
   const things = {};
   for (const [id, on] of Object.entries(I.furn[roomId] || {})) if (!on) things[id] = { show: 2 };
-  return { rtype: H.rooms.find((r) => r.id === roomId)?.rtype || guessType(room?.name || ""), ents, skipLamps: skip, things, extra: extraOf(roomId) };
+  // what the family set up for the room before (Husbyggeren, or prepared before the import): its library pieces,
+  // how the room is made (closed sides, tiles, rooms drawn with it, the floor) and the lamps and things moved
+  const before = cfg3(C), op = before.opts?.[roomId] || {}, move = {};
+  for (const [k, v] of Object.entries(before.things || {})) {
+    const [rid, id] = k.split(":");
+    if (rid === roomId && (v.dx || v.dz || v.turn || v.dy)) move[id] = [v.dx || 0, v.dz || 0, v.turn || 0, v.dy || 0];
+  }
+  for (const [id, v] of Object.entries(before.lamps || {})) if (v.skip && !skip.includes(id)) skip.push(id);
+  return {
+    rtype: H.rooms.find((r) => r.id === roomId)?.rtype || guessType(room?.name || ""), ents, skipLamps: skip, things, extra: [...extraOf(roomId), ...ownExtra(roomId)],
+    shut: op.shut || [], tiles: op.tiles || [], with: op.with || [], floor: op.floor || null, move,
+  };
 }
+/* the library pieces kept from before (Hverdagsro's own, not Husbyggeren's drawing) */
+const ownExtra = (roomId) => (cfg3(C).extra?.[roomId] || []).filter((x) => !String(x.id).startsWith("hb-"));
 /* Husbyggeren's own furniture kept in a room → library pieces in the 3D room (metres in the file) */
 function extraOf(roomId) {
   const H = houseModel(C), room = I.rooms.find((r) => r.id === roomId);
@@ -544,9 +558,11 @@ function result(out) {
   for (const [id, e] of Object.entries(ents)) model.lamps[id] = { ent: e || "" };
   for (const [rid, set] of Object.entries(I.furn)) for (const [id, on] of Object.entries(set)) if (!on && done.has(rid)) model.things[`${rid}:${id}`] = { show: 2 };
   for (const id of done) {
-    const ex = extraOf(id);
+    const ex = [...extraOf(id), ...ownExtra(id)];
     if (ex.length) model.extra[id] = ex.map((x) => ({ ...x, h: x.h || 0.8 }));
   }
+  if (before.opts) model.opts = JSON.parse(JSON.stringify(before.opts));
+  for (const [id, v] of Object.entries(before.lamps || {})) if (v.skip && !(id in model.lamps)) model.lamps[id] = { ent: "", skip: true };
   // the family's own corrections from before (a new file): kept where the thing is still there
   for (const [k, v] of Object.entries(before.things || {})) if (!(k in model.things) && done.has(k.split(":")[0])) model.things[k] = v;
   return { house, model };
