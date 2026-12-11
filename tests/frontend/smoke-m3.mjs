@@ -44,11 +44,23 @@ const IMPORT = ev(`
   const y0 = P.ctx.data.model3d.rooms[id].yaw; await click('.m3-turn'); await wait(800); must(localStorage.getItem('hv-m3-yaw:' + id) === String((y0 + 1) % 4), 'Vend is not remembered');
   await click('.r5-tune'); const meb = await until(() => $('.m3-meb')); must(meb, 'no Møbler');
   must(box(meb).bottom <= innerHeight && box(meb).top >= 0, 'Møbler is outside the screen');
+  must($$('.m3-cat').length >= 2, 'no groups in Møbler');
+  // a piece on and off with its switch; the list keeps its place
+  const sw = $('.m3-sw'); must(sw, 'no switch'); const swId = sw.dataset.id; await click(sw); await wait(900);
+  must(await until(() => P.ctx.data.model3d.things?.[id + ':' + swId]?.show === 2, 2500), 'the switch is not kept');
+  // a tap in the room chooses a piece there
+  const cvr = box($('canvas.m3-cv')); let picked = false;
+  for (const [fx, fy] of [[0.5, 0.5], [0.42, 0.45], [0.58, 0.5], [0.5, 0.6]]) {
+    const x = cvr.left + cvr.width * fx, y = cvr.top + cvr.height * fy, o = { bubbles: true, composed: true, clientX: x, clientY: y, pointerId: 9 };
+    $('canvas.m3-cv').dispatchEvent(new PointerEvent('pointerdown', o)); $('canvas.m3-cv').dispatchEvent(new PointerEvent('pointerup', o)); await wait(500);
+    if ($('.m3-it.sel')) { picked = true; break; }
+  }
+  must(picked, 'a tap in the room chose nothing'); must($('.m3-selbox'), 'the chosen piece is not marked');
+  await click('[data-act="m3-cat"][data-c="wall"]'); await wait(400);
   must($('[data-act="m3-near"][data-id="0"]') && $('[data-act="m3-near"][data-id="1"]'), 'no Væg mod dig / Vinduer og døre');
   await click('[data-act="m3-near"][data-id="0"][data-v="1"]'); await wait(700);
   must(P.ctx.data.model3d.opts?.[id]?.near === 1 || await until(() => P.ctx.data.model3d.opts?.[id]?.near === 1, 2500), 'Væg mod dig is not kept');
-  const seg = $('.m3-seg[data-act="m3-show"][data-v="1"]'); if (seg) { await click(seg); await wait(900); }
-  await click('.m3-done'); await wait(900);
+  await click('.m3-done'); await wait(900); must(!$('.m3-meb'), 'Møbler did not close');
   const lyd = $('.r5-ly[data-k="lyd"]') || $('.r5-ly:not(.on)'); if (lyd) { lyd.click(); await wait(1800); must($('canvas.m3-cv') && $('canvas.m3-cv').width > 300, 'the 3D room went with the layer'); }
   words(); wide();
   return 'imported ' + Object.keys(m.rooms).length + ' rooms; 3D, Vend, Møbler, layer';

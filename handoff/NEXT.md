@@ -3,6 +3,9 @@
 Last updated: 2026-12-11. Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.40.0: Møbler (hv-m3.js `mebHtml`, drawn in `.m3-mebhost` in #app by `mebPortal`): groups (`catOf`: library catalogue,
+  the file's kind `k`, names), switches (`m3-vis`), `samePlace` groups with *Kun denne*, a tap in the room (`pickAt`, the
+  piece's projected box `outline`), `.m3-selbox`, *Flyt* (`openEdit(ctx, room, { sel })`). Bakes carry items' `k` and `fk`.
 - 0.39.2: `grouped()` in hv-m3-plan.js merges a thing's copies and same-named parts inside it; bakes carry `ops` (the room's
   doors/windows on their wall: k, a, b, y0, y1, n) and the layer over a 3D room (hv-iso.js, `V.world`) clips the floor to
   `R.pts` and puts sensors on the nearest 3D opening of their kind; no layer swipe on `.m3-cv`; `keepRows` in hv-m3.js.
@@ -60,7 +63,8 @@ Notes for both house pictures:
 - The owner's furnishing is prepared in his model3d (extra/opts/things/lamps, written over the websocket save, never
   in the repo); it is built when he imports his kept 3D file (Indstillinger › Hjemmet › 3D-hus, on a PC). Then check
   each room with him (alcove in the kitchen, office in the garage, the guest bathroom's walls).
-- Selecting a piece by tapping it in 3D (now on the plan only); the plan is hidden while the picture or cabinet panel is open.
+- 0.41: one house (Husbyggeren's 2D drawn from the 3D rooms), open and change the 3D house without a new import (keep the
+  file), lamp ids that change with a new file. 0.42: own library (GLB, OBJ, FBX, DXF). 0.43: appliances, TV and music animated.
 - 3D: the owner's office has light strips drawn as thin lines/arcs ("Slukket", "Light Strip"); check after his import.
 - The owner imports his own file (on a PC: Indstillinger › Hjemmet › 3D-hus). Then, in his kitchen, four black chairs on
   each side of the table (Husbyggeren › Køkken-alrum › Møbler og lamper i 3D › Stol). The chairs are not in his file;

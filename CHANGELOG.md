@@ -2,6 +2,17 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.40.0] - 2026-12-11
+
+### Added
+- **Møbler, sorted.** The room's pieces in groups – Møbler, Lamper, Apparater, Skabe og bad, Pynt and Vægge – each with a switch. Everything in the room can be shown or hidden, whether it comes from the 3D file, the library or Husbyggeren; a lamp that is hidden does not light the room either.
+- **Samme sted.** Pieces standing in the same place (the file's bed and the library's, say) are put together, and *Kun denne* keeps the one you want.
+- **Tap in the room.** With Møbler open, a tap on something in the 3D room chooses it, marks it and opens its choices.
+- **Flyt.** A chosen piece opens in Husbyggeren, ready to be moved.
+
+### Fixed
+- Møbler lies over the whole page on a tablet, instead of under the right-hand column.
+
 ## [0.39.2] - 2026-12-11
 
 ### Fixed

@@ -773,6 +773,7 @@ export function buildRoom(G, A, room, opts = {}) {
   for (const t of thingsHere) {
     const st = tset[t.id] || {};
     const it = itemOf(t.id, t.name);
+    items[it].k = t.kind;
     const b = addNode(t.nodes, "furn", 1000 + it, -1);
     if (b) Object.assign(items[it], { lo: b.lo, hi: b.hi, show: st.show || 0 });
   }
@@ -794,6 +795,7 @@ export function buildRoom(G, A, room, opts = {}) {
   // what the family added from the library (Husbyggeren)
   for (const x of opts.extra || []) {
     const it = itemOf(x.id, x.name || "");
+    items[it].fk = x.fk || x.lk || "";
     const m = libraryMesh(x, FL);
     if (!m) continue;
     // a lamp from the library lights the room as the file's lamps do (an Ensis has two: down and up)

@@ -6,7 +6,7 @@
    builds it again from the house's 3D file (kept on Home Assistant, "read" + "build" + "bake"). The corrections are
    also kept in ctx.data.model3d (things, extra, opts), so a new file of the house keeps them (hv-m3-import.js).
 
-   Exports: openEdit(ctx, roomId, { lib }) */
+   Exports: openEdit(ctx, roomId, { lib, sel }) */
 import { esc } from "./hv-core.js";
 import { addTexts } from "./hv-text.js";
 import { houseModel } from "./hv-house.js";
@@ -47,6 +47,11 @@ export async function openEdit(ctx, roomId, o = {}) {
     room: roomId, name: room?.name || "", rev: r3.rev, R, P: R, sel: null, move: {}, show: {}, add: [], edits: {}, del: new Set(), opts: null, saving: null, view: null, n: 0, yaw: null,
     mode: o.lib ? "lib" : "plan", lib: { cat: 0, item: -1, v: 0, pl: null, q: "" }, put: null, help: {}, mod: null, glb: null, near: null,
   });
+  // Flyt from the room's Møbler: that piece chosen on the plan
+  if (o.sel) {
+    const i = R.items.findIndex((it) => it.id === o.sel);
+    if (i >= 0) select(i);
+  }
   const el = document.createElement("div");
   el.className = "m3e";
   el.setAttribute("role", "dialog");
