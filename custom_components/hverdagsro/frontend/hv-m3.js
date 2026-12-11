@@ -20,6 +20,9 @@ import { isoRoom } from "./hv-iso.js";
 import { addTexts, own } from "./hv-text.js";
 import { esc } from "./hv-core.js";
 import { CAT, EN as CAT_EN } from "./hv-m3-cat.js";
+import { appliancesInRoom, status } from "./hv-appliances.js";
+import { roomMedia } from "./hv-roomkit.js";
+import { tvShow, tvLike, isScreen } from "./hv-rooms.js";
 
 /* ------------------------------------------------------------------ the settings and the room files */
 export const cfg3 = (ctx) => (ctx?.data?.model3d && typeof ctx.data.model3d === "object" ? ctx.data.model3d : {});
@@ -453,7 +456,7 @@ async function after3(ctx, room, layer, key) {
     }
   }
   // the layer and the lamp buttons are drawn through the view's projection: learn it, then draw the page again once
-  drums(ctx, room, cv, view, R);
+  live(ctx, room, cv, view, R);
   const A = view.affine().map((v) => Math.round(v * 100) / 100);
   V.affNow = A;
   const k2 = `${room.id}|${Math.round(cv.clientWidth)}x${Math.round(cv.clientHeight)}|${yawOf(ctx, room.id)}`;
@@ -465,31 +468,153 @@ async function after3(ctx, room, layer, key) {
     setTimeout(() => ctx.render(true), 0);
   }
 }
-/* A washing machine or a tumble dryer that is running: its drum turns (drawn over the canvas, on the door's circle as
-   the view projects it). Running: the piece's entity (ent) is on or reports a running state. */
+/* ------------------------------------------------------------------ what runs in the room, moving (0.43) */
+/* The room's appliances, TV and speakers, drawn moving over the 3D room while they run: a washing machine's or tumble
+   dryer's drum turns, a dishwasher shines its light on the floor, an oven glows, a hob's rings glow, a cooker hood
+   draws air up, a coffee machine steams, a TV's screen is lit and speakers send out rings. Each is found among the
+   room's own things (its kind in the library, the file's kind, its name) and follows the family's appliances, the
+   room's media players and a library piece's own entity. Drawn on the view's projection, under nothing interactive. */
+const IS = (re, fks = [], ks = [], not = null) => (it) => fks.includes(it.fk) || ks.includes(it.k) || (re.test(String(it.n || "")) && !(not && not.test(String(it.n || ""))));
+const LIVE_KIND = {
+  washer: IS(/vaskemaskine|washer|washing/i, ["washer"], ["washer"], /opvask/i),
+  dryer: IS(/tørretumbler|dryer/i, ["dryer"]),
+  dish: IS(/opvask|dishwasher/i, ["dish"]),
+  oven: IS(/^ovn|oven|komfur/i, ["oven", "ovenc"], ["oven"]),
+  hob: IS(/kogeplade|induktion|\bhob\b/i, ["hob"]),
+  hood: IS(/emhætte|hood/i, ["hoodc", "hood"]),
+  coffee: IS(/kaffe|coffee|espresso/i, ["coffeem2"]),
+  tv: IS(/^tv\b|\btv$|fjernsyn/i, ["tvw", "tvf", "tv"], ["tv"]),
+  speaker: IS(/sonos|højttal|speaker|\bera\b|\barc\b|beam|soundbar|\bsub\b/i, ["sonos", "spkf", "spkl", "spk", "spkw", "spkc", "sub", "bar"], ["speaker"]),
+};
 const RUNNING = /^(on|run|running|active|drying|washing|rinsing|spinning|kører|program|inprogress|in_progress)$/i;
-function drums(ctx, room, cv, view, R) {
+/* which things of the room run now: [{ kind, it }] */
+export function liveOf(ctx, roomId, R, apps = [], media = []) {
+  const out = [], used = new Set();
+  const visible = (it) => !it.gone && it.lo && it.lo[0] < 1e8 && showOf(ctx, roomId, it.id) !== 2;
+  const pick = (kind) => R.items.find((it) => !used.has(it.id) && visible(it) && LIVE_KIND[kind](it));
+  // a library washer or dryer with its own entity
+  for (const it of R.items)
+    if (it.spin && it.ent && visible(it) && RUNNING.test(String(ctx.hass.states[it.ent]?.state || "").replace(/\s+/g, ""))) {
+      used.add(it.id);
+      out.push({ kind: it.fk === "dryer" ? "dryer" : "washer", it });
+    }
+  for (const { kind, on } of apps) {
+    if (!LIVE_KIND[kind]) continue;
+    const it = pick(kind);
+    if (!it) continue;
+    used.add(it.id);
+    if (on) out.push({ kind, it });
+  }
+  const tvOn = media.some((m) => m.tv && m.on), play = media.some((m) => !m.tv && m.playing);
+  // every TV of the room (its own size and place), the biggest first; one inside another is the same TV once
+  if (tvOn) {
+    const face = (it) => Math.max(it.hi[0] - it.lo[0], it.hi[2] - it.lo[2]) * (it.hi[1] - it.lo[1]);
+    const tvs = R.items.filter((it) => visible(it) && LIVE_KIND.tv(it)).sort((a, b) => face(b) - face(a));
+    const over = (a, b) => [0, 1, 2].every((k) => Math.min(a.hi[k], b.hi[k]) - Math.max(a.lo[k], b.lo[k]) > -0.08);
+    const kept = [];
+    for (const it of tvs) if (!kept.some((k) => over(k, it))) kept.push(it);
+    for (const it of kept) out.push({ kind: "tv", it });
+  }
+  if (play) for (const it of R.items) if (visible(it) && !LIVE_KIND.tv(it) && LIVE_KIND.speaker(it)) out.push({ kind: "speaker", it });
+  return out;
+}
+/* the side of a thing that looks into the room: its middle, along it (unit), up, and its width and height */
+function frontOf(it, pts) {
+  const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cz = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+  const m = [(it.lo[0] + it.hi[0]) / 2, (it.lo[1] + it.hi[1]) / 2, (it.lo[2] + it.hi[2]) / 2];
+  const dx = cx - m[0], dz = cz - m[2];
+  if (Math.abs(dx) * (it.hi[2] - it.lo[2] + 0.01) > Math.abs(dz) * (it.hi[0] - it.lo[0] + 0.01)) {
+    const x = dx > 0 ? it.hi[0] : it.lo[0];
+    return { c: [x, m[1], m[2]], u: [0, 0, 1], n: [Math.sign(dx), 0, 0], w: it.hi[2] - it.lo[2], h: it.hi[1] - it.lo[1] };
+  }
+  const z = dz > 0 ? it.hi[2] : it.lo[2];
+  return { c: [m[0], m[1], z], u: [1, 0, 0], n: [0, 0, Math.sign(dz)], w: it.hi[0] - it.lo[0], h: it.hi[1] - it.lo[1] };
+}
+const add3 = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+/* an SVG matrix that draws a unit circle (or square) as the plane through c spanned by a and b (metres) */
+function plane(view, c, a, b) {
+  const C = view.px(c), A = view.px(add3(c, a)), B = view.px(add3(c, b));
+  return `matrix(${(A[0] - C[0]).toFixed(2)},${(A[1] - C[1]).toFixed(2)},${(B[0] - C[0]).toFixed(2)},${(B[1] - C[1]).toFixed(2)},${C[0].toFixed(1)},${C[1].toFixed(1)})`;
+}
+const escA = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+/* what the TV shows (hv-rooms.js tvShow): its picture, else its colours and the app's or programme's name; progress */
+function tvScreen(show) {
+  const [c1, c2, c3] = show?.cols || ["#5B8CFF", "#8B6CFF", "#141834"];
+  const pic = show?.pic ? escA(show.pic) : "";
+  const name = !pic ? escA(show?.title || show?.app || "") : "";
+  const prog = show?.prog ? `<rect x=".8" y="8.1" width="14.4" height=".32" rx=".16" fill="rgba(255,255,255,.3)"/><rect x=".8" y="8.1" width="${(14.4 * show.prog.at).toFixed(2)}" height=".32" rx=".16" fill="#fff"/>` : "";
+  return `<rect width="16" height="9" fill="${escA(c3)}"/><g class="lv-tvb"><circle cx="4" cy="3" r="4.6" fill="${escA(c1)}" opacity=".8"/><circle cx="12.5" cy="6.5" r="4.6" fill="${escA(c2)}" opacity=".8"/></g>${pic ? `<image href="${pic}" x="${show.logo ? 5 : 0}" y="${show.logo ? 1.5 : 0}" width="${show.logo ? 6 : 16}" height="${show.logo ? 6 : 9}" preserveAspectRatio="xMidYMid ${show.logo ? "meet" : "slice"}"/>` : ""}${name ? `<text x="8" y="5.1" class="lv-tvt">${name.slice(0, 28)}</text>` : ""}${prog}<rect width="16" height="9" class="lv-tvs"/>`;
+}
+function liveSvg(view, R, list, tv = null) {
+  const parts = [];
+  list.forEach(({ kind, it }, i) => {
+    const f = it.spin ? null : frontOf(it, R.pts), up = [0, 1, 0];
+    if (kind === "washer" || kind === "dryer") {
+      const d = it.spin || { c: add3([f.c[0], it.lo[1] + f.h * 0.48, f.c[2]], f.n, 0.004), u: f.u.map((v) => v * Math.min(f.w, f.h) * 0.3), r: Math.min(f.w, f.h) * 0.3 };
+      const ul = Math.hypot(...d.u) || 1, a = d.u.map((v) => (v / ul) * d.r);
+      parts.push(`<g transform="${plane(view, d.c, a, [0, -d.r, 0])}"><circle r="1" class="lv-door"/><g class="lv-spin${kind === "dryer" ? " slow" : ""}"><path d="M-.62 0A.62 .62 0 0 1 .62 0" class="lv-cloth a"/><path d="M.5 .3A.58 .58 0 0 1 -.3 .5" class="lv-cloth b"/><circle r=".9" class="lv-glass"/></g></g>`);
+    } else if (kind === "dish") {
+      // the light it shines on the floor in front of it while it runs
+      const p = add3([f.c[0], it.lo[1] + 0.002, f.c[2]], f.n, 0.2);
+      parts.push(`<g transform="${plane(view, p, f.u.map((v) => v * 0.09), f.n.map((v) => v * 0.09))}"><circle r="1" class="lv-dot"/></g>`);
+    } else if (kind === "oven") {
+      const p = add3([f.c[0], it.lo[1] + f.h * 0.45, f.c[2]], f.n, 0.004);
+      parts.push(`<g transform="${plane(view, p, f.u.map((v) => v * f.w * 0.36), [0, -f.h * 0.26, 0])}"><rect x="-1" y="-1" width="2" height="2" rx=".2" class="lv-oven"/></g>`);
+    } else if (kind === "hob") {
+      const y = it.hi[1] + 0.003, m = [(it.lo[0] + it.hi[0]) / 2, y, (it.lo[2] + it.hi[2]) / 2], w = (it.hi[0] - it.lo[0]) / 4, d = (it.hi[2] - it.lo[2]) / 4;
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) parts.push(`<g transform="${plane(view, [m[0] + sx * w, y, m[2] + sz * d], [Math.min(w, d) * 0.7, 0, 0], [0, 0, Math.min(w, d) * 0.7])}"><circle r="1" class="lv-ring" style="animation-delay:${(((sx + 1) * 2 + sz + 1) * 0.35).toFixed(2)}s"/></g>`);
+    } else if (kind === "hood" || kind === "coffee") {
+      // air drawn up into the hood, or steam from the cup
+      const top = kind === "hood" ? it.lo[1] - 0.05 : it.hi[1] + 0.02, h = kind === "hood" ? 0.35 : 0.22;
+      const m = [(it.lo[0] + it.hi[0]) / 2, top, (it.lo[2] + it.hi[2]) / 2], s = kind === "hood" ? 0.14 : 0.05;
+      for (const k of [-1, 0, 1]) {
+        const a = view.px(add3(m, [k * s, kind === "hood" ? -h : 0, 0])), b = view.px(add3(m, [k * s, kind === "hood" ? 0 : h, 0]));
+        const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, wv = Math.max(3, Math.abs(b[1] - a[1]) * 0.18);
+        parts.push(`<path d="M${a[0].toFixed(1)} ${a[1].toFixed(1)}Q${(mx - wv).toFixed(1)} ${((a[1] + my) / 2).toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)}T${b[0].toFixed(1)} ${b[1].toFixed(1)}" class="lv-air" style="animation-delay:${((k + 1) * 0.45).toFixed(2)}s"/>`);
+      }
+    } else if (kind === "tv") {
+      // the screen, from its top left corner in 16 × 9 steps (a picture keeps its shape), clipped to the screen
+      const sw = f.w * 0.94, sh = Math.min(f.h * 0.9, sw * 0.5625 * 1.15);
+      const tl = add3(add3([f.c[0], it.lo[1] + f.h * 0.52 + sh / 2, f.c[2]], f.n, 0.006), f.u, -sw / 2);
+      const C = view.px(tl), A = view.px(add3(tl, f.u, sw / 16)), B = view.px(add3(tl, [0, -sh / 9, 0]));
+      const m = `matrix(${(A[0] - C[0]).toFixed(3)},${(A[1] - C[1]).toFixed(3)},${(B[0] - C[0]).toFixed(3)},${(B[1] - C[1]).toFixed(3)},${C[0].toFixed(1)},${C[1].toFixed(1)})`;
+      parts.push(`<g transform="${m}"><clipPath id="lvtv${i}"><rect width="16" height="9"/></clipPath><g clip-path="url(#lvtv${i})">${tvScreen(tv)}</g></g>`);
+    } else if (kind === "speaker") {
+      const m = [(it.lo[0] + it.hi[0]) / 2, (it.lo[1] + it.hi[1]) / 2, (it.lo[2] + it.hi[2]) / 2];
+      for (const k of [0, 1, 2]) parts.push(`<g transform="${plane(view, m, [0.22, 0, 0], [0, 0, 0.22])}"><circle r="1" class="lv-wave" style="animation-delay:${(k * 0.6 + (i % 3) * 0.2).toFixed(2)}s"/></g>`);
+    }
+  });
+  return parts.join("");
+}
+function live(ctx, room, cv, view, R) {
   const host = cv.parentElement;
   if (!host) return;
-  const want = [];
-  R.items.forEach((it, i) => {
-    if (!it.spin || !it.ent || V.edit?.room === room.id) return;
-    const st = ctx.hass.states[it.ent];
-    if (!st || !RUNNING.test(String(st.state).replace(/\s+/g, ""))) return;
-    const d = it.spin;
-    const c = view.px(d.c), a = view.px([d.c[0] + d.u[0], d.c[1] + d.u[1], d.c[2] + d.u[2]]), b = view.px([d.c[0], d.c[1] + d.r, d.c[2]]);
-    if (!c || !a || !b) return;
-    const k = 0.78 / 50;
-    want.push(`<div class="m3-drum" aria-hidden="true" style="left:${c[0].toFixed(1)}px;top:${c[1].toFixed(1)}px;transform:matrix(${((a[0] - c[0]) * k).toFixed(4)},${((a[1] - c[1]) * k).toFixed(4)},${((b[0] - c[0]) * k).toFixed(4)},${((b[1] - c[1]) * k).toFixed(4)},0,0)"><i></i></div>`);
-  });
-  let box = host.querySelector(".m3-drums");
-  const html = want.join("");
+  let list = [], tv = null;
+  if (!V.edit || V.edit.room !== room.id) {
+    try {
+      const apps = appliancesInRoom(ctx, room).map((a) => {
+        const k = status(ctx, a).key;
+        return { kind: a.kind, on: k === "run" || (a.kind === "coffee" && k === "prep") || (["hood", "hob", "oven"].includes(a.kind) && k === "on") };
+      });
+      const players = roomMedia(ctx, room), tvs = players.filter((id) => tvLike(ctx, id) || isScreen(ctx, id));
+      tv = tvs.length ? tvShow(ctx, tvs) : null;
+      const media = players.map((id) => ({ tv: tvs.includes(id), on: tvs.includes(id) ? !!tv?.on : false, playing: ctx.hass.states[id]?.state === "playing" }));
+      list = liveOf(ctx, room.id, R, apps, media);
+    } catch (err) {
+      list = [];
+    }
+  }
+  let box = host.querySelector(":scope > .m3-live");
+  const html = list.length ? liveSvg(view, R, list, tv) : "";
   if (!html) return box?.remove();
   if (!box) {
-    box = document.createElement("div");
-    box.className = "m3-drums";
+    box = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    box.setAttribute("class", "m3-live");
+    box.setAttribute("aria-hidden", "true");
     host.appendChild(box);
   }
+  const sz = `0 0 ${Math.round(cv.clientWidth)} ${Math.round(cv.clientHeight)}`;
+  if (box.getAttribute("viewBox") !== sz) box.setAttribute("viewBox", sz);
   if (box.dataset.h !== html) {
     box.innerHTML = html;
     box.dataset.h = html;
@@ -581,18 +706,24 @@ function nameOf(ctx, roomId, it) {
 const srcOf = (it) => (String(it.id).startsWith("hb-") ? "Husbyggeren" : it.lib ? "Bibliotek" : "3D-filen");
 /* pieces that stand in the same place (the file's and the library's bed, say): the family picks one */
 function samePlace(items) {
-  const foot = (it) => (it.hi[0] - it.lo[0]) * (it.hi[2] - it.lo[2]);
+  // each piece as a box at least 15 cm thick in every way (a TV on the wall is only a few cm deep): two boxes that mostly
+  // overlap are the same thing twice (the file's TV and the library's, say)
+  const box = (it) => [0, 1, 2].map((a) => {
+    const m = (it.lo[a] + it.hi[a]) / 2, h = Math.max(0.15, it.hi[a] - it.lo[a]) / 2;
+    return [m - h, m + h];
+  });
+  const vol = (b) => b.reduce((v, [lo, hi]) => v * (hi - lo), 1);
   const groups = [];
-  const cand = items.filter((e) => e.cat !== "pynt" && e.cat !== "lamp" && foot(e.it) > 0.02);
+  const cand = items.filter((e) => e.cat !== "pynt" && e.cat !== "lamp" && Math.max(e.it.hi[0] - e.it.lo[0], e.it.hi[1] - e.it.lo[1], e.it.hi[2] - e.it.lo[2]) > 0.25);
   const seen = new Set();
   for (const a of cand) {
     if (seen.has(a.it.id)) continue;
-    const g = [a];
+    const g = [a], A = box(a.it);
     for (const b of cand) {
-      if (b === a || seen.has(b.it.id) || b.cat !== a.cat) continue;
-      const x = Math.max(0, Math.min(a.it.hi[0], b.it.hi[0]) - Math.max(a.it.lo[0], b.it.lo[0])), z = Math.max(0, Math.min(a.it.hi[2], b.it.hi[2]) - Math.max(a.it.lo[2], b.it.lo[2]));
-      const y = Math.min(a.it.hi[1], b.it.hi[1]) - Math.max(a.it.lo[1], b.it.lo[1]);
-      if (y > 0.05 && x * z > 0.5 * Math.min(foot(a.it), foot(b.it))) g.push(b);
+      // TVs of any size in the same place are the same TV, whichever group they ended in
+      if (b === a || seen.has(b.it.id) || (b.cat !== a.cat && !(LIVE_KIND.tv(a.it) && LIVE_KIND.tv(b.it)))) continue;
+      const B = box(b.it), o = [0, 1, 2].reduce((v, k) => v * Math.max(0, Math.min(A[k][1], B[k][1]) - Math.max(A[k][0], B[k][0])), 1);
+      if (o > 0.5 * Math.min(vol(A), vol(B))) g.push(b);
     }
     if (g.length > 1) {
       g.forEach((e) => seen.add(e.it.id));
@@ -942,11 +1073,29 @@ const css = `
 .m3-mh h2 { flex: none; }
 .m3-help { margin: 0 0 6px; padding: 8px 10px; border-radius: 12px; background: #221F33; color: #A7A3BD; font-size: 12px; line-height: 1.4; }
 .m3-line { height: 1px; flex: none; background: #2D2A42; margin: 2px 0; }
-.m3-drums { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
-.m3-drum { position: absolute; width: 100px; height: 100px; margin: -50px 0 0 -50px; border-radius: 50%; overflow: hidden; background: radial-gradient(circle at 50% 50%, #1b2130 0, #0d1018 70%); }
-.m3-drum i { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 0deg, #5d7aa8 0 40deg, transparent 40deg 120deg, #c9c3b6 120deg 170deg, transparent 170deg 240deg, #8a5a5a 240deg 290deg, transparent 290deg); opacity: .75; animation: m3spin 1.1s linear infinite; }
-@keyframes m3spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .m3-drum i { animation-duration: 6s; } }
+.m3-live { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; overflow: visible; }
+.r5-room.m3-turning .m3-live { visibility: hidden; }
+.m3-live .lv-door { fill: #10141d; stroke: #8f96a3; stroke-width: .08; vector-effect: none; }
+.m3-live .lv-glass { fill: rgba(150,180,220,.12); stroke: none; }
+.m3-live .lv-cloth { fill: none; stroke-width: .34; stroke-linecap: round; }
+.m3-live .lv-cloth.a { stroke: #6c86b4; } .m3-live .lv-cloth.b { stroke: #c9b79c; }
+.m3-live .lv-spin { animation: lvspin 1.1s linear infinite; } .m3-live .lv-spin.slow { animation-duration: 2.4s; }
+.m3-live .lv-dot { fill: #6fb7ff; opacity: .75; animation: lvpulse 2.4s ease-in-out infinite; }
+.m3-live .lv-oven { fill: #ff9a3c; animation: lvglow 3s ease-in-out infinite; }
+.m3-live .lv-ring { fill: none; stroke: #ff5a36; stroke-width: .22; animation: lvglow 2.2s ease-in-out infinite; }
+.m3-live .lv-air { fill: none; stroke: rgba(225,232,245,.7); stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 6 9; animation: lvair 1.6s linear infinite; }
+.m3-live .lv-tvb { animation: lvtvb 9s ease-in-out infinite alternate; }
+.m3-live .lv-tvt { fill: #fff; font: 800 1.3px system-ui, sans-serif; text-anchor: middle; }
+.m3-live .lv-tvs { fill: rgba(255,255,255,.08); animation: lvtv 5s ease-in-out infinite; }
+.m3-live .lv-wave { fill: none; stroke: #c9bbff; stroke-width: .06; transform-box: fill-box; transform-origin: center; animation: lvwave 1.8s ease-out infinite; opacity: 0; }
+@keyframes lvspin { to { transform: rotate(360deg); } }
+@keyframes lvpulse { 0%, 100% { opacity: .35; } 50% { opacity: .85; } }
+@keyframes lvglow { 0%, 100% { opacity: .45; } 50% { opacity: .85; } }
+@keyframes lvair { to { stroke-dashoffset: -15; } }
+@keyframes lvtv { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
+@keyframes lvtvb { to { transform: translate(1.2px, -.5px); } }
+@keyframes lvwave { 0% { transform: scale(.4); opacity: .8; } 100% { transform: scale(1.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .m3-live * { animation: none !important; } .m3-live .lv-wave { opacity: .5; } }
 .r5-ib.r5-tune.m3on { box-shadow: 0 0 0 2px #9B83FF; }
 .m3-mebhost:not(.wide) .m3-tip { display: none; }
 .m3-tip { margin-left: 10px; color: #A7A3BD; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
