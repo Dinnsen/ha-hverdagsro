@@ -1110,7 +1110,8 @@ function houseSvg(H, o) {
       return `<text x="${f1(cx)}" y="${f1(cy + 7)}" class="sec-lbl rlbl${litRooms.has(r.id) ? " lit" : ""}${r.pts.length > 4 && r.pts.length > 6 ? " sm" : ""}" text-anchor="middle" pointer-events="none">${esc(r.name)}</text>`;
     })
     .join("");
-  const vis = (it) => !plan || !Ls || HT[it.type][4] === "ude" || Ls.has(HT[it.type][4]);
+  // hidden in its room in 3D (Møbler): hidden here too
+  const vis = (it) => !it.off3 && (!plan || !Ls || HT[it.type][4] === "ude" || Ls.has(HT[it.type][4]));
   const I = H.items.filter(vis);
   I.filter((i) => i.type === "furn" && i.fk === "rug").forEach((i) => (s += hObj(i, o)));
   I.filter((i) => i.type === "furn" && i.fk !== "rug").forEach((i) => (s += hObj(i, o)));

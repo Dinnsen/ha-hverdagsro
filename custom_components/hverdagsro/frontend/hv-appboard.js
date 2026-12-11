@@ -66,6 +66,13 @@ export function boardModel(ctx, a, { watch = true } = {}) {
   let progress = x.progress != null && !Number.isNaN(x.progress) ? x.progress : num(val(E.progress));
   let finish = x.finish || (E.finish && !BAD.has(String(val(E.finish))) ? new Date(val(E.finish)) : null);
   if (finish && Number.isNaN(+finish)) finish = null;
+  // waiting for a delayed start: the real finish (Home Connect's own counts from now, without the wait)
+  try {
+    const ms = Cheap.machineState(ctx, a, cap);
+    if (ms.later && ms.finish) finish = ms.finish;
+  } catch (e) {
+    /* not a machine */
+  }
   let left = x.left != null ? x.left : finish ? Math.max(0, Math.round((finish - Date.now()) / 60000)) : null;
   const MODE = { offline: "offline", run: "run", scheduled: "planned", paused: "paused", done: "done", docked: "dock", error: "error", ready: "ready", off: "off", standby: "off", on: "on", value: "on", other: "on", prep: "prep", stopping: "on" };
   let mode = MODE[st.key] || "on";

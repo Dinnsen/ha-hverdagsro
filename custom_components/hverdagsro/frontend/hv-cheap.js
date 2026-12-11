@@ -490,10 +490,28 @@ export function machineState(ctx, a, cap = startCapability(ctx, a)) {
   const op = String(cap.state ?? S[a?.entity]?.state ?? "").toLowerCase().replace(/\s+/g, "_");
   const run = RUN_STATES.has(op) || (a?.entity?.startsWith("sensor.") && /^(run|running|kører|washing|drying|wash|dry|rinse|spin)$/.test(op));
   const later = op === "delayedstart" || op === "delayed_start";
-  const f = cap.ents?.finish && S[cap.ents.finish]?.state;
-  const t = f && !["unknown", "unavailable", ""].includes(f) ? Date.parse(f) : NaN;
+  const fs = cap.ents?.finish && S[cap.ents.finish], f = fs?.state;
+  let t = f && !["unknown", "unavailable", ""].includes(f) ? Date.parse(f) : NaN;
+  let start = null;
+  // a delayed start: Home Connect's finish is "now + the programme" (without the wait); the wait is in its options
+  // (start in / finish in, seconds from when they were last told), so the real start and finish follow from those
+  if (later) {
+    const at = (id) => {
+      const st = id && S[id], v = num(st?.state);
+      return Number.isFinite(v) && v > 0 ? Date.parse(st.last_updated || st.last_changed || "") + v * 1000 : NaN;
+    };
+    const fin = at(cap.ents?.finishIn), beg = at(cap.ents?.startIn);
+    const dur = Number.isFinite(t) && fs ? t - Date.parse(fs.last_updated || fs.last_changed || "") : NaN;
+    if (Number.isFinite(fin)) {
+      t = fin;
+      if (Number.isFinite(dur) && dur > 0) start = new Date(fin - dur);
+    } else if (Number.isFinite(beg)) {
+      start = new Date(beg);
+      t = Number.isFinite(dur) && dur > 0 ? beg + dur : NaN;
+    }
+  }
   const pr = num(cap.ents?.progress && S[cap.ents.progress]?.state);
-  return { run, later, finish: Number.isFinite(t) ? new Date(t) : null, progress: Number.isFinite(pr) ? pr : null };
+  return { run, later, start, finish: Number.isFinite(t) ? new Date(t) : null, progress: Number.isFinite(pr) ? pr : null };
 }
 
 /* ------------------------------------------------------------------ starting (Agent 3 builds the UI on these) */

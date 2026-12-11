@@ -169,7 +169,7 @@ export function startBilligst(ctx, a, opts = {}) {
   const bars = sbBars(ctx, P);
   const pl = P.plan;
   const planned = !!pl || ms.later;
-  const plStart = pl ? new Date(pl.start) : null, plEnd = pl ? new Date(pl.end) : ms.finish;
+  const plStart = pl ? new Date(pl.start) : ms.later ? ms.start : null, plEnd = pl ? new Date(pl.end) : ms.finish;
   const run = ms.run;
   const fcNote = P.ahead && !w.known ? `<em class="sb-fc">${esc(t("efter prognosen"))}</em>` : "";
 

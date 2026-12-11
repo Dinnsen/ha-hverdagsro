@@ -12,7 +12,7 @@
    slow, the room is the SVG doll's house as before (which draws the furniture and lamps the import put in
    Husbyggeren). Drawn only when something changes; one room's view at a time (the others are let go).
 
-   Exports: cfg3, has3d, roomBin, binUrl, Pool, stage3, mebCard, lampStates, kelvinRgb, sha, put3 */
+   Exports: cfg3, has3d, roomBin, binUrl, Pool, stage3, mebCard, lampStates, kelvinRgb, sha, put3, drawingOf, syncDrawing */
 import { view3d, dragTurn } from "./hv-m3-view.js";
 import { unpack } from "./hv-m3-bake.js";
 import { isoRoom } from "./hv-iso.js";
@@ -279,7 +279,10 @@ export const stage3 = own("m3", (ctx, room, layer, w, h) => {
     const R = V.R, map = R.map;
     if (map) {
       try {
-        const world = { aff: A, floor: R.floor, pts: R.pts, ops: R.ops || null, toWorld: (X, Y) => applyMap(map, X, Y) };
+        // the room's pieces (hidden ones left out), with the library's kind, for the layers drawn on them
+        const exk = new Map((cfg3(ctx).extra?.[room.id] || []).map((x) => [x.id, x.fk || x.lk]));
+        const items = R.items.filter((it) => !it.gone && it.lo && it.lo[0] < 1e8 && it.lamp == null && showOf(ctx, room.id, it.id) !== 2).map((it) => (it.fk || !exk.has(it.id) ? it : { ...it, fk: exk.get(it.id) }));
+        const world = { aff: A, floor: R.floor, pts: R.pts, ops: R.ops || null, items, toWorld: (X, Y) => applyMap(map, X, Y) };
         over = isoRoom(ctx, room, { layer, w, h, prefix: "t3", interactive: true, world }).svg;
       } catch (err) {
         over = "";
@@ -342,6 +345,12 @@ async function after3(ctx, room, layer, key) {
     V.room = room.id;
     V.R = R;
     V.sig = "";
+    // once a session per room: the drawing brought in line with the room (rooms made before 0.41)
+    V.synced = V.synced || new Set();
+    if (ctx.isParent && !V.synced.has(room.id)) {
+      V.synced.add(room.id);
+      setTimeout(() => syncDrawing(ctx, room.id, R), 1500);
+    }
     if (!V.view) {
       GL_OK = false;
       ctx.render(true);
@@ -623,10 +632,91 @@ function saveShows(ctx) {
     }
     try {
       await ctx.save("model3d", m);
+      if (V.R && V.room === e.room) await syncDrawing(ctx, e.room, V.R);
     } catch (err) {
       ctx.toast(ctx.t("Det kunne ikke gemmes."));
     }
   }, 600);
+}
+
+/* ------------------------------------------------------------------ one house: Husbyggeren's drawing follows the 3D room
+   What a room in 3D shows is what the drawing (Husbyggeren, Sikkerhed's plan, the doll's house) shows: the file's
+   furniture and the library's pieces as Husbyggeren furniture (m3: 1, m3r: room), Husbyggeren's own furniture and the
+   lamps hidden in 3D hidden in the drawing too (off3: 1). Nothing is deleted. */
+const LIB2D = { sofa: "sofa", sofabed: "sofa", arm: "arm", lounge: "lounge", table: "table", tround: "table", chair: "chair", coffee: "coffee", coffeem: "coffee", sidet: "coffee", trolley: "coffee", pouf: "stool", stool: "stool", bedh: "bed2", bed2: "bed2", bed1: "bed1", jbed: "bed1", cot: "crib", nightstand: "dresser", dresser: "dresser", desk: "desk", ochair: "ochair", wardp: "wardrobe", wardl: "wardrobe", wardrobe: "wardrobe", tallc: "wardrobe", modd: "wardrobe", kbase: "counter", ksink: "sink", kisland: "island", winec: "counter", vitrine: "shelf", shelf: "shelf", wallunit: "shelf", toyshelf: "shelf", montana: "sideboard", tvw: "tvbench", rug: "rug", rugroad: "rug", ficus: "plant", monstera: "plant", plants: "plant", plant: "plant", vanityw: "sink", tub: "tub", washer: "wm", dryer: "wm", locker: "wardrobe", gym: "sideboard" };
+const FILE2D = { sofa: "sofa", bed: "bed2", office: "ochair", arm: "arm", stool: "stool", chair: "chair", desk: "desk", coffee: "coffee", tv: "tvbench", screen: "desk", pc: "desk", table: "table", shelf: "shelf", rug: "rug", curtain: "wshelf", tub: "tub", shower: "shower", toilet: "toilet", tap: "sink", sink: "sink", oven: "ovenc", fridge: "fridgec", washer: "wm", plant: "plant", cabinet: "sideboard", thing: "sideboard" };
+const NAME2D = [[/^seng|bed/i, "bed2"], [/sofabord|coffee/i, "coffee"], [/sofa/i, "sofa"], [/kontorstol|office/i, "ochair"], [/stol|chair|ch24/i, "chair"], [/skrivebord|desk/i, "desk"], [/bord|table/i, "table"], [/reol|hylde|shelf/i, "shelf"], [/^tv\b/i, "tvbench"], [/toilet/i, "toilet"], [/badekar|tub/i, "tub"], [/bruser|shower/i, "shower"], [/højskab|garderobe|wardrobe/i, "wardrobe"], [/skab|cabinet/i, "sideboard"], [/plante|plant/i, "plant"], [/tæppe|rug/i, "rug"]];
+const inPoly = (x, y, pts) => {
+  let c = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) if (pts[i][1] > y !== pts[j][1] > y && x < ((pts[j][0] - pts[i][0]) * (y - pts[i][1])) / (pts[j][1] - pts[i][1]) + pts[i][0]) c = !c;
+  return c;
+};
+function back(m, X, Z) {
+  const a = (X - m.ox) / m.sx, b = (Z - m.oz) / m.sz;
+  return m.k === 0 ? [a, b] : m.k === 1 ? [-b, a] : m.k === 2 ? [-a, -b] : [b, -a];
+}
+/* the room's pieces as Husbyggeren furniture: R the room file (its items, its map), cfg the 3D settings */
+export function drawingOf(roomId, R, cfg) {
+  const m = R?.map;
+  if (!m) return null;
+  const sh = (id) => cfg.things?.[`${roomId}:${id}`] || {};
+  const ex = new Map((cfg.extra?.[roomId] || []).map((x) => [x.id, x]));
+  const furn = [], off = new Set(), on = new Set();
+  const piece = (id, name, fk, cx, cz, w, d, turn) => {
+    const c = back(m, cx, cz), a = back(m, cx + Math.cos(turn), cz + Math.sin(turn)), k = Math.hypot(a[0] - c[0], a[1] - c[1]) || 1;
+    const rot = Math.round((Math.atan2(a[1] - c[1], a[0] - c[0]) * 180) / Math.PI);
+    furn.push({ type: "furn", fk, id, name: name || "", x: Math.round(c[0]), y: Math.round(c[1]), w: Math.max(8, Math.round(w * k)), h: Math.max(8, Math.round(d * k)), rot, ent: "", m3: 1, m3r: roomId });
+  };
+  for (const it of R.items) {
+    if (it.gone || !it.lo || it.lo[0] > 1e8) continue;
+    const s = sh(it.id), hidden = s.show === 2;
+    if (it.lamp != null && !it.lib) {
+      (hidden ? off : on).add("m3-" + it.id);
+      continue;
+    }
+    if (String(it.id).startsWith("hb-")) {
+      (hidden ? off : on).add(String(it.id).slice(3));
+      continue;
+    }
+    if (hidden) continue;
+    if (it.lib) {
+      const x = ex.get(it.id), fk = x && LIB2D[x.fk];
+      if (fk) piece(`m3-${roomId}-${it.id}`, nameOfFk(x.fk), fk, x.x, x.z, x.w, x.d, x.turn || 0);
+      continue;
+    }
+    // (a file without kinds: by its name; lamps and the smallest things are not furniture in the drawing)
+    if (LAMPISH.test(it.n || "") || (it.hi[0] - it.lo[0]) * (it.hi[2] - it.lo[2]) < 0.03) continue;
+    const fk = FILE2D[it.k] || (it.k ? null : NAME2D.find(([re]) => re.test(it.n || ""))?.[1] || "sideboard");
+    if (!fk) continue;
+    const cx = (it.lo[0] + it.hi[0]) / 2 + (s.dx || 0), cz = (it.lo[2] + it.hi[2]) / 2 + (s.dz || 0);
+    piece("m3-" + it.id, it.n, fk, cx, cz, it.hi[0] - it.lo[0], it.hi[2] - it.lo[2], s.turn || 0);
+  }
+  return { furn, off, on };
+}
+const nameOfFk = (fk) => LIBCAT.get(fk)?.n || "";
+/* the drawing brought in line with one room in 3D: saved with the house, if anything changed */
+export async function syncDrawing(ctx, roomId, R) {
+  const cfg = cfg3(ctx), d = drawingOf(roomId, R, cfg), H = ctx.data?.house;
+  if (!d || !H || !Array.isArray(H.items)) return;
+  const room = (H.rooms || []).find((r) => r.id === roomId), pts = room?.pts;
+  const mine = (it) => it.m3 && it.type === "furn" && (it.m3r === roomId || (!it.m3r && pts && inPoly(it.x, it.y, pts)));
+  const items = H.items.filter((it) => !mine(it)).map((it) => {
+    const id = it.id;
+    if (d.off.has(id) && !it.off3) return { ...it, off3: 1 };
+    if (d.on.has(id) && it.off3) {
+      const { off3, ...rest } = it;
+      void off3;
+      return rest;
+    }
+    return it;
+  });
+  items.push(...d.furn);
+  if (JSON.stringify(items) === JSON.stringify(H.items)) return;
+  try {
+    await ctx.save("house", { ...H, items });
+  } catch (err) {
+    console.warn("Hverdagsro: the drawing could not follow the 3D room", err?.message);
+  }
 }
 
 /* Drawn again with the list where it was: a tap in Møbler must not send the list back to its top */
