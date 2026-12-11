@@ -70,6 +70,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Hverdag
                 1 for item in data["house"].get("items", []) if item.get("m3") and item.get("type") == "light"
             ),
             "added": sum(len(items) for items in (data.get("model3d") or {}).get("extra", {}).values()),
+            "own_models": len((data.get("model3d") or {}).get("mine", [])),
             "file_bytes": (data.get("model3d") or {}).get("file", {}).get("size", 0),
             "file_kept": bool((data.get("model3d") or {}).get("file", {}).get("kept")),
             "undo": bool(data.get("model3d_undo")),

@@ -6,11 +6,15 @@
    builds it again from the house's 3D file (kept on Home Assistant, "read" + "build" + "bake"). The corrections are
    also kept in ctx.data.model3d (things, extra, opts), so a new file of the house keeps them (hv-m3-import.js).
 
+   The family's own models (0.42) are the library's last category, Mine: a model file is read on the page
+   (hv-m3-own.js, loaded when needed), shown, sized and stored privately (hv-m3-ownreg.js "HVLB", model3d.py lib/).
+
    Exports: openEdit(ctx, roomId, { lib, sel }) */
 import { esc } from "./hv-core.js";
 import { addTexts } from "./hv-text.js";
 import { houseModel } from "./hv-house.js";
-import { cfg3, room3, roomBin, put3, Pool, lampStates, forgetBin, yawOf, syncDrawing } from "./hv-m3.js";
+import { cfg3, room3, roomBin, put3, Pool, lampStates, forgetBin, yawOf, syncDrawing, loadMine, mineOf, libUrl, sha } from "./hv-m3.js";
+import { ownOf, setOwn, encodeOwn } from "./hv-m3-ownreg.js";
 import { view3d, dragTurn } from "./hv-m3-view.js";
 import { pack, unpack, roomMesh, editMesh } from "./hv-m3-bake.js";
 import { libraryMesh, libraryLamps } from "./hv-m3-lib.js";
@@ -28,6 +32,17 @@ const Q = `<path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01
 // what hangs on a wall (the picture panel for pictures and mirrors); cabinet modules (the cabinet panel)
 const PICS = new Set(["pic", "canvas", "mirror"]);
 const MODS = new Set(["modo", "modc", "modd", "tallc", "wallc", "kbase", "ksink", "washer", "dryer", "dish", "fridge", "frfr", "freezer", "winec"]);
+// the groups an own model can go in (Møbler on the room page sorts by them)
+const OWNG = [["mob", "Møbler"], ["app", "Apparater"], ["skab", "Skabe og bad"], ["pynt", "Pynt"]];
+const OWNPL = ["Gulv", "Væg", "På møbel", "Loft"];
+let OWNMOD = null;
+const ownMod = () => (OWNMOD = OWNMOD || import("./hv-m3-own.js"));
+const PICT = new Map();
+/* the library with the family's own models last (Mine) */
+function cats() {
+  const mine = mineOf(C).map((m) => ({ n: m.n || "Model", k: "fk", v: "own", own: m.id, s: m.s, pl: m.pl, opts: OWNPL, th: -1 }));
+  return [...CAT, { c: "Mine", mine: true, items: mine }];
+}
 const WALLY = new Set(["pic", "canvas", "mirror", "tvw", "spkw", "wallc", "hood", "nsw", "wallunit", "vanityw", "hang", "soap", "tubtap", "niche", "sonos", "hooks", "dryw", "screen"]);
 
 export async function openEdit(ctx, roomId, o = {}) {
@@ -66,6 +81,13 @@ export async function openEdit(ctx, roomId, o = {}) {
   el.addEventListener("pointerdown", onDown);
   addEventListener("keydown", onKey, true);
   draw();
+  // the family's own models: read, then drawn as they are (a box until then)
+  if (mineOf(ctx).length)
+    Promise.all([loadMine(ctx), ownMod()]).then(() => {
+      if (!E.el) return;
+      if (E.add.some((x) => x.fk === "own")) rebuild();
+      draw();
+    });
 }
 function close(quiet = false) {
   if (!E.el) return;
@@ -106,6 +128,7 @@ function pieceOf(it) {
   return ex ? { ...ex, ...(E.edits[it.id] || {}) } : null;
 }
 function catOf(x) {
+  if (x.fk === "own") return cats().at(-1).items.find((i) => i.own === x.own) || { n: x.name || "Model", pl: "Gulv", th: -1, own: x.own };
   for (const c of CAT) for (const item of c.items) if (item.v === (x.fk || x.lk) && item.k === (x.fk ? "fk" : "lk")) return item;
   return null;
 }
@@ -115,6 +138,21 @@ const thumb = (i, sz) => {
   const h = (sz * CELL_H) / CELL_W;
   return `<span class="m3e-th" aria-hidden="true" style="width:${sz}px;height:${h.toFixed(0)}px;background-image:url(${SPRITE});background-size:${COLS * sz}px auto;background-position:${-(i % COLS) * sz}px ${(-Math.floor(i / COLS) * h).toFixed(1)}px"></span>`;
 };
+/* a library card's picture: the sprite's, or an own model drawn on the page */
+function thumbIt(it, sz) {
+  if (!it.own) return thumb(it.th, sz);
+  const h = ((sz * CELL_H) / CELL_W).toFixed(0);
+  let url = PICT.get(it.own);
+  if (url == null && ownOf(it.own) && OWNMOD) {
+    OWNMOD.then((M) => {
+      if (PICT.has(it.own)) return;
+      PICT.set(it.own, M.thumbOf(ownOf(it.own), CELL_W, CELL_H) || "");
+      E.el && draw();
+    });
+    url = "";
+  }
+  return `<span class="m3e-th own" aria-hidden="true" style="width:${sz}px;height:${h}px${url ? `;background-image:url(${url})` : ""}"></span>`;
+}
 const seg = (list, label, act) =>
   `<div class="m3e-seg" role="group" aria-label="${esc(label)}">${list.map(([v, lab, on]) => `<button data-a="${act}" data-v="${esc(v)}" aria-pressed="${!!on}" class="${on ? "on" : ""}">${esc(lab)}</button>`).join("")}</div>`;
 const sw = (on, act, label) => `<button class="m3e-sw${on ? " on" : ""}" role="switch" aria-checked="${!!on}" aria-label="${esc(label)}" data-a="${act}"><span></span></button>`;
@@ -126,9 +164,9 @@ function draw() {
   const wide = (C.host?.clientWidth || innerWidth) >= 900;
   E.el.classList.toggle("wide", wide);
   E.el.classList.toggle("rum", E.mode === "rum");
-  E.el.classList.toggle("libm", E.mode === "lib");
+  E.el.classList.toggle("libm", E.mode === "lib" || E.mode === "own");
   const save = E.saving ? (E.saving.pct != null ? t("Lyset regnes ud … {n} %", { n: Math.round(E.saving.pct * 100) }) : E.saving.txt || t("Gemmer …")) : t("Gem");
-  const left = E.mode === "lib" ? libPanel() : E.mode === "pic" ? picPanel() : E.mode === "mod" ? modPanel() : E.mode === "rum" ? rumPanel() : `<div class="m3e-plan">${planSvg()}</div>`;
+  const left = E.mode === "own" ? ownPanel() : E.mode === "lib" ? libPanel() : E.mode === "pic" ? picPanel() : E.mode === "mod" ? modPanel() : E.mode === "rum" ? rumPanel() : `<div class="m3e-plan">${planSvg()}</div>`;
   const put = E.put ? `<div class="m3e-put" role="status">${ico(CHECK, 18, 2.8)}<span>${esc(t("{name} står i rummet. Gem lyser det op.", { name: E.put }))}</span></div>` : "";
   E.el.innerHTML = `<header class="m3e-h"><button class="m3e-x" data-a="close" aria-label="${esc(t("Tilbage"))}">${ico(BACK)}</button><h2>${esc(t("Husbyggeren"))} <span>· ${esc(E.name)}</span></h2><button class="m3e-btn soft" data-a="reset" ${dirty() && !E.saving ? "" : "disabled"}>${ico(UNDO, 18)}<span>${esc(t("Fortryd alt"))}</span></button><button class="m3e-btn go" data-a="save" ${dirty() && !E.saving ? "" : "disabled"}>${esc(save)}</button></header>
 <main class="m3e-b"><div class="m3e-left">${left}</div><div class="m3e-3d"><canvas class="m3e-cv" role="img" aria-label="${esc(t("Rummet i 3D"))}"></canvas>${put}<button class="m3e-turn" data-a="vend" aria-label="${esc(t("Vend rummet"))}"><span>${ico(TURNI, 16, 2.4)}${esc(t("Vend"))}</span></button></div></main>
@@ -138,13 +176,19 @@ function draw() {
 
 /* the bar at the bottom: what is chosen in the library, the chosen piece, or the way to the library and the room */
 function bar() {
+  if (E.mode === "own") {
+    const O = E.own || {};
+    const ok = O.m && !O.busy && !O.saving;
+    return `<div class="m3e-sel"><div class="m3e-sn wide"><b>${esc(O.n || t("Ny model"))}</b><span>${esc(O.s ? `${Math.round(O.s[0] * 100)} × ${Math.round(O.s[1] * 100)} × ${Math.round(O.s[2] * 100)} cm` : "")}</span></div><span class="m3e-sp"></span><button class="m3e-btn go big" data-a="ownsave" ${ok ? "" : "disabled"}>${esc(t(O.saving ? "Gemmer …" : "Gem i biblioteket"))}</button></div>`;
+  }
   if (E.mode === "lib") {
-    const L = E.lib, c = CAT[L.cat], it = L.item >= 0 ? c.items[L.item] : null;
+    const L = E.lib, c = cats()[L.cat], it = c && L.item >= 0 ? c.items[L.item] : null;
     if (!it) return `<p class="m3e-none">${esc(t("Vælg noget i biblioteket"))}</p>`;
     const v = it.vars ? it.vars[Math.min(L.v, it.vars.length - 1)] : null, s = v ? v.s : it.s, pl = L.pl || it.pl;
     const vars = it.vars ? `<div class="m3e-vars" role="group" aria-label="${esc(t("Størrelse"))}">${it.vars.map((x, i) => `<button data-a="var" data-v="${i}" aria-pressed="${i === L.v}" class="${i === L.v ? "on" : ""}">${esc(T(x.l))}</button>`).join("")}</div>` : "";
     const pls = it.opts ? seg(it.opts.map((p) => [p, T(p), p === pl]), t("Placering"), "pl") : "";
-    return `<div class="m3e-sel">${thumb(it.th, 110)}<div class="m3e-sn"><b>${esc(T(it.n))}</b><span>${esc(sizeTxt(s))} · ${esc(T(pl))}</span></div>${vars}${pls}<span class="m3e-sp"></span><button class="m3e-btn go big" data-a="put">${esc(t("Sæt i rummet"))}</button></div>`;
+    const del = it.own ? `<button class="m3e-tb sm red" data-a="owndel">${esc(t("Slet"))}</button>` : "";
+    return `<div class="m3e-sel">${thumbIt(it, 110)}<div class="m3e-sn"><b>${esc(T(it.n))}</b><span>${esc(sizeTxt(s))} · ${esc(T(pl))}</span></div>${vars}${pls}${del}<span class="m3e-sp"></span><button class="m3e-btn go big" data-a="put">${esc(t("Sæt i rummet"))}</button></div>`;
   }
   const it = E.sel != null ? E.P.items[E.sel] : null;
   if (it && !E.del.has(E.sel)) return pieceBar(it);
@@ -181,16 +225,119 @@ function entRows(x, machine = false) {
 
 /* ---- the library (left: search, categories, the pieces) */
 function libPanel() {
-  const L = E.lib, q = L.q.trim().toLowerCase();
-  const list = q ? CAT.flatMap((c, ci) => c.items.map((it, ii) => ({ it, ci, ii }))).filter((x) => T(x.it.n).toLowerCase().includes(q) || x.it.n.toLowerCase().includes(q)) : CAT[L.cat].items.map((it, ii) => ({ it, ci: L.cat, ii }));
-  const cats = CAT.map((c, i) => `<button class="m3e-chip${!q && i === L.cat ? " on" : ""}" data-a="cat" data-v="${i}" aria-pressed="${!q && i === L.cat}">${esc(T(c.c))}</button>`).join("");
-  const grid = list
-    .map(({ it, ci, ii }) => {
-      const on = ci === L.cat && ii === L.item;
-      return `<button class="m3e-card${on ? " on" : ""}" data-a="item" data-c="${ci}" data-v="${ii}" aria-pressed="${on}">${thumb(it.th, 96)}<b>${esc(T(it.n))}</b><span>${esc(it.vars ? t("{n} størrelser", { n: it.vars.length }) : sizeTxt(it.s))}</span></button>`;
-    })
+  const L = E.lib, q = L.q.trim().toLowerCase(), all = cats(), mine = !q && all[L.cat]?.mine;
+  const list = q ? all.flatMap((c, ci) => c.items.map((it, ii) => ({ it, ci, ii }))).filter((x) => T(x.it.n).toLowerCase().includes(q) || x.it.n.toLowerCase().includes(q)) : (all[L.cat] || all[0]).items.map((it, ii) => ({ it, ci: L.cat, ii }));
+  const chips = all.map((c, i) => `<button class="m3e-chip${!q && i === L.cat ? " on" : ""}" data-a="cat" data-v="${i}" aria-pressed="${!q && i === L.cat}">${esc(T(c.c))}</button>`).join("");
+  const cats_ = chips + (mine ? qb("own", t("Hvilke filer kan jeg bruge?")) : "");
+  const add = mine ? `<button class="m3e-card add" data-a="ownnew"><span class="m3e-th plus" aria-hidden="true">${ico(PLUS, 30, 2.4)}</span><b>${esc(t("Importér model"))}</b></button>` : "";
+  const grid =
+    add +
+    list
+      .map(({ it, ci, ii }) => {
+        const on = ci === L.cat && ii === L.item;
+        return `<button class="m3e-card${on ? " on" : ""}" data-a="item" data-c="${ci}" data-v="${ii}" aria-pressed="${on}">${thumbIt(it, 96)}<b>${esc(T(it.n))}</b><span>${esc(it.vars ? t("{n} størrelser", { n: it.vars.length }) : sizeTxt(it.s))}</span></button>`;
+      })
+      .join("");
+  return `<section class="m3e-pane lib" aria-label="${esc(t("Bibliotek"))}"><div class="m3e-ph"><h2>${esc(t("Bibliotek"))}</h2><button class="m3e-ix" data-a="plan" aria-label="${esc(t("Luk biblioteket"))}">${ico(X)}</button></div><label class="m3e-search">${ico(SEARCH, 18)}<input type="search" data-a="q" value="${esc(L.q)}" placeholder="${esc(t("Søg, fx TV eller plante"))}" aria-label="${esc(t("Søg i biblioteket"))}"></label><div class="m3e-chips">${cats_}</div>${mine ? tip("own", t("GLB, glTF, OBJ (med MTL), FBX og DXF med 3D-flader. En Revit-fil (.rvt) gemmes som FBX først.")) : ""}<div class="m3e-grid">${grid || `<p class="m3e-empty">${esc(t("Intet fundet"))}</p>`}</div><input class="m3e-file" type="file" data-a="ownfile" multiple accept=".glb,.gltf,.bin,.obj,.mtl,.fbx,.dxf" hidden></section>`;
+}
+
+/* ---- a model of one's own (0.42): read, shown, named, grouped, sized and turned before it goes in the library */
+const ERRS = {
+  kind: "Den filtype kan ikke læses. Brug GLB, glTF, OBJ, FBX eller DXF.",
+  empty: "Der er ingen 3D-flader i filen.",
+  flat: "Filen har kun 2D-streger. Gem den med 3D-flader (3DFACE, polyface eller MESH).",
+  acis: "Filen har solide 3D-objekter, som ikke kan læses. Gem dem som flader (polyface eller MESH).",
+  dxfbin: "Det er en binær DXF. Gem den som tekst-DXF (ASCII).",
+  fbxtext: "Det er en tekst-FBX. Gem den som binær FBX.",
+  fbxold: "FBX-filen er for gammel. Gem den som FBX 2011 eller nyere.",
+  inflate: "Din browser kan ikke pakke FBX-filen ud. Prøv en nyere browser eller GLB.",
+  gltfbin: "glTF-filens data mangler. Vælg .gltf og .bin sammen, eller brug GLB.",
+  packed: "Filen er komprimeret (Draco/meshopt). Gem den uden komprimering.",
+  big: "Modellen er for stor. Gem kun det ene møbel.",
+  broken: "Filen kunne ikke læses.",
+};
+function ownPanel() {
+  const O = E.own || {};
+  const head = `<div class="m3e-ph"><h2>${esc(t("Ny model"))}</h2>${qb("ownturn", t("Står modellen forkert?"))}<button class="m3e-ix" data-a="ownback" aria-label="${esc(t("Tilbage til biblioteket"))}">${ico(X)}</button></div>`;
+  if (O.busy) return `<section class="m3e-pane" aria-label="${esc(t("Ny model"))}">${head}<p class="m3e-wait" role="status">${esc(t("Læser filen …"))}</p></section>`;
+  if (O.err || !O.m)
+    return `<section class="m3e-pane" aria-label="${esc(t("Ny model"))}">${head}<p class="m3e-err" role="alert">${esc(t(ERRS[O.err] || ERRS.broken))}</p><button class="m3e-btn soft big" data-a="ownnew">${esc(t("Vælg en anden fil"))}</button><input class="m3e-file" type="file" data-a="ownfile" multiple accept=".glb,.gltf,.bin,.obj,.mtl,.fbx,.dxf" hidden></section>`;
+  const dims = [[0, t("Bredde")], [1, t("Dybde")], [2, t("Højde")]]
+    .map(([k, lab]) => `<div class="m3e-dim"><span>${esc(lab)}</span><div><button data-a="ownd" data-k="${k}" data-v="-5" aria-label="${esc(t("Mindre"))}">−</button><b>${Math.round(O.s[k] * 100)} cm</b><button data-a="ownd" data-k="${k}" data-v="5" aria-label="${esc(t("Større"))}">+</button></div></div>`)
     .join("");
-  return `<section class="m3e-pane lib" aria-label="${esc(t("Bibliotek"))}"><div class="m3e-ph"><h2>${esc(t("Bibliotek"))}</h2><button class="m3e-ix" data-a="plan" aria-label="${esc(t("Luk biblioteket"))}">${ico(X)}</button></div><label class="m3e-search">${ico(SEARCH, 18)}<input type="search" data-a="q" value="${esc(L.q)}" placeholder="${esc(t("Søg, fx TV eller plante"))}" aria-label="${esc(t("Søg i biblioteket"))}"></label><div class="m3e-chips">${cats}</div><div class="m3e-grid">${grid || `<p class="m3e-empty">${esc(t("Intet fundet"))}</p>`}</div></section>`;
+  return `<section class="m3e-pane own" aria-label="${esc(t("Ny model"))}">${head}${tip("ownturn", t("Ligger den ned, så tryk Vend op, til den står. Drej vender forsiden frem."))}
+<div class="m3e-ownpic">${O.pic ? `<img src="${O.pic}" alt="${esc(O.n || "")}">` : ""}<div class="m3e-owntools"><button class="m3e-tb sm" data-a="ownup">${esc(t("Vend op"))}</button><button class="m3e-tb sm" data-a="ownturn">${esc(t("Drej"))}</button></div></div>
+<label class="m3e-fld"><b>${esc(t("Navn"))}</b><input class="m3e-in" data-a="ownname" value="${esc(O.n || "")}" maxlength="60"></label>
+<div class="m3e-fld"><b>${esc(t("Gruppe"))}</b>${seg(OWNG.map(([v, l]) => [v, t(l), v === O.g]), t("Gruppe"), "owng")}</div>
+<div class="m3e-fld"><b>${esc(t("Placering"))}</b>${seg(OWNPL.map((v) => [v, T(v), v === O.pl]), t("Placering"), "ownpl")}</div>
+<div class="m3e-fld"><div class="m3e-pinh"><b>${esc(t("Størrelse"))}</b>${sw(O.lock, "ownlock", t("Samme forhold"))}<span class="m3e-dim2">${esc(t("Samme forhold"))}</span></div><div class="m3e-dims">${dims}</div></div></section>`;
+}
+async function ownRead(files) {
+  if (!files || !files.length) return;
+  E.mode = "own";
+  E.own = { busy: true };
+  draw();
+  try {
+    const M = await ownMod(), raw = await M.readModel(files);
+    E.own = { raw, up: raw.up, turn: 0, n: raw.name || "", g: "mob", pl: "Gulv", lock: true };
+    ownShape(M, true);
+  } catch (err) {
+    // a file refused for a known reason is said on the page; anything else is worth a line in the console
+    if (!err?.code) console.warn("Hverdagsro: model file", err?.message);
+    E.own = { err: err?.code || "broken" };
+  }
+  if (E.mode === "own") draw();
+}
+function ownShape(M, fresh) {
+  const O = E.own;
+  O.m = M.shape(O.raw, { up: O.up, turn: O.turn });
+  if (fresh || !O.s) O.s = O.m.s.slice();
+  else if (O.turn % 2 !== O.lastTurn % 2) O.s = [O.s[1], O.s[0], O.s[2]];
+  O.lastTurn = O.turn;
+  O.pic = M.thumbOf({ ...O.m, s: O.s }, 260, 200);
+}
+async function ownSave() {
+  const O = E.own;
+  if (!O?.m || O.saving) return;
+  O.saving = true;
+  draw();
+  try {
+    const buf = encodeOwn({ s: O.s, parts: O.m.parts }), id = await sha(buf);
+    const res = await C.hass.fetchWithAuth(libUrl(id), { method: "PUT", body: buf, headers: { "Content-Type": "application/octet-stream" } });
+    if (!res.ok) throw new Error("upload " + res.status);
+    setOwn(id, buf.slice(0));
+    PICT.delete(id);
+    const m = JSON.parse(JSON.stringify(cfg3(C)));
+    const name = String(O.n || "").trim().slice(0, 60) || t("Min model");
+    m.mine = [...(m.mine || []).filter((x) => x.id !== id), { id, n: name, g: O.g, s: O.s.map((v) => +v.toFixed(3)), pl: O.pl }];
+    await C.save("model3d", m);
+    const all = cats(), ci = all.length - 1;
+    E.lib = { cat: ci, item: all[ci].items.findIndex((x) => x.own === id), v: 0, pl: null, q: "" };
+    E.own = null;
+    E.mode = "lib";
+    draw();
+    C.toast(t("{name} er i biblioteket.", { name }));
+  } catch (err) {
+    console.error("Hverdagsro:", err);
+    O.saving = false;
+    draw();
+    C.toast(t("Modellen kunne ikke gemmes. Prøv igen."));
+  }
+}
+async function ownDelete(it) {
+  const used = Object.values(cfg3(C).extra || {}).some((list) => list.some((x) => x.own === it.own)) || E.add.some((x) => x.own === it.own);
+  if (used) return C.toast(t("{name} står i et rum. Fjern den fra rummet først.", { name: it.n }));
+  if (!confirm(t("Slet {name} fra biblioteket?", { name: it.n }))) return;
+  try {
+    await C.hass.fetchWithAuth(libUrl(it.own), { method: "DELETE" });
+    const m = JSON.parse(JSON.stringify(cfg3(C)));
+    m.mine = (m.mine || []).filter((x) => x.id !== it.own);
+    await C.save("model3d", m);
+    E.lib.item = -1;
+    draw();
+  } catch (err) {
+    C.toast(t("Modellen kunne ikke slettes. Prøv igen."));
+  }
 }
 
 /* ---- a picture on the wall: its wall, height, size and frame */
@@ -399,12 +546,12 @@ function change(x, patch) {
 
 /* ---- the library: put the chosen piece in the room */
 function put() {
-  const L = E.lib, it = CAT[L.cat].items[L.item];
+  const L = E.lib, it = cats()[L.cat]?.items[L.item];
   if (!it) return;
   const v = it.vars ? it.vars[Math.min(L.v, it.vars.length - 1)] : null, s = v ? v.s : it.s, pl = L.pl || it.pl;
   const id = `x${Date.now().toString(36)}${E.n++}`;
   const R = E.R, H = R.H || 2.4;
-  const x = { id, name: T(it.n), [it.k]: it.v, w: s[0], d: s[1], h: s[2], turn: 0, ...(it.x || {}), ...(v?.x || {}) };
+  const x = { id, name: T(it.n), [it.k]: it.v, w: s[0], d: s[1], h: s[2], turn: 0, ...(it.x || {}), ...(v?.x || {}), ...(it.own ? { own: it.own } : {}) };
   if (pl === "Væg") {
     // on the wall the viewer sees best (it looks most towards the viewer), the longest of those
     const ya = Math.PI * 0.75 + (E.yaw || 0), vx = Math.sin(ya), vz = Math.cos(ya);
@@ -415,8 +562,9 @@ function put() {
   } else {
     const pts = R.pts, cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cz = pts.reduce((a, p) => a + p[1], 0) / pts.length;
     Object.assign(x, { x: +(cx + 0.3 * (E.add.length % 3)).toFixed(3), z: +(cz + 0.25 * (E.add.length % 2)).toFixed(3) });
-    const y = footOf(it, pl, H);
-    if (y) x.y = y;
+    // an own model in the ceiling hangs below it
+    const y = it.own && pl === "Loft" ? Math.max(0, H - s[2]) : footOf(it, pl, H);
+    if (y) x.y = +y.toFixed(3);
   }
   E.add.push(x);
   rebuild();
@@ -438,6 +586,7 @@ async function save() {
   E.saving = { pct: 0 };
   draw();
   try {
+    await loadMine(C);
     const nOld = E.R.items.length;
     const move = {}, added = E.add.map((x) => ({ ...x }));
     for (const [i, m] of Object.entries(E.move)) {
@@ -577,6 +726,12 @@ async function neighbours() {
 /* ---- events */
 function onInput(e) {
   const el = e.target;
+  if (el.dataset.a === "ownname" && E.own) {
+    E.own.n = el.value;
+    const b = E.el.querySelector(".m3e-f .m3e-sn b");
+    if (b) b.textContent = el.value || t("Ny model");
+    return;
+  }
   if (el.dataset.a === "q") {
     E.lib.q = el.value;
     const pos = el.selectionStart;
@@ -590,6 +745,11 @@ function onInput(e) {
 }
 function onChange(e) {
   const el = e.target;
+  if (el.dataset.a === "ownfile") {
+    const files = [...(el.files || [])];
+    el.value = "";
+    return ownRead(files);
+  }
   if (el.dataset.a === "ent" && E.sel != null) {
     const x = pieceOf(E.P.items[E.sel]);
     if (x) change(x, { [el.dataset.k]: el.value || "" });
@@ -638,6 +798,34 @@ function onClick(e) {
   if (a === "var") return ((E.lib.v = +v), draw());
   if (a === "pl") return ((E.lib.pl = v), draw());
   if (a === "put") return put();
+  // a model of one's own
+  if (a === "ownnew") return E.el.querySelector(".m3e-file")?.click();
+  if (a === "ownback") return ((E.own = null), (E.mode = "lib"), draw());
+  if (a === "ownsave") return ownSave();
+  if (a === "owndel") {
+    const it = cats()[E.lib.cat]?.items[E.lib.item];
+    return it?.own && ownDelete(it);
+  }
+  if (E.own && (a === "owng" || a === "ownpl")) return ((E.own[a === "owng" ? "g" : "pl"] = v), draw());
+  if (E.own && a === "ownlock") return ((E.own.lock = !E.own.lock), draw());
+  if (E.own?.m && (a === "ownup" || a === "ownturn" || a === "ownd")) {
+    const O = E.own;
+    return ownMod().then((M) => {
+      if (a === "ownup") {
+        const order = ["y", "z", "x"];
+        O.up = order[(order.indexOf(O.up) + 1) % 3];
+        ownShape(M, true);
+      } else if (a === "ownturn") {
+        O.turn = (O.turn + 1) % 4;
+        ownShape(M, false);
+      } else {
+        const k = +b.dataset.k, nv = Math.max(0.02, Math.min(20, Math.round((O.s[k] + +v / 100) * 100) / 100)), f = nv / O.s[k];
+        O.s = O.lock ? O.s.map((x, i) => (i === k ? nv : Math.max(0.02, Math.min(20, +(x * f).toFixed(3))))) : O.s.map((x, i) => (i === k ? nv : x));
+        O.pic = M.thumbOf({ ...O.m, s: O.s }, 260, 200);
+      }
+      draw();
+    });
+  }
   // the room
   if (a === "shut" || a === "tile" || a === "with" || a === "floor") {
     const o = JSON.parse(JSON.stringify(roomOpts()));
@@ -971,6 +1159,18 @@ export const css = `
 .m3e:not(.wide).libm .m3e-sel .m3e-seg, .m3e:not(.wide).libm .m3e-sel .m3e-sp { display: none; }
 .m3e:not(.wide).libm .m3e-sel .m3e-sn b { font-size: 16px; }
 .m3e:not(.wide).libm .m3e-sel .m3e-btn.big { height: 48px; border-radius: 16px; padding: 0 18px; }
+/* own models (0.42) */
+.m3e-th.own { background-color: #2E2A45; background-size: contain; background-position: center; }
+.m3e-th.plus { width: 96px; height: 80px; display: flex; align-items: center; justify-content: center; color: #9B83FF; background: #2E2A45; border: 2px dashed #4A4466; box-sizing: border-box; }
+.m3e-card.add b { color: #C9BCFF; }
+.m3e-pane.own { gap: 12px; }
+.m3e-ownpic { position: relative; border-radius: 16px; background: #221F33; min-height: 160px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.m3e-ownpic img { display: block; width: 100%; max-width: 300px; height: auto; }
+.m3e-owntools { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; gap: 8px; justify-content: flex-end; }
+.m3e-in { height: 44px; border: 0; border-radius: 12px; background: #221F33; color: #F1EFFA; font: inherit; font-size: 15px; padding: 0 12px; outline: none; }
+.m3e-in:focus-visible { box-shadow: 0 0 0 2px #9B83FF; }
+.m3e-wait { margin: 24px 0; color: #A7A3BD; font-size: 14px; text-align: center; }
+.m3e-err { margin: 8px 0; padding: 10px 12px; border-radius: 12px; background: #3A2230; color: #FCA5A5; font-size: 13px; line-height: 1.4; }
 `;
 
 const en = {
@@ -995,6 +1195,20 @@ const en = {
   "Ingen rum ved siden af": "No rooms next to it", "Finder rummene ved siden af …": "Finding the rooms next to it …", Gulv: "Floor", Planker: "Boards", Fliser: "Tiles", Glat: "Smooth", Færdig: "Done",
   "Det kræver 3D-filen. Indlæs den igen under Indstillinger › Hjemmet › 3D-hus.": "This needs the 3D file. Load it again under Settings › Home › 3D house.", "Læser 3D-filen …": "Reading the 3D file …",
   "Modul med låger": "Module with doors",
+  Mine: "Mine", "Importér model": "Import model", "Hvilke filer kan jeg bruge?": "Which files can I use?", Slet: "Delete", "Ny model": "New model", "Min model": "My model",
+  "GLB, glTF, OBJ (med MTL), FBX og DXF med 3D-flader. En Revit-fil (.rvt) gemmes som FBX først.": "GLB, glTF, OBJ (with MTL), FBX and DXF with 3D faces. Save a Revit file (.rvt) as FBX first.",
+  "Står modellen forkert?": "Is the model the wrong way round?", "Tilbage til biblioteket": "Back to the library", "Læser filen …": "Reading the file …", "Vælg en anden fil": "Choose another file",
+  "Ligger den ned, så tryk Vend op, til den står. Drej vender forsiden frem.": "If it lies down, tap Stand up until it stands. Turn brings the front forward.",
+  "Vend op": "Stand up", Navn: "Name", Gruppe: "Group", Apparater: "Appliances", "Skabe og bad": "Cabinets and bath", Pynt: "Decoration", "Samme forhold": "Keep proportions",
+  "Gem i biblioteket": "Save in the library", "{name} er i biblioteket.": "{name} is in the library.", "Modellen kunne ikke gemmes. Prøv igen.": "The model could not be saved. Try again.",
+  "{name} står i et rum. Fjern den fra rummet først.": "{name} is in a room. Remove it from the room first.", "Slet {name} fra biblioteket?": "Delete {name} from the library?", "Modellen kunne ikke slettes. Prøv igen.": "The model could not be deleted. Try again.",
+  "Den filtype kan ikke læses. Brug GLB, glTF, OBJ, FBX eller DXF.": "That file type can't be read. Use GLB, glTF, OBJ, FBX or DXF.", "Der er ingen 3D-flader i filen.": "There are no 3D faces in the file.",
+  "Filen har kun 2D-streger. Gem den med 3D-flader (3DFACE, polyface eller MESH).": "The file only has 2D lines. Save it with 3D faces (3DFACE, polyface or MESH).",
+  "Filen har solide 3D-objekter, som ikke kan læses. Gem dem som flader (polyface eller MESH).": "The file has 3D solids, which can't be read. Save them as faces (polyface or MESH).",
+  "Det er en binær DXF. Gem den som tekst-DXF (ASCII).": "That is a binary DXF. Save it as a text DXF (ASCII).", "Det er en tekst-FBX. Gem den som binær FBX.": "That is a text FBX. Save it as a binary FBX.",
+  "FBX-filen er for gammel. Gem den som FBX 2011 eller nyere.": "The FBX file is too old. Save it as FBX 2011 or newer.", "Din browser kan ikke pakke FBX-filen ud. Prøv en nyere browser eller GLB.": "Your browser can't unpack the FBX file. Try a newer browser or GLB.",
+  "glTF-filens data mangler. Vælg .gltf og .bin sammen, eller brug GLB.": "The glTF file's data is missing. Choose the .gltf and .bin together, or use GLB.", "Filen er komprimeret (Draco/meshopt). Gem den uden komprimering.": "The file is compressed (Draco/meshopt). Save it without compression.",
+  "Modellen er for stor. Gem kun det ene møbel.": "The model is too large. Save just the one piece.", "Filen kunne ikke læses.": "The file could not be read.",
 };
 addTexts(en, "m3edit");
 

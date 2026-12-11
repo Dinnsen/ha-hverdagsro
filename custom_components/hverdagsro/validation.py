@@ -26,6 +26,7 @@ from .const import (
     MAX_MEMBERS,
     MAX_MISSIONS,
     MAX_MODEL3D_BYTES,
+    MAX_MODEL3D_MINE,
     MAX_MODEL3D_ROOMS,
     MAX_MODEL3D_THINGS,
     MAX_PLAYROOM_BYTES,
@@ -805,7 +806,9 @@ _EXTRA_NUM3 = {
 }
 _EXTRA_HEX3 = ("col", "top", "frame", "tap", "bed", "art")
 _EXTRA_BOOL3 = ("pin", "hung", "round", "canopy", "down", "clothes", "spin", "tower")
-_EXTRA_WORD3 = ("fill", "kind")
+_EXTRA_WORD3 = ("fill", "kind", "own")
+_PL3 = ("Gulv", "Væg", "Loft", "På møbel")
+_GROUP3 = ("mob", "app", "skab", "pynt")
 _FLOOR3 = ("boards", "tiles", "epoxy")
 
 
@@ -959,6 +962,28 @@ def _model3d(value: Any) -> dict[str, Any]:
             out_opts[_key3(key)] = one
     if out_opts:
         out["opts"] = out_opts
+    # the family's own models in the library (0.42): which stored model, its name, group, size and placement
+    mine = value.get("mine") or []
+    if not isinstance(mine, list) or len(mine) > MAX_MODEL3D_MINE:
+        raise vol.Invalid(f"at most {MAX_MODEL3D_MINE} own models")
+    clean_m = []
+    for model in mine:
+        if not isinstance(model, dict) or not _REV3.match(str(model.get("id", ""))):
+            raise vol.Invalid("an own model needs its file name")
+        size = model.get("s")
+        if not isinstance(size, list) or len(size) != 3:
+            raise vol.Invalid("an own model needs its size")
+        clean_m.append(
+            {
+                "id": str(model["id"]),
+                "n": str(model.get("n") or "").strip()[:60],
+                "g": model.get("g") if model.get("g") in _GROUP3 else "mob",
+                "s": [_num(v, 0.02, 20, 3) for v in size],
+                "pl": model.get("pl") if model.get("pl") in _PL3 else "Gulv",
+            }
+        )
+    if clean_m:
+        out["mine"] = clean_m
     return out
 
 

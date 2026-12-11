@@ -130,7 +130,8 @@ async def ws_model3d_undo(
     """Back to the house before the last import (clear: no 3D house at all, the original file goes too)."""
     _require_manager(connection, family)
     if msg["clear"]:
-        await family.async_save_section("model3d", {})
+        mine = (family.data.get("model3d") or {}).get("mine")
+        await family.async_save_section("model3d", {"mine": mine} if mine else {})
         family.data["model3d_undo"] = {}
         await hass.async_add_executor_job(model3d.remove_unused, hass, set())
         if connection.user and connection.user.is_admin:

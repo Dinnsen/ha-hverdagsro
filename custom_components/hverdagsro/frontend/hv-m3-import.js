@@ -15,7 +15,7 @@
 import { esc } from "./hv-core.js";
 import { addTexts, own } from "./hv-text.js";
 import { houseModel, guessType, LIGHTK } from "./hv-house.js";
-import { Pool, cfg3, put3, webglOk, forgetBin, drawingOf } from "./hv-m3.js";
+import { Pool, cfg3, put3, webglOk, forgetBin, drawingOf, loadMine } from "./hv-m3.js";
 import { view3d, dragTurn } from "./hv-m3-view.js";
 import { pack, unpack, editMesh } from "./hv-m3-bake.js";
 import { libraryMesh } from "./hv-m3-lib.js";
@@ -419,6 +419,7 @@ async function preview() {
   const key = id + "|" + JSON.stringify(I.keep[id] || {});
   try {
     if (!I.prev || I.prev.key !== key) {
+      await loadMine(C);
       const res = await I.pool.run({ op: "build", room: id, opts: buildOpts(id) }, { on: 0 });
       const buf = pack(res.mesh, null);
       I.prev = { key, R: unpack(buf), yaw: bestYaw(res.mesh) };
@@ -489,6 +490,8 @@ async function finish(apply = null) {
   draw();
   const out = {};
   try {
+    // the family's own models in the library, for the rooms that hold them (0.42)
+    await loadMine(C);
     // a few rooms at a time (one per worker baking): every room at once held all their meshes in memory together,
     // more than a browser tab has for a large house
     const one = async (r) => {
@@ -608,6 +611,7 @@ function result(out) {
     if (ex.length) model.extra[id] = ex.map((x) => ({ ...x, h: x.h || 0.8 }));
   }
   if (before.opts) model.opts = JSON.parse(JSON.stringify(before.opts));
+  if (before.mine) model.mine = JSON.parse(JSON.stringify(before.mine));
   for (const [id, v] of Object.entries(before.lamps || {})) if (v.skip && !(id in model.lamps)) model.lamps[id] = { ent: "", skip: true };
   // the family's own corrections from before (a new file): kept where the thing is still there
   for (const [k, v] of Object.entries(thingsBefore())) if (!(k in model.things) && done.has(k.split(":")[0])) model.things[k] = v;

@@ -7,12 +7,14 @@
                                                                 skipLamps, things, extra, shut, tiles, floor, with, move
      { op: "bake", mesh, quality }   → { buf }                  the room as it is stored (ArrayBuffer, transferred)
      { op: "rebake", buf, edits, quality } → { buf }            a stored room after moves and additions (Husbyggeren)
-   Progress goes out as { id, progress: 0–1 }. */
+   Progress goes out as { id, progress: 0–1 }. Any message may carry own: { id: ArrayBuffer } — the family's own models
+   (hv-m3-ownreg.js) this worker hasn't had yet; the pool sends each once. */
 import { parseGlb, textureColours, GlbError } from "./hv-m3-glb.js";
 import { analyse, unionPts } from "./hv-m3-plan.js";
 import { buildRoom } from "./hv-m3-build.js";
 import { bake, pack, unpack, roomMesh, editMesh } from "./hv-m3-bake.js";
 import { libraryMesh, libraryLamps } from "./hv-m3-lib.js";
+import { setOwn } from "./hv-m3-ownreg.js";
 
 let G = null, A = null;
 
@@ -30,6 +32,13 @@ self.onmessage = async (ev) => {
   const m = ev.data || {}, id = m.id;
   const progress = (p) => self.postMessage({ id, progress: p });
   try {
+    for (const [oid, buf] of Object.entries(m.own || {})) {
+      try {
+        setOwn(oid, buf);
+      } catch (err) {
+        /* a broken model is drawn as a box */
+      }
+    }
     if (m.op === "read") {
       G = parseGlb(m.buf);
       progress(0.3);

@@ -1,8 +1,15 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-11. Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-11 (0.42.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.42.0: own library (`hv-m3-own.js` readers GLB/glTF/OBJ+MTL/FBX binary/DXF 3D faces, `shape` into the unit box with
+  a triangle budget, `thumbOf`; `hv-m3-ownreg.js` the "HVLB" form and the models read; model3d.py `LibView` lib/;
+  model3d `mine` [{id, n, g, s, pl}], extras `fk: "own", own: id`; the pool sends each worker the models once;
+  Husbyggeren library category *Mine* with import panel). Møbler lamp rows: *Lyset følger* (`m3-ent` input → model3d
+  lamps). Stemninger prints in 3D (`print3` in hv-m3.js, `pic3` in hv-r5-lys.js). Build: walls clipped past their ends by
+  the adjoining wall's thickness, thickness ≥ the depth of the side's openings, reveals/sills only beside openings
+  (`s.ops`, `inOp`). Plan: LDR/recessed spots are lamps. Old bakes keep the old geometry until Ret 3D-huset.
 - 0.41.0: `drawingOf` / `syncDrawing` (hv-m3.js): house items m3 (with `m3r`) from the room file's items and the 3D settings,
   `off3` on Husbyggeren's own and lamp items hidden in 3D (hv-house.js plan and hv-iso.js skip them); synced on Møbler save,
   Husbyggeren 3D save, import (`I.drawn`) and once a session per room. Import: `del` false by default, mode `edit` (Ret
@@ -67,8 +74,12 @@ Notes for both house pictures:
 - The owner's furnishing is prepared in his model3d (extra/opts/things/lamps, written over the websocket save, never
   in the repo); it is built when he imports his kept 3D file (Indstillinger › Hjemmet › 3D-hus, on a PC). Then check
   each room with him (alcove in the kitchen, office in the garage, the guest bathroom's walls).
-- 0.41: one house (Husbyggeren's 2D drawn from the 3D rooms), open and change the 3D house without a new import (keep the
-  file), lamp ids that change with a new file. 0.42: own library (GLB, OBJ, FBX, DXF). 0.43: appliances, TV and music animated.
+- 0.43: appliances, TV and music animated (drums of washer/dryer, dishwasher, oven glow, hood, TV screen, speakers).
+- The owner must upload his 3D file again once (it was deleted after the import) and use *Ret 3D-huset* to get the
+  0.42 wall fixes and the bathrooms' and kitchen's downlights as lamps; then couple them in the update's list or
+  Møbler › Lamper › Lyset følger. Check the guest bathroom's window and the bedroom's terrace door with him.
+- 3D build, still open: the top of a thick wall between a window reaching the ceiling and a partition can look like a
+  loose plank; the head of a window reveal is not drawn when the window reaches the ceiling.
 - 3D: the owner's office has light strips drawn as thin lines/arcs ("Slukket", "Light Strip"); check after his import.
 - The owner imports his own file (on a PC: Indstillinger › Hjemmet › 3D-hus). Then, in his kitchen, four black chairs on
   each side of the table (Husbyggeren › Køkken-alrum › Møbler og lamper i 3D › Stol). The chairs are not in his file;

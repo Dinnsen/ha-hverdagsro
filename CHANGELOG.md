@@ -2,6 +2,18 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.42.0] - 2026-12-11
+
+### Added
+- **Your own library.** Husbyggeren's library has a new group, *Mine*: import a model of a piece of furniture (GLB, glTF, OBJ with MTL, binary FBX – Revit saves FBX – or DXF with 3D faces), see it, name it, give it a group, size and placement, turn it the right way up and save it. It can then be put in any room like the library's own pieces. The models are kept privately on Home Assistant, never in www.
+- **Lamps coupled from the room.** In Møbler, a lamp of the 3D room can be coupled to a light of Home Assistant (*Lyset følger*), so it lights up with the light.
+- **Stemninger in 3D.** For a room in 3D, the mood prints show the 3D room lit by the mood.
+
+### Fixed
+- Recessed downlights (named like *LDR* spots) in a 3D file are found as lamps.
+- A room's inner wall no longer runs on past the corner into the next room, and a wall whose outer face the file doesn't show is still as thick as its windows and doors lie deep: the walls and the floor reach the glass. Ends of other walls in a corner are no longer taken for window reveals.
+- Rooms made before need *Ret 3D-huset* (or a new file) to get these.
+
 ## [0.41.0] - 2026-12-11
 
 ### Added

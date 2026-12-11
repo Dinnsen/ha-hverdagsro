@@ -97,6 +97,10 @@ MAX_ROOM3D_BYTES: Final = 24 * 1024 * 1024
 MAX_MODEL3D_BYTES: Final = 400_000
 MAX_MODEL3D_ROOMS: Final = 80
 MAX_MODEL3D_THINGS: Final = 1500
+# The family's own models in the library (0.42): read from a model file in the browser and stored small ("HVLB"),
+# privately like the rooms.
+MAX_LIB3D_BYTES: Final = 4 * 1024 * 1024
+MAX_MODEL3D_MINE: Final = 80
 KEEP_COMPLETIONS_DAYS: Final = 45
 
 # Sections the panel can save, and who may save them.

@@ -3,7 +3,10 @@
 
      libraryMesh({ fk | lk, x, z, w, d, h, turn, col }, floor) → [{ tris: [[x, y, z] …], col: [r, g, b], glow }]
        fk: Husbyggeren's furniture kind (sofa, chair …); lk: a lamp's kind (floor, table, pendant …) or "tv";
-       x, z the middle in the model's metres, w × d its size, turn: the angle its back turns to (0: back to −z). */
+       x, z the middle in the model's metres, w × d its size, turn: the angle its back turns to (0: back to −z).
+       fk "own" with own: id is one of the family's own models (hv-m3-ownreg.js), read before the mesh is made. */
+import { ownOf } from "./hv-m3-ownreg.js";
+
 const hex = (h) => {
   const s = /^#[0-9a-f]{6}$/i.test(h || "") ? h : null;
   return s ? [1, 3, 5].map((i) => (parseInt(s.slice(i, i + 2), 16) / 255) ** 2.2) : null;
@@ -136,6 +139,12 @@ function deco(x0, x1, y, z0, z1, seed = 1, kind = "mix") {
 function piece(x) {
   const w = x.w, d = x.d, k = x.fk || "", c = hex(x.col);
   const P = [];
+  if (k === "own") {
+    // the family's own model (0.42), stretched to its size; a plain box until it is read
+    const m = ownOf(x.own), H = x.h || 0.7;
+    if (!m) return [{ tris: box(-w / 2, 0, -d / 2, w / 2, H, d / 2, 0.02), col: GREY }];
+    return m.parts.map((p) => ({ tris: p.tris.map(([a, y, b]) => [a * w, y * H, b * d]), col: c || p.col }));
+  }
   const add = (tris, col, glow = false) => P.push({ tris, col, glow });
   const W2 = w / 2, D2 = d / 2;
   const sofa = (arms = true, back = true) => {

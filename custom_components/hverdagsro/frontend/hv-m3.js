@@ -15,6 +15,7 @@
    Exports: cfg3, has3d, roomBin, binUrl, Pool, stage3, mebCard, lampStates, kelvinRgb, sha, put3, drawingOf, syncDrawing */
 import { view3d, dragTurn } from "./hv-m3-view.js";
 import { unpack } from "./hv-m3-bake.js";
+import { RAW, setOwn } from "./hv-m3-ownreg.js";
 import { isoRoom } from "./hv-iso.js";
 import { addTexts, own } from "./hv-text.js";
 import { esc } from "./hv-core.js";
@@ -106,6 +107,24 @@ export async function sha(buf) {
   }
 }
 
+/* the family's own models in the library (0.42): read before a room holding them is made or changed */
+export const mineOf = (ctx) => (Array.isArray(cfg3(ctx).mine) ? cfg3(ctx).mine : []);
+export const libUrl = (id) => `/api/hverdagsro/model3d/lib/${id}`;
+export async function loadMine(ctx) {
+  await Promise.all(
+    mineOf(ctx)
+      .filter((m) => !RAW.has(m.id))
+      .map(async (m) => {
+        try {
+          const res = await ctx.hass.fetchWithAuth(libUrl(m.id));
+          if (res.ok) setOwn(m.id, await res.arrayBuffer());
+        } catch (err) {
+          console.warn("Hverdagsro: a model of the library could not be read", err?.message);
+        }
+      }),
+  );
+}
+
 /* ------------------------------------------------------------------ workers */
 export class Pool {
   constructor(n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1))) {
@@ -115,6 +134,7 @@ export class Pool {
     this.q = [];
     this.seq = 0;
     this.wait = new Map();
+    this.sent = [];
   }
   worker(i) {
     if (!this.ws[i]) {
@@ -159,7 +179,10 @@ export class Pool {
       this.busy[i] = true;
       const id = ++this.seq;
       this.wait.set(id, { ...job, w: i });
-      this.worker(i).postMessage({ ...job.msg, id }, job.transfer);
+      // the family's own models this worker hasn't had yet (a room may hold them)
+      const sent = (this.sent[i] = this.sent[i] || new Set()), own = {};
+      for (const [oid, buf] of RAW) if (!sent.has(oid)) (sent.add(oid), (own[oid] = buf.slice(0)));
+      this.worker(i).postMessage({ ...job.msg, id, ...(Object.keys(own).length ? { own } : {}) }, job.transfer);
     }
   }
   stop() {
@@ -168,6 +191,7 @@ export class Pool {
     for (const job of this.q) job.reject(Object.assign(new Error("stopped"), { code: "stopped" }));
     this.ws = [];
     this.busy = [];
+    this.sent = [];
     this.q = [];
     this.wait.clear();
   }
@@ -480,6 +504,53 @@ export function nearOf(ctx, roomId) {
 /* the room box as last measured (hv-room5.js reads it) */
 export const UIroom = { box: null };
 
+/* ------------------------------------------------------------------ prints of the room in 3D (Stemninger, 0.42) */
+/* The room as it is in 3D, lit as a mood would light it: lightOf(ent) → { on, b, c } | null (a lamp the mood doesn't
+   name is off). One canvas off the page draws them all, one after another; each print is a picture (PNG data URL). */
+const P3 = { cv: null, view: null, rev: null, q: Promise.resolve() };
+export function print3(ctx, roomId, lightOf, w, h) {
+  const r3 = room3(ctx, roomId);
+  if (!r3 || !has3d(ctx, roomId)) return Promise.resolve("");
+  const job = P3.q.then(async () => {
+    const R = await roomBin(ctx, r3.rev);
+    if (!P3.cv) P3.cv = document.createElement("canvas");
+    const W = Math.round(w * 2), H = Math.round(h * 2);
+    if (!P3.view || P3.rev !== r3.rev || P3.cv.width !== W || P3.cv.height !== H) {
+      P3.view?.dispose();
+      P3.cv = document.createElement("canvas");
+      P3.cv.width = W;
+      P3.cv.height = H;
+      P3.view = view3d(P3.cv, R, { pad: 1.04, dpr: 2, gain: 1.55, keep: true });
+      P3.rev = r3.rev;
+      if (!P3.view) return "";
+    }
+    const S = P3.view.S;
+    S.yaw = (yawOf(ctx, roomId) * Math.PI) / 2;
+    S.lamps = R.lamps.map((L) => {
+      const v = lightOf(lampEnt(ctx, L));
+      return v ? { on: v.on ? 1 : 0, b: v.b ?? 1, c: v.c || kelvinRgb(2700) } : { on: 0, b: 0, c: kelvinRgb(2700) };
+    });
+    R.items.forEach((it) => {
+      if (it.lamp != null && S.lamps[it.lamp] && showOf(ctx, roomId, it.id) === 2) S.lamps[it.lamp].on = 0;
+    });
+    const lit = S.lamps.reduce((a, l) => a + (l.on ? l.b : 0), 0) / Math.max(3, S.lamps.length);
+    // an evening print: the mood's own light is what shows
+    S.gray = 0;
+    S.tint = [1, 1, 1];
+    S.amb = [0.17 + 0.2 * lit, 0.17 + 0.19 * lit, 0.21 + 0.15 * lit];
+    S.sky = [0.05, 0.05, 0.07];
+    S.win = [0.03, 0.05, 0.13];
+    S.item = R.items.map((it) => SHOW_A[showOf(ctx, roomId, it.id)]);
+    const nw = nearOf(ctx, roomId);
+    S.near = 2 - nw[0];
+    S.nearOp = 2 - nw[1];
+    P3.view.draw();
+    return P3.cv.toDataURL("image/png");
+  });
+  P3.q = job.catch(() => "");
+  return job.catch(() => "");
+}
+
 /* ------------------------------------------------------------------ Møbler: show, see through, hide */
 /* What a piece is, for Møbler's groups: from the library's catalogue, the file's kind of thing or its name */
 const LIBCAT = new Map();
@@ -532,7 +603,12 @@ function samePlace(items) {
 }
 function mebItems(ctx, room) {
   const cur = (it) => (V.edit.show[it.id] != null ? V.edit.show[it.id] : showOf(ctx, room.id, it.id));
-  return V.R.items.map((it, i) => (it.gone || (!it.lo || it.lo[0] > 1e8) ? null : { it, i, cat: catOf(it), name: nameOf(ctx, room.id, it), src: srcOf(it), show: cur(it) })).filter(Boolean);
+  // the family's own models (0.42) go in the group they were given
+  const ownCat = (it) => {
+    const x = (cfg3(ctx).extra?.[room.id] || []).find((e) => e.id === it.id);
+    return mineOf(ctx).find((m) => m.id === x?.own)?.g || "mob";
+  };
+  return V.R.items.map((it, i) => (it.gone || (!it.lo || it.lo[0] > 1e8) ? null : { it, i, cat: it.fk === "own" ? ownCat(it) : catOf(it), name: nameOf(ctx, room.id, it), src: srcOf(it), show: cur(it) })).filter(Boolean);
 }
 
 /* Møbler lies over the whole page (on a tablet over the right-hand column too): drawn in a holder of its own at the
@@ -589,8 +665,11 @@ const mebHtml = own("m3", (ctx, room) => {
   };
   const row = (e, extra = "") => {
     const on = e.show !== 2, sel = E.sel === e.it.id;
+    // a lamp: which light of Home Assistant it follows (0.42: the file's lamps too, not only at the import)
+    const L = e.it.lamp != null ? V.R.lamps[e.it.lamp] : null;
+    const ent = L && ctx.isParent ? entSel(ctx, L) : "";
     const more = sel
-      ? `<div class="m3-more">${seg(e.show, "m3-show", e.it.id, e.name)}${ctx.isParent && e.it.lamp == null ? `<button class="m3-mv" data-act="m3-move" data-id="${esc(e.it.id)}">${esc(t("Flyt"))}</button>` : ""}</div>`
+      ? `<div class="m3-more">${seg(e.show, "m3-show", e.it.id, e.name)}${ctx.isParent && e.it.lamp == null ? `<button class="m3-mv" data-act="m3-move" data-id="${esc(e.it.id)}">${esc(t("Flyt"))}</button>` : ""}</div>${ent}`
       : "";
     return `<div class="m3-it${sel ? " sel" : ""}${on ? "" : " off"}" data-it="${esc(e.it.id)}"><button class="m3-nm" data-act="m3-sel" data-id="${esc(e.it.id)}" aria-expanded="${sel}"><b>${esc(e.name)}</b><small>${esc(t(e.src))}${e.show === 1 ? " · " + esc(t("Gennemsigtig")) : ""}</small></button>${extra}<button class="m3-sw${on ? " on" : ""}" role="switch" aria-checked="${on}" data-act="m3-vis" data-id="${esc(e.it.id)}" aria-label="${esc(t("Vis {name}", { name: e.name }))}"><i></i></button></div>${more}`;
   };
@@ -607,6 +686,13 @@ const mebHtml = own("m3", (ctx, room) => {
   const add = ctx.isParent ? `<button class="m3-add" data-act="m3-add" data-id="${esc(room.id)}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>${esc(t("Tilføj"))}</button>` : "";
   return `<section class="m3-meb" aria-label="${esc(t("Møbler"))}"><div class="m3-mh"><h2>${esc(t("Møbler"))}</h2><span class="m3-tip">${esc(t("Tryk på en ting i rummet"))}</span><span class="m3-sp"></span>${add}<button class="m3-done" data-act="m3-meb" data-id="${esc(room.id)}">${esc(t("Færdig"))}</button></div><div class="m3-cats" role="group" aria-label="${esc(t("Grupper"))}">${cats.map(chip).join("")}</div><div class="m3-rows">${body || `<p class="m3-none">${esc(t("Ingen møbler i rummet."))}</p>`}</div></section>`;
 });
+/* the light a lamp follows: a list of Home Assistant's lights, the room's own first */
+function entSel(ctx, L) {
+  const cur = lampEnt(ctx, L), area = (e) => ctx.hass.entities?.[e]?.area_id || ctx.hass.devices?.[ctx.hass.entities?.[e]?.device_id]?.area_id || "";
+  const room = V.edit?.room || "", near = (e) => (area(e) && (area(e) === room || ctx.name(e).toLowerCase().includes(String(room).toLowerCase())) ? 0 : 1);
+  const ids = Object.keys(ctx.hass.states).filter((e) => e.startsWith("light.")).sort((a, b) => near(a) - near(b) || ctx.name(a).localeCompare(ctx.name(b), "da"));
+  return `<label class="m3-ent"><span>${esc(ctx.t("Lyset følger"))}</span><select data-in="m3-ent" data-l="${esc(L.id)}"><option value="">${esc(ctx.t("Ingen"))}</option>${ids.map((e) => `<option value="${esc(e)}"${e === cur ? " selected" : ""}>${esc(ctx.name(e))}</option>`).join("")}</select></label>`;
+}
 const QSVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/></svg>`;
 export const editing = (roomId) => V.edit?.room === roomId;
 
@@ -680,8 +766,8 @@ export function drawingOf(roomId, R, cfg) {
     }
     if (hidden) continue;
     if (it.lib) {
-      const x = ex.get(it.id), fk = x && LIB2D[x.fk];
-      if (fk) piece(`m3-${roomId}-${it.id}`, nameOfFk(x.fk), fk, x.x, x.z, x.w, x.d, x.turn || 0);
+      const x = ex.get(it.id), fk = x && (x.fk === "own" ? "sideboard" : LIB2D[x.fk]);
+      if (fk) piece(`m3-${roomId}-${it.id}`, x.fk === "own" ? x.name || "" : nameOfFk(x.fk), fk, x.x, x.z, x.w, x.d, x.turn || 0);
       continue;
     }
     // (a file without kinds: by its name; lamps and the smallest things are not furniture in the drawing)
@@ -846,6 +932,9 @@ const css = `
 .m3-segs { flex: none; display: flex; border-radius: 14px; background: #221F33; padding: 2px; }
 .m3-seg { height: 44px; padding: 0 9px; border: 0; border-radius: 12px; background: transparent; color: #A7A3BD; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .m3-seg.on { background: #6E4AFF; color: #fff; }
+.m3-ent { display: flex; align-items: center; gap: 10px; padding: 0 0 8px 2px; }
+.m3-ent span { flex: none; color: #A7A3BD; font-size: 13px; font-weight: 700; }
+.m3-ent select { flex: 1; min-width: 0; height: 44px; border: 0; border-radius: 12px; background: #221F33; color: #F1EFFA; font: inherit; font-size: 14px; padding: 0 10px; }
 .m3-none { color: #A7A3BD; font-size: 14px; margin: 8px 0 12px; }
 .m3-q { width: 36px; height: 44px; border: 0; padding: 0; background: transparent; color: #A7A3BD; display: grid; place-items: center; cursor: pointer; }
 .m3-sp { flex: 1; }
@@ -888,6 +977,7 @@ const css = `
 `;
 
 const en = {
+  "Lyset følger": "The light follows", Ingen: "None",
   "{name} i 3D, set skråt ovenfra": "{name} in 3D, seen at a slant from above",
   "{name}: tændt. Sluk": "{name}: on. Turn off",
   "{name}: slukket. Tænd": "{name}: off. Turn on",
@@ -925,4 +1015,16 @@ const en = {
 };
 addTexts({ ...CAT_EN, ...en }, "m3");
 
-export default { id: "m3", views: {}, acts, inputs: {}, css, en };
+const inputs = {
+  // a lamp coupled to a light of Home Assistant (kept with the 3D house's lamps)
+  "m3-ent": async (el, ev, ctx) => {
+    if (ev.type !== "change" || !el.dataset.l) return;
+    const m = JSON.parse(JSON.stringify(cfg3(ctx)));
+    m.lamps = m.lamps || {};
+    m.lamps[el.dataset.l] = { ...(m.lamps[el.dataset.l] || {}), ent: el.value || "" };
+    V.sig = "";
+    await ctx.save("model3d", m);
+    keepRows(ctx);
+  },
+};
+export default { id: "m3", views: {}, acts, inputs, css, en };

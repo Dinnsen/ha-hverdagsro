@@ -278,3 +278,68 @@ async def test_rooms_and_undo(
 
     await ws.send_json({"id": 4, "type": "hverdagsro/model3d_undo", "clear": True})
     assert (await ws.receive_json())["result"] == {"done": True}
+
+
+async def test_own_models_in_the_library(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    hass_client: ClientSessionGenerator,
+    hass_ws_client: WebSocketGenerator,
+    hass_read_only_user: MockUser,
+) -> None:
+    """0.42: the family's own models are stored privately, kept through an import, an undo and a reset."""
+    client = await hass_client()
+    url = model3d.URL_LIB.format(rev=REV)
+    assert (await client.put(model3d.URL_LIB.format(rev="nope"), data=b"HVLB")).status == 400
+    assert (await client.put(url, data=b"HV3D" + b"\0" * 32)).status == 400
+    body = b"HVLB" + bytes(range(256)) * 8
+    resp = await client.put(url, data=body)
+    assert resp.status == 200, await resp.text()
+    path = model3d.lib_path(hass, REV)
+    assert path.is_file()
+    assert ".storage" in path.parts
+    assert "www" not in path.parts
+    resp = await client.get(url)
+    assert resp.status == 200
+    assert await resp.read() == body
+    refresh = await hass.auth.async_create_refresh_token(hass_read_only_user, "https://example.com/app")
+    child = await hass_client(hass.auth.async_create_access_token(refresh))
+    assert (await child.get(url)).status == 200
+    assert (await child.put(url, data=body)).status == 403
+    assert (await child.delete(url)).status == 403
+
+    mine = [{"id": REV, "n": "Kommode", "g": "mob", "s": [0.8, 0.45, 1.1], "pl": "Gulv"}]
+    clean = validate_section(
+        "model3d", {"mine": mine, "extra": {"stue": [{"id": "x1", "fk": "own", "own": REV, "x": 1, "z": 1}]}}
+    )
+    assert clean["mine"] == mine
+    assert clean["extra"]["stue"][0]["own"] == REV
+    for bad in ({"mine": [{"id": "nope", "s": [1, 1, 1]}]}, {"mine": [{"id": REV, "s": [1, 1]}]}, {"mine": "x"}):
+        try:
+            validate_section("model3d", bad)
+        except Exception:
+            continue
+        raise AssertionError(f"accepted {bad}")
+
+    ws = await hass_ws_client(hass)
+    family = init_integration.runtime_data
+    await ws.send_json({"id": 1, "type": "hverdagsro/save", "section": "model3d", "value": {"mine": mine}})
+    assert (await ws.receive_json())["success"]
+    # an import that doesn't send the library keeps it; so do undo and starting over
+    house = {"rooms": [], "items": []}
+    await ws.send_json({"id": 2, "type": "hverdagsro/model3d_commit", "house": house, "model3d": {"rooms": {}}})
+    assert (await ws.receive_json())["success"]
+    assert family.data["model3d"]["mine"] == mine
+    await ws.send_json({"id": 3, "type": "hverdagsro/model3d_undo"})
+    assert (await ws.receive_json())["success"]
+    assert family.data["model3d"]["mine"] == mine
+    await ws.send_json({"id": 4, "type": "hverdagsro/model3d_undo", "clear": True})
+    assert (await ws.receive_json())["success"]
+    assert family.data["model3d"]["mine"] == mine
+    diag = await async_get_config_entry_diagnostics(hass, init_integration)
+    assert diag["model3d"]["own_models"] == 1
+    assert "Kommode" not in json.dumps(diag)
+
+    resp = await client.delete(url)
+    assert resp.status == 200
+    assert not path.is_file()

@@ -274,6 +274,9 @@ class Family:
         """A new 3D house (import or new file): the house and the 3D house together; the one before can be undone."""
         clean_house = validate_section("house", house)
         clean_model = validate_section("model3d", model)
+        # the library's own models stay, whatever the import sends (0.42)
+        if self.data["model3d"].get("mine") and "mine" not in clean_model:
+            clean_model["mine"] = self.data["model3d"]["mine"]
         self.data["model3d_undo"] = {"house": self.data["house"], "model3d": self.data["model3d"]}
         self.data["house"] = clean_house
         self.data["model3d"] = clean_model
@@ -285,7 +288,11 @@ class Family:
         if not undo:
             return False
         self.data["house"] = undo.get("house") or self.data["house"]
-        self.data["model3d"] = undo.get("model3d") or {}
+        mine = (self.data.get("model3d") or {}).get("mine")
+        self.data["model3d"] = dict(undo.get("model3d") or {})
+        if mine:
+            # the library's own models are not part of an import (0.42)
+            self.data["model3d"]["mine"] = mine
         self.data["model3d_undo"] = {}
         self._changed()
         return True

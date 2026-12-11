@@ -128,10 +128,52 @@ const BAD = ev(`
   return 'refused with its reason';
 `);
 
+/* 0.42: a model of one's own into the library (an OBJ with its MTL), sized, saved, put in a room and lit; a 2D DXF refused */
+const OWN = ev(`
+  const m = await doImport();
+  const id = Object.keys(m.rooms)[0];
+  P.ctx.go('husbygger'); await wait(300);
+  const { openEdit } = await import('/custom_components/hverdagsro/frontend/hv-m3-edit.js');
+  await openEdit(P.ctx, id);
+  must(await until(() => $('.m3e')), 'no Husbyggeren with 3D');
+  await click('.m3e-btn[data-a="lib"]'); must(await until(() => $('.m3e-pane.lib')), 'no library');
+  const chips = $$('.m3e-chip[data-a="cat"]'); await click(chips[chips.length - 1]);
+  must($('.m3e-card.add'), 'no Importér model'); words(); small();
+  const pick = async (files) => { const inp = $('.m3e-file'); must(inp, 'no file input'); const dt = new DataTransfer(); for (const [n, s] of files) dt.items.add(new File([s], n)); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true })); };
+  const obj = 'mtllib k.mtl\\nv 0 0 0\\nv 80 0 0\\nv 80 0 45\\nv 0 0 45\\nv 0 110 0\\nv 80 110 0\\nv 80 110 45\\nv 0 110 45\\nusemtl oak\\nf 1 2 3 4\\nf 8 7 6 5\\nf 1 5 6 2\\nf 2 6 7 3\\nf 3 7 8 4\\nf 4 8 5 1\\n';
+  await pick([['Kommode.obj', obj], ['k.mtl', 'newmtl oak\\nKd 0.7 0.55 0.38\\n']]);
+  must(await until(() => $('.m3e-ownpic img'), 8000), 'the model was not read: ' + ($('.m3e-err') || {}).textContent);
+  must(/80 × 45 × 110 cm/.test($('.m3e-f').textContent), 'not its size in cm: ' + $('.m3e-f').textContent);
+  must($('.m3e-in[data-a="ownname"]').value === 'Kommode', 'not its name');
+  words(); small(); wide();
+  await click('[data-a="ownup"]'); await click('[data-a="ownup"]'); await click('[data-a="ownup"]');
+  await click('[data-a="ownd"][data-k="2"][data-v="5"]');
+  must(/84 × 47 × 115 cm/.test($('.m3e-f').textContent), 'the height does not follow (proportions kept): ' + $('.m3e-f').textContent);
+  await click('[data-a="owng"][data-v="skab"]');
+  await click('[data-a="ownsave"]');
+  const mine = await until(() => (P.ctx.data.model3d.mine || [])[0], 6000); must(mine, 'not in the library');
+  must(mine.g === 'skab' && mine.n === 'Kommode', 'not its group and name: ' + JSON.stringify(mine));
+  must(await until(() => $('.m3e-card.on .m3e-th.own[style*="data:image"]'), 4000), 'no picture of the new model');
+  await click('.m3e-btn[data-a="put"]'); await wait(500);
+  await click('.m3e-btn[data-a="save"]');
+  must(await until(() => !$('.m3e'), 90000), 'Gem did not finish');
+  const ex = await until(() => (P.ctx.data.model3d.extra[id] || []).find((x) => x.fk === 'own'), 4000);
+  must(ex && ex.own === mine.id, 'the model is not in the room');
+  must((P.ctx.data.model3d.mine || []).length === 1, 'the library lost the model on save');
+  // a drawing with only lines is refused with its reason
+  await openEdit(P.ctx, id); await until(() => $('.m3e'));
+  await click('.m3e-btn[data-a="lib"]'); const c2 = $$('.m3e-chip[data-a="cat"]'); await click(c2[c2.length - 1]);
+  await pick([['plan.dxf', '0\\nSECTION\\n2\\nENTITIES\\n0\\nLINE\\n8\\n0\\n10\\n0\\n20\\n0\\n30\\n0\\n11\\n1\\n21\\n1\\n31\\n0\\n0\\nENDSEC\\n0\\nEOF\\n']]);
+  must(await until(() => $('.m3e-err')), 'no reason for the 2D drawing'); must(/2D/.test($('.m3e-err').textContent), 'the wrong reason: ' + $('.m3e-err').textContent);
+  words();
+  return 'own model: read, sized, saved, put in a room; 2D DXF refused';
+`);
+
 export const runs = [
   ["--user", "anna", "--view", "hjem", "--wait", "1500", "--eval", IMPORT],
   ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--eval", IMPORT],
   ["--user", "anna", "--view", "hjem", "--dark", "--width", "1280", "--height", "800", "--eval", UPDATE],
   ["--user", "anna", "--view", "hjem", "--eval", FALLBACK],
   ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--lang", "en", "--eval", BAD],
+  ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--eval", OWN],
 ];
