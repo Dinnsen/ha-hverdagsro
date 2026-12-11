@@ -462,19 +462,26 @@ async function finish(apply = null) {
   draw();
   const out = {};
   try {
-    const jobs = rooms.map(async (r) => {
+    // a few rooms at a time (one per worker baking): every room at once held all their meshes in memory together,
+    // more than a browser tab has for a large house
+    const one = async (r) => {
       const opts = buildOpts(r.id);
       const res = await I.pool.run({ op: "build", room: r.id, opts }, { on: 0 });
       const mesh = apply ? apply(r.id, res.mesh) : res.mesh;
-      const baked = await I.pool.run({ op: "bake", mesh, quality: globalThis.__hvM3Quality || QUALITY });
-      const { rev, bytes } = await put3(C, baked.buf);
       // the way round the family left it in the preview, else the best guess
       const mine = I.yaw?.[r.id];
-      out[r.id] = { rev, yaw: mine != null ? ((Math.round(mine / (Math.PI / 2)) % 4) + 4) % 4 : bestYaw(mesh), bytes };
+      const yaw = mine != null ? ((Math.round(mine / (Math.PI / 2)) % 4) + 4) % 4 : bestYaw(mesh);
+      const baked = await I.pool.run({ op: "bake", mesh, quality: globalThis.__hvM3Quality || QUALITY }, { off: 0 });
+      const { rev, bytes } = await put3(C, baked.buf);
+      out[r.id] = { rev, yaw, bytes };
       I.saving.done++;
       draw();
-    });
-    await Promise.all(jobs);
+    };
+    const todo = [...rooms];
+    const lane = async () => {
+      while (todo.length) await one(todo.shift());
+    };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(I.pool.n - 1, 2)) }, lane));
     I.saving = { room: false };
     draw();
     const { house, model } = result(out);

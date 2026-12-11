@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.39.1] - 2026-12-11
+
+### Fixed
+- The 3D import could make the browser tab run out of memory at *Færdig* on a large house: the rooms are now made and lit a few at a time instead of all at once.
+
 ## [0.39.0] - 2026-12-11
 
 ### Added
