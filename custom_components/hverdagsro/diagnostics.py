@@ -28,7 +28,11 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Hverdag
         # without opening the browser console; names stay as the family typed them, people are not in it.
         # What came from the 3D file (m3) is left out: only how many (the 3D house below).
         "house_drawing": async_redact_data(
-            {**data["house"], "items": [item for item in data["house"].get("items", []) if not item.get("m3")]},
+            {
+                **data["house"],
+                "rooms": [room for room in data["house"].get("rooms", []) if not room.get("m3")],
+                "items": [item for item in data["house"].get("items", []) if not item.get("m3")],
+            },
             ("photo", "img", "person", "user_id", "token", "email"),
         ),
         "appliances": len(data["appliances"]),

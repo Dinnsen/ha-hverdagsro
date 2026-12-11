@@ -173,7 +173,7 @@ export function buildRoom(G, A, room, opts = {}) {
   for (let a = long ? z0 : x0, hi = long ? z1 : x1; a < hi - 1e-6; a += pw) {
     const b = Math.min(hi, a + pw);
     for (let s = (long ? x0 : z0) - rnd() * pl; s < (long ? x1 : z1); s += pl) {
-      const e = s + pl, col = base.map((v) => v * (0.86 + 0.28 * rnd()));
+      const kk = bath ? 0.93 + 0.12 * rnd() : 0.86 + 0.28 * rnd(), e = s + pl, col = base.map((v) => v * kk);
       for (let g = Math.max(s, long ? x0 : z0); g < Math.min(e, long ? x1 : z1) - 1e-6; g += 0.16) {
         const h2 = Math.min(g + 0.16, e, long ? x1 : z1);
         const q = long ? [[g, a], [h2, a], [h2, b], [g, b]] : [[a, g], [b, g], [b, h2], [a, h2]];
@@ -292,7 +292,6 @@ export function buildRoom(G, A, room, opts = {}) {
       }
     }
   }
-  if (opts.dbg) Object.assign(opts.dbg, { T, GR, O, C, sides, FL, H, top });
 
   /* ---- the top of each wall and the low edge that is always there (where there is wall) */
   const along = (s, y, gap = 0.02) => {

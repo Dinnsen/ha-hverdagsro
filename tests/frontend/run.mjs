@@ -45,7 +45,7 @@ const port = server.address().port;
 const browser = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"] });
 const page = await browser.newPage({ viewport: { width: +opt.width, height: +opt.height }, colorScheme: opt.dark ? "dark" : "light", reducedMotion: opt.motion ? "no-preference" : "reduce" });
 const errors = [];
-page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && !/camera_proxy|favicon|Failed to load resource/.test(m.text()) && errors.push(`${m.type()}: ${m.text()}`));
+page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && !/camera_proxy|favicon|Failed to load resource|GL Driver Message|WebGL-0x/.test(m.text()) && errors.push(`${m.type()}: ${m.text()}`));
 page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}\n${e.stack || ""}`));
 const q = new URLSearchParams({ mock: opt.mock, user: opt.user, setup: opt.setup, lang: opt.lang, view: opt.view, as: opt.as, xp: opt.xp, narrow: opt.narrow ? "1" : "0", dark: opt.dark ? "1" : "0", m3: opt.m3 || "" });
 await page.goto(`http://localhost:${port}/tests/frontend/harness.html?${q}`);

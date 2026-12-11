@@ -61,7 +61,7 @@ const PX_M = 60;
 const CM = (v) => Math.round((v * PX_M) / 100);
 /* Furniture: [name, width cm, depth cm, rooms it belongs to]. The back of a piece is its top edge (-y),
    which is the side that goes against a wall. */
-const FURN = {
+export const FURN = {
   // Stue
   sofa: ["Sofa", 230, 95, "stue"], corner: ["Hjørnesofa", 280, 200, "stue"], chaise: ["Sofa med chaiselong", 270, 160, "stue"], usofa: ["U-sofa", 320, 180, "stue"], arm: ["Lænestol", 85, 85, "stue,sove"],
   pouf: ["Puf", 55, 55, "stue,born"], coffee: ["Sofabord", 120, 60, "stue"], sidet: ["Sidebord", 45, 45, "stue,sove"], tvbench: ["TV-bord", 180, 40, "stue,sove"],
@@ -1468,7 +1468,7 @@ function pHouse() {
   return `<div class="hz">
   <section class="hz-top"><div><span class="eyebrow">${esc(t("Husbygger"))}${D.name ? ` · ${esc(D.name)}` : ""}</span><h2 class="h2">${esc(t("Byg huset"))}</h2><span class="hz-sync">${svg("users")}${esc(t("Gemmes af sig selv i Home Assistant, så hele familien ser den samme tegning"))}</span></div>
     <div class="hz-acts"><span class="hz-savebox">${saveHtml()}</span><button class="iconbtn" data-hz="undo" aria-label="${esc(t("Fortryd"))}" title="${esc(t("Fortryd"))} (Ctrl/⌘ Z)" ${HZ.hist.length ? "" : "disabled"}>${svg("undo")}</button><button class="iconbtn" data-hz="redo" aria-label="${esc(t("Gentag"))}" title="${esc(t("Gentag"))} (Ctrl/⌘ ⇧ Z)" ${HZ.fut.length ? "" : "disabled"}>${svg("redo")}</button>
-      <button class="btn" data-hz="leave">${svg("check")}${esc(t("Gem og luk"))}</button></div></section>
+      <button class="btn soft" data-act="m3-import" data-k="${Object.keys(C.data.model3d?.rooms || {}).length ? "update" : "new"}" title="${esc(t("Importér 3D-hus (.glb)"))}">${esc(t("3D-hus"))}</button><button class="btn" data-hz="leave">${svg("check")}${esc(t("Gem og luk"))}</button></div></section>
   <div class="hz-body">
     ${hzPalette()}
     <div class="hz-canvas"><svg id="hz-svg" viewBox="${HZ.view.join(" ")}" aria-label="${esc(t("Tegning af huset"))}"></svg>
@@ -1618,7 +1618,7 @@ function hbProps() {
     return `<div class="hz-pp"><div class="hz-ph"><span class="hz-pi" style="--hc:#6E4AFF">${svg("room")}</span><div><b>${esc(t("Rum"))}</b><small>${esc(t("{n} hjørner", { n: o.pts.length }))} · ${esc(roomArea(o))}</small></div></div>
       ${fld(t("Navn"), `<input data-hf="name" value="${esc(o.name)}">`)}${meta}${entFld("light", o.light, "light,switch", t("Lys i rummet"))}
       <div class="hz-lock"><label class="hz-chk"><input type="checkbox" data-hf="bare" ${o.bare ? "checked" : ""}><span><b>${esc(t("Vis kun vores egne møbler"))}</b><small>${esc(t("Ellers fyldes rummet ud med møbler, der passer."))}</small></span></label></div>
-      <div class="hz-row2"><button class="btn soft sm" data-hz="furnish">${svg("sofa")}${esc(t("Møblér rummet"))}</button>${saved && C.views.rum ? `<button class="btn soft sm" data-hz="openroom">${svg("go")}${esc(t("Åbn rummet"))}</button>` : ""}</div>
+      <div class="hz-row2"><button class="btn soft sm" data-hz="furnish">${svg("sofa")}${esc(t("Møblér rummet"))}</button>${saved && C.views.rum ? `<button class="btn soft sm" data-hz="openroom">${svg("go")}${esc(t("Åbn rummet"))}</button>` : ""}</div>${saved && C.data.model3d?.rooms?.[o.id] ? `<div class="hz-row2"><button class="btn soft sm" data-act="m3-edit" data-id="${esc(o.id)}">${svg("sofa")}${esc(t("Møbler og lamper i 3D"))}</button></div>` : ""}
       <div class="hz-row2"><button class="btn soft sm" data-hz="addcorner">${svg("plus")}${esc(t("Tilføj knæk"))}</button><button class="btn soft sm" data-hz="delcorner" ${o.pts.length > 3 ? "" : "disabled"}>${esc(t("Fjern hjørne"))}</button></div>
       <p class="t-sub">${esc(t("Træk i hjørnerne for at ændre formen. Træk i rummet for at flytte det."))}</p><div class="hz-row2">${del}</div></div>`;
   }
@@ -3389,7 +3389,7 @@ const en = {
   "Zoom ind": "Zoom in", "Zoom ud": "Zoom out", "Vis hele huset": "Show the whole house", "Fastgør til gitter": "Snap to grid",
   "Ikke koblet til en entitet": "Not linked to an entity", "Fundet i Home Assistant · {name}": "Found in Home Assistant · {name}", "Skal være en {domain}-entitet": "Must be a {domain} entity",
   "Entitet": "Entity", "Huset": "The house", "Navn": "Name", "Fx Hjemme": "E.g. Home", "rum": "rooms", "vægge": "walls", "døre": "doors", "vinduer": "windows", "enheder": "devices",
-  "Kom hurtigt i gang": "Get started quickly", "Hent jeres områder fra Home Assistant som rum. Rumtypen gættes ud fra navnet, og enheder i områderne kan sættes ind med ét tryk.": "Bring in your areas from Home Assistant as rooms. The room type is guessed from the name, and devices in the areas can be placed with one tap.",
+  "Kom hurtigt i gang": "Get started quickly", "Møbler og lamper i 3D": "Furniture and lamps in 3D", "Importér 3D-hus (.glb)": "Import 3D house (.glb)", "3D-hus": "3D house", "Hent jeres områder fra Home Assistant som rum. Rumtypen gættes ud fra navnet, og enheder i områderne kan sættes ind med ét tryk.": "Bring in your areas from Home Assistant as rooms. The room type is guessed from the name, and devices in the areas can be placed with one tap.",
   "Start fra jeres områder": "Start from your areas", "Fra Home Assistant, ikke placeret": "From Home Assistant, not placed", "Placér {n} i deres rum": "Place {n} in their rooms", "Placér": "Place",
   "Sådan bygger du": "How to build", "Tegn rum med Rum. Væggene kommer med.": "Draw rooms with Room. The walls come with them.", "Ret vægge med Væg, eller træk i deres ender.": "Adjust walls with Wall, or drag their ends.",
   "Sæt døre, vinduer og porte i væggene, og vælg deres sensor.": "Put doors, windows and garage doors in the walls and choose their sensor.", "Placér kameraer, højttalere, lys og møbler, og kobl dem til en entitet.": "Place cameras, speakers, lights and furniture, and link them to an entity.",

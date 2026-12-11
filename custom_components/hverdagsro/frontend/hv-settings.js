@@ -8,6 +8,7 @@ import { carPreview, evBodies, evHouses, evInstalled, houseName, housePreview, l
 import * as House from "./hv-house.js";
 import { sourceKey, sourceShown } from "./hv-music.js";
 import { card as husbilledeCard } from "./hv-husbillede.js";
+import { card as m3Card } from "./hv-m3-import.js";
 import { card as husfrontCard } from "./hv-husfront.js";
 
 /* ------------------------------------------------------------------ constants */
@@ -1257,7 +1258,7 @@ function renderSettings(ctx) {
     const g = suggestions(ctx);
     const missing = ["weather", "alarm", "price", "meals_calendar"].filter((k) => !st[k] && g[k]).length + ["calendars", "todo", "media", "cameras"].filter((k) => !st[k]?.length && g[k].length).length + (!st.waste?.length && g.waste.length ? 1 : 0);
     body = `<section class="card" data-st="hjemmet"><div class="card-head"><h2>${esc(ctx.t("Hjemmet"))}</h2>${missing ? `<button class="btn sm" data-act="set-suggest">${svg("sparkle")}${esc(ctx.t("Udfyld automatisk"))}</button>` : `<span class="meta">${esc(ctx.t("Gemmes med det samme"))}</span>`}</div>
-      ${sub(ctx.t("Det, Hverdagsro bruger fra Home Assistant: vejret, kalendere, lister, alarm, kameraer, elpris og affald."))}${homeEditor(ctx, true)}</section>${sceneSection(ctx)}${husfrontCard(ctx)}${husbilledeCard(ctx)}${basicsSection(ctx)}`;
+      ${sub(ctx.t("Det, Hverdagsro bruger fra Home Assistant: vejret, kalendere, lister, alarm, kameraer, elpris og affald."))}${homeEditor(ctx, true)}</section>${sceneSection(ctx)}${husfrontCard(ctx)}${husbilledeCard(ctx)}${m3Card(ctx)}${basicsSection(ctx)}`;
   }
   return `<div class="set-tabs" role="tablist">${tabs.map(([k, n]) => `<button role="tab" data-act="set-tab" data-id="${k}" aria-pressed="${TAB === k}" aria-selected="${TAB === k}">${esc(ctx.t(n))}${k === "familie" && Fdirty ? `<i class="set-dirty"></i>` : ""}</button>`).join("")}</div>
   <div class="set-wrap${animClass(`set:${TAB}`)}" data-t="${TAB}">${body}</div><p class="foot">${esc(ctx.t("Indstillingerne gemmes i Hverdagsro i Home Assistant og gælder for hele familien."))}</p>`;

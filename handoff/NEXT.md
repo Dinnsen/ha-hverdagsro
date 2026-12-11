@@ -1,8 +1,18 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-10. Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-11. Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.38.0: 3D-hus. Import (`hv-m3-import.js`: 5 steps, error page, new-file diff, the card in Indstillinger › Hjemmet),
+  the pipeline in workers (`hv-m3-work.js`: `hv-m3-glb.js` parse + texture colours, `hv-m3-plan.js` rooms/lamps/things
+  and the match with Husbyggeren, `hv-m3-build.js` one room's mesh, `hv-m3-bake.js` light + the room file format
+  "HV3D" v2 + `roomMesh`/`editMesh` for changes, `hv-m3-lib.js` library furniture and lamps), the room page in 3D
+  (`hv-m3.js` `stage3`: WebGL 1 view `hv-m3-view.js`, Vend, Møbler; the layers are hv-iso's own through `opts.world`
+  = the view's affine projection), Husbyggeren with 3D (`hv-m3-edit.js`). Backend `model3d.py` (private files under
+  `.storage/hverdagsro/`, HTTP views with auth), section `model3d` (`validation.py` `_model3d`), websocket
+  `model3d_commit` / `model3d_undo` / `model3d_file`. The import writes the file's things into Husbyggeren with `m3: 1`
+  (left out of diagnostics) and marks the rooms `bare`. Tests: `tests/test_model3d.py`, unit tests with the made-up
+  house `tests/frontend/m3-fixture.js`, smoke part `m3`. Design canvas "runde 6: 3D-hus".
 - 0.37.1: the TV on Musik (`tvCard` in `hv-r5-lyd.js`, used by `render` in `hv-music.js`).
 - 0.37.0: the shared record player (`hv-deck.js`: deck, volume knob, icon-pack pictures; `playerCard` / `toolPanel` in
   `hv-music.js`, used by Musik and by `hv-r5-lyd.js`), music that goes on by itself (`music.py`, websocket
@@ -27,6 +37,12 @@ Notes for both house pictures:
 - Room pages and Apparater keep their own tops (`bleed`); the day's timeline is not in the house top (as in the design).
 
 ## Next
+- The owner imports his own file (on a PC: Indstillinger › Hjemmet › 3D-hus). Then, in his kitchen, four black chairs on
+  each side of the table (Husbyggeren › Køkken-alrum › Møbler og lamper i 3D › Stol). The chairs are not in his file;
+  if a new file has them, they come in as "Nyt".
+- 3D: the light is worked out at quality 0.4 on import (a few minutes on a PC for a whole house; a phone is slow);
+  Husbyggeren's Gem at 0.35. Rooms whose drawing is far from the file's walls can get short wall pieces (the drawing's
+  bumps); check with the owner which rooms look wrong.
 - Try "Lignende musik" (Music Assistant's radio) at home with the owner: it is shown only when Music Assistant has its own
   player for the speaker, and has not been tried on real speakers.
 - Offered, not answered: a "Ny version – tryk for at opdatere" note in the open app after an update.

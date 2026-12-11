@@ -75,21 +75,20 @@ def _err(code: str, status: HTTPStatus) -> web.Response:
 
 
 def _allowed(request: web.Request, need: str) -> bool:
-    """need: "view" (anyone in the family, or an administrator), "manage" (a parent or an administrator), "admin"."""
+    """need: "view" (anyone signed in who may open the panel, a shared tablet too), "manage" (a parent or an
+    administrator), "admin" (an administrator)."""
     hass = request.app[KEY_HASS]
     user = request.get(KEY_HASS_USER)
     if user is None:
         return False
-    if user.is_admin:
+    if user.is_admin or need == "view":
         return True
     if need == "admin":
         return False
     family = _family(hass)
     if family is None:
         return False
-    if need == "manage":
-        return bool(family.can_manage(user))
-    return family.member_for_user(user) is not None
+    return bool(family.can_manage(user))
 
 
 def glb_info(hass: HomeAssistant) -> dict[str, Any]:
@@ -180,7 +179,7 @@ class GlbView(HomeAssistantView):
 
 
 class RoomView(HomeAssistantView):
-    """One room made from the 3D file (a small binary built in the browser): store (parents), fetch (the family)."""
+    """One room made from the 3D file (a small binary built in the browser): store (parents), fetch (signed in)."""
 
     url = URL_ROOM
     name = "api:hverdagsro:model3d:room"

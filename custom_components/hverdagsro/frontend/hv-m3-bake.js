@@ -278,7 +278,7 @@ export function bake(mesh, opts = {}) {
 
 /* ------------------------------------------------------------------ the stored room */
 export const MAXL = 16;
-export function pack(mesh, light) {
+export function pack(mesh, light, keep = null) {
   const nv = mesh.pos.length, nl = Math.min(MAXL, mesh.lamps.length);
   const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
   for (const p of mesh.pos) for (let a = 0; a < 3; a++) {
@@ -289,7 +289,10 @@ export function pack(mesh, light) {
   const pos = new Uint16Array(nv * 4), nrm = new Int8Array(nv * 4), col = new Uint8Array(nv * 4), emi = new Uint8Array(nv * 4), d = new Uint8Array(nv * MAXL);
   const N = light?.N;
   const dm = [];
-  for (let l = 0; l < nl; l++) {
+  // not lit (yet): a quick preview keeps the light of a stored room (keep = its unpack()) for the points it had
+  const kept = (i) => !light && keep && i < keep.nv;
+  if (!light) for (let l = 0; l < nl; l++) dm.push(keep?.dm?.[l] ?? 1);
+  else for (let l = 0; l < nl; l++) {
     const v = [];
     for (let i = 0; i < nv; i++) v.push(light.D[i * mesh.lamps.length + l]);
     v.sort((p, q) => p - q);
@@ -301,11 +304,11 @@ export function pack(mesh, light) {
       nrm[i * 4 + a] = Math.round((N ? N[i * 3 + a] : mesh.nrm[i][a]) * 127);
       col[i * 4 + a] = Math.round(Math.max(0, Math.min(1, mesh.col[i][a])) ** (1 / 2.2) * 255);
     }
-    col[i * 4 + 3] = Math.round(Math.max(0, Math.min(1, light ? light.A[i] : 0.6)) * 255);
+    col[i * 4 + 3] = kept(i) ? keep.col[i * 4 + 3] : Math.round(Math.max(0, Math.min(1, light ? light.A[i] : 0.6)) * 255);
     emi[i * 4] = mesh.emi[i][0];
     emi[i * 4 + 1] = Math.round(mesh.emi[i][1] * 255);
-    emi[i * 4 + 2] = light ? 0 : 255; // not baked: the panel lights it itself
-    for (let l = 0; l < nl; l++) d[i * MAXL + l] = light ? Math.round(Math.sqrt(Math.max(0, Math.min(1, light.D[i * mesh.lamps.length + l] / dm[l]))) * 255) : 0;
+    emi[i * 4 + 2] = kept(i) ? keep.emi[i * 4 + 2] : light ? 0 : 255; // not baked: the panel lights it itself
+    for (let l = 0; l < nl; l++) d[i * MAXL + l] = kept(i) ? keep.d[i * MAXL + l] : light ? Math.round(Math.sqrt(Math.max(0, Math.min(1, light.D[i * mesh.lamps.length + l] / dm[l]))) * 255) : 0;
   }
   // a window's glass: brighter towards the top
   for (let i = 0; i < nv; i++) if (mesh.emi[i][0] === 99) emi[i * 4 + 1] = Math.round(Math.max(0, Math.min(1, (mesh.pos[i][1] - mesh.floor) / 2.3)) * 255);
