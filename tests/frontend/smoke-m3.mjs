@@ -36,7 +36,7 @@ const IMPORT = ev(`
   P.ctx.go('rum:' + id); await wait(2500);
   // a browser without WebGL draws the doll's house instead (checked in the next runs)
   const gl = (() => { try { return !!document.createElement('canvas').getContext('webgl'); } catch (e) { return false; } })();
-  if (!gl) { must($('.r5-room svg.iso'), 'no doll\'s house without WebGL'); return 'imported; no WebGL here: the doll\'s house'; }
+  if (!gl) { must($('.r5-room svg.iso'), 'no doll house without WebGL'); return 'imported; no WebGL here: the doll house'; }
   const cv = await until(() => $('canvas.m3-cv'));
   must(cv, 'the room is not drawn in 3D');
   await wait(1200); must(cv.width > 300, 'the 3D room was not drawn');

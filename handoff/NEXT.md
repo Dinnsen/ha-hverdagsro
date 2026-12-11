@@ -49,6 +49,7 @@ Notes for both house pictures:
 - Check with the owner on his phone with his real images: light layers and cut-outs in Kamera, name plates that overlap,
   the car buttons and windows on the house front.
 - Flaky: two Luft smoke runs fail in the first minutes after a full hour ("cursor did not move", `hv-r5-luft.js`).
+  The Dagen-i-rummet runs (`smoke-hjem.mjs`) skip stepping back just after midnight (nothing has happened yet).
 
 ## Earlier open items
 - "Hele appen" design (shared tablet with profiles/codes, night mode, kids' view): the owner will come back to it.

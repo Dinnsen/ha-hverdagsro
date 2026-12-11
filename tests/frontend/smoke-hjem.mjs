@@ -185,7 +185,9 @@ const DAG = ev(`
   root.querySelector('.v5t [data-act=r5-open][data-k=dag]').click(); await wait(400);
   must(await until(() => root.querySelector('.rd-sheet .rd-arc')), 'no rings on the dial');
   must(root.querySelector('.rd-badge.rd-live'), 'not live at first');
-  root.querySelector('[data-act=rd-step][data-dir="-1"]').click(); await wait(900);
+  // just after midnight nothing has happened yet today: nothing to step back to
+  const back = root.querySelector('[data-act=rd-step][data-dir="-1"]'); if (back.disabled) return 'dag ok: nothing yet today';
+  back.click(); await wait(900);
   must(!root.querySelector('.rd-badge.rd-live'), 'stepping back did not rewind');
   const cap = root.querySelector('.rd-cap b').textContent; must(/·/.test(cap), 'no moment shown: ' + cap);
   const ring = root.querySelector('.rd-ring'); const r = ring.getBoundingClientRect(); const o = (x, y) => ({ bubbles: true, composed: true, clientX: x, clientY: y, pointerId: 3, isPrimary: true, button: 0, pointerType: 'mouse' });
