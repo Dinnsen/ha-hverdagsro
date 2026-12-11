@@ -91,6 +91,22 @@ const rectM = (x0, y0, x1, y1) => `M${fm(x0)} ${fm(y0)}H${fm(x1)}V${fm(y1)}H${fm
 const ellM = (cx, cy, rx, ry) => `M${fm(cx - rx)} ${fm(cy)}a${fm(rx)} ${fm(ry)} 0 1 0 ${fm(2 * rx)} 0a${fm(rx)} ${fm(ry)} 0 1 0 ${fm(-2 * rx)} 0Z`;
 const circM = (cx, cy, r) => ellM(cx, cy, r, r);
 const poly = (pts) => "M" + pts.map((p) => f1(p[0]) + " " + f1(p[1])).join("L") + "Z";
+/* what a piece of a room in 3D is, for the layers over it (the library's kind, the file's kind, its name) */
+const IS3 = (re, fks = [], ks = [], not = null) => (it) => fks.includes(it.fk) || ks.includes(it.k) || (re.test(String(it.n || "")) && !(not && not.test(String(it.n || ""))));
+const KIND3 = {
+  speaker: IS3(/sonos|højttal|speaker|\bera\b|\barc\b|beam|soundbar|\bsub\b/i, ["sonos", "spkf", "spkl", "spk", "sub", "bar"], ["speaker"]),
+  tv: IS3(/^tv\b|\btv$|fjernsyn/i, ["tvw", "tv"], ["tv"]),
+  washer: IS3(/vaskemaskine|washer|washing/i, ["washer"], ["washer"], /opvask/i),
+  dryer: IS3(/tørretumbler|dryer/i, ["dryer"]),
+  dish: IS3(/opvask|dishwasher/i, ["dish"]),
+  oven: IS3(/^ovn|oven|komfur/i, ["oven", "ovenc"], ["oven"]),
+  hob: IS3(/kogeplade|induktion|\bhob\b/i, ["hob"]),
+  hood: IS3(/emhætte|hood/i, ["hoodc", "hood"]),
+  fridge: IS3(/køleskab|fridge/i, ["fridgec", "fridge"], ["fridge"]),
+  freezer: IS3(/fryser|freezer/i, ["freezer"]),
+  coffee: IS3(/kaffe|coffee|espresso/i, ["coffeem2"]),
+  micro: IS3(/mikro|microwave/i, ["micro"]),
+};
 const ell = (cx, cy, rx, ry) => `M${f1(cx - rx)} ${f1(cy)}a${f1(rx)} ${f1(ry)} 0 1 0 ${f1(2 * rx)} 0a${f1(rx)} ${f1(ry)} 0 1 0 ${f1(-2 * rx)} 0Z`;
 const circ = (cx, cy, r) => ell(cx, cy, r, r);
 const seg = (a, b) => `M${f1(a[0])} ${f1(a[1])}L${f1(b[0])} ${f1(b[1])}`;
@@ -2068,6 +2084,45 @@ function layerFx(ctx, M, V, B, layer, st, k) {
     return V.WP(opWall(o), am, o.z1 + 0.05);
   };
   const num = (v) => ctx.fmt?.num ? ctx.fmt.num(v, Math.abs(v - Math.round(v)) > 0.05 ? 1 : 0) : String(Math.round(v * 10) / 10);
+  // over a room in 3D: a device of the drawing is the 3D room's own piece of its kind nearest it (a speaker on the
+  // wall or in the ceiling, the TV, the dishwasher), and its layer is drawn there
+  const W3 = V.world?.aff && Array.isArray(V.world.items) ? V.world : null, A3 = W3?.aff;
+  const scr = (x, y, z) => [A3[0] * x + A3[1] * y + A3[2] * z + A3[3], A3[4] * x + A3[5] * y + A3[6] * z + A3[7]];
+  const taken3 = new Set();
+  const near3 = (pt, test) => {
+    if (!W3) return null;
+    let best = null, bd = 1e9;
+    for (const it of W3.items) {
+      if (taken3.has(it.id) || !it.lo || !test(it)) continue;
+      const c = scr((it.lo[0] + it.hi[0]) / 2, W3.floor || 0, (it.lo[2] + it.hi[2]) / 2), d = Math.hypot(c[0] - pt[0], c[1] - pt[1]);
+      if (d < bd) [bd, best] = [d, it];
+    }
+    if (best) taken3.add(best.id);
+    return best;
+  };
+  const mid3 = (it) => scr((it.lo[0] + it.hi[0]) / 2, (it.lo[1] + it.hi[1]) / 2, (it.lo[2] + it.hi[2]) / 2);
+  const top3 = (it) => scr((it.lo[0] + it.hi[0]) / 2, it.hi[1], (it.lo[2] + it.hi[2]) / 2);
+  const hull3 = (it) => {
+    const Q = [];
+    for (const x of [it.lo[0], it.hi[0]]) for (const y of [it.lo[1], it.hi[1]]) for (const z of [it.lo[2], it.hi[2]]) Q.push(scr(x, y, z));
+    Q.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), lo = [], hi = [];
+    for (const q of Q) {
+      while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop();
+      lo.push(q);
+    }
+    for (const q of [...Q].reverse()) {
+      while (hi.length >= 2 && cr(hi[hi.length - 2], hi[hi.length - 1], q) <= 0) hi.pop();
+      hi.push(q);
+    }
+    return [...lo.slice(0, -1), ...hi.slice(0, -1)];
+  };
+  // a ring at the piece's own height (the floor plane lifted to it), in screen points
+  const ring3 = (it, r) => {
+    const cx = (it.lo[0] + it.hi[0]) / 2, cy = (it.lo[1] + it.hi[1]) / 2, cz = (it.lo[2] + it.hi[2]) / 2, q = [];
+    for (let i = 0; i < 28; i++) q.push(scr(cx + r * Math.cos((i / 28) * 2 * Math.PI), cy, cz + r * Math.sin((i / 28) * 2 * Math.PI)));
+    return poly(q);
+  };
   let lvl = 0;
 
   if (layer === "lys") {
@@ -2125,6 +2180,20 @@ function layerFx(ctx, M, V, B, layer, st, k) {
       const una = !tv.ent || BAD.has(ctx.hass.states[tv.ent]?.state);
       const on = !!show?.on;
       const th = B.things["tv" + i];
+      const tv3 = W3 && th ? near3([th.x, th.y], KIND3.tv) : null;
+      if (tv3) {
+        fxS.push(pth(poly(hull3(tv3)), una ? "none" : on ? "rgba(156,194,255,.22)" : "rgba(139,108,255,.12)", { s: una ? "#8A86A0" : "#B9A8FF", w: 1.4, da: una ? "4 4" : "", ve: 1 }));
+        if (on) {
+          rg("tvg", show.cols?.[0] || "#9CC2FF", ".6", ".25");
+          const m = mid3(tv3);
+          fxS.push(pth(ell(m[0], m[1], 2.2 * s, 1.3 * s), `url(#${k}-tvg)`));
+        }
+        if (tv.ent) {
+          const nm = playerName(ctx, tv.ent), tp = top3(tv3);
+          chip(tp[0] - 20, tp[1] - 30, `${nm} · ${una ? t("ikke forbundet") : on ? show.app || show.title || t("tændt") : t("slukket")}`, ICON.tv, una ? "#A7A3BD" : "#B9A8FF", una ? t("{name} svarer ikke", { name: nm }) : on ? t("{name} er tændt. Tryk for at slukke", { name: nm }) : t("{name} er slukket. Tryk for at tænde", { name: nm }), una ? `data-act="r5-more" data-id="${escA(tv.ent)}"` : `data-act="r5-tv" data-id="${escA(tv.ent)}"`, { pressed: on, dim: una });
+        }
+        return;
+      }
       if (isBack(tv.side)) wallFx(tv).push(pth(rectM(tv.a0 - 0.05, tv.z0 - 0.05, tv.a1 + 0.05, tv.z1 + 0.05), una ? "none" : "rgba(139,108,255,.14)", { s: una ? "#8A86A0" : "#B9A8FF", w: 1.6, da: una ? "4 4" : "", ve: 1 }));
       if (on) {
         rg("tvg", show.cols?.[0] || "#9CC2FF", ".7", ".3");
@@ -2142,6 +2211,30 @@ function layerFx(ctx, M, V, B, layer, st, k) {
       const S = st.spk[i] || {};
       if (sp.kind === "tablet") return;
       const vol = S.vol ?? 0, playing = !!S.play, una = !!S.una;
+      let sp3 = W3 ? near3([th.x, th.y], KIND3.speaker) : null;
+      if (W3 && !sp3) {
+        // not in the 3D file: where the drawing has it, at the height its name says (in the ceiling, on the wall)
+        const fl = W3.floor || 0, a = A3[0], b = A3[2], c = A3[4], d = A3[6], det = a * d - b * c;
+        if (Math.abs(det) > 1e-9) {
+          const u = th.x - A3[1] * fl - A3[3], v = th.y - A3[5] * fl - A3[7], x = (u * d - b * v) / det, z = (a * v - c * u) / det;
+          const nm = String(sp.name || playerName(ctx, sp.ent) || ""), y = fl + (/loft|ceiling|indbyg/i.test(nm) ? 2.3 : /væg|wall/i.test(nm) ? 1.9 : 0.9);
+          sp3 = { id: "sp" + i, lo: [x - 0.1, y - 0.05, z - 0.1], hi: [x + 0.1, y + 0.05, z + 0.1] };
+        }
+      }
+      if (sp3) {
+        // the sound from the speaker itself: rings at its height, on the wall or under the ceiling
+        const R3 = 0.45 + vol * 0.012, m = mid3(sp3);
+        rg("snd" + i, "#8B6CFF", ".55", ".2");
+        fxS.push(pth(ring3(sp3, R3 * 1.2), `url(#${k}-snd${i})`, { o: una ? 0.2 : playing ? 1 : 0.5 }));
+        ["", " iso-w2", " iso-w3"].forEach((w) => fxS.push(lnM(ring3(sp3, R3), "#C9BBFF", 2, { c: playing ? "iso-wave" + w : "", o: playing ? 1 : 0 })));
+        fxS.push(lnM(ring3(sp3, R3), "#B9A8FF", 1.4, { da: "4 5", o: una ? 0.4 : 1 }));
+        fxS.push(pth(circ(m[0], m[1], 3), "#C9BBFF", { o: una ? 0.4 : 1 }));
+        if (chipped.has(sp.ent)) return;
+        chipped.add(sp.ent);
+        const nm = playerName(ctx, sp.ent), tp = top3(sp3);
+        chip(tp[0] - 20, tp[1] - 30, `${nm} · ${una ? t("ikke forbundet") : playing ? `${t("spiller")} · ${vol}` : `${t("stille")} · ${vol}`}`, playing ? ICON.pause : ICON.play, "#B9A8FF", una ? t("{name} svarer ikke", { name: nm }) : playing ? t("{name} spiller, lydstyrke {v}. Tryk for pause", { name: nm, v: vol }) : t("{name} er stille. Tryk for at spille", { name: nm }), una ? `data-act="r5-more" data-id="${escA(sp.ent)}"` : `data-act="r5-media" data-id="${escA(sp.ent)}"`, { pressed: playing, dim: una });
+        return;
+      }
       const Rr = 0.8 + vol * 0.03, cx = th.fx ?? W / 2, cy = th.fy ?? 0.5;
       rg("snd" + i, "#8B6CFF", ".55", ".2");
       fxF.push(pth(circM(cx, cy, Rr), `url(#${k}-snd${i})`, { o: una ? 0.2 : playing ? 1 : 0.55, st: "transition:opacity .8s ease" }));
@@ -2320,6 +2413,18 @@ function layerFx(ctx, M, V, B, layer, st, k) {
     const [x0, y0, x1, y1, z0, z1] = bx;
     const una = S.key === "offline" || !a.ent, live = ["run", "scheduled", "paused"].includes(S.key) || a.kind === "fridge" || a.kind === "freezer" ? !una : false;
     const col = una ? "#8A86A0" : S.key === "error" ? "#FF9B73" : "#8DB8F2";
+    const ap3 = W3 && KIND3[a.kind] ? near3(P((x0 + x1) / 2, (y0 + y1) / 2, 0), KIND3[a.kind]) : null;
+    if (ap3) {
+      fxS.push(pth(poly(hull3(ap3)), una ? "none" : live ? "rgba(141,184,242,.2)" : "rgba(141,184,242,.1)", { s: col, w: 1.5, da: una ? "4 4" : "", ve: 1 }));
+      if (["run", "scheduled"].includes(S.key)) {
+        const l = top3(ap3);
+        fxS.push(pth(circ(l[0], l[1] + 4, 2.6), S.key === "scheduled" ? "#8DB8F2" : "#6EE7B7", { c: "iso-led" }));
+      }
+      const nm = a.rec?.name || a.name || "", tp = top3(ap3);
+      const act = a.id ? `data-act="r5-open" data-k="app:${escA(a.id)}"` : a.ent ? `data-act="r5-more" data-id="${escA(a.ent)}"` : "";
+      if (act && shown.has(i)) chip0(tp[0] - 20, tp[1] - 30, busyA(a, i) || M.apps.length <= 3 ? `${nm} · ${S.txt || ""}` : nm, ICON.app, col, t("{name}: {state}. Åbn", { name: nm, state: S.txt || "" }), act, { dim: una });
+      return;
+    }
     const g = P((x0 + x1) / 2, y1, 0);
     if (!una) {
       rg("ag" + i, col, live ? ".55" : ".3", ".15");
@@ -2405,8 +2510,25 @@ function stateOf(ctx, room, M, L, layer, lights) {
 }
 
 /* ------------------------------------------------------------------ chips: kept inside the picture and off each other */
-function chipsSvg(chips, w, h) {
+function chipsSvg(chips, w, h, small = false) {
   const placed = [];
+  // over a room in 3D: small marks with just the state (the name is read out and shown when tapped), so the room shows
+  if (small)
+    return chips
+      .slice(0, 8)
+      .map((c) => {
+        const txt = String(c.txt).split(" · ").slice(-1)[0].slice(0, 18), cw = 26 + txt.length * 5.6;
+        let y = clamp(c.y + 8, 8, h - 26), x = clamp(c.x + 10, 6, w - 6 - cw);
+        for (let i = 0; i < 6; i++) {
+          const hit = placed.find((p) => x < p[0] + p[2] + 3 && x + cw + 3 > p[0] && Math.abs(y - p[1]) < 22);
+          if (!hit) break;
+          y = hit[1] + 22 > h - 26 ? hit[1] - 22 : hit[1] + 22;
+        }
+        placed.push([x, y, cw]);
+        const ic = `<g transform="translate(${f1(x + 5)} ${f1(y + 3)}) scale(.5)"><path d="${c.icon}" fill="none" stroke="${c.col}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+        return `<g class="iso-chip sm" ${c.act} role="button" tabindex="0" aria-label="${escA(c.aria)}"${c.pressed != null ? ` aria-pressed="${!!c.pressed}"` : ""}><rect x="${f1(x - 6)}" y="${f1(y - 13)}" width="${f1(cw + 12)}" height="44" fill="transparent"/><g class="iso-cb"><rect x="${f1(x)}" y="${f1(y)}" width="${f1(cw)}" height="18" rx="9" fill="rgba(14,11,28,.62)" stroke="${c.warn ? "#FFB547" : c.col}" stroke-opacity=".7" stroke-width="1"/>${ic}<text x="${f1(x + 20)}" y="${f1(y + 12.6)}" fill="${c.dim ? "#C9C5DA" : "#fff"}">${escA(txt)}</text></g></g>`;
+      })
+      .join("");
   return chips
     .slice(0, 6)
     .map((c) => {
@@ -2441,7 +2563,7 @@ const CSS = `
 .iso .iso-hit,.iso .iso-chip{cursor:pointer;outline:none}
 .iso .iso-hit:focus-visible .iso-hr,.iso .iso-chip:focus-visible .iso-cb>rect{stroke:#fff;stroke-width:2.5}
 .iso .iso-cb{transform-box:fill-box;transform-origin:center;transition:transform .2s ease}.iso .iso-chip:active .iso-cb{transform:scale(.95)}
-.iso .iso-chip text{font-size:11.5px;font-weight:700;letter-spacing:0}
+.iso .iso-chip text{font-size:11.5px;font-weight:700;letter-spacing:0}.iso .iso-chip.sm text{font-size:10px}
 .iso .iso-ring{transform-box:fill-box;transform-origin:center;animation:isoRing 2.4s ease-out infinite}@keyframes isoRing{0%{opacity:.9;transform:scale(.6)}100%{opacity:0;transform:scale(1.6)}}
 .iso.still *,.iso.still{animation:none!important;transition:none!important}.iso.still .iso-wave,.iso.still .iso-ring{opacity:0}
 @media (prefers-reduced-motion:reduce){.iso *{animation:none!important;transition:none!important}.iso .iso-wave,.iso .iso-ring,.iso .iso-rip{opacity:0}.iso .iso-rise{opacity:.6}}
@@ -2536,7 +2658,7 @@ ${FX.defs.join("")}</defs>`;
         return `<g class="iso-hit" data-act="room-lamp" data-id="${escA(Lp.id)}" data-k="${k}" role="button" tabindex="0" aria-pressed="${S.on}" aria-label="${escA(fmtAria(ctx, Lp, S))}" transform="translate(${f1(clamp(x, 22, w - 22))} ${f1(y)})"><circle r="22" fill="transparent"/>${ring}${badge}</g>`;
       })
       .join("");
-  const chips = interactive ? chipsSvg(FX.chips, w, h) : "";
+  const chips = interactive ? chipsSvg(FX.chips, w, h, !!W3) : "";
 
   const blend = layer === "lys" ? "mix-blend-mode:screen" : "";
   const data = [V.ox, V.oy, V.s, M.k, ...M.b, M.W, M.D].map((v) => Math.round(v * 1000) / 1000).join(",");

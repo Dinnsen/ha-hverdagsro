@@ -279,7 +279,10 @@ export const stage3 = own("m3", (ctx, room, layer, w, h) => {
     const R = V.R, map = R.map;
     if (map) {
       try {
-        const world = { aff: A, floor: R.floor, pts: R.pts, ops: R.ops || null, toWorld: (X, Y) => applyMap(map, X, Y) };
+        // the room's pieces (hidden ones left out), with the library's kind, for the layers drawn on them
+        const exk = new Map((cfg3(ctx).extra?.[room.id] || []).map((x) => [x.id, x.fk || x.lk]));
+        const items = R.items.filter((it) => !it.gone && it.lo && it.lo[0] < 1e8 && it.lamp == null && showOf(ctx, room.id, it.id) !== 2).map((it) => (it.fk || !exk.has(it.id) ? it : { ...it, fk: exk.get(it.id) }));
+        const world = { aff: A, floor: R.floor, pts: R.pts, ops: R.ops || null, items, toWorld: (X, Y) => applyMap(map, X, Y) };
         over = isoRoom(ctx, room, { layer, w, h, prefix: "t3", interactive: true, world }).svg;
       } catch (err) {
         over = "";

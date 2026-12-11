@@ -8,7 +8,10 @@ All notable changes to Hverdagsro. The version is the one in `custom_components/
 - **One house.** Husbyggeren's drawing follows the rooms in 3D: the file's furniture and the library's pieces are drawn there, and what is hidden in a room in 3D is hidden in the drawing too (Sikkerhed's plan, the doll's house). Nothing is deleted.
 - **Ret 3D-huset.** With the 3D file kept on Home Assistant, Indstillinger › Hjemmet › 3D-hus opens the house again with everything set up before – rooms, lamps, furniture, the library's pieces – to change it without starting over. The file is now kept by default.
 
+- **The layers on the room's own things.** Over a room in 3D, *Lyd* draws the sound from the speaker itself (on the wall, under the ceiling, in the soundbar) and marks the TV where it hangs, and *Apparater* marks the 3D room's own oven, hob, washing machine and the like. The marks over the room are small, with just the state, so the room shows.
+
 ### Fixed
+- A machine waiting for a delayed start (Home Connect) showed the programme's length from now as its finish; it now shows when it really starts and finishes.
 - A new file of the house kept the library's pieces twice, and the family's hidden and moved things did not follow the things to their new names.
 
 ## [0.40.0] - 2026-12-11
