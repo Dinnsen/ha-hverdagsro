@@ -2211,13 +2211,16 @@ function layerFx(ctx, M, V, B, layer, st, k) {
       const S = st.spk[i] || {};
       if (sp.kind === "tablet") return;
       const vol = S.vol ?? 0, playing = !!S.play, una = !!S.una;
-      let sp3 = W3 ? near3([th.x, th.y], KIND3.speaker) : null;
+      // its own kind in Husbyggeren (Slags: on the wall, in the ceiling, a soundbar, a subwoofer) decides where it is
+      const want3 = sp.kind === "bar" ? (it) => it.fk === "bar" || /soundbar|\barc\b|beam|playbar/i.test(it.n || "") : sp.kind === "sub" ? (it) => it.fk === "sub" || /\bsub/i.test(it.n || "") : (it) => KIND3.speaker(it) && it.fk !== "sub" && it.fk !== "bar";
+      let sp3 = W3 ? near3([th.x, th.y], want3) : null;
       if (W3 && !sp3) {
         // not in the 3D file: where the drawing has it, at the height its name says (in the ceiling, on the wall)
         const fl = W3.floor || 0, a = A3[0], b = A3[2], c = A3[4], d = A3[6], det = a * d - b * c;
         if (Math.abs(det) > 1e-9) {
-          const u = th.x - A3[1] * fl - A3[3], v = th.y - A3[5] * fl - A3[7], x = (u * d - b * v) / det, z = (a * v - c * u) / det;
-          const nm = String(sp.name || playerName(ctx, sp.ent) || ""), y = fl + (/loft|ceiling|indbyg/i.test(nm) ? 2.3 : /væg|wall/i.test(nm) ? 1.9 : 0.9);
+          const yb = fl + (sp.kind === "ceil" ? 2.37 : sp.z || 0), u = th.x - A3[1] * yb - A3[3], v = th.y - A3[5] * yb - A3[7], x = (u * d - b * v) / det, z = (a * v - c * u) / det;
+          const nm = String(sp.name || playerName(ctx, sp.ent) || "");
+          const y = fl + (sp.kind === "ceil" || /loft|ceiling/i.test(nm) ? 2.35 : sp.kind === "wall" || sp.kind === "inwall" ? sp.z || 1.9 : /væg|wall/i.test(nm) ? 1.9 : sp.kind === "sub" ? 0.2 : sp.kind === "bar" ? 0.6 : sp.z > 0 ? sp.z + 0.1 : 0.9);
           sp3 = { id: "sp" + i, lo: [x - 0.1, y - 0.05, z - 0.1], hi: [x + 0.1, y + 0.05, z + 0.1] };
         }
       }
