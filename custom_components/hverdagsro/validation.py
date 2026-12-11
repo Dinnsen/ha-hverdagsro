@@ -25,6 +25,9 @@ from .const import (
     MAX_HUSFRONT_ITEMS,
     MAX_MEMBERS,
     MAX_MISSIONS,
+    MAX_MODEL3D_BYTES,
+    MAX_MODEL3D_ROOMS,
+    MAX_MODEL3D_THINGS,
     MAX_PLAYROOM_BYTES,
     MAX_QUICK,
     MAX_REWARDS,
@@ -777,6 +780,104 @@ def _husfront(value: Any) -> dict[str, Any]:
     return out
 
 
+# ---------------------------------------------------------------------- 3D-hus (0.38.0)
+_KEY3 = re.compile(r"^[A-Za-z0-9:_.-]{1,80}$")
+_REV3 = re.compile(r"^[a-f0-9]{16,40}$")
+_ENT3 = re.compile(r"^[a-z_]+\.[a-z0-9_]{1,120}$")
+_KIND3 = re.compile(r"^[a-z0-9_-]{1,24}$")
+
+
+def _key3(value: Any) -> str:
+    text = str(value)
+    if not _KEY3.match(text):
+        raise vol.Invalid("a 3D key is letters, digits and : _ . -")
+    return text
+
+
+def _model3d(value: Any) -> dict[str, Any]:
+    """The 3D house: {file: {size, at, kept}, rooms: {room: {rev, yaw, bytes}}, things: {id: {show, dx, dz, turn}},
+    extra: {room: [library items]}, lamps: {id: {ent}}}. The geometry itself is never in here (model3d.py)."""
+    if value in (None, {}):
+        return {}
+    if not isinstance(value, dict):
+        raise vol.Invalid("expected an object")
+    if len(json.dumps(value, separators=(",", ":"))) > MAX_MODEL3D_BYTES:
+        raise vol.Invalid("the 3D house settings are too large")
+    out: dict[str, Any] = {"file": {}, "rooms": {}, "things": {}, "extra": {}, "lamps": {}}
+    file = value.get("file") or {}
+    if isinstance(file, dict):
+        out["file"] = {
+            "size": int(_num(file.get("size", 0), 0, 1e10, 0)),
+            "at": str(file.get("at", ""))[:40],
+            "kept": bool(file.get("kept", False)),
+        }
+    rooms = value.get("rooms") or {}
+    if not isinstance(rooms, dict) or len(rooms) > MAX_MODEL3D_ROOMS:
+        raise vol.Invalid(f"at most {MAX_MODEL3D_ROOMS} rooms")
+    for key, room in rooms.items():
+        if not isinstance(room, dict) or not _REV3.match(str(room.get("rev", ""))):
+            raise vol.Invalid("a 3D room needs its file name")
+        out["rooms"][_key3(key)] = {
+            "rev": str(room["rev"]),
+            "yaw": int(_num(room.get("yaw", 0), 0, 3, 0)),
+            "bytes": int(_num(room.get("bytes", 0), 0, 1e9, 0)),
+        }
+    things = value.get("things") or {}
+    if not isinstance(things, dict) or len(things) > MAX_MODEL3D_THINGS:
+        raise vol.Invalid(f"at most {MAX_MODEL3D_THINGS} pieces of furniture")
+    for key, thing in things.items():
+        if not isinstance(thing, dict):
+            raise vol.Invalid("expected an object")
+        item: dict[str, Any] = {"show": int(_num(thing.get("show", 0), 0, 2, 0))}
+        for axis in ("dx", "dz", "turn"):
+            if thing.get(axis):
+                item[axis] = _num(thing[axis], -100, 100, 3)
+        out["things"][_key3(key)] = item
+    extra = value.get("extra") or {}
+    if not isinstance(extra, dict) or len(extra) > MAX_MODEL3D_ROOMS:
+        raise vol.Invalid("expected an object")
+    count = 0
+    for key, items in extra.items():
+        if not isinstance(items, list):
+            raise vol.Invalid("expected a list")
+        clean = []
+        for item in items:
+            count += 1
+            if not isinstance(item, dict) or count > MAX_MODEL3D_THINGS:
+                raise vol.Invalid("too many added things")
+            one: dict[str, Any] = {"id": _key3(item.get("id", ""))}
+            for kind in ("fk", "lk"):
+                if item.get(kind):
+                    if not _KIND3.match(str(item[kind])):
+                        raise vol.Invalid("unknown kind")
+                    one[kind] = str(item[kind])
+            if "fk" not in one and "lk" not in one:
+                raise vol.Invalid("an added thing is furniture (fk) or a lamp (lk)")
+            for axis in ("x", "z", "turn"):
+                one[axis] = _num(item.get(axis, 0), -_COORD, _COORD, 3)
+            for axis in ("w", "d", "h"):
+                one[axis] = _num(item.get(axis, 0.5), 0.02, 20, 3)
+            if item.get("ent"):
+                if not _ENT3.match(str(item["ent"])):
+                    raise vol.Invalid("not an entity id")
+                one["ent"] = str(item["ent"])
+            if item.get("name"):
+                one["name"] = str(item["name"]).strip()[:60]
+            clean.append(one)
+        out["extra"][_key3(key)] = clean
+    lamps = value.get("lamps") or {}
+    if not isinstance(lamps, dict) or len(lamps) > MAX_MODEL3D_THINGS:
+        raise vol.Invalid("too many lamps")
+    for key, lamp in lamps.items():
+        if not isinstance(lamp, dict):
+            raise vol.Invalid("expected an object")
+        ent = str(lamp.get("ent") or "")
+        if ent and not _ENT3.match(ent):
+            raise vol.Invalid("not an entity id")
+        out["lamps"][_key3(key)] = {"ent": ent}
+    return out
+
+
 SECTION_SCHEMAS: dict[str, Any] = {
     "family": vol.All(cv.ensure_list, [MEMBER], vol.Length(max=MAX_MEMBERS), _unique_ids),
     "modules": vol.Schema({vol.In(MODULES): cv.boolean}),
@@ -790,6 +891,7 @@ SECTION_SCHEMAS: dict[str, Any] = {
     "pins": PINS,
     "husbillede": _husbillede,
     "husfront": _husfront,
+    "model3d": _model3d,
 }
 
 

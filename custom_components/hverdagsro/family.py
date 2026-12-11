@@ -77,6 +77,10 @@ def default_data() -> dict[str, Any]:
         "husbillede": {},
         # Husfront (0.35.0): the house seen from the front for the home page; {} = none (the sky as before).
         "husfront": {},
+        # 3D-hus (0.38.0): which room binaries to draw and how ({} = none); the files are private (model3d.py).
+        "model3d": {},
+        # The house and 3D house before the last import, so it can be undone: {house, model3d} or {}.
+        "model3d_undo": {},
     }
 
 
@@ -265,6 +269,33 @@ class Family:
             self.data["points"] = {key: points for key, points in self.data["points"].items() if key in known}
         self._changed()
         return clean
+
+    async def async_commit_model3d(self, house: Any, model: Any) -> dict[str, Any]:
+        """A new 3D house (import or new file): the house and the 3D house together; the one before can be undone."""
+        clean_house = validate_section("house", house)
+        clean_model = validate_section("model3d", model)
+        self.data["model3d_undo"] = {"house": self.data["house"], "model3d": self.data["model3d"]}
+        self.data["house"] = clean_house
+        self.data["model3d"] = clean_model
+        self._changed()
+        return {"house": clean_house, "model3d": clean_model}
+
+    async def async_undo_model3d(self) -> bool:
+        undo = self.data.get("model3d_undo") or {}
+        if not undo:
+            return False
+        self.data["house"] = undo.get("house") or self.data["house"]
+        self.data["model3d"] = undo.get("model3d") or {}
+        self.data["model3d_undo"] = {}
+        self._changed()
+        return True
+
+    def model3d_revs(self) -> set[str]:
+        """Every room binary a stored version refers to (now, and the one that can be undone)."""
+        revs = set()
+        for model in (self.data.get("model3d") or {}, (self.data.get("model3d_undo") or {}).get("model3d") or {}):
+            revs |= {room.get("rev", "") for room in (model.get("rooms") or {}).values()}
+        return revs
 
     @callback
     def async_finish_setup(self) -> None:
@@ -708,6 +739,8 @@ class Family:
             "looks": self.data["looks"],
             "husbillede": self.data["husbillede"],
             "husfront": self.data["husfront"],
+            "model3d": self.data["model3d"],
+            "model3d_undo": bool(self.data["model3d_undo"]),
             "points": self.data["points"],
             "game": self.data["game"],
             "gamecfg": self.gamecfg(),

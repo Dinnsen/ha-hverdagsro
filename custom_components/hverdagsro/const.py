@@ -89,6 +89,14 @@ MAX_HUSBILLEDE_POINTS: Final = 64
 # the windows that light up with their rooms, the cars in the drive and what can be tapped.
 MAX_HUSFRONT_BYTES: Final = 80_000
 MAX_HUSFRONT_ITEMS: Final = 40
+# 3D-hus (0.38.0): the household's own 3D file of the house (.glb), split per room in the browser. The original and the
+# rooms are kept privately under .storage (never in www); only what is needed to draw them is in the stored file.
+MODEL3D_DIR: Final = "hverdagsro"
+MAX_GLB_BYTES: Final = 400 * 1024 * 1024
+MAX_ROOM3D_BYTES: Final = 24 * 1024 * 1024
+MAX_MODEL3D_BYTES: Final = 400_000
+MAX_MODEL3D_ROOMS: Final = 80
+MAX_MODEL3D_THINGS: Final = 1500
 KEEP_COMPLETIONS_DAYS: Final = 45
 
 # Sections the panel can save, and who may save them.
@@ -105,6 +113,7 @@ SECTIONS: Final = (
     "pins",
     "husbillede",
     "husfront",
+    "model3d",
 )
 MAX_QUICK: Final = 40
 MAX_ROUTINES_BYTES: Final = 120_000

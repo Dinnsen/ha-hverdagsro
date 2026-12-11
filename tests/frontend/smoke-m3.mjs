@@ -1,0 +1,107 @@
+/* Smoke runs for the 3D house (0.38.0): a small made-up house (m3-fixture.js) imported through all five steps, the
+   room page in 3D (Vend, Møbler: see-through and hidden, the layers through the 3D view), the SVG doll's house when
+   3D is not possible (it draws what the import put in Husbyggeren), a new file (only the changes), Husbyggeren with 3D
+   (add, move, Gem lights it again) and the settings card. Run alone: node tests/frontend/smoke.mjs --only m3 */
+const H = "const wait = (ms) => new Promise((r) => setTimeout(r, ms)); for (let i = 0; i < 80 && !(window.__panel && window.__panel.ctx && window.__panel.ctx.data && window.__panel.shadowRoot.querySelector('.view')); i++) await wait(100); const P = window.__panel; const root = P.shadowRoot; const $ = (s) => root.querySelector(s); const $$ = (s) => [...root.querySelectorAll(s)]; const must = (c, m) => { if (!c) throw new Error(m); }; const until = async (fn, ms = 6000) => { for (let i = 0; i < ms / 50; i++) { const v = fn(); if (v) return v; await wait(50); } return fn(); };";
+const G = `
+  globalThis.__hvM3Quality = 0.04;
+  const box = (el) => el.getBoundingClientRect();
+  const click = async (s) => { const el = typeof s === 'string' ? $(s) : s; must(el, 'missing ' + s); must(!el.disabled, 'disabled: ' + s); el.click(); await wait(250); };
+  const words = () => must(!/undefined|NaN|\\{[a-z]+\\}/.test(($('.m3i') || $('.m3e') || $('.view')).textContent), 'broken words');
+  const small = () => { for (const el of $$('.m3i button, .m3i select, .m3e button')) { const r = box(el); if (r.width && r.height) must(r.height >= 43.5, 'a small target: ' + (el.className || el.textContent)); } };
+  const wide = () => { must(document.documentElement.scrollWidth <= innerWidth, 'the page is too wide'); };
+  const fixture = async () => (await import('/tests/frontend/m3-fixture.js')).boxHouseGlb();
+  const give = async (buf) => { const inp = $('.m3i-file'); must(inp, 'no file input'); const dt = new DataTransfer(); dt.items.add(new File([buf], 'hus.glb', { type: 'model/gltf-binary' })); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true })); };
+  const openImport = async () => { P.ctx.go('indstillinger:hjemmet'); await wait(1200); const b = await until(() => $('[data-act="m3-import"]')); must(b, 'no 3D-hus card'); b.click(); await until(() => $('.m3i')); };
+  const doImport = async () => {
+    await openImport(); words(); small(); wide();
+    await give(await fixture());
+    must(await until(() => $('.m3i-f [data-a="next"]:not([disabled])'), 30000), 'the file was not read: ' + ($('.m3i-why') || $('.m3i-b')).textContent);
+    must(/2 rum/.test($('.m3i-facts').textContent), 'not two rooms: ' + $('.m3i-facts').textContent);
+    for (const step of [2, 3, 4, 5]) { await click('.m3i-f [data-a="next"]'); await wait(step >= 4 ? 1500 : 200); must($('.m3i-b.s' + step), 'not step ' + step); words(); small(); wide(); }
+    must(/Klar til at tage i brug/.test($('.m3i-sum').textContent), 'no summary');
+    await click('.m3i-f [data-a="finish"]');
+    must(await until(() => !$('.m3i'), 90000), 'the import did not finish: ' + ($('.m3i-f p') || {}).textContent);
+    const m = await until(() => { const x = P.ctx.data.model3d; return x && Object.keys(x.rooms || {}).length === 2 && x; }, 4000); must(m, 'not two rooms in 3D: ' + JSON.stringify(Object.keys(P.ctx.data.model3d?.rooms || {})));
+    must(P.ctx.data.house.items.filter((i) => i.m3).length >= 3, 'no furniture and lamps in Husbyggeren');
+    return m;
+  };
+`;
+const ev = (body) => `(async () => { ${H} ${G} ${body} })()`;
+
+/* All five steps with a made-up house, then its room in 3D: Vend, Møbler, a layer through the 3D view */
+const IMPORT = ev(`
+  const m = await doImport();
+  const id = Object.keys(m.rooms)[0];
+  P.ctx.go('rum:' + id); await wait(2500);
+  // a browser without WebGL draws the doll's house instead (checked in the next runs)
+  const gl = (() => { try { return !!document.createElement('canvas').getContext('webgl'); } catch (e) { return false; } })();
+  if (!gl) { must($('.r5-room svg.iso'), 'no doll house without WebGL'); return 'imported; no WebGL here: the doll house'; }
+  const cv = await until(() => $('canvas.m3-cv'));
+  must(cv, 'the room is not drawn in 3D');
+  await wait(1200); must(cv.width > 300, 'the 3D room was not drawn');
+  must($('.m3-turn') && box($('.m3-turn')).height >= 43.5, 'no Vend');
+  const y0 = P.ctx.data.model3d.rooms[id].yaw; await click('.m3-turn'); await wait(800); must(localStorage.getItem('hv-m3-yaw:' + id) === String((y0 + 1) % 4), 'Vend is not remembered');
+  await click('.r5-tune'); const meb = await until(() => $('.m3-meb')); must(meb, 'no Møbler');
+  must(box(meb).bottom <= innerHeight && box(meb).top >= 0, 'Møbler is outside the screen');
+  const seg = $('.m3-seg[data-v="1"]'); if (seg) { await click(seg); await wait(900); }
+  await click('.m3-done'); await wait(900);
+  const lyd = $('.r5-ly[data-k="lyd"]') || $('.r5-ly:not(.on)'); if (lyd) { lyd.click(); await wait(1800); must($('canvas.m3-cv') && $('canvas.m3-cv').width > 300, 'the 3D room went with the layer'); }
+  words(); wide();
+  return 'imported ' + Object.keys(m.rooms).length + ' rooms; 3D, Vend, Møbler, layer';
+`);
+
+/* A new file of the same house: no changes; Husbyggeren with 3D: add a chair, move it, Gem lights it again */
+const UPDATE = ev(`
+  const m = await doImport();
+  const id = Object.keys(m.rooms)[0], rev = m.rooms[id].rev;
+  P.ctx.go('indstillinger:hjemmet'); await wait(1200);
+  const up = await until(() => $('[data-act="m3-import"][data-k="update"]')); must(up, 'no Hent ny fil'); up.click(); await until(() => $('.m3i'));
+  await give(await fixture());
+  must(await until(() => $('.m3i-two.u'), 30000), 'no changes page');
+  must(/Ingen ændringer|ændringer/.test($('.m3i-b').textContent), 'no count of changes'); words(); small(); wide();
+  await click('.m3i-f [data-a="update"]');
+  must(await until(() => !$('.m3i'), 90000), 'the update did not finish');
+  P.ctx.go('husbygger'); await wait(300);
+  const { openEdit } = await import('/custom_components/hverdagsro/frontend/hv-m3-edit.js');
+  await openEdit(P.ctx, id);
+  must(await until(() => $('.m3e')), 'no Husbyggeren with 3D'); words(); small();
+  await click('.m3e-add[data-v="chair"]'); await wait(500);
+  must($('.m3e-it.sel'), 'the new chair is not chosen');
+  await click('.m3e-tb[data-a="turn"]');
+  await click('.m3e-btn[data-a="save"]');
+  must(await until(() => !$('.m3e'), 90000), 'Gem did not finish');
+  const m2 = await until(() => P.ctx.data.model3d.rooms[id].rev !== rev && P.ctx.data.model3d, 4000); must(m2, 'the room was not lit again');
+  must((m2.extra[id] || []).some((x) => x.fk === 'chair'), 'the chair is not kept');
+  return 'new file, Husbyggeren 3D: chair added and lit';
+`);
+
+/* Without 3D on the device: the SVG doll's house, drawn from what the import put in Husbyggeren (bare rooms) */
+const FALLBACK = ev(`
+  const m = await doImport();
+  const id = Object.keys(m.rooms)[0];
+  localStorage.setItem('hv-m3-slow', 'true');
+  P.ctx.go('rum:' + id); await wait(2500);
+  must(!$('canvas.m3-cv'), 'drawn in 3D where it is too slow');
+  must($('.r5-room svg.iso'), 'no doll\\'s house');
+  must(P.ctx.data.house.rooms.find((r) => r.id === id).bare, 'the room is filled in');
+  localStorage.removeItem('hv-m3-slow');
+  return 'the doll\\'s house instead';
+`);
+
+/* A file that is not a .glb: the error page with its reason */
+const BAD = ev(`
+  await openImport();
+  await give(new TextEncoder().encode('PK not a model at all').buffer);
+  must(await until(() => $('.m3i-why')), 'no error'); must(/\.glb/.test($('.m3i-why').textContent), 'the wrong reason: ' + $('.m3i-why').textContent);
+  words(); small();
+  return 'refused with its reason';
+`);
+
+export const runs = [
+  ["--user", "anna", "--view", "hjem", "--wait", "1500", "--eval", IMPORT],
+  ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--eval", IMPORT],
+  ["--user", "anna", "--view", "hjem", "--dark", "--width", "1280", "--height", "800", "--eval", UPDATE],
+  ["--user", "anna", "--view", "hjem", "--eval", FALLBACK],
+  ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--lang", "en", "--eval", BAD],
+];

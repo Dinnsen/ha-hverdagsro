@@ -26,7 +26,9 @@
   const husbillede = q.get("mock") === "kamera" ? (await import("./mock-kamera.js")).picture() : {};
   // mock=husfront: the household has pictures of the house from the front (the top of the pages)
   const front = q.get("mock") === "husfront" ? await import("./mock-front.js") : null;
-  const hass = createMockHass({ user: q.get("user") || (seed ? "christian" : "anna"), setup: q.get("setup") !== "0", lang: q.get("lang") || "da", dark: q.get("dark") === "1", seed, xp: +q.get("xp") || 0, middagsro: q.get("mock") === "middagsro", husbillede, husfront: front ? front.front() : {}, extra: front?.states });
+  // m3=1: the household's own 3D house (private fixture: ./private/m3/model3d.json and its room files)
+  const model3d = q.get("m3") ? await (await fetch("./private/m3/model3d.json")).json().catch(() => null) : null;
+  const hass = createMockHass({ model3d, user: q.get("user") || (seed ? "christian" : "anna"), setup: q.get("setup") !== "0", lang: q.get("lang") || "da", dark: q.get("dark") === "1", seed, xp: +q.get("xp") || 0, middagsro: q.get("mock") === "middagsro", husbillede, husfront: front ? front.front() : {}, extra: front?.states });
   window.__hass = hass;
   const el = document.createElement("hverdagsro-panel");
   window.__panel = el;

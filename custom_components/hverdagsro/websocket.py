@@ -15,7 +15,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
-from . import funplay
+from . import funplay, model3d
 from .const import BOARD_SLOTS, DOMAIN, ROLE_PARENT, SECTIONS, SKIN_MODES, SKINS
 from .family import MAX_UNLOCK, Family
 from .music import FOLLOW, TRACK_URI, URI, music
@@ -102,6 +102,55 @@ async def ws_save(
         # New, renamed or removed children get or lose their entities.
         hass.config_entries.async_schedule_reload(family.entry.entry_id)
     connection.send_result(msg["id"], {"value": value})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "hverdagsro/model3d_commit", vol.Required("house"): object, vol.Required("model3d"): object}
+)
+@websocket_api.async_response
+@_with_family
+async def ws_model3d_commit(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """A new 3D house: the house and the 3D house are saved together; the room files nothing refers to go."""
+    _require_manager(connection, family)
+    value = await family.async_commit_model3d(msg["house"], msg["model3d"])
+    await hass.async_add_executor_job(model3d.remove_unused, hass, family.model3d_revs())
+    connection.send_result(msg["id"], value)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "hverdagsro/model3d_undo", vol.Optional("clear", default=False): bool}
+)
+@websocket_api.async_response
+@_with_family
+async def ws_model3d_undo(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Back to the house before the last import (clear: no 3D house at all, the original file goes too)."""
+    _require_manager(connection, family)
+    if msg["clear"]:
+        await family.async_save_section("model3d", {})
+        family.data["model3d_undo"] = {}
+        await hass.async_add_executor_job(model3d.remove_unused, hass, set())
+        if connection.user and connection.user.is_admin:
+            await hass.async_add_executor_job(lambda: model3d.glb_path(hass).unlink(missing_ok=True))
+        connection.send_result(msg["id"], {"done": True})
+        return
+    done = await family.async_undo_model3d()
+    await hass.async_add_executor_job(model3d.remove_unused, hass, family.model3d_revs())
+    connection.send_result(msg["id"], {"done": done})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "hverdagsro/model3d_file"})
+@websocket_api.async_response
+@_with_family
+async def ws_model3d_file(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Whether the original 3D file is kept, and its size."""
+    _require_manager(connection, family)
+    connection.send_result(msg["id"], await hass.async_add_executor_job(model3d.glb_info, hass))
 
 
 @websocket_api.websocket_command({vol.Required("type"): "hverdagsro/setup_done"})
@@ -714,6 +763,9 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_state,
         ws_subscribe,
         ws_save,
+        ws_model3d_commit,
+        ws_model3d_undo,
+        ws_model3d_file,
         ws_setup_done,
         ws_mission,
         ws_points,

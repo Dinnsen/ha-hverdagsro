@@ -2,6 +2,21 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.38.0] - 2026-12-11
+
+### Added
+- **Your own house in 3D.** *Indstillinger › Hjemmet › 3D-hus* (or *3D-hus* in Husbyggeren) imports the house from your 3D program as a `.glb` file (glTF 2). Five steps, and nothing changes before *Færdig*: the file is read in the browser; the rooms are matched with Husbyggeren's (found, one big room split, not found, new) and get their area; every lamp gets the light in Home Assistant it follows (a room's spots together, *Blink* to find it); per room you choose the furniture from the file and which of Husbyggeren's own to keep, with the room in 3D beside it; and the original can be deleted when the rooms are made.
+- **Each room as a true 3D doll's house** on the room page: seen at a slant from above with the near walls cut away, walls as thick as they are, windows and doors in the walls, the lamps shining in their own colour and strength from Home Assistant, the light worked out once with soft shadows. *Vend* turns the room (remembered on the device). Lyd, Tryghed, Luft and Apparater work as before, drawn through the 3D view. Drawn only when something changes.
+- **Møbler** (the pencil in a 3D room): each piece *Vis*, *Gennemsigtig* or *Skjul*.
+- **Husbyggeren with 3D:** move and turn the furniture and lamps of a 3D room, add furniture and lamps from Hverdagsro's own library (*Stol*, *Plante*, *Gulvlampe*, *Alle møbler og lamper*), see-through or hidden – with the room in 3D beside the plan. *Gem* works out the light again.
+- **A new file of the house** shows only what changed (new, moved, gone) to accept. Couplings to Home Assistant and your own corrections stay. The house before an import is kept, so it can be undone (*Fortryd sidste import*); *Fjern 3D-huset* goes back to the doll's houses.
+
+### Changed
+- The import puts the file's furniture and lamps in Husbyggeren too, and draws those rooms as they are (not filled in), so the SVG doll's house shows the same furniture where 3D is not possible (no WebGL, or too slow on the device).
+
+### Security
+- The 3D file and the rooms made from it are kept privately under `.storage` (never in `www`) and are only reached through signed-in requests: uploading and deleting the original needs an administrator, fetching it a parent; the rooms need to be signed in. The upload is checked (glTF 2 binary, at most 400 MB). Diagnostics only count rooms, furniture, lamps and the file's size; logs name nothing in the house.
+
 ## [0.37.1] - 2026-12-10
 
 ### Added

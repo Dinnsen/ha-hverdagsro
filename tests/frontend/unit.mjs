@@ -403,5 +403,78 @@ test("spatialOrder: every room once, through shared walls, rooms without an outl
   assert.deepEqual(HB.spatialOrder(M), ["a", "b", "c", "d", "shed"]);
 });
 
+/* ---- 3D-hus (0.38.0): a small made-up house through the whole way – read, find, build, light, store, change */
+const M3 = await import(pathToFileURL(path.join(ROOT, "tests/frontend/m3-fixture.js")).href);
+const Glb = await import(FE("hv-m3-glb.js"));
+const Plan = await import(FE("hv-m3-plan.js"));
+const Build = await import(FE("hv-m3-build.js"));
+const Bake = await import(FE("hv-m3-bake.js"));
+const Lib = await import(FE("hv-m3-lib.js"));
+const glb = M3.boxHouseGlb();
+test("3D-hus: a .glb is read; other files are refused with a reason", () => {
+  const G = Glb.parseGlb(glb);
+  assert.ok(G.nodes.length > 10);
+  assert.ok(G.mats.some((m) => /glass/i.test(m.name)));
+  const code = (buf) => {
+    try {
+      Glb.parseGlb(buf);
+      return "ok";
+    } catch (err) {
+      return err.code;
+    }
+  };
+  assert.equal(code(new TextEncoder().encode("PK\u0003\u0004 not a model").buffer), "notglb");
+  const v1 = glb.slice(0);
+  new DataView(v1).setUint32(4, 1, true);
+  assert.equal(code(v1), "version");
+});
+let A3 = null, G3 = null;
+test("3D-hus: rooms, lamps, furniture and the window are found (no drawing, and with Husbyggeren's)", () => {
+  G3 = Glb.parseGlb(glb);
+  const A = Plan.analyse(G3, null);
+  assert.ok(Math.abs(A.h - 2.5) < 0.15, `height ${A.h}`);
+  assert.equal(A.rooms.length, 2);
+  assert.ok(A.rooms.every((r) => r.how === "new"));
+  const kinds = A.lamps.map((L) => L.kind).sort();
+  assert.deepEqual(kinds, ["floor", "pendant"]);
+  assert.ok(A.things.some((t) => t.kind === "sofa"), JSON.stringify(A.things.map((t) => t.kind)));
+  assert.ok(A.things.some((t) => t.kind === "table"));
+  assert.ok(A.ops.some((o) => o.kind === "window"));
+  A3 = Plan.analyse(G3, M3.boxHouseDrawing());
+  const stue = A3.rooms.find((r) => r.id === "stue");
+  assert.ok(stue && stue.map, JSON.stringify(A3.rooms.map((r) => [r.id, r.how])));
+  assert.equal(A3.lamps.find((L) => L.kind === "pendant").room, "stue");
+  assert.equal(A3.lamps.find((L) => L.kind === "floor").room, "kokken");
+  // the drawing ↔ the file: the pendant in Husbyggeren is near the pendant of the file
+  const [x, y] = Plan.backMap(stue.map, ...[A3.lamps[0], A3.lamps[1]].find((L) => L.kind === "pendant").p.filter((v, i) => i !== 1));
+  assert.ok(Math.hypot(x - 120, y - 150) < 40, `${x},${y}`);
+});
+test("3D-hus: a room is built, lit, stored and read back; moved and added things are lit again", () => {
+  const room = A3.rooms.find((r) => r.id === "stue");
+  const lamps = A3.lamps.filter((L) => L.room === "stue").map((L) => ({ ...L, ent: "light.stue" }));
+  const mesh = Build.buildRoom(G3, A3, room, { rtype: "living", lamps });
+  assert.ok(mesh.F.length > 300 && mesh.groups.some((q) => q[4] === 0) && mesh.groups.some((q) => q[4] === 2));
+  const light = Bake.bake(mesh, { quality: 0.08 });
+  const buf = Bake.pack(mesh, light);
+  const R = Bake.unpack(buf);
+  assert.equal(R.lamps.length, 1);
+  assert.equal(R.lamps[0].ent, "light.stue");
+  assert.ok(R.items.some((it) => /sofa/i.test(it.n)));
+  assert.ok(R.map && R.own && R.own.length === R.nv);
+  // lit: the points near the pendant get its light
+  assert.ok(R.d.some((v) => v > 100));
+  const sofa = R.items.findIndex((it) => /sofa/i.test(it.n));
+  const m2 = Bake.editMesh(Bake.roomMesh(R), { move: { [sofa]: [0.5, -0.3, Math.PI / 2] }, add: [{ id: "x1", name: "Stol", fk: "chair", x: 2, z: 1.5, w: 0.48, d: 0.5, h: 0.8 }, { id: "x2", name: "Gulvlampe", lk: "floor", x: 3.5, z: 4.5, w: 0.45, d: 0.45, h: 1.5 }] }, Lib.libraryMesh);
+  assert.equal(m2.items.length, R.items.length + 2);
+  assert.equal(m2.lamps.length, 2);
+  const R2 = Bake.unpack(Bake.pack(m2, Bake.bake(m2, { quality: 0.05 })));
+  const before = R.items[sofa], after = R2.items[sofa];
+  assert.ok(Math.abs(after.lo[0] - before.lo[0] - 0.5) < 0.01);
+  // a quick preview keeps the light it had for what was there, and lights the new things itself
+  const P = Bake.unpack(Bake.pack(Bake.editMesh(Bake.roomMesh(R), { add: [{ id: "x3", fk: "plant", x: 1, z: 1, w: 0.5, d: 0.5 }] }, Lib.libraryMesh), null, R));
+  assert.equal(P.emi[2], R.emi[2]);
+  assert.equal(P.emi[(P.nv - 1) * 4 + 2], 255);
+});
+
 console.log(failed ? `${failed} of ${failed + passed} failed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);
