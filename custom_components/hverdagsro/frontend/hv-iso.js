@@ -438,7 +438,7 @@ function modelOf(ctx, room) {
 
 function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, hasAir) {
   const { H, pts, b } = P0, drawn = P0.drawn || pts;
-  const items = pts ? H.items.filter((it) => Number.isFinite(it.x) && Number.isFinite(it.y) && (OPEN.has(it.type) ? onEdge(it, drawn) : inRoomPt(it, drawn))) : [];
+  const items = pts ? H.items.filter((it) => !it.off3 && Number.isFinite(it.x) && Number.isFinite(it.y) && (OPEN.has(it.type) ? onEdge(it, drawn) : inRoomPt(it, drawn))) : [];
   const extAt = (x, y) => (H.walls || []).some((w) => w.k === "ext" && distSeg(x, y, w.a, w.b) <= 10);
   const { list: mlist, canon } = dedupePlayers(ctx, mediaIds);
 

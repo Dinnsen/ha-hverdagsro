@@ -15,7 +15,7 @@
 import { esc } from "./hv-core.js";
 import { addTexts, own } from "./hv-text.js";
 import { houseModel, guessType, LIGHTK } from "./hv-house.js";
-import { Pool, cfg3, put3, webglOk, forgetBin } from "./hv-m3.js";
+import { Pool, cfg3, put3, webglOk, forgetBin, drawingOf } from "./hv-m3.js";
 import { view3d, dragTurn } from "./hv-m3-view.js";
 import { pack, unpack, editMesh } from "./hv-m3-bake.js";
 import { libraryMesh } from "./hv-m3-lib.js";
@@ -45,6 +45,15 @@ function toPlan(room, x, z) {
   return [(x - I.org[0]) * 60, (z - I.org[1]) * 60];
 }
 const cen = (o) => [(o.lo[0] + o.hi[0]) / 2, (o.lo[2] + o.hi[2]) / 2];
+/* the family's corrections from before, under the new file's names for the same things (a new file renames them) */
+function thingsBefore() {
+  const out = {};
+  for (const [k, v] of Object.entries(cfg3(C).things || {})) {
+    const i = k.indexOf(":"), rid = k.slice(0, i), id = k.slice(i + 1);
+    out[`${rid}:${I.renamed?.[id] || id}`] = v;
+  }
+  return out;
+}
 
 /* ------------------------------------------------------------------ the page */
 export function openImport(ctx, mode = "new") {
@@ -52,7 +61,7 @@ export function openImport(ctx, mode = "new") {
   closeImport(true);
   Object.assign(I, {
     mode, step: 1, file: null, size: 0, err: "", doing: "", pct: 0, busy: false, sum: null, rooms: [], sel: null,
-    lamps: [], ltab: "todo", furn: {}, keep: {}, froom: null, del: true, uploaded: false, saving: null, diff: null, view: null, prev: null, pool: null,
+    lamps: [], ltab: "todo", furn: {}, keep: {}, froom: null, del: false, uploaded: false, drawn: {}, saving: null, diff: null, view: null, prev: null, pool: null,
   });
   const el = document.createElement("div");
   el.className = "m3i";
@@ -73,6 +82,22 @@ export function openImport(ctx, mode = "new") {
   });
   addEventListener("keydown", onKey, true);
   draw();
+  // Ret 3D-huset: the file kept on Home Assistant, read again with everything set up before
+  if (mode === "edit") openKept();
+}
+async function openKept() {
+  I.mode = "new";
+  Object.assign(I, { busy: true, doing: t("Henter 3D-filen …"), pct: 0.01 });
+  draw();
+  try {
+    const res = await C.hass.fetchWithAuth("/api/hverdagsro/model3d/glb");
+    if (!res.ok) throw new Error("nofile");
+    const blob = await res.blob();
+    await pick(new File([blob], "3d.glb", { type: "model/gltf-binary" }), { kept: true });
+  } catch (err) {
+    Object.assign(I, { busy: false });
+    fail("nofile");
+  }
 }
 export function closeImport(quiet = false) {
   if (!I.el) return;
@@ -139,11 +164,12 @@ const ERR = {
   nowalls: "Der er ingen vægge i filen. Eksportér hele huset med vægge.",
   memory: "Filen er for stor til denne enhed. Prøv på en computer.",
   broken: "Filen kunne ikke læses. Eksportér den igen, og prøv igen.",
+  nofile: "Den gemte 3D-fil kunne ikke hentes. Vælg filen igen.",
 };
 function pErr() {
   return `<div class="m3i-one"><div class="m3i-drop bad"><div class="m3i-ico bad">${ico(WARN, 34, 2)}</div><b class="m3i-big">${esc(t("Filen kunne ikke læses"))}</b><p class="m3i-why">${esc(t(ERR[I.err] || ERR.broken))}</p><button class="m3i-btn go" data-a="choose">${ico(UP, 18)}${esc(t("Vælg en anden"))}</button></div><p class="m3i-lock">${ico(LOCK, 16)}${esc(t("Kun på jeres egen Home Assistant. Kun voksne kan se den."))}</p><input type="file" class="m3i-file" accept=".glb,model/gltf-binary" hidden></div>`;
 }
-async function pick(file) {
+async function pick(file, o = {}) {
   if (!file) return;
   I.pool?.stop();
   Object.assign(I, { file, size: file.size, err: "", sum: null, step: 1, busy: true, doing: t("Læser filen …"), pct: 0.02, uploaded: false });
@@ -158,8 +184,9 @@ async function pick(file) {
   const dv = new DataView(buf);
   if (buf.byteLength < 12 || dv.getUint32(0, true) !== 0x46546c67) return fail("notglb");
   if (dv.getUint32(4, true) !== 2) return fail("version");
-  // the original goes privately to Home Assistant (administrators), while it is read here
-  if (C.hass.user?.is_admin)
+  // the original goes privately to Home Assistant (administrators), while it is read here (already there: kept)
+  if (o.kept) I.uploaded = true;
+  else if (C.hass.user?.is_admin)
     C.hass
       .fetchWithAuth("/api/hverdagsro/model3d/glb", { method: "PUT", body: file, headers: { "Content-Type": "model/gltf-binary" } })
       .then((r) => (I.uploaded = r.ok))
@@ -270,7 +297,7 @@ function setup(sum) {
   for (const th of sum.things) {
     if (!th.room) continue;
     // a thing hidden before (Husbyggeren, or prepared before the import) starts off
-    (I.furn[th.room] = I.furn[th.room] || {})[th.id] = cfg3(C).things?.[`${th.room}:${th.id}`]?.show !== 2;
+    (I.furn[th.room] = I.furn[th.room] || {})[th.id] = thingsBefore()[`${th.room}:${th.id}`]?.show !== 2;
   }
   for (const r of I.rooms) {
     const hb = hbRoom(r.id);
@@ -421,7 +448,7 @@ function buildOpts(roomId) {
   // what the family set up for the room before (Husbyggeren, or prepared before the import): its library pieces,
   // how the room is made (closed sides, tiles, rooms drawn with it, the floor) and the lamps and things moved
   const before = cfg3(C), op = before.opts?.[roomId] || {}, move = {};
-  for (const [k, v] of Object.entries(before.things || {})) {
+  for (const [k, v] of Object.entries(thingsBefore())) {
     const [rid, id] = k.split(":");
     if (rid === roomId && (v.dx || v.dz || v.turn || v.dy)) move[id] = [v.dx || 0, v.dz || 0, v.turn || 0, v.dy || 0];
   }
@@ -468,6 +495,7 @@ async function finish(apply = null) {
       const opts = buildOpts(r.id);
       const res = await I.pool.run({ op: "build", room: r.id, opts }, { on: 0 });
       const mesh = apply ? apply(r.id, res.mesh) : res.mesh;
+      I.drawn[r.id] = { items: mesh.items.map(({ id, n, k, lib, lamp, lo, hi }) => ({ id, n, k, lib, lamp, lo, hi })), map: mesh.map || null };
       // the way round the family left it in the preview, else the best guess
       const mine = I.yaw?.[r.id];
       const yaw = mine != null ? ((Math.round(mine / (Math.PI / 2)) % 4) + 4) % 4 : bestYaw(mesh);
@@ -546,13 +574,24 @@ function result(out) {
     return true;
   });
   const byId = new Map(I.rooms.map((r) => [r.id, r]));
-  for (const th of I.sum.things) {
-    if (!done.has(th.room) || I.furn[th.room]?.[th.id] === false) continue;
-    const r = byId.get(th.room), [x, y] = toPlan(r, ...cen(th));
-    const sx = r.map ? Math.abs(1 / r.map.sx) : 60, sz = r.map ? Math.abs(1 / r.map.sz) : 60;
-    const w = Math.max(8, (th.hi[0] - th.lo[0]) * sx), d = Math.max(8, (th.hi[2] - th.lo[2]) * sz);
-    const turned = r.map && r.map.k % 2;
-    house.items.push({ type: "furn", fk: FK[th.kind] || "sideboard", id: "m3-" + th.id, name: th.name, x: Math.round(x), y: Math.round(y), w: Math.round(turned ? d : w), h: Math.round(turned ? w : d), rot: 0, ent: "", m3: 1 });
+  const before0 = cfg3(C);
+  const shown = { things: thingsBefore(), extra: before0.extra || {} };
+  for (const [rid, set] of Object.entries(I.furn)) for (const [id, on] of Object.entries(set)) if (!on) shown.things[`${rid}:${id}`] = { show: 2 };
+  for (const id of done) {
+    // the room as it was made: the file's furniture and the library's pieces, as Husbyggeren furniture
+    const d = I.drawn[id] && drawingOf(id, I.drawn[id], shown);
+    if (d) {
+      house.items.push(...d.furn);
+      continue;
+    }
+    for (const th of I.sum.things) {
+      if (th.room !== id || I.furn[th.room]?.[th.id] === false) continue;
+      const r = byId.get(th.room), [x, y] = toPlan(r, ...cen(th));
+      const sx = r.map ? Math.abs(1 / r.map.sx) : 60, sz = r.map ? Math.abs(1 / r.map.sz) : 60;
+      const w = Math.max(8, (th.hi[0] - th.lo[0]) * sx), d2 = Math.max(8, (th.hi[2] - th.lo[2]) * sz);
+      const turned = r.map && r.map.k % 2;
+      house.items.push({ type: "furn", fk: FK[th.kind] || "sideboard", id: "m3-" + th.id, name: th.name, x: Math.round(x), y: Math.round(y), w: Math.round(turned ? d2 : w), h: Math.round(turned ? w : d2), rot: 0, ent: "", m3: 1, m3r: id });
+    }
   }
   for (const L of I.sum.lamps) {
     if (!done.has(L.room) || ents[L.id] === undefined) continue;
@@ -571,7 +610,7 @@ function result(out) {
   if (before.opts) model.opts = JSON.parse(JSON.stringify(before.opts));
   for (const [id, v] of Object.entries(before.lamps || {})) if (v.skip && !(id in model.lamps)) model.lamps[id] = { ent: "", skip: true };
   // the family's own corrections from before (a new file): kept where the thing is still there
-  for (const [k, v] of Object.entries(before.things || {})) if (!(k in model.things) && done.has(k.split(":")[0])) model.things[k] = v;
+  for (const [k, v] of Object.entries(thingsBefore())) if (!(k in model.things) && done.has(k.split(":")[0])) model.things[k] = v;
   return { house, model };
 }
 /* the file's kinds → Husbyggeren's furniture (the SVG doll's house draws these) */
@@ -648,17 +687,13 @@ async function update() {
   // the old id → the new: couplings and corrections follow the thing
   const renamed = {};
   for (const f of I.fresh) if (f.old) renamed[f.old.replace(/^m3-/, "")] = f.id;
+  I.renamed = renamed;
   for (const r of I.lamps)
     for (const id of r.ids) {
       const oldId = Object.keys(renamed).find((k) => renamed[k] === id);
       const e = oldId != null ? before.lamps?.[oldId]?.ent : want.get(id)?.ent;
       if (e != null) (r.ent = e), (r.found = true);
     }
-  const things = {};
-  for (const [k, v] of Object.entries(before.things || {})) {
-    const [room, id] = k.split(":");
-    things[`${room}:${renamed[id] || id}`] = v;
-  }
   for (const d of I.diff) if (d.ch === "new" && !d.on && d.kind === "furn") (I.furn[d.room] = I.furn[d.room] || {})[d.id] = false;
   const back = {};
   for (const d of I.diff)
@@ -676,10 +711,11 @@ async function update() {
     mesh.items.forEach((it, i) => {
       const b = back[roomId]?.[it.id];
       if (b) mv[i] = b;
-      const own = things[`${roomId}:${it.id}`];
-      if (own && (own.dx || own.dz || own.turn)) mv[i] = [(mv[i]?.[0] || 0) + (own.dx || 0), (mv[i]?.[1] || 0) + (own.dz || 0), own.turn || 0];
+      // (the family's own moves are made with the room: buildOpts)
     });
-    return editMesh(mesh, { move: mv, add: ex[roomId] || [] }, libraryMesh);
+    // (the library's pieces are already in the room: buildOpts)
+    void ex;
+    return Object.keys(mv).length ? editMesh(mesh, { move: mv }, libraryMesh) : mesh;
   });
   void H;
 }
@@ -813,7 +849,8 @@ export const card = own("m3import", (ctx) => {
     <p class="t-sub" style="margin:-6px 0 12px">${esc(t("Jeres eget 3D-hus: hvert rum i 3D med jeres møbler og lamper."))}</p>
     <p class="hb-stat num">${esc(status)}</p>
     <div class="hb-acts">
-      <button class="btn" data-act="m3-import" data-k="${n ? "update" : "new"}">${esc(t(n ? "Hent ny fil" : "Importér 3D-hus"))}</button>
+      ${n && c.file?.kept ? `<button class="btn" data-act="m3-import" data-k="edit">${esc(t("Ret 3D-huset"))}</button>` : ""}
+      <button class="btn${n && c.file?.kept ? " soft" : ""}" data-act="m3-import" data-k="${n ? "update" : "new"}">${esc(t(n ? "Hent ny fil" : "Importér 3D-hus"))}</button>
       ${n ? `<button class="btn soft" data-act="m3-import" data-k="new">${esc(t("Importér forfra"))}</button>` : ""}
       ${ctx.data?.model3d_undo ? `<button class="btn soft" data-act="m3-undo">${esc(t("Fortryd sidste import"))}</button>` : ""}
       ${n ? `<button class="btn soft" data-act="m3-clear">${esc(t("Fjern 3D-huset"))}</button>` : ""}
@@ -821,7 +858,7 @@ export const card = own("m3import", (ctx) => {
 });
 
 const acts = {
-  "m3-import": (el, ev, ctx) => openImport(ctx, el.dataset.k === "update" ? "update" : "new"),
+  "m3-import": (el, ev, ctx) => openImport(ctx, ["update", "edit"].includes(el.dataset.k) ? el.dataset.k : "new"),
   "m3-undo": async (el, ev, ctx) => {
     try {
       await ctx.ws("model3d_undo", {});
@@ -966,6 +1003,9 @@ const css = `
 `;
 
 const en = {
+  "Ret 3D-huset": "Change the 3D house",
+  "Henter 3D-filen …": "Fetching the 3D file …",
+  "Den gemte 3D-fil kunne ikke hentes. Vælg filen igen.": "The kept 3D file could not be fetched. Choose the file again.",
   "Importér 3D-hus": "Import 3D house", "Opdatér 3D-hus": "Update 3D house", "Hent ny fil": "Get a new file", Tilbage: "Back", Hjælp: "Help",
   Fil: "File", Rum: "Rooms", Lamper: "Lamps", Indretning: "Furnishing", Færdig: "Done", Næste: "Next", Annullér: "Cancel", "Opdatér huset": "Update the house",
   "Resten er uændret. Koblinger og egne rettelser bliver.": "The rest is unchanged. Couplings and your own corrections stay.",

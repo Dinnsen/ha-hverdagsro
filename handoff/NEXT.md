@@ -3,6 +3,10 @@
 Last updated: 2026-12-11. Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.41.0: `drawingOf` / `syncDrawing` (hv-m3.js): house items m3 (with `m3r`) from the room file's items and the 3D settings,
+  `off3` on Husbyggeren's own and lamp items hidden in 3D (hv-house.js plan and hv-iso.js skip them); synced on Møbler save,
+  Husbyggeren 3D save, import (`I.drawn`) and once a session per room. Import: `del` false by default, mode `edit` (Ret
+  3D-huset, `openKept`), `thingsBefore()` with `I.renamed` in update, no second copy of extras.
 - 0.40.0: Møbler (hv-m3.js `mebHtml`, drawn in `.m3-mebhost` in #app by `mebPortal`): groups (`catOf`: library catalogue,
   the file's kind `k`, names), switches (`m3-vis`), `samePlace` groups with *Kun denne*, a tap in the room (`pickAt`, the
   piece's projected box `outline`), `.m3-selbox`, *Flyt* (`openEdit(ctx, room, { sel })`). Bakes carry items' `k` and `fk`.

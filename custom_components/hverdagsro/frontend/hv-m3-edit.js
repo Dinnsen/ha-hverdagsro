@@ -10,7 +10,7 @@
 import { esc } from "./hv-core.js";
 import { addTexts } from "./hv-text.js";
 import { houseModel } from "./hv-house.js";
-import { cfg3, room3, roomBin, put3, Pool, lampStates, forgetBin, yawOf } from "./hv-m3.js";
+import { cfg3, room3, roomBin, put3, Pool, lampStates, forgetBin, yawOf, syncDrawing } from "./hv-m3.js";
 import { view3d, dragTurn } from "./hv-m3-view.js";
 import { pack, unpack, roomMesh, editMesh } from "./hv-m3-bake.js";
 import { libraryMesh, libraryLamps } from "./hv-m3-lib.js";
@@ -502,6 +502,12 @@ async function save() {
       forgetBin(E.rev);
     }
     await C.save("model3d", m);
+    // Husbyggeren's drawing follows the room
+    try {
+      await syncDrawing(C, E.room, buf ? unpack(buf.slice(0)) : E.R);
+    } catch (err) {
+      console.warn("Hverdagsro:", err?.message);
+    }
     close();
     C.toast(t("Rummet er gemt."));
   } catch (err) {

@@ -2,6 +2,15 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.41.0] - 2026-12-11
+
+### Added
+- **One house.** Husbyggeren's drawing follows the rooms in 3D: the file's furniture and the library's pieces are drawn there, and what is hidden in a room in 3D is hidden in the drawing too (Sikkerhed's plan, the doll's house). Nothing is deleted.
+- **Ret 3D-huset.** With the 3D file kept on Home Assistant, Indstillinger › Hjemmet › 3D-hus opens the house again with everything set up before – rooms, lamps, furniture, the library's pieces – to change it without starting over. The file is now kept by default.
+
+### Fixed
+- A new file of the house kept the library's pieces twice, and the family's hidden and moved things did not follow the things to their new names.
+
 ## [0.40.0] - 2026-12-11
 
 ### Added

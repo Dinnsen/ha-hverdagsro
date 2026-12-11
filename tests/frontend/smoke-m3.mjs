@@ -46,8 +46,13 @@ const IMPORT = ev(`
   must(box(meb).bottom <= innerHeight && box(meb).top >= 0, 'Møbler is outside the screen');
   must($$('.m3-cat').length >= 2, 'no groups in Møbler');
   // a piece on and off with its switch; the list keeps its place
+  const h0 = JSON.stringify(P.ctx.data.house.items);
   const sw = $('.m3-sw'); must(sw, 'no switch'); const swId = sw.dataset.id; await click(sw); await wait(900);
   must(await until(() => P.ctx.data.model3d.things?.[id + ':' + swId]?.show === 2, 2500), 'the switch is not kept');
+  // one house: Husbyggeren's drawing follows the room in 3D
+  must(await until(() => JSON.stringify(P.ctx.data.house.items) !== h0, 3000), 'the drawing did not follow the room');
+  const hid = P.ctx.data.house.items.find((i) => i.id === 'm3-' + swId || i.id === 'm3-' + id + '-' + swId);
+  must(!hid || hid.off3, 'a piece hidden in 3D is still in the drawing');
   // a tap in the room chooses a piece there
   const cvr = box($('canvas.m3-cv')); let picked = false;
   for (const [fx, fy] of [[0.5, 0.5], [0.42, 0.45], [0.58, 0.5], [0.5, 0.6]]) {
