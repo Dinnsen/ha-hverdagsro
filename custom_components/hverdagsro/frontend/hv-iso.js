@@ -1213,7 +1213,7 @@ function viewAff(M, world, w, h) {
   const mt = (a) => "matrix(" + a.map((v) => Math.round(v * 1000) / 1000).join(" ") + ")";
   const p0 = P(0, 0);
   return {
-    s, ox: p0[0], oy: p0[1], P, w, h,
+    s, ox: p0[0], oy: p0[1], P, w, h, world,
     mF: mt([R0[0], R1[0], R0[1], R1[1], R0[3], R1[3]]),
     mW: (wl) => (wl.side === "w" || wl.side === "e"
       ? mt([R0[0] * wl.m + R0[1], R1[0] * wl.m + R1[1], R0[2], R1[2], R0[0] * wl.c + R0[3], R1[0] * wl.c + R1[3]])
@@ -2157,8 +2157,38 @@ function layerFx(ctx, M, V, B, layer, st, k) {
   }
 
   if (layer === "tryg") {
+    // over a room in 3D: a sensor's opening is the 3D room's own door or window nearest the drawing's (same kind)
+    const W3 = V.world, A3 = W3?.aff;
+    const ops3 = W3 && Array.isArray(W3.ops) && W3.ops.length ? W3.ops : null;
+    const scr = (x, y, z) => [A3[0] * x + A3[1] * y + A3[2] * z + A3[3], A3[4] * x + A3[5] * y + A3[6] * z + A3[7]];
+    const taken = new Set();
+    const on3 = (o) => {
+      const am = (o.a0 + o.a1) / 2, ow = opWall(o), f = o.side === "n" || o.side === "s" ? [am, wallAtA(ow, am)] : [wallAtA(ow, am), am];
+      const p = P(...f, 0), win = o.kind === "window";
+      let best = -1, bd = 1e9;
+      ops3.forEach((q, j) => {
+        if (taken.has(j) || (q.k === "window") !== win) return;
+        const c = scr((q.a[0] + q.b[0]) / 2, W3.floor || 0, (q.a[1] + q.b[1]) / 2), d = Math.hypot(c[0] - p[0], c[1] - p[1]);
+        if (d < bd) [bd, best] = [d, j];
+      });
+      if (best < 0) return null;
+      taken.add(best);
+      return ops3[best];
+    };
     M.ops.forEach((o, i) => {
       const sens = !!o.ent && !!ctx.hass.states[o.ent], S = st.op[i] || {};
+      if (ops3) {
+        if (!sens) return;
+        const q = on3(o);
+        if (!q) return;
+        const open = !!S.open, una = S.una, col = una ? "#A7A3BD" : open ? "#FFB547" : "#6EE7B7";
+        const c = [scr(q.a[0], q.y0, q.a[1]), scr(q.b[0], q.y0, q.b[1]), scr(q.b[0], q.y1, q.b[1]), scr(q.a[0], q.y1, q.a[1])];
+        fxS.push(pth(poly(c), una ? "rgba(160,156,185,.07)" : open ? "rgba(255,181,71,.26)" : "rgba(47,181,122,.2)", { s: col, w: 2, da: una ? "3 4" : "", c: "iso-ping" }));
+        const top = scr((q.a[0] + q.b[0]) / 2, q.y1, (q.a[1] + q.b[1]) / 2), nm = ctx.name?.(o.ent) || o.name || t(o.kind === "window" ? "Vindue" : "Dør");
+        const label = o.kind === "window" ? t("Vindue") : o.kind === "port" ? t("Port") : t("Dør");
+        chip(top[0] - 34, top[1] - 30, `${label} · ${una ? t("ikke forbundet") : open ? t("åben") : t("lukket")}`, o.kind === "window" ? ICON.win : ICON.door, open ? "#FFB547" : "#6EE7B7", t("{name} er {state}. Vis den", { name: nm, state: una ? t("ikke forbundet") : open ? t("åben") : t("lukket") }), `data-act="r5-more" data-id="${escA(o.ent)}"`, { warn: open });
+        return;
+      }
       const open = !!S.open, una = sens && S.una;
       const col = !sens ? "#8A86A0" : una ? "#A7A3BD" : open ? "#FFB547" : "#6EE7B7";
       const fill = sens && !una ? (open ? "rgba(255,181,71,.2)" : "rgba(47,181,122,.18)") : "none", ow = opWall(o);
@@ -2513,8 +2543,14 @@ ${FX.defs.join("")}</defs>`;
   const tvLit = layer === "lyd" ? M.tvs.map((t, i) => (st.tv[i]?.on && isBack(t.side) ? `<g transform="${V.mW(M.wallAt(t.side, t.at, (t.a0 + t.a1) / 2))}">${dyn["T" + i]}</g>` : "")).join("") : "";
   if (W3) {
     // the room itself is the 3D drawing under this: only the layer (not Lys: the 3D room shows its own light) and chips
-    const fx3 = layer === "lys" ? "" : `<g class="iso-fx"><g transform="${V.mF}" clip-path="url(#${k}-clipF)">${FX.fxF.join("")}</g>${[...FX.fxWalls].map(([w2, a]) => `<g transform="${V.mW(w2)}">${a.join("")}</g>`).join("")}${FX.fxS.join("")}</g>`;
-    return { svg: `<svg class="iso iso3d iso-${layer}${still ? " still" : ""}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" data-room="${escA(room.id)}" data-k="${k}" aria-hidden="true"><style>${CSS}</style>${defs}${fx3}${chips ? `<g class="iso-chips">${chips}</g>` : ""}</svg>` };
+    // what lies on the floor is cut to the 3D room's own floor (the drawing's room only roughly matches it)
+    const A3 = W3.aff, fl3 = W3.floor || 0;
+    const f3 = Array.isArray(W3.pts) && W3.pts.length > 2 ? W3.pts.map(([x, z]) => [A3[0] * x + A3[1] * fl3 + A3[2] * z + A3[3], A3[4] * x + A3[5] * fl3 + A3[6] * z + A3[7]]) : null;
+    const clip3 = f3 ? `<clipPath id="${k}-clip3"><path d="M${f3.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join("L")}Z"/></clipPath>` : "";
+    const floor3 = f3 ? `<g clip-path="url(#${k}-clip3)"><g transform="${V.mF}">${FX.fxF.join("")}</g></g>` : `<g transform="${V.mF}" clip-path="url(#${k}-clipF)">${FX.fxF.join("")}</g>`;
+    const wallsFx = [...FX.fxWalls].map(([w2, a]) => `<g transform="${V.mW(w2)}">${a.join("")}</g>`).join("");
+    const fx3 = layer === "lys" ? "" : `<g class="iso-fx">${floor3}${wallsFx}${FX.fxS.join("")}</g>`;
+    return { svg: `<svg class="iso iso3d iso-${layer}${still ? " still" : ""}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" data-room="${escA(room.id)}" data-k="${k}" aria-hidden="true"><style>${CSS}</style>${defs}${clip3 ? `<defs>${clip3}</defs>` : ""}${fx3}${chips ? `<g class="iso-chips">${chips}</g>` : ""}</svg>` };
   }
   const svg = `<svg class="iso iso-${layer}${still ? " still" : ""}${xray ? " xray" : ""}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid ${cover ? "slice" : "meet"}" data-room="${escA(room.id)}" data-iso="${data}" data-k="${k}" role="img" aria-label="${escA(ctx.t("{name} som dukkehus", { name: room.name }))}"><style>${CSS}</style>${defs}
 <g class="iso-base" filter="url(#${k}-dim)">${body}</g>

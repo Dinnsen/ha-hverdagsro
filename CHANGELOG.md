@@ -2,6 +2,14 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.39.2] - 2026-12-11
+
+### Fixed
+- A piece the 3D file has twice in the same place, or in parts (a chair's seat and frame), is one thing: drawn and listed once.
+- Turning a room in 3D no longer swipes to the next layer.
+- *Møbler* keeps its place in the list when something is shown or hidden.
+- Over a room in 3D, *Luft* and *Tryghed* follow the room's own floor, and door and window sensors sit on the room's own doors and windows (rooms made or imported from this version).
+
 ## [0.39.1] - 2026-12-11
 
 ### Fixed

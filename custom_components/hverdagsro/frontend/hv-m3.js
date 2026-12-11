@@ -237,7 +237,7 @@ export const stage3 = own("m3", (ctx, room, layer, w, h) => {
     const R = V.R, map = R.map;
     if (map) {
       try {
-        const world = { aff: A, floor: R.floor, toWorld: (X, Y) => applyMap(map, X, Y) };
+        const world = { aff: A, floor: R.floor, pts: R.pts, ops: R.ops || null, toWorld: (X, Y) => applyMap(map, X, Y) };
         over = isoRoom(ctx, room, { layer, w, h, prefix: "t3", interactive: true, world }).svg;
       } catch (err) {
         over = "";
@@ -450,6 +450,20 @@ function saveShows(ctx) {
   }, 600);
 }
 
+/* Drawn again with the list where it was: a tap in Møbler must not send the list back to its top */
+function keepRows(ctx) {
+  const at = ctx.root.querySelector(".m3-rows")?.scrollTop || 0;
+  ctx.render(true);
+  if (!at) return;
+  const put = () => {
+    const el = ctx.root.querySelector(".m3-rows");
+    if (el && el.scrollTop !== at) el.scrollTop = at;
+  };
+  put();
+  requestAnimationFrame(put);
+  setTimeout(put, 120);
+}
+
 const acts = {
   // Vend: the room turned a quarter round; remembered on this device
   "m3-turn": (el, ev, ctx) => {
@@ -473,12 +487,12 @@ const acts = {
     V.edit.near = el.dataset.id === "0" ? [v, cur[1] === cur[0] ? v : cur[1]] : [cur[0], v];
     V.sig = "";
     saveShows(ctx);
-    ctx.render(true);
+    keepRows(ctx);
   },
   "m3-help": (el, ev, ctx) => {
     if (!V.edit) return;
     V.edit.help = !V.edit.help;
-    ctx.render(true);
+    keepRows(ctx);
   },
   // Tilføj: Husbyggeren for this room, with the library open
   "m3-add": async (el, ev, ctx) => {
@@ -493,7 +507,7 @@ const acts = {
     V.edit.show[el.dataset.id] = +el.dataset.v || 0;
     V.sig = "";
     saveShows(ctx);
-    ctx.render(true);
+    keepRows(ctx);
   },
 };
 
