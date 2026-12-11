@@ -828,7 +828,7 @@ def _model3d(value: Any) -> dict[str, Any]:
     for key, thing in things.items():
         if not isinstance(thing, dict):
             raise vol.Invalid("expected an object")
-        item = {"show": int(_num(thing.get("show", 0), 0, 2, 0))}
+        item: dict[str, Any] = {"show": int(_num(thing.get("show", 0), 0, 2, 0))}
         for axis in ("dx", "dz", "turn"):
             if thing.get(axis):
                 item[axis] = _num(thing[axis], -100, 100, 3)

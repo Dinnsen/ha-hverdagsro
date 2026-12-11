@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import struct
-from typing import Any
 
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
@@ -113,8 +112,10 @@ async def test_glb_upload_fetch_delete(
     assert (await client.get(model3d.URL_GLB)).status == 404
 
 
-async def test_not_signed_in(hass: HomeAssistant, init_integration: MockConfigEntry, aiohttp_client: Any) -> None:
-    client = await aiohttp_client(hass.http.app)
+async def test_not_signed_in(
+    hass: HomeAssistant, init_integration: MockConfigEntry, hass_client_no_auth: ClientSessionGenerator
+) -> None:
+    client = await hass_client_no_auth()
     assert (await client.get(model3d.URL_GLB)).status == 401
     assert (await client.get(model3d.URL_ROOM.format(rev=REV))).status == 401
     assert (await client.put(model3d.URL_GLB, data=box_house_glb())).status == 401
@@ -128,7 +129,7 @@ async def test_child_may_look_not_write(
 ) -> None:
     admin = await hass_client()
     assert (await admin.put(model3d.URL_ROOM.format(rev=REV), data=b"HV3D" + b"\0" * 64)).status == 200
-    refresh = await hass.auth.async_create_refresh_token(hass_read_only_user)
+    refresh = await hass.auth.async_create_refresh_token(hass_read_only_user, "https://example.com/app")
     child = await hass_client(hass.auth.async_create_access_token(refresh))
     # Ida is a child in the family: she may see the rooms, not the original, and may change nothing
     resp = await child.get(model3d.URL_ROOM.format(rev=REV))
