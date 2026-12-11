@@ -587,7 +587,9 @@ function bindGestures(ctx) {
     const r = page.getBoundingClientRect();
     const edge = e.pointerType !== "mouse" && (e.clientX - r.left < 24 || r.right - e.clientX < 24);
     const onRoom = !!e.target.closest(".r5-room");
+    // the room in 3D turns when dragged: that is not a swipe to the next layer
     if (!onRoom && !edge) return (g = null);
+    if (!edge && e.target.closest(".m3-cv, .m3-ov")) return (g = null);
     g = { x: e.clientX, y: e.clientY, edge: edge ? (e.clientX - r.left < 24 ? 1 : -1) : 0, id: e.pointerId };
   });
   root.addEventListener("pointermove", (e) => {

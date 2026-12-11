@@ -453,6 +453,17 @@ export function buildRoom(G, A, room, opts = {}) {
     if (Math.abs((o.hi[0] - o.lo[0]) - (o.hi[2] - o.lo[2])) > 0.05 && (Math.abs(s.d[0]) > 0.5) !== (o.hi[0] - o.lo[0] > o.hi[2] - o.lo[2])) return null;
     return s;
   };
+  // the room's doors and windows, on the inside face of their wall: for the layers drawn over the room (Tryghed)
+  const opsOut = () =>
+    (A.ops || []).flatMap((o) => {
+      const s = opSide(o);
+      if (!s || shut.has(s.i)) return [];
+      const us = [[o.lo[0], o.lo[2]], [o.hi[0], o.hi[2]]].map(([x, z]) => (x - s.p[0]) * s.d[0] + (z - s.p[1]) * s.d[1]);
+      const u0 = Math.max(0, Math.min(...us)), u1 = Math.min(s.len, Math.max(...us));
+      if (u1 - u0 < 0.2) return [];
+      const at = (u) => [+(s.p[0] + s.d[0] * u).toFixed(3), +(s.p[1] + s.d[1] * u).toFixed(3)];
+      return [{ k: o.kind, a: at(u0), b: at(u1), y0: +Math.max(FL, o.lo[1]).toFixed(3), y1: +Math.min(FL + H, o.hi[1]).toFixed(3), n: [+s.inn[0].toFixed(3), +s.inn[1].toFixed(3)] }];
+    });
   const shut = new Set(opts.shut || []), CELL = 0.05, floorAdd = [];
   sides.forEach((s) => {
     const nu = Math.max(1, Math.round(s.len / CELL)), cu = s.len / nu, ny = Math.max(1, Math.ceil(H / CELL)), cy = H / ny;
@@ -899,6 +910,6 @@ export function buildRoom(G, A, room, opts = {}) {
       return [q.at, q.n, s ? s.inn[0] : 0, s ? s.inn[1] : 0, q.g >= 1000 ? 2 : q.g >= 500 ? 1 : 0, q.g >= 1000 ? q.g - 1000 : 0];
     }),
     tris: order.map((t) => [T[t * 3], T[t * 3 + 1], T[t * 3 + 2]]), triOwn: order.map((t) => O[t]), triCol: order.map((t) => (C[t][0] + C[t][1] + C[t][2]) / 3),
-    items, pts, out: outer, floor: FL, h: H, lamps: lampsHere, map: room.map || null,
+    items, pts, out: outer, floor: FL, h: H, lamps: lampsHere, map: room.map || null, ops: opsOut(),
   };
 }

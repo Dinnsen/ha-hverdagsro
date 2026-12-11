@@ -644,6 +644,19 @@ export function lampKind(o, floor, h) {
 /* Pieces that stand together are one thing: a kitchen's cupboards, a sofa's modules. */
 const TOGETHER = new Set(["sofa", "cabinet", "oven", "screen", "pc", "desk"]);
 function grouped(list) {
+  // one piece in the file is one thing: a copy on top of itself is drawn once, and the parts of a piece (a chair's
+  // seat inside its frame, with the same name) go with it
+  const base = (o) => String(o.raw || o.name).replace(/[\s._-]*\d+$/, "");
+  const vol = (o) => (o.hi[0] - o.lo[0]) * (o.hi[1] - o.lo[1]) * (o.hi[2] - o.lo[2]);
+  const same = (a, b) => [0, 1, 2].every((i) => Math.abs(a.lo[i] - b.lo[i]) < 0.03 && Math.abs(a.hi[i] - b.hi[i]) < 0.03);
+  const within = (o, q) => [0, 1, 2].every((i) => o.lo[i] >= q.lo[i] - 0.02 && o.hi[i] <= q.hi[i] + 0.02);
+  const once = [];
+  for (const o of [...list].sort((a, b) => vol(b) - vol(a))) {
+    const q = once.find((q) => q.room === o.room && base(q) === base(o) && (same(q, o) || within(o, q)));
+    if (!q) once.push({ ...o, nodes: o.nodes.slice() });
+    else if (!same(q, o)) (q.nodes.push(...o.nodes), (q.tris += o.tris));
+  }
+  list = list.map((o) => once.find((q) => q.id === o.id)).filter(Boolean);
   const out = [];
   for (const o of list) {
     if (!TOGETHER.has(o.kind)) {

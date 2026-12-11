@@ -3,6 +3,9 @@
 Last updated: 2026-12-11. Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.39.2: `grouped()` in hv-m3-plan.js merges a thing's copies and same-named parts inside it; bakes carry `ops` (the room's
+  doors/windows on their wall: k, a, b, y0, y1, n) and the layer over a 3D room (hv-iso.js, `V.world`) clips the floor to
+  `R.pts` and puts sensors on the nearest 3D opening of their kind; no layer swipe on `.m3-cv`; `keepRows` in hv-m3.js.
 - 0.39.1: the import's *Færdig* makes the rooms a few at a time (lanes of build → bake → store; bakes kept off the
   worker that holds the file, `Pool.run({ off })`). All at once held every room's mesh together and crashed the tab.
 - 0.39.0: furnishing in 3D (design canvas "runde 7: Møblér i 3D"). `hv-m3-cat.js` the library (categories, sizes, placement;

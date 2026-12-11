@@ -319,7 +319,7 @@ export function pack(mesh, light, keep = null) {
   for (let i = 0; i < nv; i++) if (mesh.emi[i][0] === 99) emi[i * 4 + 1] = Math.round(Math.max(0, Math.min(1, (mesh.pos[i][1] - mesh.floor) / 2.3)) * 255);
   const ix = mesh.F;
   const meta = {
-    v: 2, lo, sc, nv, nt: ix.length / 3, nl, dm, pts: mesh.pts, out: mesh.out, floor: mesh.floor, H: mesh.h, gr: mesh.groups, map: mesh.map || null,
+    v: 2, lo, sc, nv, nt: ix.length / 3, nl, dm, pts: mesh.pts, out: mesh.out, ops: mesh.ops || [], floor: mesh.floor, H: mesh.h, gr: mesh.groups, map: mesh.map || null,
     lamps: mesh.lamps.slice(0, MAXL).map((L) => ({ id: L.id, kind: L.kind, p: L.p, n: L.name, ent: L.ent || "", ...(L.off ? { off: 1 } : {}) })),
     items: mesh.items.map((it) => ({ id: it.id, n: it.n, lo: it.lo, hi: it.hi, lamp: it.lamp, lib: it.lib || 0, show: it.show || 0, ...(it.wall ? { wall: it.wall } : {}), ...(it.spin ? { spin: it.spin, ent: it.ent || "" } : {}), ...(it.gone ? { gone: 1 } : {}) })),
   };
@@ -367,7 +367,7 @@ export function roomMesh(R) {
     own.push(R.own ? R.own[i] : R.emi[i * 4] > 0 && R.emi[i * 4] < 99 ? R.emi[i * 4] - 1 : -1);
   }
   const mesh = {
-    pos, nrm, col, emi, own, F: new Uint32Array(R.ix), groups: R.gr.map((q) => q.slice()), pts: R.pts, out: R.out, floor: R.floor, h: R.H, map: R.map || null,
+    pos, nrm, col, emi, own, F: new Uint32Array(R.ix), groups: R.gr.map((q) => q.slice()), pts: R.pts, out: R.out, ops: R.ops || [], floor: R.floor, h: R.H, map: R.map || null,
     lamps: R.lamps.map((L) => ({ id: L.id, kind: L.kind, p: L.p.slice(), name: L.n, ent: L.ent || "", ...(L.off ? { off: 1 } : {}) })),
     items: R.items.map((it) => ({ ...it, lo: it.lo.slice(), hi: it.hi.slice() })),
   };
