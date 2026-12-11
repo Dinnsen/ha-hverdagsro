@@ -65,6 +65,58 @@ function subdiv(list, L) {
   }
   return out;
 }
+/* For each side of a room: where the wall's face looking into the room is (w0, metres along the side's inward
+   normal, 0 when none is clear) and how high the walls standing on the floor reach (tops, with their area). */
+function wallFaces(A, sides, FL) {
+  const W = A.walls, out = sides.map(() => ({ ws: new Map(), tops: [] }));
+  for (let k = 0; k < W.length; k += 9) {
+    const a = [W[k], W[k + 1], W[k + 2]], b = [W[k + 3], W[k + 4], W[k + 5]], c = [W[k + 6], W[k + 7], W[k + 8]];
+    const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const nx = e1[1] * e2[2] - e1[2] * e2[1], nz = e1[0] * e2[1] - e1[1] * e2[0], l = Math.hypot(nx, e1[2] * e2[0] - e1[0] * e2[2], nz);
+    if (l < 1e-9) continue;
+    const cx = (a[0] + b[0] + c[0]) / 3, cz = (a[2] + b[2] + c[2]) / 3, area = l / 2;
+    for (const s of sides) {
+      if ((nx * s.inn[0] + nz * s.inn[1]) / l < 0.95) continue;
+      const u = (cx - s.p[0]) * s.d[0] + (cz - s.p[1]) * s.d[1];
+      if (u < 0 || u > s.len) continue;
+      const w = (cx - s.p[0]) * s.inn[0] + (cz - s.p[1]) * s.inn[1];
+      if (w < -0.35 || w > 0.35) continue;
+      const o = out[s.i], key = Math.round(w * 50) / 50;
+      o.ws.set(key, (o.ws.get(key) || 0) + area);
+      const lo = Math.min(a[1], b[1], c[1]), hi = Math.max(a[1], b[1], c[1]);
+      if (lo < FL + 0.3 && hi > FL + 1.8) o.tops.push([hi, area]);
+    }
+  }
+  return out.map((o, i) => {
+    let w0 = 0, best = 0;
+    for (const [w, ar] of o.ws) if (ar > best) [best, w0] = [ar, w];
+    // only a clear face (at least a third of the side as a metre high wall) moves the side
+    if (best < Math.max(0.5, sides[i].len * 0.33)) w0 = 0;
+    return { w0, tops: o.tops };
+  });
+}
+function shiftPts(pts, sides, w0) {
+  const n = pts.length;
+  return sides.map((b, i) => {
+    const a = sides[(i + n - 1) % n], det = a.inn[0] * b.inn[1] - a.inn[1] * b.inn[0];
+    if (Math.abs(det) < 0.1) return [b.p[0] + b.inn[0] * w0[i], b.p[1] + b.inn[1] * w0[i]];
+    const ra = w0[a.i] + a.inn[0] * a.p[0] + a.inn[1] * a.p[1], rb = w0[i] + b.inn[0] * b.p[0] + b.inn[1] * b.p[1];
+    return [(ra * b.inn[1] - rb * a.inn[1]) / det, (a.inn[0] * rb - b.inn[0] * ra) / det];
+  });
+}
+/* the room's height: the middle of its standing walls' tops (by area), between the house's and 1.2 m more */
+function roomHeight(faces, h, FL) {
+  const tops = faces.flatMap((f) => f.tops).sort((p, q) => p[0] - q[0]);
+  const sum = tops.reduce((a, t) => a + t[1], 0);
+  if (sum < 1) return h;
+  let acc = 0;
+  for (const [y, ar] of tops) {
+    acc += ar;
+    if (acc >= sum / 2) return Math.max(h, Math.min(h + 1.2, y - FL));
+  }
+  return h;
+}
+
 /* fewer triangles: points closer than `cell` become one (and the triangles that shrink to nothing go) */
 function simplify(T, M, cell) {
   if (cell <= 0) return { T, M };
@@ -102,12 +154,19 @@ function simplify(T, M, cell) {
 
 /* ------------------------------------------------------------------ the room */
 export function buildRoom(G, A, room, opts = {}) {
-  const pts = room.pts, n = pts.length, FL = A.floor, H = A.h;
-  const ccw = areaOf(pts) > 0 ? 1 : -1;
-  const sides = pts.map((p, i) => {
-    const q = pts[(i + 1) % n], len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, d = [(q[0] - p[0]) / len, (q[1] - p[1]) / len];
+  const n = room.pts.length, FL = A.floor;
+  const ccw = areaOf(room.pts) > 0 ? 1 : -1;
+  const sidesOf = (P) => P.map((p, i) => {
+    const q = P[(i + 1) % n], len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, d = [(q[0] - p[0]) / len, (q[1] - p[1]) / len];
     return { i, p, q, d, len, inn: [-d[1] * ccw, d[0] * ccw] };
   });
+  // The drawing's sides can lie a little off the file's walls (Husbyggeren is drawn by hand): each side is moved onto
+  // the wall face that looks into the room there, and the room is as high as its walls (a garage, a gable room).
+  const faceAt = wallFaces(A, sidesOf(room.pts), FL);
+  const shift = (sd) => sd.map((s) => faceAt[s.i].w0);
+  const pts = shiftPts(room.pts, sidesOf(room.pts), shift(sidesOf(room.pts)));
+  const sides = sidesOf(pts);
+  const H = roomHeight(faceAt, A.h, FL);
   // how thick each wall is: the wall's face on the other side, else 12 cm
   for (const s of sides) {
     let best = 0.45;
@@ -230,12 +289,14 @@ export function buildRoom(G, A, room, opts = {}) {
           let t2 = null;
           if (Math.abs(par) > 0.9) {
             const w = Wd(s, [cx, 0, cz]);
-            if (w < -s.thk - 0.03 || w > 1.2) continue;
+            // the drawing's side can be a little off the wall's face, either way
+            if (w < -s.thk - 0.3 || w > 1.2) continue;
             t2 = clipTris(clipTris([a, b, c], (p) => -U(s, p) - (s.thk + 0.02)), (p) => U(s, p) - s.len - (s.thk + 0.02));
             if (!t2.length) continue;
             const [mx, mz] = mid(t2);
-            // it faces into the room (or is the back of a niche or a hole in the wall)
-            if (!inPts(mx + N[0] * 0.06, mz + N[2] * 0.06, pts) || (w > 0.65 && !inPts(mx, mz, pts))) continue;
+            // a face looking into the room (the wall, the back of a niche); one looking out only when it stands in the
+            // room (the back of a partition) – not the wall's outside
+            if (par > 0.9 ? w > 0.65 && !inPts(mx, mz, pts) : !inPts(mx + N[0] * 0.06, mz + N[2] * 0.06, pts) || w < 0.02) continue;
           } else if (acr > 0.9) {
             // a reveal: across the wall's thickness
             t2 = clipTris(clipTris(clipTris(clipTris([a, b, c], (p) => Wd(s, p) - 0.01), (p) => -Wd(s, p) - s.thk - 0.03), (p) => -U(s, p) - 0.02), (p) => U(s, p) - s.len - 0.02);
@@ -399,8 +460,15 @@ export function buildRoom(G, A, room, opts = {}) {
       flat.push(...tri.flat());
       fm.push(mats[i]);
     }
-    const cell = kind === "lamp" ? Math.max(0.009, Math.min(0.022, dim * 0.028)) : kind === "op" ? 0.035 : Math.max(0.008, Math.min(0.04, dim * 0.021));
-    const s = simplify(flat, fm, cell);
+    // as few triangles as a phone needs, but thin parts (bars of a cot, wires of a shelf) keep their shape: the
+    // points are merged only as much as the piece's triangle budget asks for
+    const budget = kind === "lamp" ? 2500 : kind === "op" ? 1500 : Math.max(3000, Math.min(9000, dim * 4000));
+    const most = kind === "lamp" ? Math.max(0.009, Math.min(0.022, dim * 0.028)) : kind === "op" ? 0.035 : Math.max(0.008, Math.min(0.04, dim * 0.021));
+    let cell = 0.0015, s = simplify(flat, fm, cell);
+    while (s.M.length > budget && cell < most) {
+      cell = Math.min(most, cell * 1.6);
+      s = simplify(flat, fm, cell);
+    }
     let tris = s.T, tm = s.M;
     if (kind !== "lamp") {
       // long triangles are cut so the light can vary over them

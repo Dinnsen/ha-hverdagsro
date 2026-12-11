@@ -239,3 +239,45 @@ export function view3d(cv, R, o = {}) {
   }
   return { S, draw, px, affine, hidden, dispose, R };
 }
+
+/* Turn the room by dragging sideways on it (any angle); up and down still scroll the page. getView() gives the view
+   to turn (it can change between drags); onStart/onEnd(yaw) tell the page (hide what is drawn over it, keep the way
+   round). Once per canvas. */
+export function dragTurn(cv, getView, { onStart = null, onEnd = null } = {}) {
+  if (!cv || cv._m3turn) return;
+  cv._m3turn = true;
+  let st = null;
+  cv.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    const v = getView();
+    if (!v) return;
+    st = { x: e.clientX, y: e.clientY, yaw: v.S.yaw, id: e.pointerId, on: false };
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (!st || e.pointerId !== st.id) return;
+    const dx = e.clientX - st.x, dy = e.clientY - st.y;
+    if (!st.on) {
+      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+      st.on = true;
+      try {
+        cv.setPointerCapture(e.pointerId);
+      } catch (err) {
+        /* fine */
+      }
+      onStart?.();
+    }
+    e.preventDefault();
+    const v = getView();
+    if (!v) return;
+    v.S.yaw = st.yaw - (dx / Math.max(200, cv.clientWidth)) * Math.PI * 1.4;
+    v.draw();
+  });
+  const end = (e) => {
+    if (!st || e.pointerId !== st.id) return;
+    const was = st.on;
+    st = null;
+    if (was) onEnd?.(getView()?.S.yaw ?? 0);
+  };
+  cv.addEventListener("pointerup", end);
+  cv.addEventListener("pointercancel", end);
+}
