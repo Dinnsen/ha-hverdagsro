@@ -764,7 +764,7 @@ ${eye && on ? `<path class="apb-hp-scan" d="M116 66 L268 42 L268 112 Z" fill="#7
   else st = mode === "dry" ? ctx.t("Affugter") : tgt != null ? ctx.t("Holder {t}", { t: deg(ctx, tgt) }) : pillText(ctx, a, m);
   let over = `<span class="apb-pill lt" style="left:128px;top:12px;--dot:${on ? col : "#8C87A3"}">${esc(st)}</span>`;
   const room = AP.applianceRoom(ctx, a);
-  const rn = room ? Roomkit.findRoom(ctx, room)?.name || ctx.hass?.areas?.[String(room).replace(/^area:/, "")]?.name || "" : "";
+  const rn = room === AP.LOFT ? ctx.t("Loftet") : room ? Roomkit.findRoom(ctx, room)?.name || ctx.hass?.areas?.[String(room).replace(/^area:/, "")]?.name || "" : "";
   if (m.temp != null) over += `<div class="apb-hp-room"><span>${esc(rn || ctx.t("Inde"))}</span><b>${esc(deg(ctx, Math.round(m.temp * 10) / 10))}</b></div>`;
   const outId = m.sibs.find((x) => domOf(x) === "sensor" && stOf(ctx, x)?.attributes?.device_class === "temperature" && /outdoor|outside|ude/.test(`${x} ${tkOf(ctx, x)} ${ctx.name(x)}`.toLowerCase()) && !BAD.has(String(stOf(ctx, x)?.state)));
   const out = outId ? num(stOf(ctx, outId).state) : null;
@@ -1172,7 +1172,7 @@ function eyebrow(ctx, a) {
   let rn = "";
   if (room) {
     const r = Roomkit.findRoom(ctx, room);
-    rn = r?.name || ctx.hass?.areas?.[String(room).replace(/^area:/, "")]?.name || "";
+    rn = room === AP.LOFT ? ctx.t("Loftet") : r?.name || ctx.hass?.areas?.[String(room).replace(/^area:/, "")]?.name || "";
   }
   return [rn, AP.modelOf(ctx, a.entity)].filter(Boolean).join(" · ");
 }
@@ -1553,7 +1553,7 @@ const en = {
   "Skyller …": "Rinsing …", "Vælg drik": "Choose a drink", "Varmer op": "Heating up", Mælkeskum: "Milk foam", "{n} s": "{n} s",
   Forvask: "Pre-wash", Vask: "Wash", Skyl: "Rinse", Tørring: "Drying", "Færdig og tør": "Finished and dry", "Døren kan åbnes": "The door can be opened", "Tænd for at vælge program": "Turn on to choose a programme", "{h} t {m} min": "{h} h {m} min", "færdig {time} ved start nu": "done {time} if started now",
   Steger: "Cooking", Forvarmer: "Preheating", "Holder varmt": "Keeping warm", Lader: "Charging", Effekt: "Power", "Kold · {t}": "Cold · {t}", "Køler af · {t}": "Cooling down · {t}", "{t} af {s}": "{t} of {s}", "tiden starter, når den er varm": "the timer starts when it is hot",
-  "{n} zoner i brug": "{n} zones in use", "Emhætte trin {n}": "Hood step {n}", "Emhætte svarer ikke": "Hood not responding", "Emhætte slukket": "Hood off",
+  "{n} zoner i brug": "{n} zones in use", "Emhætte trin {n}": "Hood step {n}", Loftet: "The loft", "Emhætte svarer ikke": "Hood not responding", "Emhætte slukket": "Hood off",
   "Suget er slukket": "Extraction is off", "Automatik · trin {n}": "Automatic · step {n}", "Trin {n}": "Step {n}", "Ingen målinger": "No readings", "Pande {t}": "Pan {t}", "Luft {v}": "Air {v}",
   "Super-køl": "Super cool", "Super-frys": "Super freeze", Indstillet: "Set to", "køler hårdt nu": "cooling hard now", "køler stille": "cooling quietly", "fryser hårdt nu": "freezing hard now", "fryser roligt": "freezing calmly", "Dør åben {m} min": "Door open {m} min",
   Centrifuger: "Spin", Planlagt: "Planned", "Køler af": "Cooling down", Knækbeskyttelse: "Wrinkle guard", "START {time}": "START {time}",

@@ -178,10 +178,23 @@ async function runEntity(ctx, q, vars = {}) {
    confirmation does) – every yes/no field, and other fields only when the script needs an answer (required, no
    default); fields with a default that aren't yes/no (fx "Kilde") are left to the script. Plus the routine's own
    "Spørg først" option from Hverdagsro's settings when the script doesn't already ask it. */
+/* A script's fields and description from its own config (0.48): Home Assistant's service list in the browser no
+   longer carries them, so they were never asked. Fetched once per script and kept for the session. */
+const SCRIPT = new Map();
+async function loadScript(ctx, ent) {
+  if (!String(ent).startsWith("script.") || SCRIPT.has(ent)) return;
+  try {
+    const r = await Promise.race([ctx.hass.callWS({ type: "script/config", entity_id: ent }), new Promise((ok) => setTimeout(() => ok(null), 1500))]);
+    if (r?.config) SCRIPT.set(ent, { fields: r.config.fields || {}, description: r.config.description || "" });
+  } catch (err) {
+    SCRIPT.set(ent, { fields: {}, description: "" });
+  }
+}
 export function routineAsks(ctx, q) {
   const out = [];
   const [dom, obj] = String(q?.entity || "").split(".");
-  const fields = dom === "script" ? ctx.hass?.services?.script?.[obj]?.fields || {} : {};
+  const svc = dom === "script" ? ctx.hass?.services?.script?.[obj]?.fields : null;
+  const fields = dom === "script" ? (svc && Object.keys(svc).length ? svc : SCRIPT.get(q.entity)?.fields || {}) : {};
   for (const [key, f] of Object.entries(fields)) {
     const sel = f?.selector || {};
     const kind = sel.boolean !== undefined ? "bool" : sel.select ? "select" : sel.number ? "number" : sel.text !== undefined ? "text" : null;
@@ -199,7 +212,7 @@ function routineDesc(ctx, q) {
   const own = q.desc && !/^Kører\s/.test(q.desc) && !q.desc.includes(q.entity) ? q.desc : "";
   if (own) return own;
   const [dom, obj] = String(q.entity).split(".");
-  const d = (dom === "script" && ctx.hass?.services?.script?.[obj]?.description) || ctx.hass?.states?.[q.entity]?.attributes?.description || "";
+  const d = (dom === "script" && (ctx.hass?.services?.script?.[obj]?.description || SCRIPT.get(q.entity)?.description)) || ctx.hass?.states?.[q.entity]?.attributes?.description || "";
   // the first sentence (no lookbehind: Safari before 16.4 can't parse it, and the whole panel would fail to load)
   const first = String(d).match(/^[\s\S]*?\.(?=\s|$)/);
   return (first ? first[0] : String(d)).trim();
@@ -225,7 +238,8 @@ function readAsks(el) {
 /* What was chosen, for the toast and the countdown pill: the yes/no questions answered yes. */
 const chosen = (asks, vars) => asks.filter((a) => a.kind === "bool" && vars[a.key]).map((a) => a.label.replace(/\?$/, "").toLowerCase());
 
-export function runQA(ctx, q, fabEl) {
+export async function runQA(ctx, q, fabEl) {
+  await loadScript(ctx, q.entity);
   const name = routineName(q.label), asks = routineAsks(ctx, q), desc = routineDesc(ctx, q);
   const s = ctx.sheet(`<div class="qa-sheet" style="--qc:${esc(q.color)}"><span class="qa-grab" aria-hidden="true"></span><span class="qa-ic big">${svg(q.icon)}</span><h2>${esc(ctx.t("Kør {name}-rutinen?", { name }))}</h2>${desc ? `<p class="t-sub qa-desc">${esc(desc)}</p>` : ""}
     ${asks.map((a, i) => askHtml(ctx, a, i)).join("")}

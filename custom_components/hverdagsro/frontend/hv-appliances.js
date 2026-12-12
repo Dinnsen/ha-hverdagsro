@@ -328,9 +328,13 @@ export async function callNice(ctx, domain, service, data = {}) {
 
 /* The room an appliance stands in: the room chosen for it (a.room), where it is drawn in Husbyggeren, the house room
    whose area is the appliance's (or its device's) area, else that area as "area:<area_id>"; null when nothing says. */
+/* The loft (0.48): an appliance there is drawn in the roof on Apparater; ventilation units live there unless a room
+   is chosen for them. */
+export const LOFT = "loft";
 export function applianceRoom(ctx, a) {
   if (!a) return null;
   if (a.room) return a.room;
+  if (a.kind === "vent") return LOFT;
   let placed = null;
   try {
     placed = House.applianceRooms(ctx)[a.id] || null;
@@ -828,9 +832,10 @@ function roomField(ctx, a, ent) {
   } catch (e) {
     auto = null;
   }
-  const autoName = auto ? rooms.find((r) => r.id === auto)?.name || Roomkit.findRoom(ctx, auto)?.name || "" : "";
+  const autoName = auto === LOFT ? ctx.t("Loftet") : auto ? rooms.find((r) => r.id === auto)?.name || Roomkit.findRoom(ctx, auto)?.name || "" : "";
   const cur = a?.room || "";
-  const extra = cur && !rooms.some((r) => r.id === cur) ? [{ id: cur, name: Roomkit.findRoom(ctx, cur)?.name || cur }] : [];
+  const extra = cur && cur !== LOFT && !rooms.some((r) => r.id === cur) ? [{ id: cur, name: Roomkit.findRoom(ctx, cur)?.name || cur }] : [];
+  rooms = [...rooms, { id: LOFT, name: ctx.t("Loftet") }];
   return `<label class="field"><span>${esc(ctx.t("Rum"))}</span><select name="room" class="apx-selr"><option value="">${esc(autoName ? ctx.t("Følg området i Home Assistant ({room})", { room: autoName }) : ctx.t("Følg området i Home Assistant"))}</option>${[...rooms, ...extra]
     .map((r) => `<option value="${esc(r.id)}"${r.id === cur ? " selected" : ""}>${esc(r.name || r.id)}</option>`)
     .join("")}</select></label>`;
@@ -1465,7 +1470,7 @@ const en = {
   "Fjernbetjening er slået fra på maskinen": "Remote control is off on the machine",
   "Nogen bruger maskinen lige nu – prøv igen om lidt": "Someone is using the machine – try again in a moment",
   "Lågen er åben": "The door is open",
-  "Maskinen svarer ikke lige nu": "The machine isn't answering right now",
+  "Maskinen svarer ikke lige nu": "The machine isn't answering right now", Loftet: "The loft",
   "Det lykkedes ikke – prøv på maskinen": "That didn't work – try on the machine",
 };
 

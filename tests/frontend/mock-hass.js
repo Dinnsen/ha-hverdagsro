@@ -388,6 +388,12 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
   const ws = async (msg) => {
     calls.push(msg);
     const t = msg.type;
+    // a script's own config (its fields and description), when a test has put one there (0.48)
+    if (t === "script/config") {
+      const c = (globalThis.__hvScriptConfig || {})[msg.entity_id];
+      if (c) return c;
+      throw Object.assign(new Error("Entity not found"), { code: "not_found" });
+    }
     // The fixture files first: their answers to the recorder (logbook, history, statistics) and their own commands.
     const answers = [];
     for (const f of FIXTURES) {
