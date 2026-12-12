@@ -319,16 +319,23 @@ function pieceBar(it) {
     .join("");
   const kind = kindOf(it), ents = x.lk ? entRows(x) : kind ? `<div class="m3e-ents">${follow(kind, entOfIt(it), entKey(it))}</div>` : "";
   const pin = wall || x.hung ? `<div class="m3e-pin"><div class="m3e-pinh"><b>${esc(t("Vis altid"))}</b>${qb("pin", t("Hvad betyder Vis altid?"))}${sw(!!x.pin, "pin", t("Vis altid"))}</div>${tip("pin", t("Vises, selv når væggen bag den er skjult, så du kan se den fra denne side."))}</div>` : "";
+  // Sidder på: a piece that can stand on the floor, on furniture (or hang on a wall) – the top it stands on is found
+  const opts = cat?.opts || (cat?.pl === "På møbel" ? ["Gulv", "På møbel"] : null);
+  let onSeg = "";
+  if (opts && !wall) {
+    const cur = (x.y || 0) > 0.05 ? "På møbel" : "Gulv";
+    onSeg = `<div class="m3e-on"><span>${esc(t("Sidder på"))}</span>${seg(opts.map((o) => [o, T(o), o === cur]), t("Sidder på"), "on")}</div>`;
+  }
   // on the wall: which wall and where on it; against a wall: Fyld ud (to the next wall or neighbour)
-  let place = "";
+  let place = onSeg;
   if (wall && it.lo) {
     const xm = movedOf(x, E.sel), sd = wallsOf()[sideAt(xm)], u = (xm.x - sd.p[0]) * sd.d[0] + (xm.z - sd.p[1]) * sd.d[1], w = x.w || 0.6;
     const at = Math.abs(u - sd.len / 2) < 0.03 ? "m" : Math.abs(u - w / 2) < 0.03 ? "l" : Math.abs(u - (sd.len - w / 2)) < 0.03 ? "r" : "";
-    place = `<div class="m3e-place"><div class="m3e-step"><button data-a="wall" data-v="-1" aria-label="${esc(t("Forrige væg"))}">${ico(BACK, 18)}</button><b>${esc(sd.name)}</b><button data-a="wall" data-v="1" aria-label="${esc(t("Næste væg"))}">${ico(FWD, 18)}</button></div>${seg([["l", t("Venstre"), at === "l"], ["m", t("Midt"), at === "m"], ["r", t("Højre"), at === "r"]], t("På væggen"), "wpos")}</div>`;
+    place += `<div class="m3e-place"><div class="m3e-step"><button data-a="wall" data-v="-1" aria-label="${esc(t("Forrige væg"))}">${ico(BACK, 18)}</button><b>${esc(sd.name)}</b><button data-a="wall" data-v="1" aria-label="${esc(t("Næste væg"))}">${ico(FWD, 18)}</button></div>${seg([["l", t("Venstre"), at === "l"], ["m", t("Midt"), at === "m"], ["r", t("Højre"), at === "r"]], t("På væggen"), "wpos")}</div>`;
   } else if (it.lo && !isWally(x)) {
     // against a wall, or a piece that belongs against one (Fyld ud puts it there first)
     const sd = wallsOf()[sideAt(movedOf(x, E.sel))], g = wallGap(sd, boxOf(E.sel));
-    if ((g != null && Math.abs(g) < 0.06) || BACKWALL.has(x.fk)) place = `<button class="m3e-tb fill" data-a="fill">${esc(t("Fyld ud"))}</button>`;
+    if ((g != null && Math.abs(g) < 0.06) || BACKWALL.has(x.fk)) place += `<button class="m3e-tb fill" data-a="fill">${esc(t("Fyld ud"))}</button>`;
   }
   // a phone: the controls in three tabs (Flyt, Størrelse, Følger); a computer shows them all
   const tabs = [["flyt", "Flyt"], ["str", "Størrelse"], ...(ents || pin ? [["fol", "Følger"]] : [])];
@@ -797,6 +804,15 @@ function snapFloor(i, m) {
       say.push(pick.w);
     }
   }
+  // nothing to settle to: how far it is to the nearest wall
+  if (!say.length) {
+    let g = null;
+    for (const s of sides) {
+      const v = wallGap(s, b);
+      if (v != null && v > 0 && (g == null || v < g)) g = v;
+    }
+    if (g != null && g < 3) say.push(t("{n} cm til væggen", { n: Math.round(g * 100) }));
+  }
   const c0 = boxOf(i, [0, 0, dt]).c;
   return { m: [+(b.c[0] - c0[0]).toFixed(3), +(b.c[1] - c0[1]).toFixed(3), +dt.toFixed(4)], say: say.join(" · ") };
 }
@@ -832,6 +848,7 @@ function snapWall(i, m) {
     u = s.len / 2;
     say += " · " + t("Midt på væggen");
   }
+  if (!pick && !say.includes(t("Midt på væggen"))) say += " · " + t("{a} cm · {b} cm", { a: Math.round((u - w / 2) * 100), b: Math.round((s.len - u - w / 2) * 100) });
   const turn = Math.atan2(-s.inn[0], s.inn[1]), dt = normA(turn - (x.turn || 0));
   const tx = s.p[0] + s.d[0] * u + s.inn[0] * (dd / 2), tz = s.p[1] + s.d[1] * u + s.inn[1] * (dd / 2);
   return { m: [+(tx - x.x).toFixed(3), +(tz - x.z).toFixed(3), +dt.toFixed(4)], say };
@@ -1420,6 +1437,23 @@ function onClick(e) {
     C.toast(t("Fylder ud: {n} cm", { n: Math.round(f.w * 100) }));
     return draw();
   }
+  if (a === "on" && x) {
+    if (v === "Gulv") return (change(x, { y: 0 }), draw());
+    if (v === "Væg") {
+      const sd = wallsOf()[sideAt(movedOf(x, E.sel))];
+      return (change(x, { ...onWall(sd, x.w || 0.3, x.d || 0.2), y: 1.2 }), draw());
+    }
+    // on the furniture under it: the highest top below a man's height under its middle
+    const b = boxOf(E.sel);
+    let top = null;
+    for (const n of solids(E.sel)) {
+      const nb = boxOf(n.i);
+      if (Math.abs(b.c[0] - nb.c[0]) > nb.h[0] || Math.abs(b.c[1] - nb.c[1]) > nb.h[1] || nb.y[1] > 1.6) continue;
+      if (top == null || nb.y[1] > top) top = nb.y[1];
+    }
+    if (top == null) return C.toast(t("Der står ikke noget under den."));
+    return (change(x, { y: +top.toFixed(3) }), draw());
+  }
   if (a === "wpos" && x) {
     const sd = wallsOf()[sideAt(movedOf(x, E.sel))], w = x.w || 0.6;
     const u = v === "l" ? w / 2 : v === "r" ? sd.len - w / 2 : sd.len / 2;
@@ -1729,6 +1763,7 @@ export const css = `
 .m3e.wide.insp .m3e-pin { width: auto; border-left: 0; padding-left: 0; }
 .m3e.wide.insp .m3e-tb.fill { align-self: stretch; }
 .m3e.wide.insp .m3e-nudge { flex-direction: row; justify-content: center; gap: 14px; }
+.m3e-on { display: flex; flex-direction: column; gap: 6px; flex: none; } .m3e-on > span { color: #A7A3BD; font-size: 12px; font-weight: 700; }
 .m3e-pg { display: contents; }
 .m3e-ptabs { display: none; }
 .m3e:not(.wide) .m3e-ptabs { display: flex; flex: 1 1 100%; gap: 4px; padding: 4px; border-radius: 16px; background: #221F33; }
@@ -1915,6 +1950,8 @@ const en = {
   Bibliotek: "Library", "Luk biblioteket": "Close the library", "Søg, fx TV eller plante": "Search, e.g. TV or plant", "Søg i biblioteket": "Search the library", "Intet fundet": "Nothing found", "{n} størrelser": "{n} sizes",
   "på væggen": "on the wall", Væg: "Wall", "Forrige væg": "Previous wall", "Næste væg": "Next wall", "Højde til midten": "Height to the middle", Ramme: "Frame", Sort: "Black", Eg: "Oak", Hvid: "White",
   Plan: "Plan",
+  "{n} cm til væggen": "{n} cm to the wall", "{a} cm · {b} cm": "{a} cm · {b} cm",
+  "Sidder på": "Sits on", "Der står ikke noget under den.": "There is nothing under it.",
   "Mod væggen": "Against the wall", "I hjørnet": "In the corner", "Op ad {name}": "Against the {name}", "Midt for {name}": "Centred on the {name}",
   "På væggen · skærmen ud mod rummet": "On the wall · screen facing the room", "På væggen": "On the wall", "Midt over {name}": "Centred over the {name}", "Midt på væggen": "Centre of the wall",
   "Snap til vægge og ting": "Snap to walls and things", Snap: "Snap", Venstre: "Left", Midt: "Centre", Højre: "Right",

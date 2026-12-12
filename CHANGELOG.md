@@ -12,6 +12,8 @@ All notable changes to Hverdagsro. The version is the one in `custom_components/
 - **Fyld ud**: a worktop, cabinet or shelf grows along its wall to the next wall or neighbour (a worktop up to the fridge).
 - **A piece on the wall**: which wall (‹ ›) and *Venstre / Midt / Højre*; its height is shown to its middle.
 - **Arrows to move** any thing in small steps (1 or 10 cm), the way they point on the screen.
+- **Sidder på** (*Gulv / På møbel / Væg*) for lamps, plants, speakers and small appliances: *På møbel* finds the top of the furniture under it.
+- While you drag, the distance to the nearest wall (or to the wall's ends) is shown.
 - New cabinets, worktops and sofas from the library are put against a wall.
 - **On a computer** the chosen thing's controls stand to the right of the room, and the left side switches between the plan and *Ting i rummet*. **On a phone** they are in three tabs: *Flyt*, *Størrelse* and *Følger*.
 

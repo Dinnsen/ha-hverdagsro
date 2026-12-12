@@ -12,7 +12,8 @@ Last updated: 2026-12-12 (0.49.0). Read `CLAUDE.md` first. Write to the owner in
   `movedOf`, and `change()` folds a session move into the piece (its index changes on rebuild). put(): BACKWALL floor
   pieces go on the best-seen wall. Smoke `SNAP` (computer + phone). Layout: `.m3e.wide.insp` (footer becomes a right
   inspector when something is chosen), `.m3e-ltabs` Plan / Ting i rummet on the left, phone tabs `E.ptab` (`.m3e-pg`).
-  Not built from the design yet: *Sidder på* (Gulv/Væg/Loft/Møbel) and a Mål toggle with distance labels in 3D.
+  *Sidder på* (`on` action, `.m3e-on`: catalogue `opts`, or Gulv/På møbel for "På møbel"
+  pieces; På møbel = highest solid top under its middle). Distances while dragging in `.m3e-snapt`.
 - 0.48.0: `AP.LOFT` ("loft") – an appliance room: `applianceRoom` gives it for `room: "loft"` and for kind `vent` with no
   room; Rum select has *Loftet*; hv-apphouse.js draws the loft group as a cell in a taller roof (`has-loft`,
   `.ap2-loft`); the boards name it *Loftet*. The owner meant only this by "apparater på loftet" (not the room page).

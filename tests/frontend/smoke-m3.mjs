@@ -132,6 +132,10 @@ const SNAP = ev(`
   await add('bordplade');
   const fill = await until(() => $('[data-a="fill"]')); must(fill, 'no Fyld ud for a worktop against a wall: ' + $('.m3e-f').textContent.slice(0, 200) + ' / ' + JSON.stringify((P.ctx.data.model3d.extra[id]||[])));
   await click(fill); await wait(400);
+  await add('airfryer');
+  must(await until(() => $('.m3e-on [data-a="on"][data-v="På møbel"]')), 'no Sidder på for an air fryer');
+  await click('.m3e-on [data-a="on"][data-v="Gulv"]'); await wait(300);
+  must($('.m3e-on [data-a="on"][data-v="Gulv"]').getAttribute('aria-pressed') === 'true', 'Gulv is not chosen');
   await click('.m3e-snapb'); must($('.m3e-snapb').getAttribute('aria-pressed') === 'false', 'Snap does not turn off');
   small(); words();
   await click('.m3e-btn[data-a="save"]');
