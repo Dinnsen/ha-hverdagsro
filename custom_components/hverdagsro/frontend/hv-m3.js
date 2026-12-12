@@ -548,7 +548,8 @@ export function frontOf(it, pts) {
     const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cz = pts.reduce((a, p) => a + p[1], 0) / pts.length;
     f = sides.reduce((a, b) => ((cx - m[0]) * b.n[0] + (cz - m[2]) * b.n[2] > (cx - m[0]) * a.n[0] + (cz - m[2]) * a.n[2] ? b : a));
   }
-  return { c: f.c, u: f.u, n: f.n, w: f.w, h: it.hi[1] - it.lo[1] };
+  // along it: to the right as seen from in front of it (a picture on it is not mirrored)
+  return { c: f.c, u: [f.n[2], 0, -f.n[0]], n: f.n, w: f.w, h: it.hi[1] - it.lo[1] };
 }
 const add3 = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 /* an SVG matrix that draws a unit circle (or square) as the plane through c spanned by a and b (metres) */
@@ -565,7 +566,7 @@ function tvScreen(show) {
   const prog = show?.prog ? `<rect x=".8" y="8.1" width="14.4" height=".32" rx=".16" fill="rgba(255,255,255,.3)"/><rect x=".8" y="8.1" width="${(14.4 * show.prog.at).toFixed(2)}" height=".32" rx=".16" fill="#fff"/>` : "";
   return `<rect width="16" height="9" fill="${escA(c3)}"/><g class="lv-tvb"><circle cx="4" cy="3" r="4.6" fill="${escA(c1)}" opacity=".8"/><circle cx="12.5" cy="6.5" r="4.6" fill="${escA(c2)}" opacity=".8"/></g>${pic ? `<image href="${pic}" x="${show.logo ? 5 : 0}" y="${show.logo ? 1.5 : 0}" width="${show.logo ? 6 : 16}" height="${show.logo ? 6 : 9}" preserveAspectRatio="xMidYMid ${show.logo ? "meet" : "slice"}"/>` : ""}${name ? `<text x="8" y="5.1" class="lv-tvt">${name.slice(0, 28)}</text>` : ""}${prog}<rect width="16" height="9" class="lv-tvs"/>`;
 }
-function liveSvg(view, R, list, tv = null) {
+export function liveSvg(view, R, list, tv = null) {
   const parts = [];
   list.forEach(({ kind, it }, i) => {
     const f = it.spin ? null : frontOf(it, R.pts), up = [0, 1, 0];
@@ -595,13 +596,18 @@ function liveSvg(view, R, list, tv = null) {
     } else if (kind === "tv") {
       // the screen, from its top left corner in 16 × 9 steps (a picture keeps its shape), clipped to the screen
       const sw = f.w * 0.94, sh = Math.min(f.h * 0.9, sw * 0.5625 * 1.15);
+      // the screen's left to right as it shows on the page (a picture or a name is never mirrored)
+      if (view.px(add3(f.c, f.u, 0.1))[0] < view.px(f.c)[0]) f.u = f.u.map((v) => -v);
       const tl = add3(add3([f.c[0], it.lo[1] + f.h * 0.52 + sh / 2, f.c[2]], f.n, 0.006), f.u, -sw / 2);
       const C = view.px(tl), A = view.px(add3(tl, f.u, sw / 16)), B = view.px(add3(tl, [0, -sh / 9, 0]));
       const m = `matrix(${(A[0] - C[0]).toFixed(3)},${(A[1] - C[1]).toFixed(3)},${(B[0] - C[0]).toFixed(3)},${(B[1] - C[1]).toFixed(3)},${C[0].toFixed(1)},${C[1].toFixed(1)})`;
       parts.push(`<g transform="${m}"><clipPath id="lvtv${i}"><rect width="16" height="9"/></clipPath><g clip-path="url(#lvtv${i})">${tvScreen(tv)}</g></g>`);
     } else if (kind === "speaker") {
-      const m = [(it.lo[0] + it.hi[0]) / 2, (it.lo[1] + it.hi[1]) / 2, (it.lo[2] + it.hi[2]) / 2];
-      for (const k of [0, 1, 2]) parts.push(`<g transform="${plane(view, m, [0.22, 0, 0], [0, 0, 0.22])}"><circle r="1" class="lv-wave" style="animation-delay:${(k * 0.6 + (i % 3) * 0.2).toFixed(2)}s"/></g>`);
+      // rings going out from the speaker, round on the screen whichever way it faces
+      const m = [(it.lo[0] + it.hi[0]) / 2, (it.lo[1] + it.hi[1]) / 2, (it.lo[2] + it.hi[2]) / 2], c = view.px(m);
+      const px = (d) => Math.hypot(...view.px(add3(m, d)).map((v, k) => v - c[k]));
+      const r = Math.max(8, (px([0.25, 0, 0]) + px([0, 0, 0.25]) + px([0, 0.25, 0])) / 3);
+      for (const k of [0, 1, 2]) parts.push(`<circle cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="${r.toFixed(1)}" class="lv-wave" style="animation-delay:${(k * 0.6 + (i % 3) * 0.2).toFixed(2)}s"/>`);
     }
   });
   return parts.join("");
@@ -620,6 +626,21 @@ function live(ctx, room, cv, view, R) {
       tv = tvs.length ? tvShow(ctx, tvs) : null;
       const media = players.map((id) => ({ tv: tvs.includes(id), on: tvs.includes(id) ? !!tv?.on : false, playing: ctx.hass.states[id]?.state === "playing" }));
       list = liveOf(ctx, room.id, R, apps, media);
+      // Husbyggeren's speakers in the room that the 3D room has no speaker for (on the wall, in the ceiling …): where
+      // the drawing has them, at their kind's height; each follows its own player, else the room's
+      if (R.map) {
+        const hr = (ctx.data.house?.rooms || []).find((r) => r.id === room.id), fl = R.floor || 0;
+        const near3 = (x, z) => list.some((l) => l.kind === "speaker" && Math.hypot((l.it.lo[0] + l.it.hi[0]) / 2 - x, (l.it.lo[2] + l.it.hi[2]) / 2 - z) < 0.6);
+        const anyPlay = media.some((m) => !m.tv && m.playing);
+        for (const sp of (ctx.data.house?.items || []).filter((i) => i.type === "speaker" && hr?.pts && inPoly(i.x, i.y, hr.pts))) {
+          const playing = sp.ent ? ctx.hass.states[sp.ent]?.state === "playing" : anyPlay;
+          if (!playing) continue;
+          const [x, z] = applyMap(R.map, sp.x, sp.y);
+          if (near3(x, z)) continue;
+          const y = fl + ({ ceil: 2.35, sub: 0.2, bar: 0.6 }[sp.sk] ?? (sp.sk === "wall" || sp.sk === "inwall" ? sp.z || 1.9 : 0.9));
+          list.push({ kind: "speaker", it: { id: sp.id, lo: [x, y, z], hi: [x, y, z] } });
+        }
+      }
     } catch (err) {
       list = [];
     }
@@ -1115,7 +1136,7 @@ const css = `
 .m3-live .lv-tvb { animation: lvtvb 9s ease-in-out infinite alternate; }
 .m3-live .lv-tvt { fill: #fff; font: 800 1.3px system-ui, sans-serif; text-anchor: middle; }
 .m3-live .lv-tvs { fill: rgba(255,255,255,.08); animation: lvtv 5s ease-in-out infinite; }
-.m3-live .lv-wave { fill: none; stroke: #c9bbff; stroke-width: .06; transform-box: fill-box; transform-origin: center; animation: lvwave 1.8s ease-out infinite; opacity: 0; }
+.m3-live .lv-wave { fill: none; stroke: #c9bbff; stroke-width: 1.5; transform-box: fill-box; transform-origin: center; animation: lvwave 1.8s ease-out infinite; opacity: 0; }
 @keyframes lvspin { to { transform: rotate(360deg); } }
 @keyframes lvpulse { 0%, 100% { opacity: .35; } 50% { opacity: .85; } }
 @keyframes lvglow { 0%, 100% { opacity: .45; } 50% { opacity: .85; } }
