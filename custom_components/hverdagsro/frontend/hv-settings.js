@@ -690,7 +690,7 @@ function oskySection(ctx) {
       .map((p) => {
         const A = o.accounts?.[p.id];
         const small = A ? (A.error ? ctx.t("Kunne ikke hente: {e}", { e: A.error }) : ctx.t("Logget ind som {name} · hentet {when}", { name: A.name || p.name, when: when(A.at) })) : ctx.t("Ikke logget ind");
-        return `<div class="os-a${A ? " on" : ""}">${ctx.avatar(p.id)}<div><b>${esc(p.name)}</b><small>${esc(small)}</small></div>${A ? `<button class="btn soft sm" data-act="set-osky-out" data-id="${esc(p.id)}">${esc(ctx.t("Log ud"))}</button>` : `<button class="btn sm" data-act="set-osky-in" data-id="${esc(p.id)}">${svg("cloudy")}${esc(ctx.t("Log ind"))}</button>`}</div>`;
+        return `<div class="os-a${A ? " on" : ""}">${ctx.avatar(p.id)}<div><b>${esc(p.name)}</b><small>${esc(small)}</small></div>${A?.error ? `<button class="btn sm" data-act="set-osky-in" data-id="${esc(p.id)}">${esc(ctx.t("Log ind igen"))}</button>` : ""}${A ? `<button class="btn soft sm" data-act="set-osky-out" data-id="${esc(p.id)}">${esc(ctx.t("Log ud"))}</button>` : `<button class="btn sm" data-act="set-osky-in" data-id="${esc(p.id)}">${svg("cloudy")}${esc(ctx.t("Log ind"))}</button>`}</div>`;
       })
       .join("")}</div>
     ${lists.length ? `<div class="t-sub" style="margin:16px 0 8px">${esc(ctx.t("Hvis ønsker er det?"))}</div>
@@ -2026,6 +2026,7 @@ const en = {
   "Logget ind som {name} · hentet {when}": "Signed in as {name} · fetched {when}",
   "Ikke logget ind": "Not signed in",
   "Log ud": "Sign out",
+  "Log ind igen": "Sign in again",
   "Log ind": "Sign in",
   "Hvis ønsker er det?": "Whose wishes are these?",
   "{n} ønsker": "{n} wishes",

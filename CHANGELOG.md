@@ -2,6 +2,13 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.43.1] - 2026-12-12
+
+### Fixed
+- 3D rooms: the floor in a door or window opening goes with its wall, so a wall turned away no longer leaves its threshold sticking out, and a wall's top is only drawn over the wall itself (no loose planks where the wall below stops).
+- Two TVs on the same wall, one partly over the other, are put together under *Samme sted* too.
+- Ønskeskyen: a key that has run out is renewed by itself when Ønskeskyen gives a key to renew it with, and an account that can't fetch shows *Log ind igen*.
+
 ## [0.43.0] - 2026-12-11
 
 ### Added

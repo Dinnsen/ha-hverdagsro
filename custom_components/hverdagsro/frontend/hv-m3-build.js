@@ -412,6 +412,11 @@ export function buildRoom(G, A, room, opts = {}) {
             // a face looking into the room (the wall, the back of a niche); one looking out only when it stands in the
             // room (the back of a partition) – not the wall's outside
             if (par > 0.9 ? w > 0.65 && !inPts(mx, mz, pts) : !inPts(mx + N[0] * 0.06, mz + N[2] * 0.06, pts) || w < 0.02) continue;
+            // where this side has its own face up high (its top goes only there)
+            if (par > 0.9 && Math.abs(w) < 0.15 && Math.max(...t2.map((p) => p[1])) > FL + 1.6) {
+              const us = t2.map((p) => U(s, p));
+              (s.face = s.face || []).push([Math.min(...us), Math.max(...us)]);
+            }
           } else if (acr > 0.9) {
             // a reveal: across the wall's thickness
             t2 = clipTris(clipTris(clipTris(clipTris([a, b, c], (p) => Wd(s, p) - 0.01), (p) => -Wd(s, p) - s.thk - 0.03), (p) => -U(s, p) - 0.02), (p) => U(s, p) - s.len - 0.02);
@@ -611,11 +616,12 @@ export function buildRoom(G, A, room, opts = {}) {
       }
       let e = i;
       while (open(e)) e++;
-      if ((e - i) * cu > 0.12) floorAdd.push(quad(P(i * cu, FL), P(e * cu, FL), P(e * cu, FL, s.thk), P(i * cu, FL, s.thk)));
+      if ((e - i) * cu > 0.12) floorAdd.push([quad(P(i * cu, FL), P(e * cu, FL), P(e * cu, FL, s.thk), P(i * cu, FL, s.thk)), s.i]);
       i = e;
     }
   });
-  for (const q of floorAdd) put(up(q, [0, 1, 0]), base.map((v) => v * 0.97), -1, -3);
+  // the floor in an opening goes with its wall: a wall turned away takes its threshold with it
+  for (const [q, si] of floorAdd) put(up(q, [0, 1, 0]), base.map((v) => v * 0.97), si, -3);
 
   /* ---- the top of each wall and the low edge that is always there (where there is wall) */
   const along = (s, y, gap = 0.02) => {
@@ -647,8 +653,15 @@ export function buildRoom(G, A, room, opts = {}) {
       const us = [[o.lo[0], o.lo[2]], [o.hi[0], o.hi[2]]].map(([x, z]) => (x - s.p[0]) * s.d[0] + (z - s.p[1]) * s.d[1]);
       return [Math.min(...us), Math.max(...us)];
     });
+    // and only over the side's own face: a top without a wall under it would float
+    const face = (s.face || []).sort((p, q) => p[0] - q[0]).reduce((acc, [a, b]) => {
+      const l = acc[acc.length - 1];
+      if (l && a <= l[1] + 0.15) l[1] = Math.max(l[1], b);
+      else acc.push([a, b]);
+      return acc;
+    }, []);
     const tops = along(s, "top").flatMap(([a, b]) => {
-      let parts = [[a, b]];
+      let parts = face.length ? face.map(([c, d]) => [Math.max(a, c - 0.05), Math.min(b, d + 0.05)]).filter(([x, y]) => y - x > 0.04) : [[a, b]];
       for (const [c, d] of tall) parts = parts.flatMap(([p, q]) => (d <= p || c >= q ? [[p, q]] : [[p, c], [d, q]].filter(([x, y]) => y - x > 0.04)));
       return parts;
     });

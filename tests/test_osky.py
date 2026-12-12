@@ -133,3 +133,39 @@ async def test_wrong_password(
     client = await hass_ws_client(hass)
     msg = await _ws(client, 1, type="hverdagsro/osky/login", member="anna", email="a@b.dk", password="wrong")
     assert msg["error"]["code"] == "osky_login_failed"
+
+
+async def test_an_old_key_is_renewed(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    hass_ws_client: WebSocketGenerator,
+    aioclient_mock: AiohttpClientMocker,
+    hass_storage: dict[str, Any],
+) -> None:
+    """A key that has run out is renewed with the renewal key, which never leaves Home Assistant."""
+    calls = iter(
+        [
+            {"id_token": "key-1", "refresh_token": "renew-1"},
+            {"id_token": "key-2", "refresh_token": "renew-2"},
+        ]
+    )
+
+    async def token(method: str, url: Any, data: Any) -> Any:
+        from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMockResponse
+
+        return AiohttpClientMockResponse(method, url, json=next(calls))
+
+    aioclient_mock.post(TOKEN_URL, side_effect=token)
+    me = {"data": {"me": {"id": "u1", "firstName": "Anna", "lastName": "H"}}}
+    expired = {"errors": [{"message": "You need to be authenticated"}]}
+    _graphql(aioclient_mock, [me, expired, LISTS, WISHES])
+    client = await hass_ws_client(hass)
+    msg = await _ws(client, 1, type="hverdagsro/osky/login", member="anna", email="a@b.dk", password="pw")
+    assert msg["success"], msg
+    state = (await _ws(client, 2, type="hverdagsro/state"))["result"]["osky"]
+    assert "error" not in state["accounts"]["anna"]
+    assert "refresh" not in state["accounts"]["anna"]
+    assert state["lists"][0]["title"] == "Idas ønsker"
+    stored = str(hass_storage["hverdagsro.osky.hverdagsro_entry"])
+    assert "key-2" in stored
+    assert "renew-2" in stored
