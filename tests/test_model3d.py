@@ -6,8 +6,10 @@ import json
 import struct
 
 from homeassistant.core import HomeAssistant
+import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator, WebSocketGenerator
+import voluptuous as vol
 
 from custom_components.hverdagsro import model3d
 from custom_components.hverdagsro.const import MAX_GLB_BYTES
@@ -343,3 +345,11 @@ async def test_own_models_in_the_library(
     resp = await client.delete(url)
     assert resp.status == 200
     assert not path.is_file()
+
+
+def test_things_follow_an_entity() -> None:
+    """0.44: a thing of the file (a TV, a built-in oven) keeps the entity it follows; a bad id is refused."""
+    clean = validate_section("model3d", {"things": {"stue:o1": {"show": 0, "ent": "sensor.oven_operation_state"}}})
+    assert clean["things"]["stue:o1"] == {"show": 0, "ent": "sensor.oven_operation_state"}
+    with pytest.raises(vol.Invalid):
+        validate_section("model3d", {"things": {"stue:o1": {"ent": "not an entity"}}})

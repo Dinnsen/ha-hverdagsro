@@ -41,7 +41,7 @@ import { roomOrder } from "./hv-hjemrum.js";
 import { allRooms, findRoom, meta, roomLights, roomMedia, roomAir, roomClimate, roomSafety, careItems, alertLevel, personsHome, undoScene, roomEnts, roomToday } from "./hv-roomkit.js";
 import { scene, setLight, repaint, typeName, placing, dedupePlayers, tvLike, tvShow, playerName, paintPics } from "./hv-rooms.js";
 import { isoRoom, isoHas } from "./hv-iso.js";
-import { has3d, stage3, mebCard, editing, room3, retry3 } from "./hv-m3.js";
+import { has3d, stage3, mebCard, room3, retry3 } from "./hv-m3.js";
 import { appliancesInRoom, status as applStatus } from "./hv-appliances.js";
 import { own } from "./hv-text.js";
 
@@ -323,7 +323,7 @@ export function roomShell(ctx, roomId) {
         <div class="r5-tt" aria-live="polite"><h1>${esc(room.name)}</h1><div class="r5-st">${esc(statusLine(ctx, room, layer, lights))}${people}</div></div>
         <button class="r5-ib r5-ting ${level}" data-act="r5-open" data-k="ting" aria-label="${esc(tingAria)}"><span class="r5-halo"></span>${ico(BELL, 22, "r5-bell", 2.1)}${level === "calm" ? `<span class="r5-ok">${ico(CHECK, 10, "", 3.4)}</span>` : `<span class="r5-badge">${esc(badge)}</span>`}</button>
         <button class="r5-ib" data-act="r5-open" data-k="rest" aria-label="${esc(t("Find i rummet: søg i alt det sjældne"))}">${ico(SEARCH, 21, "", 2.3)}</button>${ctx.isParent ? `
-        ${d3 ? `<button class="r5-ib r5-tune${editing(room.id) ? " m3on" : ""}" data-act="m3-meb" data-id="${esc(room.id)}" aria-pressed="${editing(room.id)}" aria-label="${esc(t("Møbler: vis, gennemsigtig eller skjul"))}">${ico(EDIT, 19, "", 2.2)}</button>` : `<button class="r5-ib r5-tune" data-act="room-tune" data-id="${esc(room.id)}" aria-label="${esc(t("Tilpas rummet: navne, skjulte lamper, forsiden, billede og lampernes pladser"))}">${ico(EDIT, 19, "", 2.2)}</button>`}` : ""}
+        ${d3 ? `<button class="r5-ib r5-tune" data-act="m3-ed" data-id="${esc(room.id)}" aria-label="${esc(t("Rediger rummet: flyt, fjern, tilføj og kobl ting"))}">${ico(EDIT, 19, "", 2.2)}</button>` : `<button class="r5-ib r5-tune" data-act="room-tune" data-id="${esc(room.id)}" aria-label="${esc(t("Tilpas rummet: navne, skjulte lamper, forsiden, billede og lampernes pladser"))}">${ico(EDIT, 19, "", 2.2)}</button>`}` : ""}
       </div>
       ${cord}${nav}${flash}${rail}${d3 ? `<button class="m3-turn" data-act="m3-turn" data-id="${esc(room.id)}" aria-label="${esc(t("Vend rummet"))}"><span>${ico(TURN, 16, "", 2.4)}${esc(t("Vend"))}</span></button>${mebCard(ctx, room)}` : ""}
     </div>
@@ -905,7 +905,7 @@ const en = {
   "Der er ikke noget i området i Home Assistant endnu.": "There is nothing in the area in Home Assistant yet.", "Der er ikke koblet noget til rummet endnu. Vælg rummets område, eller sæt ting i rummet i Husbyggeren.": "Nothing is linked to the room yet. Choose the room's area, or place things in the room in the House builder.",
   Luk: "Close", "Batteri {v} %": "Battery {v} %", "Svarer ikke": "Not responding", "Ting i {room}": "Things in {room}", Vedligehold: "Upkeep", "Alt er i orden.": "All is well.",
   "Find i rummet": "Find in the room", "Der er ikke noget i rummet i Home Assistant.": "There is nothing in the room in Home Assistant.", "Dagen i rummet": "The day in the room", "Intet endnu i dag.": "Nothing yet today.",
-  "Tilpas rummet: navne, skjulte lamper, forsiden, billede og lampernes pladser": "Customise the room: names, hidden lamps, front page, picture and where the lamps sit", "Tryk der, hvor {name} skal sidde": "Tap where {name} should go", Færdig: "Done", Vend: "Turn", "Vend rummet": "Turn the room", "Møbler: vis, gennemsigtig eller skjul": "Furniture: show, see-through or hide",
+  "Tilpas rummet: navne, skjulte lamper, forsiden, billede og lampernes pladser": "Customise the room: names, hidden lamps, front page, picture and where the lamps sit", "Tryk der, hvor {name} skal sidde": "Tap where {name} should go", Færdig: "Done", Vend: "Turn", "Vend rummet": "Turn the room", "Rediger rummet: flyt, fjern, tilføj og kobl ting": "Edit the room: move, remove, add and link things",
   "Sluk alt · Hverdagsro": "All off · Hverdagsro", "Rummet findes ikke længere": "The room no longer exists", "Til rummene": "To the rooms", "Tændt igen": "On again", Tændt: "On", "Det kan ikke åbnes endnu": "That can't be opened yet",
 };
 

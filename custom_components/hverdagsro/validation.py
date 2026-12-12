@@ -857,6 +857,11 @@ def _model3d(value: Any) -> dict[str, Any]:
         for axis in ("dx", "dz", "turn", "dy"):
             if thing.get(axis):
                 item[axis] = _num(thing[axis], -100, 100, 3)
+        # the entity a thing of the file follows (0.44): a TV, a speaker, a built-in appliance
+        if thing.get("ent"):
+            if not _ENT3.match(str(thing["ent"])):
+                raise vol.Invalid("not an entity id")
+            item["ent"] = str(thing["ent"])
         out["things"][_key3(key)] = item
     extra = value.get("extra") or {}
     if not isinstance(extra, dict) or len(extra) > MAX_MODEL3D_ROOMS:

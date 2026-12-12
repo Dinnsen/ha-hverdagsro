@@ -1,8 +1,15 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-12 (0.43.6). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-12 (0.44.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.44.0 (step 1 of the one-house plan, see below): the pencil on a 3D room opens hv-m3-edit.js (`m3-ed`); the old Møbler
+  panel (`mebCard`, `m3-meb` …) is no longer reachable and goes in the clean-up step. Editor: `listPanel` (Ting i
+  rummet), `tap3` (pick in 3D, chooser `E.pick`), `drag3` (floor or wall), `fitHits` (44 px), `follow()` with
+  `entChoices` (hv-m3.js), entities kept as `E.ents` (`f:` thing → `things[room:id].ent`, `l:` lamp → `lamps[id].ent`,
+  `x:` library → `extra[].ent`), Væg mod dig `E.nearv`. Library: `houseItems()` (I huset), `haItems()` (Fra Home
+  Assistant). 3D: `funcOf`, `pieceEnt`, `linkedOn`, `liveOf(..., linked)`. Start billigst: `EP.pick`, `sb-pick`,
+  `sb-time`.
 - 0.43.6: `slow` is a timestamp (6 h; old `true` ignored), measured over 8 draws (first 2 and Husbyggeren left out,
   > 150 ms); a failed view frees the prints' canvas and is retried (`GL_FAILS` < 3, after 5 s); `retry3()` and the
   room's *Vis i 3D* button (`r5-3d`). The owner's phone lost 3D after he added speakers in Husbyggeren.
@@ -120,3 +127,12 @@ Notes for both house pictures:
   `read_file`). Uploaded images are assets of each canvas.
 - Private household data (house drawing, dashboard mapping, his settings JSON) is never committed. It is kept in the
   canvases' `project/notes/` files (owner-only).
+
+## The one-house plan (approved 2026-12-12)
+One model for the house (rooms, walls and openings, things with an entity), one editor (the room's editor = Husbyggeren
+zoomed in), 2D and 3D as views of the same house. Steps: 0.44 the room's editor (done) · 0.45 one model (merge the
+drawing and the 3D corrections; full copy first, the old kept until the owner approves, a way back in Indstillinger) ·
+0.46 a drawn house becomes 3D, the doll's house drawn from the model only where 3D can't run · 0.47 Sikkerhed: the plan
+from the model and the whole house in 3D with the same markers and animations – the owner wants the same full model on
+the iPhone, not a light one (try that first) · 0.48 clean-up (old Tilpas rummet, Møbler panel, perspective drawing,
+double storage). The owner wants entities on every appliance, speaker and TV, built-in ones too.

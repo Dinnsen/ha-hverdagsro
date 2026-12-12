@@ -28,7 +28,7 @@ const OK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wi
 const CAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="15" height="10" rx="3"/><path d="M21 11v2M10 10l-1.5 3h3L10 16"/></svg>';
 
 /* What the sheet remembers while it is open: the open row, the chosen programmes, "Flere" opened. */
-const EP = { open: null, prog: {}, more: {} };
+const EP = { open: null, prog: {}, more: {}, pick: {} };
 
 /* ------------------------------------------------------------------ small helpers */
 const money = (ctx, v) => (v == null || !Number.isFinite(v) ? "–" : ctx.fmt.num(v, 2));
@@ -132,8 +132,8 @@ function sbBars(ctx, P) {
   if (!vals.length) return { html: "", ticks: "" };
   const lo = Math.min(...vals), hi = Math.max(...vals), span = b - a;
   const pct = (t) => (((t - a) / span) * 100).toFixed(2) + "%";
-  const ws = pl ? Date.parse(pl.start) : +w.start, we = pl ? Date.parse(pl.end) : +w.end;
-  const showWin = (pl || (w.fits && P.ahead)) && !P.ms.run;
+  const ws = pl ? Date.parse(pl.start) : P.view ? P.view[0] : +w.start, we = pl ? Date.parse(pl.end) : P.view ? P.view[1] : +w.end;
+  const showWin = (pl || P.view || (w.fits && P.ahead)) && !P.ms.run;
   const html =
     bars
       .map((x, i) => {
@@ -166,8 +166,19 @@ export function startBilligst(ctx, a, opts = {}) {
   const ca = info.est ? t("ca.") + " " : "";
   const { cur } = priceUnit(ctx);
   const krs = (v) => `${money(ctx, v)} ${cur}`;
-  const bars = sbBars(ctx, P);
   const pl = P.plan;
+  // how it starts (0.44): Billigst, Start nu or a time the family picks; the button does what is chosen
+  const HALF = 30 * 60e3, lastEnd = Math.max(0, ...P.slots.map((x) => +x.end)), times = [];
+  for (let t0 = Math.ceil((+now + 60e3) / HALF) * HALF; t0 + info.min * 60e3 <= lastEnd && times.length < 96; t0 += HALF) times.push(t0);
+  const pk = EP.pick[a.id] || {};
+  let mode = pk.v || (P.startNow ? "now" : "best");
+  if (mode === "best" && (!w.fits || !P.ahead)) mode = "now";
+  const atT = mode === "time" ? (times.includes(pk.at) ? pk.at : times[0] ?? null) : null;
+  if (mode === "time" && atT == null) mode = P.startNow ? "now" : "best";
+  const tCost = atT != null ? cost(windowAvg(P.slots, new Date(atT), info.min).avg, info.kwh) : null;
+  if (mode === "now") P.view = [+now, +now + info.min * 60e3];
+  else if (mode === "time") P.view = [atT, atT + info.min * 60e3];
+  const bars = sbBars(ctx, P);
   const planned = !!pl || ms.later;
   const plStart = pl ? new Date(pl.start) : ms.later ? ms.start : null, plEnd = pl ? new Date(pl.end) : ms.finish;
   const run = ms.run;
@@ -179,23 +190,28 @@ export function startBilligst(ctx, a, opts = {}) {
   else if (!P.ahead) verdict = t("Priserne for i nat kommer ca. kl. 13.");
   else if (!w.fits) verdict = t("Programmet er for langt til at nå {u}. Starter du nu, er det færdigt {t}.", { u: until, t: clock(ctx, new Date(+now + info.min * 60e3)) });
   else if (P.save != null && P.save < 0.1) verdict = t("Det er billigt allerede nu – start bare.") + (P.peakCost != null ? " " + t("I morgen kl. 17 ville det koste {kr}.", { kr: krs(P.peakCost) }) : "");
-  else verdict = (P.peakCost != null ? t("Sparer {ca}{a} mod at starte nu, og {b} mod kl. 17 i morgen.", { ca, a: krs(P.save), b: krs(P.peakCost - P.best) }) : t("Sparer {ca}{a} mod at starte nu.", { ca, a: krs(P.save) }));
+  else if (mode !== "best" && P.best != null && (mode === "now" ? P.nowCost : tCost) != null) {
+    const d = (mode === "now" ? P.nowCost : tCost) - P.best;
+    verdict = d < 0.1 ? t("Lige så billigt som det billigste.") : t("Koster {ca}{a} mere end det billigste.", { ca, a: krs(d) });
+  } else verdict = (P.peakCost != null ? t("Sparer {ca}{a} mod at starte nu, og {b} mod kl. 17 i morgen.", { ca, a: krs(P.save), b: krs(P.peakCost - P.best) }) : t("Sparer {ca}{a} mod at starte nu.", { ca, a: krs(P.save) }));
 
   // The one button.
-  const at = P.startNow ? "now" : String(+w.start);
-  const doneAt = P.startNow ? new Date(+now + info.min * 60e3) : w.end;
+  const startNow = mode === "now";
+  const at = startNow ? "now" : mode === "time" ? String(atT) : String(+w.start);
+  const startAt = startNow ? now : mode === "time" ? new Date(atT) : w.start;
+  const doneAt = new Date(+startAt + info.min * 60e3);
   let btn = "";
   const kid = !canPlan(ctx);
   if (run) btn = `<button class="sb-btn off" disabled>${esc(t("Kører allerede"))}<small>${esc(t("Stop den først, hvis den skal vente"))}</small></button>`;
   else if (planned && !kid && (pl || cap.stop)) btn = `<button class="sb-btn planned" data-act="sb-cancel" data-id="${esc(a.id)}">${esc(plStart && +plStart > +now ? t("Planlagt · starter {t}", { t: clock(ctx, plStart) }) : t("Planlagt"))}<small>${esc((plEnd ? t("Færdig {t}", { t: clock(ctx, plEnd) }) + " · " : "") + t("tryk for at fortryde"))}</small></button>`;
   else if (kid || cap.mode === "none") btn = "";
   else if (cap.mode === "hc" && cap.remote === false) btn = `<button class="sb-btn off" disabled>${esc(t("Tryk Fjernstart på maskinen først"))}<small>${esc(t("Så kan den starte selv"))}</small></button>`;
-  else if (cap.mode === "remind" && P.startNow) btn = "";
+  else if (cap.mode === "remind" && startNow) btn = "";
   else {
-    const price = P.startNow ? P.nowCost : P.best;
-    btn = `<button class="sb-btn go" data-act="sb-plan" data-id="${esc(a.id)}" data-prog="${esc(P.key)}" data-at="${at}">${esc(P.startNow ? t("Start nu") : t("Planlæg · start {t}", { t: clock(ctx, w.start) }))}<small>${esc(t("Færdig {t}", { t: clock(ctx, doneAt) }) + (price != null ? ` · ${krs(price)}` : ""))}</small></button>`;
+    const price = startNow ? P.nowCost : mode === "time" ? tCost : P.best;
+    btn = `<button class="sb-btn go" data-act="sb-plan" data-id="${esc(a.id)}" data-prog="${esc(P.key)}" data-at="${at}">${esc(startNow ? t("Start nu") : t("Planlæg · start {t}", { t: clock(ctx, startAt) }))}<small>${esc(t("Færdig {t}", { t: clock(ctx, doneAt) }) + (price != null ? ` · ${krs(price)}` : ""))}</small></button>`;
   }
-  const when = P.startNow ? null : w.start;
+  const when = startNow ? null : startAt;
   const how =
     cap.mode === "hc" ? (cap.remote === false ? t("Tryk Fjernstart på maskinen først – ellers kan den ikke starte selv.") : cap.remote ? t("Fjernstart er slået til, så den starter selv.") : "")
     : cap.mode === "plug" ? t("Hverdagsro tænder stikket, når det er billigst.")
@@ -203,12 +219,16 @@ export function startBilligst(ctx, a, opts = {}) {
     : cap.mode === "own" ? t("Jeres egen knap starter den.")
     : a.start === "off" ? "" : when && P.ahead ? t("Start den selv kl. {t}.", { t: clock(ctx, when) }) : "";
 
+  // the three ways to start, chosen with a tap (not while it runs or is planned); Vælg tid opens the times
+  const lock = run || planned ? " disabled" : "";
+  const tile = (v, cls, label, b, span, extra = "") =>
+    `<button class="sb-tile ${cls}${mode === v && !lock ? " on" : ""}" data-act="sb-pick" data-id="${esc(a.id)}" data-v="${v}" aria-pressed="${mode === v}"${lock}><small>${esc(label)}</small><b>${esc(b)}</b><span>${esc(span)}</span>${extra}</button>`;
   const tiles = P.ahead
     ? `<div class="sb-tiles">
-        <div class="sb-tile best"><small>${esc(t("BILLIGST"))}</small><b>${esc(krs(planned && pl ? cost(windowAvg(P.slots, pl.start, info.min).avg, info.kwh) : P.best))}</b><span>${esc(pl ? `${clock(ctx, plStart)}–${clock(ctx, plEnd)}` : `${clock(ctx, w.start)}–${clock(ctx, w.end)}`)}</span>${fcNote}</div>
-        <div class="sb-tile"><small>${esc(t("START NU"))}</small><b>${esc(krs(P.nowCost))}</b><span>${esc(`${clock(ctx, now)}–${clock(ctx, new Date(+now + info.min * 60e3))}`)}</span></div>
-        ${P.peakCost != null ? `<div class="sb-tile peak"><small>${esc(t("KL. 17"))}</small><b>${esc(krs(P.peakCost))}</b><span>${esc(t("i morgen"))}</span></div>` : ""}
-      </div>`
+        ${tile("best", "best", t("BILLIGST"), krs(planned && pl ? cost(windowAvg(P.slots, pl.start, info.min).avg, info.kwh) : P.best), pl ? `${clock(ctx, plStart)}–${clock(ctx, plEnd)}` : `${clock(ctx, w.start)}–${clock(ctx, w.end)}`, fcNote)}
+        ${tile("now", "now", t("START NU"), krs(P.nowCost), `${clock(ctx, now)}–${clock(ctx, new Date(+now + info.min * 60e3))}`)}
+        ${times.length ? tile("time", "time", t("VÆLG TID"), tCost != null ? krs(tCost) : "–", atT != null ? `${clock(ctx, new Date(atT))}–${clock(ctx, new Date(atT + info.min * 60e3))}` : t("tryk for at vælge")) : ""}
+      </div>${mode === "time" && !lock ? `<label class="sb-time"><span>${esc(t("Start kl."))}</span><select data-in="sb-time" data-id="${esc(a.id)}">${times.map((x) => `<option value="${x}"${x === atT ? " selected" : ""}>${esc(clock(ctx, new Date(x)) + (new Date(x).getDate() !== now.getDate() ? " " + t("i morgen") : ""))}</option>`).join("")}</select></label>` : ""}`
     : "";
   const progLine = [P.label, info.kwh != null ? `${ca}${ctx.fmt.num(info.kwh, info.kwh < 1 ? 2 : 1)} kWh` : "", `${ca}${durTxt(ctx, info.min)}`].filter(Boolean).join(" · ");
   return `<section class="sb" data-sb="${esc(a.id)}" data-prog="${esc(P.key)}" aria-label="${esc(t("Start billigst, færdig før {u}", { u: until }))}">
@@ -476,6 +496,12 @@ const acts = {
     const url = Object.keys(ctx.hass.panels || {}).find((p) => /ev[-_]?planner/.test(p)) || "ev-planner";
     navigateHa(`/${url}`);
   },
+  // Billigst, Start nu or Vælg tid
+  "sb-pick": (el, e, ctx) => {
+    const id = el.dataset.id;
+    EP.pick[id] = { ...(EP.pick[id] || {}), v: el.dataset.v };
+    redraw(ctx, el);
+  },
   "sb-plan": async (el, e, ctx) => {
     const a = findAppl(ctx, el.dataset.id);
     if (!a || el.disabled) return;
@@ -605,9 +631,15 @@ const css = `
 .sb-ax span { position: absolute; top: 0; }
 .sb-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: 6px; }
 .sb-tile { position: relative; border-radius: 14px; background: var(--surface); padding: 9px 10px; min-width: 0; }
-.sb-tile.best { box-shadow: inset 0 0 0 2px var(--sb-g); }
+button.sb-tile { border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; min-height: 44px; }
+button.sb-tile[disabled] { cursor: default; }
+.sb-tile.on { box-shadow: inset 0 0 0 2px var(--sb-g); }
+.sb-tile.on small { color: var(--sb-g); }
+.sb-tile:focus-visible { outline: 2px solid var(--sb-g); outline-offset: 2px; }
+.sb-time { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.sb-time select { flex: 1; min-width: 0; height: 44px; border-radius: 12px; border: 0; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; padding: 0 10px; }
 .sb-tile small { display: block; font-size: 11px; font-weight: 800; color: var(--muted); letter-spacing: .04em; }
-.sb-tile.best small { color: var(--sb-g); } .sb-tile.peak small { color: color-mix(in srgb, #9A3412 75%, var(--ink)); }
+.sb-tile.peak small { color: color-mix(in srgb, #9A3412 75%, var(--ink)); }
 .sb-tile b { display: block; font: 800 21px/1.15 var(--font-display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-tile span { font-size: 11.5px; font-weight: 700; color: var(--muted); }
 .sb-fc { display: block; font-style: normal; font-size: 10.5px; font-weight: 700; color: var(--muted); }
@@ -642,7 +674,8 @@ const en = {
   "Det er billigt allerede nu – start bare.": "It is cheap already – just start it.",
   "I morgen kl. 17 ville det koste {kr}.": "Tomorrow at 5 pm it would cost {kr}.",
   "Sparer {ca}{a} mod at starte nu, og {b} mod kl. 17 i morgen.": "Saves {ca}{a} against starting now, and {b} against 5 pm tomorrow.",
-  "Sparer {ca}{a} mod at starte nu.": "Saves {ca}{a} against starting now.",
+  "Sparer {ca}{a} mod at starte nu.": "Saves {ca}{a} against starting now.", "Lige så billigt som det billigste.": "As cheap as the cheapest.",
+  "Koster {ca}{a} mere end det billigste.": "Costs {ca}{a} more than the cheapest.", "VÆLG TID": "PICK A TIME", "tryk for at vælge": "tap to pick", "Start kl.": "Start at",
   "Kører allerede": "Already running",
   "Stop den først, hvis den skal vente": "Stop it first if it should wait",
   "Planlagt · starter {t}": "Planned · starts {t}",
@@ -725,4 +758,11 @@ const en = {
 elpriserHtml = own("elpris", elpriserHtml);
 startBilligst = own("elpris", startBilligst);
 
-export default { id: "elpris", views: {}, acts, inputs: {}, css, en };
+const inputs = {
+  "sb-time": (el, e, ctx) => {
+    if (e.type !== "change") return;
+    EP.pick[el.dataset.id] = { v: "time", at: Number(el.value) };
+    redraw(ctx, el);
+  },
+};
+export default { id: "elpris", views: {}, acts, inputs, css, en };

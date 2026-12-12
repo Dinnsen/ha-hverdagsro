@@ -42,33 +42,43 @@ const IMPORT = ev(`
   await wait(1200); must(cv.width > 300, 'the 3D room was not drawn');
   must($('.m3-turn') && box($('.m3-turn')).height >= 43.5, 'no Vend');
   const y0 = P.ctx.data.model3d.rooms[id].yaw; await click('.m3-turn'); await wait(800); must(localStorage.getItem('hv-m3-yaw:' + id) === String((y0 + 1) % 4), 'Vend is not remembered');
-  await click('.r5-tune'); const meb = await until(() => $('.m3-meb')); must(meb, 'no Møbler');
-  must(box(meb).bottom <= innerHeight && box(meb).top >= 0, 'Møbler is outside the screen');
-  must($$('.m3-cat').length >= 2, 'no groups in Møbler');
-  // a piece on and off with its switch; the list keeps its place
+  // the pencil: the room's editor (0.44)
+  await click('.r5-tune'); const ed = await until(() => $('.m3e')); must(ed, 'the pencil did not open the editor');
+  must(await until(() => $('canvas.m3e-cv') && $('.m3e-svg')), 'no plan and 3D in the editor');
+  await wait(900);
+  // every thing on the plan can be hit with a finger
+  const hits = $$('.m3e-hit'); must(hits.length, 'no things on the plan');
+  must(hits.every((c) => { const b = c.getBoundingClientRect(); return b.width >= 43 || b.width === 0; }), 'a thing on the plan is smaller than 44 px to hit');
+  // a tap in the room chooses a thing there
+  const cvr = box($('canvas.m3e-cv')); let picked = false;
+  const grid = []; for (let gy = 0.2; gy < 0.9; gy += 0.06) for (let gx = 0.12; gx < 0.9; gx += 0.06) grid.push([gx, gy]);
+  for (const [fx, fy] of grid) {
+    const x = cvr.left + cvr.width * fx, y = cvr.top + cvr.height * fy, o = { bubbles: true, composed: true, clientX: x, clientY: y, pointerId: 9 };
+    $('canvas.m3e-cv').dispatchEvent(new PointerEvent('pointerdown', o)); dispatchEvent(new PointerEvent('pointerup', o)); await wait(60);
+    if ($('.m3e-sel.piece, .m3e-sel .m3e-tools, .m3e-links.pick')) { picked = true; break; }
+  }
+  must(picked, 'a tap in the room chose nothing (canvas ' + $('canvas.m3e-cv').width + ')');
+  if ($('[data-a="unsel"]')) await click('[data-a="unsel"]'); else if ($('[data-a="pick"][data-v="-1"]')) await click('[data-a="pick"][data-v="-1"]');
+  // Ting i rummet: a thing off with its switch
   const h0 = JSON.stringify(P.ctx.data.house.items);
-  const sw = $('.m3-sw'); must(sw, 'no switch'); const swId = sw.dataset.id; await click(sw); await wait(900);
-  must(await until(() => P.ctx.data.model3d.things?.[id + ':' + swId]?.show === 2, 2500), 'the switch is not kept');
+  await click('[data-a="list"]'); must(await until(() => $$('.m3e-row').length), 'no things in the list');
+  const sw = $('.m3e-row .m3e-sw'); must(sw, 'no switch'); const swI = +sw.dataset.v; await click(sw); await wait(300);
+  must($$('.m3e-row.off').length >= 1, 'the switch did nothing');
+  // nothing chosen again (the cross, or Annullér where several stand), then Væg mod dig under Rummet
+  if ($('[data-a="unsel"]')) await click('[data-a="unsel"]'); else if ($('[data-a="pick"][data-v="-1"]')) await click('[data-a="pick"][data-v="-1"]');
+  await click('[data-a="rum"]'); await wait(300);
+  must($('[data-a="near"][data-v="0:1"]') && $('[data-a="near"][data-v="1:2"]'), 'no Væg mod dig / Vinduer og døre');
+  await click('[data-a="near"][data-v="0:1"]'); await wait(300);
+  await click('.m3e-btn[data-a="save"]');
+  must(await until(() => !$('.m3e'), 30000), 'Gem did not finish');
+  must(await until(() => Object.entries(P.ctx.data.model3d.things || {}).some(([k, v]) => k.startsWith(id + ':') && v.show === 2), 2500), 'the switch is not kept');
+  must(P.ctx.data.model3d.opts?.[id]?.near === 1, 'Væg mod dig is not kept');
   // one house: Husbyggeren's drawing follows the room in 3D
   must(await until(() => JSON.stringify(P.ctx.data.house.items) !== h0, 3000), 'the drawing did not follow the room');
-  const hid = P.ctx.data.house.items.find((i) => i.id === 'm3-' + swId || i.id === 'm3-' + id + '-' + swId);
-  must(!hid || hid.off3, 'a piece hidden in 3D is still in the drawing');
-  // a tap in the room chooses a piece there
-  const cvr = box($('canvas.m3-cv')); let picked = false;
-  for (const [fx, fy] of [[0.5, 0.5], [0.42, 0.45], [0.58, 0.5], [0.5, 0.6]]) {
-    const x = cvr.left + cvr.width * fx, y = cvr.top + cvr.height * fy, o = { bubbles: true, composed: true, clientX: x, clientY: y, pointerId: 9 };
-    $('canvas.m3-cv').dispatchEvent(new PointerEvent('pointerdown', o)); $('canvas.m3-cv').dispatchEvent(new PointerEvent('pointerup', o)); await wait(500);
-    if ($('.m3-it.sel')) { picked = true; break; }
-  }
-  must(picked, 'a tap in the room chose nothing'); must($('.m3-selbox'), 'the chosen piece is not marked');
-  await click('[data-act="m3-cat"][data-c="wall"]'); await wait(400);
-  must($('[data-act="m3-near"][data-id="0"]') && $('[data-act="m3-near"][data-id="1"]'), 'no Væg mod dig / Vinduer og døre');
-  await click('[data-act="m3-near"][data-id="0"][data-v="1"]'); await wait(700);
-  must(P.ctx.data.model3d.opts?.[id]?.near === 1 || await until(() => P.ctx.data.model3d.opts?.[id]?.near === 1, 2500), 'Væg mod dig is not kept');
-  await click('.m3-done'); await wait(900); must(!$('.m3-meb'), 'Møbler did not close');
+  void swI;
   const lyd = $('.r5-ly[data-k="lyd"]') || $('.r5-ly:not(.on)'); if (lyd) { lyd.click(); await wait(1800); must($('canvas.m3-cv') && $('canvas.m3-cv').width > 300, 'the 3D room went with the layer'); }
   words(); wide();
-  return 'imported ' + Object.keys(m.rooms).length + ' rooms; 3D, Vend, Møbler, layer';
+  return 'imported ' + Object.keys(m.rooms).length + ' rooms; 3D, Vend, the editor, layer';
 `);
 
 /* A new file of the same house: no changes; Husbyggeren with 3D: add a chair, move it, Gem lights it again */
@@ -87,10 +97,12 @@ const UPDATE = ev(`
   await openEdit(P.ctx, id);
   must(await until(() => $('.m3e')), 'no Husbyggeren with 3D'); words(); small();
   await click('.m3e-btn[data-a="lib"]'); must(await until(() => $('.m3e-pane.lib')), 'no library');
+  const mob0 = $$('.m3e-chip').find((c) => /^Møbler$/.test(c.textContent.trim())); must(mob0, 'no Møbler in the library'); await click(mob0);
   must($$('.m3e-card').length > 5 && getComputedStyle($('.m3e-th')).backgroundImage.includes('hv-m3-lib'), 'no pictures in the library');
   const q = $('.m3e-search input'); q.value = 'stol'; q.dispatchEvent(new Event('input', { bubbles: true })); await wait(300);
   must($$('.m3e-card').length >= 1, 'search finds no chair');
-  await click('.m3e-chip[data-v="0"]'); await click('.m3e-card[data-c="0"][data-v="5"]');
+  const mob = $$('.m3e-chip').find((c) => /^Møbler$/.test(c.textContent.trim())); must(mob, 'no Møbler in the library'); await click(mob);
+  const ci = mob.dataset.v; await click('.m3e-card[data-c="' + ci + '"][data-v="5"]');
   must($('.m3e-btn[data-a="put"]'), 'no Sæt i rummet'); small();
   await click('.m3e-btn[data-a="put"]'); await wait(500);
   must($('.m3e-put'), 'no word that it is in the room');
