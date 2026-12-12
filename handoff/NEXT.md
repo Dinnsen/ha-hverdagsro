@@ -1,8 +1,17 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-12 (0.48.0). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-12 (0.49.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.49.0 (editor step 1 of the approved design "runde 8"): hv-m3-edit.js `snapped` → `snapWall` (WALLY: nearest
+  non-open side, back to it, `turn` = atan2(-inn), centred over a solid within 12 cm or the wall's middle) /
+  `snapFloor` (nearest side within `SNAP` 12 cm flush, corner, `BACKWALL` pieces turned round when facing the wall,
+  neighbours per world axis: flush or centre within 7 cm); `E.snap` (button `.m3e-snapb`), Alt = free; words in
+  `.m3e-snapt`. `fillGap` (Fyld ud, shown for BACKWALL or pieces at a wall), `wpos` (Venstre/Midt/Højre), wall
+  stepper for all wall pieces, `nudgeHtml` + `screenStep` (arrows by the view's Jacobian, snapped to a room axis),
+  `movedOf`, and `change()` folds a session move into the piece (its index changes on rebuild). put(): BACKWALL floor
+  pieces go on the best-seen wall. Smoke `SNAP` (computer + phone). Next steps of the design: the computer layout
+  with the list left / inspector right and *Sidder på* (Gulv/Væg/Loft/Møbel), the phone sheet with tabs.
 - 0.48.0: `AP.LOFT` ("loft") – an appliance room: `applianceRoom` gives it for `room: "loft"` and for kind `vent` with no
   room; Rum select has *Loftet*; hv-apphouse.js draws the loft group as a cell in a taller roof (`has-loft`,
   `.ap2-loft`); the boards name it *Loftet*. The owner meant only this by "apparater på loftet" (not the room page).

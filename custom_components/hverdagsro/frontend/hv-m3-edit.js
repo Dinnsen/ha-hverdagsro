@@ -27,6 +27,7 @@ const t = (s, v) => C.t(s, v);
 const SPRITE = new URL("./hv-m3-lib.webp", import.meta.url).href;
 const ico = (d, sz = 20, sw = 2.2) => `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const TURNI = `<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>`, BACK = `<path d="M15 6l-6 6 6 6"/>`, FWD = `<path d="M9 6l6 6-6 6"/>`;
+const MAGI = `<path d="M6 3v8a6 6 0 0 0 12 0V3"/><path d="M6 7h4M14 7h4"/>`, UPI = `<path d="M6 15l6-6 6 6"/>`, DNI = `<path d="M6 9l6 6 6-6"/>`;
 const UNDO = `<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-4"/>`, PLUS = `<path d="M12 5v14M5 12h14"/>`, X = `<path d="M6 6l12 12M18 6L6 18"/>`;
 const SEARCH = `<path d="M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14zM20 20l-4-4"/>`, TRASH = `<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>`, CHECK = `<path d="M5 12l5 5 9-10"/>`;
 const LIST = `<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>`, EYE = `<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>`;
@@ -255,7 +256,7 @@ function draw() {
   const left = E.mode === "own" ? ownPanel() : E.mode === "lib" ? libPanel() : E.mode === "pic" ? picPanel() : E.mode === "mod" ? modPanel() : E.mode === "rum" ? rumPanel() : E.mode === "list" ? listPanel() : `<div class="m3e-plan">${planSvg()}</div>`;
   const put = E.put ? `<div class="m3e-put" role="status">${ico(CHECK, 18, 2.8)}<span>${esc(t("{name} står i rummet. Gem lyser det op.", { name: E.put }))}</span></div>` : "";
   E.el.innerHTML = `<header class="m3e-h"><button class="m3e-x" data-a="close" aria-label="${esc(t("Tilbage"))}">${ico(BACK)}</button><h2>${esc(t("Husbyggeren"))} <span>· ${esc(E.name)}</span></h2><button class="m3e-btn soft" data-a="reset" ${dirty() && !E.saving ? "" : "disabled"}>${ico(UNDO, 18)}<span>${esc(t("Fortryd alt"))}</span></button><button class="m3e-btn go" data-a="save" ${dirty() && !E.saving ? "" : "disabled"}>${esc(save)}</button></header>
-<main class="m3e-b"><div class="m3e-left">${left}</div><div class="m3e-3d"><canvas class="m3e-cv" role="img" aria-label="${esc(t("Rummet i 3D"))}"></canvas>${put}<button class="m3e-turn" data-a="vend" aria-label="${esc(t("Vend rummet"))}"><span>${ico(TURNI, 16, 2.4)}${esc(t("Vend"))}</span></button></div></main>
+<main class="m3e-b"><div class="m3e-left">${left}</div><div class="m3e-3d"><canvas class="m3e-cv" role="img" aria-label="${esc(t("Rummet i 3D"))}"></canvas>${put}<button class="m3e-turn" data-a="vend" aria-label="${esc(t("Vend rummet"))}"><span>${ico(TURNI, 16, 2.4)}${esc(t("Vend"))}</span></button><button class="m3e-turn m3e-snapb${E.snap === false ? "" : " on"}" data-a="snap" aria-pressed="${E.snap !== false}" aria-label="${esc(t("Snap til vægge og ting"))}"><span>${ico(MAGI, 16, 2.4)}${esc(t("Snap"))}</span></button><p class="m3e-snapt" role="status" hidden></p></div></main>
 <footer class="m3e-f">${bar()}</footer>`;
   setTimeout(view, 0);
   requestAnimationFrame(fitHits);
@@ -304,18 +305,39 @@ function pieceBar(it) {
   const name = esc(it.n || (x ? T(catOf(x)?.n || "") : "") || t("Møbel"));
   if (!x) {
     const kind = kindOf(it), fol = kind ? `<div class="m3e-ents">${follow(kind, entOfIt(it), entKey(it))}</div>` : "";
-    return `<div class="m3e-sel"><div class="m3e-sn wide"><b>${name}</b><span>${esc(t(it.lamp != null ? "Lampe fra 3D-filen" : "Fra 3D-filen"))}</span></div><div class="m3e-tools"><button class="m3e-tb" data-a="turn">${esc(t("Drej"))}</button><button class="m3e-tb${sh === 1 ? " on" : ""}" data-a="see" aria-pressed="${sh === 1}">${esc(t("Gennemsigtig"))}</button><button class="m3e-tb${sh === 2 ? " on" : ""}" data-a="hide" aria-pressed="${sh === 2}">${esc(t(sh === 2 ? "Vis" : "Skjul"))}</button></div>${fol}${UNSEL()}</div>`;
+    return `<div class="m3e-sel"><div class="m3e-sn wide"><b>${name}</b><span>${esc(t(it.lamp != null ? "Lampe fra 3D-filen" : "Fra 3D-filen"))}</span></div><div class="m3e-tools"><button class="m3e-tb" data-a="turn">${esc(t("Drej"))}</button><button class="m3e-tb${sh === 1 ? " on" : ""}" data-a="see" aria-pressed="${sh === 1}">${esc(t("Gennemsigtig"))}</button><button class="m3e-tb${sh === 2 ? " on" : ""}" data-a="hide" aria-pressed="${sh === 2}">${esc(t(sh === 2 ? "Vis" : "Skjul"))}</button></div>${nudgeHtml()}${fol}${UNSEL()}</div>`;
   }
   const cat = catOf(x), wall = WALLY.has(x.fk) || x.lk === "mirrorl" || x.lk === "wall";
-  const dims = [["w", t("Bredde")], ["d", t("Dybde")], ["h", t("Højde")], ["y", t("Over gulvet")]]
+  const dims = [["w", t("Bredde")], ["d", t("Dybde")], ["h", t("Højde")], ["y", t(wall ? "Højde til midten" : "Over gulvet")]]
     .map(([k, lab]) => {
-      const v = Math.round((x[k] ?? (k === "y" ? 0 : 0.5)) * 100);
+      const v = Math.round(((x[k] ?? (k === "y" ? 0 : 0.5)) + (k === "y" && wall ? (x.h || 0) / 2 : 0)) * 100);
       return `<div class="m3e-dim"><span>${esc(lab)}</span><div><button data-a="dim" data-k="${k}" data-v="-5" aria-label="${esc(t("Mindre"))}">−</button><b>${v} cm</b><button data-a="dim" data-k="${k}" data-v="5" aria-label="${esc(t("Større"))}">+</button></div></div>`;
     })
     .join("");
   const kind = kindOf(it), ents = x.lk ? entRows(x) : kind ? `<div class="m3e-ents">${follow(kind, entOfIt(it), entKey(it))}</div>` : "";
   const pin = wall || x.hung ? `<div class="m3e-pin"><div class="m3e-pinh"><b>${esc(t("Vis altid"))}</b>${qb("pin", t("Hvad betyder Vis altid?"))}${sw(!!x.pin, "pin", t("Vis altid"))}</div>${tip("pin", t("Vises, selv når væggen bag den er skjult, så du kan se den fra denne side."))}</div>` : "";
-  return `<div class="m3e-sel piece"><div class="m3e-sn"><b>${name}</b><span>${esc(t(wall ? "Hænger på væggen" : cat?.pl === "Loft" ? "I loftet" : "Står på gulvet"))}</span><div class="m3e-tools"><button class="m3e-tb sm" data-a="turn">${esc(t("Drej"))}</button><button class="m3e-tb sm red" data-a="remove">${esc(t("Fjern"))}</button></div></div><div class="m3e-dims">${dims}</div>${ents}${pin}${UNSEL()}</div>`;
+  // on the wall: which wall and where on it; against a wall: Fyld ud (to the next wall or neighbour)
+  let place = "";
+  if (wall && it.lo) {
+    const xm = movedOf(x, E.sel), sd = wallsOf()[sideAt(xm)], u = (xm.x - sd.p[0]) * sd.d[0] + (xm.z - sd.p[1]) * sd.d[1], w = x.w || 0.6;
+    const at = Math.abs(u - sd.len / 2) < 0.03 ? "m" : Math.abs(u - w / 2) < 0.03 ? "l" : Math.abs(u - (sd.len - w / 2)) < 0.03 ? "r" : "";
+    place = `<div class="m3e-place"><div class="m3e-step"><button data-a="wall" data-v="-1" aria-label="${esc(t("Forrige væg"))}">${ico(BACK, 18)}</button><b>${esc(sd.name)}</b><button data-a="wall" data-v="1" aria-label="${esc(t("Næste væg"))}">${ico(FWD, 18)}</button></div>${seg([["l", t("Venstre"), at === "l"], ["m", t("Midt"), at === "m"], ["r", t("Højre"), at === "r"]], t("På væggen"), "wpos")}</div>`;
+  } else if (it.lo && !isWally(x)) {
+    // against a wall, or a piece that belongs against one (Fyld ud puts it there first)
+    const sd = wallsOf()[sideAt(movedOf(x, E.sel))], g = wallGap(sd, boxOf(E.sel));
+    if ((g != null && Math.abs(g) < 0.06) || BACKWALL.has(x.fk)) place = `<button class="m3e-tb fill" data-a="fill">${esc(t("Fyld ud"))}</button>`;
+  }
+  return `<div class="m3e-sel piece"><div class="m3e-sn"><b>${name}</b><span>${esc(t(wall ? "Hænger på væggen" : cat?.pl === "Loft" ? "I loftet" : "Står på gulvet"))}</span><div class="m3e-tools"><button class="m3e-tb sm" data-a="turn">${esc(t("Drej"))}</button><button class="m3e-tb sm red" data-a="remove">${esc(t("Fjern"))}</button></div></div>${place}<div class="m3e-dims">${dims}</div>${nudgeHtml()}${ents}${pin}${UNSEL()}</div>`;
+}
+/* a library piece where it is now (this session's move put on it) */
+function movedOf(x, i) {
+  const m = E.move[i];
+  return m && x ? { ...x, x: (x.x || 0) + m[0], z: (x.z || 0) + m[1], turn: (x.turn || 0) + (m[2] || 0) } : x;
+}
+/* Flyt: small steps with the arrows, the way they point on the screen (1 or 10 cm) */
+function nudgeHtml() {
+  const st = E.nstep || 0.01, b = (v, lab, d) => `<button data-a="nudge" data-v="${v}" aria-label="${esc(t(lab))}">${ico(d, 20, 2.6)}</button>`;
+  return `<div class="m3e-nudge" role="group" aria-label="${esc(t("Flyt"))}"><div class="m3e-pad">${b("u", "Op", UPI)}${b("l", "Til venstre", BACK)}${b("d", "Ned", DNI)}${b("r", "Til højre", FWD)}</div>${seg([["0.01", "1 cm", st === 0.01], ["0.1", "10 cm", st === 0.1]], t("Skridt"), "nstep")}</div>`;
 }
 /* the entity a piece follows (0.44): lamps, TVs, speakers and every appliance, the file's built-in ones too */
 const FOLLOW = { light: "Lyset følger", tv: "TV'et følger", speaker: "Højttaleren følger" };
@@ -684,6 +706,176 @@ function onWall(s, w, d, u = null) {
   return { x: +(s.p[0] + s.d[0] * at + s.inn[0] * (d / 2)).toFixed(3), z: +(s.p[1] + s.d[1] * at + s.inn[1] * (d / 2)).toFixed(3), turn: +Math.atan2(-s.inn[0], s.inn[1]).toFixed(4) };
 }
 
+/* ---- snapping (0.49): a thing let go near a wall settles against it, and against its neighbours; a piece for the
+   wall finds the nearest wall and hangs on it facing the room (a TV with its screen out). Alt (or Snap off): free. */
+const SNAP = 0.12;
+const isWally = (x) => !!x && (WALLY.has(x.fk) || x.lk === "mirrorl" || x.lk === "wall");
+// pieces that stand with their back to a wall: turned round when they are let go facing it
+const BACKWALL = new Set([...MODS, "wtop", "pshelf", "shelf", "wallunit", "wardp", "wardl", "sofa", "sofabed", "bench", "dresser", "sideboard", "tvbench", "bedh", "bed2", "jbed", "cot", "toyshelf", "montana", "locker", "vitrine", "trolley", "bar"]);
+const normA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+function boxOf(i, m) {
+  const it = E.P.items[i];
+  m = m || E.move[i] || [0, 0, 0];
+  const swp = Math.abs(Math.sin(m[2] || 0)) > 0.7, hx = (it.hi[0] - it.lo[0]) / 2, hz = (it.hi[2] - it.lo[2]) / 2;
+  return { c: [(it.lo[0] + it.hi[0]) / 2 + m[0], (it.lo[2] + it.hi[2]) / 2 + m[1]], h: swp ? [hz, hx] : [hx, hz], y: [it.lo[1], it.hi[1]] };
+}
+// what a thing can settle against: furniture that stands (not rugs, lamps, hidden or huge things)
+const solids = (i) => items().filter((it) => it.i !== i && it.lo && it.hi && it.lo[0] < 1e8 && it.lamp == null && showOf(it) !== 2 && it.hi[1] - it.lo[1] > 0.06 && it.hi[0] - it.lo[0] < 6 && it.hi[2] - it.lo[2] < 6);
+const overlap = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0);
+function wallGap(s, b) {
+  const e = b.h[0] * Math.abs(s.inn[0]) + b.h[1] * Math.abs(s.inn[1]), ea = b.h[0] * Math.abs(s.d[0]) + b.h[1] * Math.abs(s.d[1]);
+  const u = (b.c[0] - s.p[0]) * s.d[0] + (b.c[1] - s.p[1]) * s.d[1];
+  if (u < -ea || u > s.len + ea) return null;
+  return (b.c[0] - s.p[0]) * s.inn[0] + (b.c[1] - s.p[1]) * s.inn[1] - e;
+}
+/* a thing on the floor (or on furniture): m is where the finger put it → where it settles, and what it settled to */
+function snapFloor(i, m) {
+  const it = E.P.items[i], x = pieceOf(it), say = [];
+  let dt = m[2] || 0, b = boxOf(i, [m[0], m[1], dt]);
+  const fixed = [false, false];
+  const sides = wallsOf().filter((s) => !s.open);
+  let best = null;
+  for (const s of sides) {
+    const g = wallGap(s, b);
+    if (g != null && Math.abs(g) < SNAP && (!best || Math.abs(g) < Math.abs(best.g))) best = { s, g };
+  }
+  if (best) {
+    if (x && BACKWALL.has(x.fk)) {
+      // its front to the room: a piece let go facing the wall turns round
+      const cur = (x.turn || 0) + dt, f = [-Math.sin(cur), Math.cos(cur)];
+      if (f[0] * best.s.inn[0] + f[1] * best.s.inn[1] < -0.7) {
+        dt = normA(dt + Math.PI);
+        b = boxOf(i, [m[0], m[1], dt]);
+        best.g = wallGap(best.s, b) ?? best.g;
+      }
+    }
+    b.c[0] -= best.g * best.s.inn[0];
+    b.c[1] -= best.g * best.s.inn[1];
+    if (Math.abs(best.s.inn[0]) > 0.95) fixed[0] = true;
+    if (Math.abs(best.s.inn[1]) > 0.95) fixed[1] = true;
+    say.push(t("Mod væggen"));
+    // and into the corner
+    for (const s of sides) {
+      if (s === best.s || Math.abs(s.d[0] * best.s.d[0] + s.d[1] * best.s.d[1]) > 0.3) continue;
+      const g = wallGap(s, b);
+      if (g == null || Math.abs(g) >= SNAP) continue;
+      b.c[0] -= g * s.inn[0];
+      b.c[1] -= g * s.inn[1];
+      if (Math.abs(s.inn[0]) > 0.95) fixed[0] = true;
+      if (Math.abs(s.inn[1]) > 0.95) fixed[1] = true;
+      say[say.length - 1] = t("I hjørnet");
+      break;
+    }
+  }
+  // neighbours, along each way of the room: flush against them, or in line with their middle
+  for (const ax of [0, 1]) {
+    if (fixed[ax]) continue;
+    const o = 1 - ax;
+    let pick = null;
+    for (const n of solids(i)) {
+      const nb = boxOf(n.i);
+      if (overlap(b.y[0], b.y[1], nb.y[0], nb.y[1]) < 0.02 && Math.abs(b.c[o] - nb.c[o]) > b.h[o] + nb.h[o] + 0.6) continue;
+      const side = overlap(b.c[o] - b.h[o], b.c[o] + b.h[o], nb.c[o] - nb.h[o], nb.c[o] + nb.h[o]);
+      const cands = [];
+      if (side > 0.05 && overlap(b.y[0], b.y[1], nb.y[0], nb.y[1]) > 0.02) {
+        cands.push([nb.c[ax] - nb.h[ax] - (b.c[ax] + b.h[ax]), t("Op ad {name}", { name: itName(n) }), SNAP]);
+        cands.push([nb.c[ax] + nb.h[ax] - (b.c[ax] - b.h[ax]), t("Op ad {name}", { name: itName(n) }), SNAP]);
+      }
+      if (side > -0.6) cands.push([nb.c[ax] - b.c[ax], t("Midt for {name}", { name: itName(n) }), 0.07]);
+      for (const [d, w, tol] of cands) if (Math.abs(d) < tol && (!pick || Math.abs(d) < Math.abs(pick.d))) pick = { d, w };
+    }
+    if (pick) {
+      b.c[ax] += pick.d;
+      say.push(pick.w);
+    }
+  }
+  const c0 = boxOf(i, [0, 0, dt]).c;
+  return { m: [+(b.c[0] - c0[0]).toFixed(3), +(b.c[1] - c0[1]).toFixed(3), +dt.toFixed(4)], say: say.join(" · ") };
+}
+/* a piece for the wall: on the nearest wall, its back to it and its front (a TV's screen) to the room; in the middle
+   of what stands under it, or of the wall, when it is near */
+function snapWall(i, m) {
+  const it = E.P.items[i], x = pieceOf(it);
+  const c0 = [(it.lo[0] + it.hi[0]) / 2, (it.lo[2] + it.hi[2]) / 2], p = [c0[0] + m[0], c0[1] + m[1]];
+  let best = null;
+  for (const s of wallsOf()) {
+    if (s.open) continue;
+    const u = Math.max(0, Math.min(s.len, (p[0] - s.p[0]) * s.d[0] + (p[1] - s.p[1]) * s.d[1]));
+    const dist = Math.hypot(p[0] - s.p[0] - s.d[0] * u, p[1] - s.p[1] - s.d[1] * u);
+    if (!best || dist < best.dist) best = { s, dist };
+  }
+  if (!best) return { m, say: "" };
+  const s = best.s, w = x.w || 0.6, dd = x.d || 0.05;
+  let u = (p[0] - s.p[0]) * s.d[0] + (p[1] - s.p[1]) * s.d[1];
+  u = s.len <= w ? s.len / 2 : Math.max(w / 2, Math.min(s.len - w / 2, u));
+  let say = t("På væggen · skærmen ud mod rummet");
+  if (!x.fk || !/^tv/.test(x.fk)) say = t("På væggen");
+  let pick = null;
+  for (const n of solids(i)) {
+    const nb = boxOf(n.i), off = (nb.c[0] - s.p[0]) * s.inn[0] + (nb.c[1] - s.p[1]) * s.inn[1];
+    if (off > 1.0 || isWally(pieceOf(n))) continue;
+    const un = (nb.c[0] - s.p[0]) * s.d[0] + (nb.c[1] - s.p[1]) * s.d[1];
+    if (Math.abs(u - un) < 0.12 && (!pick || Math.abs(u - un) < Math.abs(u - pick.u))) pick = { u: un, n };
+  }
+  if (pick) {
+    u = pick.u;
+    say += " · " + t("Midt over {name}", { name: itName(pick.n) });
+  } else if (Math.abs(u - s.len / 2) < 0.1) {
+    u = s.len / 2;
+    say += " · " + t("Midt på væggen");
+  }
+  const turn = Math.atan2(-s.inn[0], s.inn[1]), dt = normA(turn - (x.turn || 0));
+  const tx = s.p[0] + s.d[0] * u + s.inn[0] * (dd / 2), tz = s.p[1] + s.d[1] * u + s.inn[1] * (dd / 2);
+  return { m: [+(tx - x.x).toFixed(3), +(tz - x.z).toFixed(3), +dt.toFixed(4)], say };
+}
+const snapOn = (ev) => E.snap !== false && !ev?.altKey;
+function snapped(i, m, ev) {
+  if (!snapOn(ev)) return { m, say: "" };
+  const x = pieceOf(E.P.items[i]);
+  return isWally(x) ? snapWall(i, m) : snapFloor(i, m);
+}
+function snapSay(txt) {
+  const el = E.el?.querySelector(".m3e-snapt");
+  if (!el) return;
+  el.textContent = txt || "";
+  el.hidden = !txt;
+}
+/* Fyld ud: a piece against a wall grows along it to the next wall or neighbour (a worktop to the fridge) */
+function fillGap(i) {
+  const it = E.P.items[i], x = pieceOf(it);
+  if (!x || !it?.lo) return null;
+  const s = wallsOf()[sideAt(movedOf(x, i))], b = boxOf(i);
+  const u0 = (b.c[0] - s.p[0]) * s.d[0] + (b.c[1] - s.p[1]) * s.d[1];
+  let lo = 0, hi = s.len;
+  const depth = (x.d || 0.6) + 0.1;
+  for (const n of solids(i)) {
+    const nb = boxOf(n.i);
+    if (overlap(b.y[0], b.y[1], nb.y[0], nb.y[1]) < 0.01) continue;
+    const off = (nb.c[0] - s.p[0]) * s.inn[0] + (nb.c[1] - s.p[1]) * s.inn[1], e = nb.h[0] * Math.abs(s.inn[0]) + nb.h[1] * Math.abs(s.inn[1]);
+    if (off - e > depth) continue;
+    const un = (nb.c[0] - s.p[0]) * s.d[0] + (nb.c[1] - s.p[1]) * s.d[1], ea = nb.h[0] * Math.abs(s.d[0]) + nb.h[1] * Math.abs(s.d[1]);
+    if (un + ea <= u0) lo = Math.max(lo, un + ea);
+    else if (un - ea >= u0) hi = Math.min(hi, un - ea);
+  }
+  const w = Math.min(4, hi - lo - 0.004);
+  if (w < 0.1) return null;
+  const at = onWall(s, w, x.d || 0.6, (lo + hi) / 2);
+  return { w: +w.toFixed(3), ...at };
+}
+/* the way on the floor that moves a thing one way on the screen (Flyt's arrows) */
+function screenStep(i, sx, sy) {
+  const it = E.P.items[i];
+  if (!E.view || !it?.lo) return null;
+  const m = E.move[i] || [0, 0, 0], c = [(it.lo[0] + it.hi[0]) / 2 + m[0], (it.lo[1] + it.hi[1]) / 2, (it.lo[2] + it.hi[2]) / 2 + m[1]];
+  const p0 = E.view.px(c), ax = E.view.px([c[0] + 1, c[1], c[2]]), az = E.view.px([c[0], c[1], c[2] + 1]);
+  if (!p0 || !ax || !az) return null;
+  const a = [ax[0] - p0[0], ax[1] - p0[1]], b = [az[0] - p0[0], az[1] - p0[1]], det = a[0] * b[1] - a[1] * b[0];
+  if (Math.abs(det) < 1e-6) return null;
+  const mx = (sx * b[1] - sy * b[0]) / det, mz = (a[0] * sy - a[1] * sx) / det;
+  // to the nearest way of the room, so a nudge keeps a thing square
+  return Math.abs(mx) >= Math.abs(mz) ? [Math.sign(mx), 0] : [0, Math.sign(mz)];
+}
+
 /* the room from above: its floor, its walls and the things in it (metres of the file × 100) */
 function planSvg() {
   const R = E.P, pts = R.pts, out = R.out || pts;
@@ -757,6 +949,12 @@ function select(i) {
 }
 /* change a library piece (in this session's additions, or as an edit of a saved one) */
 function change(x, patch) {
+  const k = E.P.items.findIndex((it) => it.id === x.id && !it.gone), m = k >= 0 ? E.move[k] : null;
+  if (m) {
+    patch = { x: +((x.x || 0) + m[0]).toFixed(3), z: +((x.z || 0) + m[1]).toFixed(3), turn: +((x.turn || 0) + (m[2] || 0)).toFixed(4), ...patch };
+    delete E.move[k];
+    if (E.view?.S.off) delete E.view.S.off[k];
+  }
   const a = E.add.find((y) => y.id === x.id);
   if (a) Object.assign(a, patch);
   else E.edits[x.id] = { ...(E.edits[x.id] || {}), ...patch };
@@ -794,8 +992,8 @@ function put() {
     Object.assign(x, { x: +it.at[0].toFixed(3), z: +it.at[1].toFixed(3) });
     const y = footOf(it, pl, H);
     if (y) x.y = +y.toFixed(3);
-  } else if (pl === "Væg") {
-    // on the wall the viewer sees best (it looks most towards the viewer), the longest of those
+  } else if (pl === "Væg" || (pl === "Gulv" && BACKWALL.has(x.fk))) {
+    // on (or, a cabinet, a worktop or a sofa: against) the wall the viewer sees best (it looks most towards the viewer), the longest of those
     const ya = Math.PI * 0.75 + (E.yaw || 0), vx = Math.sin(ya), vz = Math.cos(ya);
     const sides = wallsOf().filter((w) => w.inn[0] * vx + w.inn[1] * vz > 0.2);
     const sd = (sides.length ? sides : wallsOf()).reduce((a, b) => (b.len > a.len ? b : a));
@@ -1189,8 +1387,38 @@ function onClick(e) {
     E.opts = o;
     return draw();
   }
+  if (a === "snap") return ((E.snap = E.snap === false), draw());
+  if (a === "nstep") return ((E.nstep = +v), draw());
   if (E.sel == null) return;
   const it = E.P.items[E.sel], x = pieceOf(it);
+  if (a === "nudge") {
+    const dir = screenStep(E.sel, v === "l" ? -1 : v === "r" ? 1 : 0, v === "u" ? -1 : v === "d" ? 1 : 0);
+    if (!dir) return;
+    const st = E.nstep || 0.01, m = E.move[E.sel] || [0, 0, 0];
+    E.move[E.sel] = [+(m[0] + dir[0] * st).toFixed(3), +(m[1] + dir[1] * st).toFixed(3), m[2] || 0];
+    if (E.view) {
+      E.view.S.off = { ...E.view.S.off, [E.sel]: E.move[E.sel] };
+      E.view.draw();
+    }
+    return draw();
+  }
+  if (a === "fill" && x) {
+    const f = fillGap(E.sel);
+    if (!f) return C.toast(t("Der er ikke mere plads her."));
+    delete E.move[E.sel];
+    if (E.view?.S.off) delete E.view.S.off[E.sel];
+    change(x, f);
+    C.toast(t("Fylder ud: {n} cm", { n: Math.round(f.w * 100) }));
+    return draw();
+  }
+  if (a === "wpos" && x) {
+    const sd = wallsOf()[sideAt(movedOf(x, E.sel))], w = x.w || 0.6;
+    const u = v === "l" ? w / 2 : v === "r" ? sd.len - w / 2 : sd.len / 2;
+    delete E.move[E.sel];
+    if (E.view?.S.off) delete E.view.S.off[E.sel];
+    change(x, onWall(sd, w, x.d || 0.04, u));
+    return draw();
+  }
   if (a === "turn") {
     if (x && !E.move[E.sel]) {
       change(x, { turn: +((x.turn || 0) + Math.PI / 2).toFixed(4) });
@@ -1229,7 +1457,7 @@ function onClick(e) {
   }
   if (a === "frame") return (change(x, { col: FRAMES[+v][1] || undefined }), draw());
   if (a === "wall") {
-    const sides = wallsOf(), i = (sideAt(x) + +v + sides.length) % sides.length;
+    const sides = wallsOf(), i = (sideAt(movedOf(x, E.sel)) + +v + sides.length) % sides.length;
     return (change(x, onWall(sides[i], x.w, x.d || 0.04)), draw());
   }
   // cabinets along a wall
@@ -1339,7 +1567,9 @@ function onDown(e) {
     const dx = p[0] - start[0], dz = p[1] - start[1];
     if (!moved && Math.hypot(dx, dz) < 0.03) return;
     moved = true;
-    E.move[i] = [+(m0[0] + dx).toFixed(3), +(m0[1] + dz).toFixed(3), m0[2] || 0];
+    const r2 = snapped(i, [+(m0[0] + dx).toFixed(3), +(m0[1] + dz).toFixed(3), m0[2] || 0], ev);
+    E.move[i] = r2.m;
+    snapSay(r2.say);
     const el = E.el.querySelector(`.m3e-it[data-i="${i}"]`);
     if (el) {
       const it = E.P.items[i], cx = (it.lo[0] + it.hi[0]) / 2 + E.move[i][0], cz = (it.lo[2] + it.hi[2]) / 2 + E.move[i][1];
@@ -1351,6 +1581,7 @@ function onDown(e) {
     }
   };
   const up = () => {
+    snapSay("");
     removeEventListener("pointermove", mv);
     removeEventListener("pointerup", up);
     draw();
@@ -1371,34 +1602,25 @@ function drag3(e, cv) {
   e.stopPropagation();
   E.drag3 = true;
   const x0 = e.clientX, y0 = e.clientY;
-  let mv;
-  if (x && (WALLY.has(x.fk) || x.lk === "mirrorl")) {
-    // a library piece on a wall: along its wall
-    const s = wallsOf()[sideAt(x)];
-    const p1 = E.view.px([c[0] + s.d[0], c[1], c[2] + s.d[1]]), dv = [p1[0] - p0[0], p1[1] - p0[1]], dd = dv[0] * dv[0] + dv[1] * dv[1] || 1;
-    mv = (ev) => {
-      const k = ((ev.clientX - x0) * dv[0] + (ev.clientY - y0) * dv[1]) / dd;
-      E.move[i] = [+(m0[0] + s.d[0] * k).toFixed(3), +(m0[1] + s.d[1] * k).toFixed(3), m0[2] || 0];
-      E.view.S.off = { ...E.view.S.off, [i]: E.move[i] };
-      E.view.draw();
-    };
-  } else {
-    // anything else: over the floor, at its own height (the screen's move turned back into metres on that plane)
-    const ax = E.view.px([c[0] + 1, c[1], c[2]]), az = E.view.px([c[0], c[1], c[2] + 1]);
-    const a = [ax[0] - p0[0], ax[1] - p0[1]], b = [az[0] - p0[0], az[1] - p0[1]], det = a[0] * b[1] - a[1] * b[0];
-    if (Math.abs(det) < 1e-6) {
-      E.drag3 = false;
-      return false;
-    }
-    mv = (ev) => {
-      const dx = ev.clientX - x0, dy = ev.clientY - y0;
-      const mx = (dx * b[1] - dy * b[0]) / det, mz = (a[0] * dy - a[1] * dx) / det;
-      E.move[i] = [+(m0[0] + mx).toFixed(3), +(m0[1] + mz).toFixed(3), m0[2] || 0];
-      E.view.S.off = { ...E.view.S.off, [i]: E.move[i] };
-      E.view.draw();
-    };
+  // over the floor at its own height (the screen's move turned back into metres on that plane); then it settles
+  // (snapped): against walls and neighbours, a wall piece on the nearest wall facing the room
+  const ax = E.view.px([c[0] + 1, c[1], c[2]]), az = E.view.px([c[0], c[1], c[2] + 1]);
+  const a = [ax[0] - p0[0], ax[1] - p0[1]], b = [az[0] - p0[0], az[1] - p0[1]], det = a[0] * b[1] - a[1] * b[0];
+  if (Math.abs(det) < 1e-6) {
+    E.drag3 = false;
+    return false;
   }
+  const mv = (ev) => {
+    const dx = ev.clientX - x0, dy = ev.clientY - y0;
+    const mx = (dx * b[1] - dy * b[0]) / det, mz = (a[0] * dy - a[1] * dx) / det;
+    const r2 = snapped(i, [+(m0[0] + mx).toFixed(3), +(m0[1] + mz).toFixed(3), m0[2] || 0], ev);
+    E.move[i] = r2.m;
+    snapSay(r2.say);
+    E.view.S.off = { ...E.view.S.off, [i]: E.move[i] };
+    E.view.draw();
+  };
   const up = () => {
+    snapSay("");
     E.drag3 = false;
     removeEventListener("pointermove", mv);
     removeEventListener("pointerup", up);
@@ -1486,6 +1708,16 @@ export const css = `
 .m3e-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
 .m3e-turn { position: absolute; left: 12px; bottom: 12px; height: 44px; padding: 0; border: 0; background: transparent; color: #fff; cursor: pointer; }
 .m3e-turn > span { height: 34px; padding: 0 14px 0 11px; border-radius: 17px; background: rgba(15,12,32,.72); display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 800; }
+.m3e-snapb { left: 112px; } .m3e-snapb.on > span { background: #6E4AFF; }
+.m3e-snapt { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); max-width: calc(100% - 24px); box-sizing: border-box; margin: 0; padding: 7px 14px; border-radius: 18px; background: #2CC4B8; color: #06201e; font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.m3e-snapt[hidden] { display: none; }
+.m3e-place { display: flex; flex-direction: column; gap: 8px; flex: none; width: 240px; }
+.m3e-tb.fill { flex: none; align-self: center; background: #2CC4B8; color: #06201e; }
+.m3e-nudge { display: flex; flex-direction: column; gap: 6px; flex: none; align-items: center; }
+.m3e-pad { display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(2, 44px); gap: 4px; }
+.m3e-pad button { width: 44px; height: 44px; border: 0; border-radius: 12px; background: #2E2A45; color: #F1EFFA; display: grid; place-items: center; cursor: pointer; }
+.m3e-pad button:nth-child(1) { grid-area: 1 / 2; } .m3e-pad button:nth-child(2) { grid-area: 2 / 1; } .m3e-pad button:nth-child(3) { grid-area: 2 / 2; } .m3e-pad button:nth-child(4) { grid-area: 2 / 3; }
+.m3e-nudge .m3e-seg button { padding: 0 10px; font-size: 12px; }
 .m3e-put { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); max-width: calc(100% - 32px); box-sizing: border-box; min-height: 48px; padding: 8px 16px; border-radius: 26px; background: #F1EFFA; color: #15122A; font-size: 14px; font-weight: 800; display: flex; align-items: center; gap: 10px; box-shadow: 0 12px 30px -8px rgba(0,0,0,.6); }
 .m3e-put svg { color: #1F9D6B; flex: none; }
 .m3e-pane { border-radius: 24px; background: #191726; padding: 14px 16px; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; scrollbar-width: none; }
@@ -1597,6 +1829,8 @@ export const css = `
 .m3e:not(.wide) .m3e-sel .m3e-th { display: none; }
 .m3e:not(.wide) .m3e-sn { width: auto; flex: 1; }
 .m3e:not(.wide) .m3e-dims { flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1fr; }
+.m3e:not(.wide) .m3e-place { width: 100%; flex: 1 1 100%; }
+.m3e:not(.wide) .m3e-nudge { flex: 1 1 100%; flex-direction: row; justify-content: center; gap: 14px; }
 .m3e:not(.wide) .m3e-pin, .m3e:not(.wide) .m3e-ents { width: 100%; border: 0; padding: 0; }
 .m3e:not(.wide) .m3e-vars { flex: 1 1 100%; order: 3; }
 .m3e:not(.wide) .m3e-links .m3e-hint { display: none; }
@@ -1649,6 +1883,11 @@ const en = {
   "Hænger på væggen": "Hangs on the wall", "I loftet": "In the ceiling", "Står på gulvet": "Stands on the floor", Fjern: "Remove", Ingen: "None", Ned: "Down", Op: "Up", Følger: "Follows", "Lyset følger": "The light follows",
   Bibliotek: "Library", "Luk biblioteket": "Close the library", "Søg, fx TV eller plante": "Search, e.g. TV or plant", "Søg i biblioteket": "Search the library", "Intet fundet": "Nothing found", "{n} størrelser": "{n} sizes",
   "på væggen": "on the wall", Væg: "Wall", "Forrige væg": "Previous wall", "Næste væg": "Next wall", "Højde til midten": "Height to the middle", Ramme: "Frame", Sort: "Black", Eg: "Oak", Hvid: "White",
+  "Mod væggen": "Against the wall", "I hjørnet": "In the corner", "Op ad {name}": "Against the {name}", "Midt for {name}": "Centred on the {name}",
+  "På væggen · skærmen ud mod rummet": "On the wall · screen facing the room", "På væggen": "On the wall", "Midt over {name}": "Centred over the {name}", "Midt på væggen": "Centre of the wall",
+  "Snap til vægge og ting": "Snap to walls and things", Snap: "Snap", Venstre: "Left", Midt: "Centre", Højre: "Right",
+  "Fyld ud": "Fill the gap", "Der er ikke mere plads her.": "There is no more room here.", "Fylder ud: {n} cm": "Fills the gap: {n} cm",
+  "Til venstre": "Left", "Til højre": "Right", Skridt: "Step",
   "Bygger rum {n} af {m} …": "Building room {n} of {m} …", "Henter 3D-filen …": "Fetching the 3D file …", "Træk {name} i 3D for at flytte den langs væggen.": "Drag the {name} in 3D to move it along the wall.", Åben: "Open", Låger: "Doors", Skuffer: "Drawers", Hvidevare: "Appliance", Under: "Base", Over: "Wall", Høj: "Tall",
   "Skabe på væggen": "Cabinets on the wall", Væggen: "The wall", "{a} af {b} cm": "{a} of {b} cm", "Tilføj modul": "Add module", Modul: "Module", Farve: "Colour", Bordplade: "Worktop", "Fjern modul": "Remove module",
   Nord: "North", Øst: "East", Syd: "South", Vest: "West", "Åben i 3D-filen": "Open in the 3D file", Lukket: "Closed", "{name} lukket": "{name} closed", Vægge: "Walls", "Hvad betyder Lukket?": "What does Closed mean?",

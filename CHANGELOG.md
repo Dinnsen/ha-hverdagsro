@@ -2,6 +2,21 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.49.0] - 2026-12-12
+
+### Added
+- **The room's editor settles things for you** (*Snap*, on by default; hold Alt or turn Snap off to place freely):
+  - A thing let go near a wall goes flush against it, into the corner when there is one, and against or in line with its neighbours. Cabinets, worktops, shelves and sofas let go facing a wall turn round with their back to it.
+  - Pieces for the wall (TVs, pictures, shelves on rails) find the nearest wall wherever you drag them, hang on it with their back to it – a TV always with its screen out to the room – and centre over what stands under them, or on the wall.
+  - What it settled to is said at the top of the room while you drag (*Mod væggen*, *I hjørnet*, *Midt over tv-bænken* …).
+- **Fyld ud**: a worktop, cabinet or shelf grows along its wall to the next wall or neighbour (a worktop up to the fridge).
+- **A piece on the wall**: which wall (‹ ›) and *Venstre / Midt / Højre*; its height is shown to its middle.
+- **Arrows to move** any thing in small steps (1 or 10 cm), the way they point on the screen.
+- New cabinets, worktops and sofas from the library are put against a wall.
+
+### Fixed
+- Changing the size of a piece you had moved in the same session no longer moves something else.
+
 ## [0.48.0] - 2026-12-12
 
 ### Added
