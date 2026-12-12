@@ -724,6 +724,10 @@ await atest("0.43: what runs in a 3D room is found among its things (library kin
   // a 77" TV hung over the file's 55": the screen once, on the big one; one on another wall too
   const tvs = { items: [box("t55", "TV", { k: "tv", lo: [0, 1.15, 1.4], hi: [0.09, 1.9, 2.6] }), box("t77", "TV på væg", { fk: "tvw", lo: [0, 1.1, 1.0], hi: [0.05, 2.1, 2.8] }), box("t2", "TV", { fk: "tvw", lo: [3, 1, 0], hi: [3.06, 1.6, 1] })] };
   assert.deepEqual(M3.liveOf(ctx, "r1", tvs, [], [{ tv: true, on: true }]).map((x) => x.it.id), ["t77", "t2"]);
+  // a washer with its back to the wall faces the room, even in a corner of an L-shaped room
+  const L = [[1.94, -9.24], [5.23, -9.24], [5.23, -6.74], [3.38, -6.74], [3.38, -7.34], [1.94, -7.34]];
+  assert.deepEqual(M3.frontOf({ lo: [4.06, 0.6, -7.39], hi: [4.66, 1.45, -6.76] }, L).n, [0, 0, -1]);
+  assert.deepEqual(M3.frontOf({ lo: [1.95, 0, -8.5], hi: [2.55, 0.85, -7.9] }, L).n, [1, 0, 0]);
   // nothing plays: no TV, no speakers
   assert.deepEqual(M3.liveOf(ctx, "r1", R, [], [{ tv: true, on: false }]), []);
 });
