@@ -1,8 +1,11 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-12 (0.43.2). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-12 (0.43.3). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.43.3: lamp rows of the import keep per-spot lights (`r.each`, `entAt`, `spread`); the update's per-lamp choices no
+  longer collapse to the last. The owner's spots (Voksenbad 5, Køkken 2) were saved collapsed before this: he re-picks
+  them in Møbler › Lamper › Lyset følger.
 - 0.43.2: `onComputer()` in hv-m3-import.js (any-pointer: fine and not a phone UA) gates the 3D import buttons and act;
   the card shows a note on phones (the owner's import crashed his iPhone).
 - 0.43.1: build — floor in openings in its side's group (`floorAdd` [quad, s.i]), tops only over the side's own high

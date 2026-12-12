@@ -253,6 +253,9 @@ function setup(sum) {
     // a coupling from before (a new file) wins; then the nearest of Husbyggeren's lights in the room
     const before = r.ids.map((id) => old[id]?.ent).find((e) => e != null);
     let ent = before ?? null;
+    // spots that had a light each keep them
+    const own = r.ids.map((id) => old[id]?.ent);
+    if (r.ids.length > 1 && own.every((e) => e != null) && new Set(own).size > 1) r.each = own;
     if (ent == null) {
       const hb = hbRoom(r.room);
       let best = null;
@@ -344,6 +347,23 @@ function pRooms() {
 }
 
 /* ---- 3 Lamper */
+/* the light one lamp of a row follows: a room's spots can each have their own (r.each), else the row's */
+const entAt = (r, k) => (r.each ? r.each[k] ?? r.ent : r.ent);
+/* a light like "Bad Spot 3" picked for a room's spots: the spots get "Bad Spot 1 … n" each, when the area has them */
+function spread(r) {
+  r.each = null;
+  if (r.kind !== "spot" || r.ids.length < 2 || !r.ent || r.ent === "skip") return;
+  const m = String(C.name(r.ent)).match(/^(.*?spot)\s*(\d+)\s*$/i);
+  if (!m) return;
+  const stem = m[1].toLowerCase(), area = C.area(r.ent);
+  const same = C.entities("light")
+    .filter((id) => C.area(id) === area && !Array.isArray(C.hass.states[id]?.attributes?.entity_id))
+    .map((id) => [id, String(C.name(id)).match(/^(.*?spot)\s*(\d+)\s*$/i)])
+    .filter(([, x]) => x && x[1].toLowerCase() === stem)
+    .sort((a, b) => +a[1][2] - +b[1][2])
+    .map(([id]) => id);
+  if (same.length >= r.ids.length) r.each = r.ids.map((_, k) => same[k]);
+}
 function lampOptions(r) {
   const room = I.rooms.find((x) => x.id === r.room);
   const all = C.entities("light", (s) => !Array.isArray(s.attributes?.entity_id) || true);
@@ -358,7 +378,7 @@ function pLamps() {
   const rname = (id) => I.rooms.find((x) => x.id === id)?.name || "";
   const rows = show
     .map((r) => {
-      const sub = r.found && r.ent && r.ent !== "skip" ? t("I Home Assistant: {name}", { name: C.name(r.ent) }) : r.kind === "spot" && r.ids.length > 1 ? t("Spot 1–{n} følger det samme lys", { n: r.ids.length }) : "";
+      const sub = r.each ? t("Spot 1–{n} følger hver sit lys", { n: r.ids.length }) : r.found && r.ent && r.ent !== "skip" ? t("I Home Assistant: {name}", { name: C.name(r.ent) }) : r.kind === "spot" && r.ids.length > 1 ? t("Spot 1–{n} følger det samme lys", { n: r.ids.length }) : "";
       return `<div class="m3i-lamp"><span class="m3i-li">${ico(BULB, 20)}</span><div class="m3i-lt"><b>${esc(r.name)} <span>· ${esc(rname(r.room))}</span></b>${sub ? `<small>${esc(sub)}</small>` : ""}</div><select data-c="lamp" data-id="${esc(r.key)}" aria-label="${esc(t("Lyset i Home Assistant for {name}", { name: r.name }))}">${lampOptions(r)}</select><button class="m3i-btn soft sm" data-a="blink" data-id="${esc(r.key)}" ${r.ent && r.ent !== "skip" ? "" : "disabled"}>${esc(t("Blink"))}</button></div>`;
     })
     .join("");
@@ -443,7 +463,7 @@ async function preview() {
 function buildOpts(roomId) {
   const H = houseModel(C), room = I.rooms.find((r) => r.id === roomId);
   const ents = {}, skip = [];
-  for (const r of I.lamps) for (const id of r.ids) r.ent === "skip" ? skip.push(id) : (ents[id] = r.ent);
+  for (const r of I.lamps) r.ids.forEach((id, k) => (entAt(r, k) === "skip" ? skip.push(id) : (ents[id] = entAt(r, k))));
   const things = {};
   for (const [id, on] of Object.entries(I.furn[roomId] || {})) if (!on) things[id] = { show: 2 };
   // what the family set up for the room before (Husbyggeren, or prepared before the import): its library pieces,
@@ -548,7 +568,7 @@ function result(out) {
   const house = JSON.parse(JSON.stringify(H));
   const done = new Set(Object.keys(out));
   const ents = {};
-  for (const r of I.lamps) for (const id of r.ids) if (r.ent !== "skip") ents[id] = r.ent;
+  for (const r of I.lamps) r.ids.forEach((id, k) => entAt(r, k) !== "skip" && (ents[id] = entAt(r, k)));
   const coupled = new Set(Object.values(ents).filter(Boolean));
   // rooms: areas chosen, new ones added; the imported ones are drawn as they are (not filled in)
   for (const r of I.rooms) {
@@ -692,12 +712,16 @@ async function update() {
   const renamed = {};
   for (const f of I.fresh) if (f.old) renamed[f.old.replace(/^m3-/, "")] = f.id;
   I.renamed = renamed;
-  for (const r of I.lamps)
-    for (const id of r.ids) {
+  for (const r of I.lamps) {
+    const got = r.ids.map((id) => {
       const oldId = Object.keys(renamed).find((k) => renamed[k] === id);
-      const e = oldId != null ? before.lamps?.[oldId]?.ent : want.get(id)?.ent;
-      if (e != null) (r.ent = e), (r.found = true);
-    }
+      return oldId != null ? before.lamps?.[oldId]?.ent : want.get(id)?.ent;
+    });
+    const e = got.find((x) => x != null);
+    if (e != null) (r.ent = e), (r.found = true);
+    // spots that had a light each keep them
+    if (r.ids.length > 1 && got.every((x) => x != null) && new Set(got).size > 1) r.each = got;
+  }
   for (const d of I.diff) if (d.ch === "new" && !d.on && d.kind === "furn") (I.furn[d.room] = I.furn[d.room] || {})[d.id] = false;
   const back = {};
   for (const d of I.diff)
@@ -829,6 +853,7 @@ function onChange(e) {
     if (r) {
       r.ent = el.value;
       r.touched = true;
+      spread(r);
     }
     return draw();
   }
@@ -1020,6 +1045,7 @@ const css = `
 
 const en = {
   "Ret 3D-huset": "Change the 3D house",
+  "Spot 1–{n} følger hver sit lys": "Spot 1–{n} each follow their own light",
   "Import og ret 3D-huset på en computer – filen er for stor til en telefon.": "Import and change the 3D house on a computer – the file is too big for a phone.",
   "Henter 3D-filen …": "Fetching the 3D file …",
   "Den gemte 3D-fil kunne ikke hentes. Vælg filen igen.": "The kept 3D file could not be fetched. Choose the file again.",
