@@ -27,6 +27,7 @@ const t = (s, v) => C.t(s, v);
 const SPRITE = new URL("./hv-m3-lib.webp", import.meta.url).href;
 const ico = (d, sz = 20, sw = 2.2) => `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const TURNI = `<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>`, BACK = `<path d="M15 6l-6 6 6 6"/>`, FWD = `<path d="M9 6l6 6-6 6"/>`;
+const RULERI = `<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>`;
 const MAGI = `<path d="M6 3v8a6 6 0 0 0 12 0V3"/><path d="M6 7h4M14 7h4"/>`, UPI = `<path d="M6 15l6-6 6 6"/>`, DNI = `<path d="M6 9l6 6 6-6"/>`;
 const UNDO = `<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-4"/>`, PLUS = `<path d="M12 5v14M5 12h14"/>`, X = `<path d="M6 6l12 12M18 6L6 18"/>`;
 const SEARCH = `<path d="M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14zM20 20l-4-4"/>`, TRASH = `<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>`, CHECK = `<path d="M5 12l5 5 9-10"/>`;
@@ -259,10 +260,11 @@ function draw() {
   const left = E.mode === "own" ? ownPanel() : E.mode === "lib" ? libPanel() : E.mode === "pic" ? picPanel() : E.mode === "mod" ? modPanel() : E.mode === "rum" ? rumPanel() : E.mode === "list" ? listPanel() : `<div class="m3e-plan${wide ? " tabs" : ""}">${wide ? `<div class="m3e-ltabs" role="group" aria-label="${esc(t("Vis"))}"><button class="on" aria-pressed="true" data-a="plan">${esc(t("Plan"))}</button><button aria-pressed="false" data-a="list">${esc(t("Ting i rummet"))}</button></div>` : ""}${planSvg()}</div>`;
   const put = E.put ? `<div class="m3e-put" role="status">${ico(CHECK, 18, 2.8)}<span>${esc(t("{name} står i rummet. Gem lyser det op.", { name: E.put }))}</span></div>` : "";
   E.el.innerHTML = `<header class="m3e-h"><button class="m3e-x" data-a="close" aria-label="${esc(t("Tilbage"))}">${ico(BACK)}</button><h2>${esc(t("Husbyggeren"))} <span>· ${esc(E.name)}</span></h2><button class="m3e-btn soft" data-a="reset" ${dirty() && !E.saving ? "" : "disabled"}>${ico(UNDO, 18)}<span>${esc(t("Fortryd alt"))}</span></button><button class="m3e-btn go" data-a="save" ${dirty() && !E.saving ? "" : "disabled"}>${esc(save)}</button></header>
-<main class="m3e-b"><div class="m3e-left">${left}</div><div class="m3e-3d"><canvas class="m3e-cv" role="img" aria-label="${esc(t("Rummet i 3D"))}"></canvas>${put}<button class="m3e-turn" data-a="vend" aria-label="${esc(t("Vend rummet"))}"><span>${ico(TURNI, 16, 2.4)}${esc(t("Vend"))}</span></button><button class="m3e-turn m3e-snapb${E.snap === false ? "" : " on"}" data-a="snap" aria-pressed="${E.snap !== false}" aria-label="${esc(t("Snap til vægge og ting"))}"><span>${ico(MAGI, 16, 2.4)}${esc(t("Snap"))}</span></button><p class="m3e-snapt" role="status" hidden></p></div></main>
+<main class="m3e-b"><div class="m3e-left">${left}</div><div class="m3e-3d"><canvas class="m3e-cv" role="img" aria-label="${esc(t("Rummet i 3D"))}"></canvas>${put}<button class="m3e-turn" data-a="vend" aria-label="${esc(t("Vend rummet"))}"><span>${ico(TURNI, 16, 2.4)}${esc(t("Vend"))}</span></button><button class="m3e-turn m3e-snapb${E.snap === false ? "" : " on"}" data-a="snap" aria-pressed="${E.snap !== false}" aria-label="${esc(t("Snap til vægge og ting"))}"><span>${ico(MAGI, 16, 2.4)}${esc(t("Snap"))}</span></button><button class="m3e-turn m3e-measb${E.meas ? " on" : ""}" data-a="meas" aria-pressed="${!!E.meas}" aria-label="${esc(t("Vis afstande til væggene"))}"><span>${ico(RULERI, 16, 2.4)}${esc(t("Mål"))}</span></button><p class="m3e-snapt" role="status" hidden></p></div></main>
 <footer class="m3e-f">${bar()}</footer>`;
   setTimeout(view, 0);
   requestAnimationFrame(fitHits);
+  requestAnimationFrame(() => snapSay(""));
 }
 /* every thing on the plan can be hit with a finger: at least 44 px across, whatever its size */
 function fitHits() {
@@ -862,8 +864,26 @@ function snapped(i, m, ev) {
 function snapSay(txt) {
   const el = E.el?.querySelector(".m3e-snapt");
   if (!el) return;
+  txt = txt || measure();
   el.textContent = txt || "";
   el.hidden = !txt;
+}
+/* Mål (0.50): how far the chosen thing is from the walls on each side of it */
+function measure() {
+  if (!E.meas || E.sel == null || E.drag3) return "";
+  const it = E.P.items[E.sel];
+  if (!it?.lo || it.lo[0] > 1e8) return "";
+  const b = boxOf(E.sel), out = [];
+  const by = {};
+  for (const s of wallsOf()) {
+    if (s.open) continue;
+    const g = wallGap(s, b);
+    if (g == null || g < -0.02) continue;
+    const k = s.nm;
+    if (by[k] == null || g < by[k].g) by[k] = { g, s };
+  }
+  for (const v of Object.values(by).sort((p, q) => p.g - q.g).slice(0, 3)) out.push(`${t(v.s.nm)} ${Math.max(0, Math.round(v.g * 100))} cm`);
+  return out.join(" · ");
 }
 /* Fyld ud: a piece against a wall grows along it to the next wall or neighbour (a worktop to the fridge) */
 function fillGap(i) {
@@ -1414,6 +1434,7 @@ function onClick(e) {
   }
   if (a === "snap") return ((E.snap = E.snap === false), draw());
   if (a === "ptab") return ((E.ptab = v), draw());
+  if (a === "meas") return ((E.meas = !E.meas), draw());
   if (a === "nstep") return ((E.nstep = +v), draw());
   if (E.sel == null) return;
   const it = E.P.items[E.sel], x = pieceOf(it);
@@ -1774,7 +1795,7 @@ export const css = `
 .m3e-ltabs { display: flex; gap: 4px; padding: 4px; border-radius: 16px; background: rgba(15,12,32,.5); }
 .m3e-ltabs button { flex: 1; height: 44px; border: 0; border-radius: 12px; background: transparent; color: #C9C5DD; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
 .m3e-ltabs button.on { background: #6E4AFF; color: #fff; }
-.m3e-snapb { left: 112px; } .m3e-snapb.on > span { background: #6E4AFF; }
+.m3e-snapb { left: 112px; } .m3e-measb { left: 212px; } .m3e-measb.on > span { background: #6E4AFF; } .m3e-snapb.on > span { background: #6E4AFF; }
 .m3e-snapt { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); max-width: calc(100% - 24px); box-sizing: border-box; margin: 0; padding: 7px 14px; border-radius: 18px; background: #2CC4B8; color: #06201e; font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .m3e-snapt[hidden] { display: none; }
 .m3e-place { display: flex; flex-direction: column; gap: 8px; flex: none; width: 240px; }
@@ -1952,6 +1973,7 @@ const en = {
   Plan: "Plan",
   "{n} cm til væggen": "{n} cm to the wall", "{a} cm · {b} cm": "{a} cm · {b} cm",
   "Sidder på": "Sits on", "Der står ikke noget under den.": "There is nothing under it.",
+  Mål: "Measure", "Vis afstande til væggene": "Show the distances to the walls",
   "Mod væggen": "Against the wall", "I hjørnet": "In the corner", "Op ad {name}": "Against the {name}", "Midt for {name}": "Centred on the {name}",
   "På væggen · skærmen ud mod rummet": "On the wall · screen facing the room", "På væggen": "On the wall", "Midt over {name}": "Centred over the {name}", "Midt på væggen": "Centre of the wall",
   "Snap til vægge og ting": "Snap to walls and things", Snap: "Snap", Venstre: "Left", Midt: "Centre", Højre: "Right",

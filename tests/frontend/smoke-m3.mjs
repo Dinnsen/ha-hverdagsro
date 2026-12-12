@@ -122,6 +122,8 @@ const SNAP = ev(`
   };
   await add('tv på væg');
   must(await until(() => $('.m3e-place [data-a="wpos"]')), 'no Venstre/Midt/Højre for a TV on the wall');
+  await click('.m3e-measb'); await wait(300);
+  must(await until(() => $('.m3e-snapt') && !$('.m3e-snapt').hidden && /cm/.test($('.m3e-snapt').textContent)), 'Mål shows no distances');
   await click('[data-a="wpos"][data-v="r"]'); await wait(300);
   must($('[data-a="wpos"][data-v="r"]').getAttribute('aria-pressed') === 'true', 'Højre is not chosen');
   const w0 = $('.m3e-place .m3e-step b').textContent;
