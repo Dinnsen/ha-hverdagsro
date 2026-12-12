@@ -843,6 +843,16 @@ function help() {
   );
 }
 
+/* The import reads the whole 3D file in the browser: too much for a phone or tablet (it crashes the tab), so it is a
+   computer's job – one with a mouse or trackpad, not a phone's browser. */
+export const onComputer = () => {
+  try {
+    return matchMedia("(any-pointer: fine)").matches && !/iPhone|iPod|Android.+Mobile/i.test(navigator.userAgent || "");
+  } catch (err) {
+    return true;
+  }
+};
+
 /* ------------------------------------------------------------------ Indstillinger › Hjemmet */
 export const card = own("m3import", (ctx) => {
   if (!ctx.isParent || !ctx.on("house")) return "";
@@ -852,17 +862,18 @@ export const card = own("m3import", (ctx) => {
   return `<section class="card m3-card" data-st="hjemmet" id="hus3d"><div class="card-head"><h2>${esc(t("3D-hus"))}</h2><span class="meta">.glb</span></div>
     <p class="t-sub" style="margin:-6px 0 12px">${esc(t("Jeres eget 3D-hus: hvert rum i 3D med jeres møbler og lamper."))}</p>
     <p class="hb-stat num">${esc(status)}</p>
+    ${onComputer() ? "" : `<p class="m3-pc" role="note">${esc(t("Import og ret 3D-huset på en computer – filen er for stor til en telefon."))}</p>`}
     <div class="hb-acts">
-      ${n && c.file?.kept ? `<button class="btn" data-act="m3-import" data-k="edit">${esc(t("Ret 3D-huset"))}</button>` : ""}
-      <button class="btn${n && c.file?.kept ? " soft" : ""}" data-act="m3-import" data-k="${n ? "update" : "new"}">${esc(t(n ? "Hent ny fil" : "Importér 3D-hus"))}</button>
-      ${n ? `<button class="btn soft" data-act="m3-import" data-k="new">${esc(t("Importér forfra"))}</button>` : ""}
+      ${onComputer() && n && c.file?.kept ? `<button class="btn" data-act="m3-import" data-k="edit">${esc(t("Ret 3D-huset"))}</button>` : ""}
+      ${onComputer() ? `<button class="btn${n && c.file?.kept ? " soft" : ""}" data-act="m3-import" data-k="${n ? "update" : "new"}">${esc(t(n ? "Hent ny fil" : "Importér 3D-hus"))}</button>` : ""}
+      ${onComputer() && n ? `<button class="btn soft" data-act="m3-import" data-k="new">${esc(t("Importér forfra"))}</button>` : ""}
       ${ctx.data?.model3d_undo ? `<button class="btn soft" data-act="m3-undo">${esc(t("Fortryd sidste import"))}</button>` : ""}
       ${n ? `<button class="btn soft" data-act="m3-clear">${esc(t("Fjern 3D-huset"))}</button>` : ""}
     </div></section>`;
 });
 
 const acts = {
-  "m3-import": (el, ev, ctx) => openImport(ctx, ["update", "edit"].includes(el.dataset.k) ? el.dataset.k : "new"),
+  "m3-import": (el, ev, ctx) => (onComputer() ? openImport(ctx, ["update", "edit"].includes(el.dataset.k) ? el.dataset.k : "new") : ctx.toast(t("Import og ret 3D-huset på en computer – filen er for stor til en telefon."))),
   "m3-undo": async (el, ev, ctx) => {
     try {
       await ctx.ws("model3d_undo", {});
@@ -883,6 +894,7 @@ const acts = {
 };
 
 const css = `
+.m3-pc { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: rgba(251,191,36,.14); border: 1px solid rgba(251,191,36,.45); color: inherit; font-size: 13px; font-weight: 600; line-height: 1.4; }
 .m3i { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: #0F0E19; color: #F1EFFA; font-family: var(--font-body, Inter, system-ui, sans-serif); }
 .m3i-h { flex: none; height: 72px; padding: env(safe-area-inset-top, 0px) 24px 0; display: flex; align-items: center; gap: 14px; border-bottom: 1px solid rgba(255,255,255,.08); box-sizing: content-box; }
 .m3i-h h2 { margin: 0; font-size: 21px; font-weight: 800; white-space: nowrap; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -1008,6 +1020,7 @@ const css = `
 
 const en = {
   "Ret 3D-huset": "Change the 3D house",
+  "Import og ret 3D-huset på en computer – filen er for stor til en telefon.": "Import and change the 3D house on a computer – the file is too big for a phone.",
   "Henter 3D-filen …": "Fetching the 3D file …",
   "Den gemte 3D-fil kunne ikke hentes. Vælg filen igen.": "The kept 3D file could not be fetched. Choose the file again.",
   "Importér 3D-hus": "Import 3D house", "Opdatér 3D-hus": "Update 3D house", "Hent ny fil": "Get a new file", Tilbage: "Back", Hjælp: "Help",
