@@ -508,24 +508,92 @@ const LIVE_KIND = {
   oven: IS(/^ovn|oven|komfur/i, ["oven", "ovenc"], ["oven"]),
   hob: IS(/kogeplade|induktion|\bhob\b/i, ["hob"]),
   hood: IS(/emhætte|hood/i, ["hoodc", "hood"]),
-  coffee: IS(/kaffe|coffee|espresso/i, ["coffeem2"]),
+  coffee: IS(/kaffe|coffee|espresso/i, ["coffeem2"], [], /table|bord/i),
   tv: IS(/^tv\b|\btv$|fjernsyn/i, ["tvw", "tvf", "tv"], ["tv"]),
   speaker: IS(/sonos|højttal|speaker|\bera\b|\barc\b|beam|soundbar|\bsub\b/i, ["sonos", "spkf", "spkl", "spk", "spkw", "spkc", "sub", "bar"], ["speaker"]),
 };
 const RUNNING = /^(on|run|running|active|drying|washing|rinsing|spinning|kører|program|inprogress|in_progress)$/i;
-/* which things of the room run now: [{ kind, it }] */
-export function liveOf(ctx, roomId, R, apps = [], media = []) {
-  const out = [], used = new Set();
+/* What a piece does, so it can follow an entity of its own (0.44): lamps, TVs, speakers and every appliance, the file's
+   built-in ones too. null for furniture. */
+const MORE_KIND = {
+  micro: IS(/mikroovn|microwave/i, ["micro"]),
+  fridge: IS(/køleskab|kølefryse|fridge|refrigerator/i, ["fridge", "frfr", "winec"], ["fridge"]),
+  freezer: IS(/fryser|freezer/i, ["freezer"]),
+};
+export const FUNCS = ["light", "tv", "speaker", "washer", "dryer", "dish", "oven", "hob", "hood", "coffee", "micro", "fridge", "freezer"];
+export function funcOf(it) {
+  if (!it) return null;
+  if (it.lamp != null || it.lk) return "light";
+  if (MORE_KIND.micro(it)) return "micro";
+  for (const k of ["tv", "washer", "dryer", "dish", "oven", "hob", "hood", "coffee"]) if (LIVE_KIND[k](it)) return k;
+  if (LIVE_KIND.speaker(it)) return "speaker";
+  for (const k of ["fridge", "freezer"]) if (MORE_KIND[k](it)) return k;
+  return null;
+}
+/* the entity a piece follows: a lamp's light, a library piece's own, or the one chosen for a thing of the file */
+export function pieceEnt(ctx, roomId, R, it) {
+  if (!it) return "";
+  if (it.lamp != null && R?.lamps?.[it.lamp]) return lampEnt(ctx, R.lamps[it.lamp]);
+  const m = cfg3(ctx), x = (m.extra?.[roomId] || []).find((e) => e.id === it.id);
+  if (x) return x.ent || "";
+  return m.things?.[`${roomId}:${it.id}`]?.ent || "";
+}
+const OFFISH = new Set(["off", "standby", "unavailable", "unknown", "idle", ""]);
+/* whether a piece's own entity says it runs (an appliance of Apparater by its status, else by the entity's state) */
+export function linkedOn(ctx, kind, ent) {
+  const st = ctx.hass.states[ent];
+  if (!st) return false;
+  if (kind === "speaker") return st.state === "playing";
+  if (kind === "tv") return !OFFISH.has(String(st.state));
+  const a = (ctx.data?.appliances || []).find((x) => x.entity === ent || (x.controls || []).includes(ent));
+  if (a) {
+    const k = status(ctx, a).key;
+    return k === "run" || (kind === "coffee" && k === "prep") || (["hood", "hob", "oven"].includes(kind) && k === "on");
+  }
+  return RUNNING.test(String(st.state).replace(/\s+/g, ""));
+}
+/* the entities a piece of a kind can follow, the room's own first: [{ g, ids }] (Apparater's machines first for an
+   appliance) */
+const KIND_WORD = {
+  washer: /vaskemaskine|washer|washing|\bvask/i, dryer: /tørre|tumble|dryer/i, dish: /opvask|dishwash/i, oven: /ovn|oven/i,
+  hob: /kogeplade|induktion|\bhob\b|cooktop/i, hood: /emhætte|hood|hetta|safera/i, coffee: /kaffe|coffee|espresso/i,
+  micro: /mikro|micro/i, fridge: /køl|fridge|refrig/i, freezer: /frys|freez/i,
+};
+export function entChoices(ctx, kind, roomId) {
+  const S = ctx.hass.states, ids = Object.keys(S), E = ctx.hass.entities || {}, D = ctx.hass.devices || {};
+  const area = (e) => E[e]?.area_id || D[E[e]?.device_id]?.area_id || "";
+  const name = (e) => ctx.name(e) || e;
+  const near = (e) => (area(e) && area(e) === roomId ? 0 : String(name(e)).toLowerCase().includes(String(roomId).toLowerCase()) ? 0 : 1);
+  const sort = (list) => list.sort((a, b) => near(a) - near(b) || name(a).localeCompare(name(b), "da"));
+  if (kind === "light") return [{ g: "", ids: sort(ids.filter((e) => e.startsWith("light.") || (e.startsWith("switch.") && /lys|lampe|light|lamp/i.test(name(e))))) }];
+  if (kind === "tv" || kind === "speaker") {
+    const mp = ids.filter((e) => e.startsWith("media_player."));
+    const tvish = (e) => tvLike(ctx, e) || isScreen(ctx, e);
+    const first = mp.filter((e) => (kind === "tv" ? tvish(e) : !tvish(e))), rest = mp.filter((e) => !first.includes(e));
+    return [{ g: kind === "tv" ? "TV" : "Højttalere", ids: sort(first) }, { g: "Andre afspillere", ids: sort(rest) }].filter((x) => x.ids.length);
+  }
+  const apps = (ctx.data?.appliances || []).filter((a) => a.entity && S[a.entity]);
+  const own = apps.filter((a) => a.kind === kind).map((a) => a.entity), other = apps.filter((a) => a.kind !== kind).map((a) => a.entity);
+  const re = KIND_WORD[kind], taken = new Set([...own, ...other]);
+  const loose = ids.filter((e) => !taken.has(e) && /^(sensor|binary_sensor|switch|select|fan|climate)\./.test(e) && re && (re.test(e) || re.test(name(e))) && !(kind === "washer" && /opvask|dish/i.test(e + name(e))));
+  return [{ g: "Apparater", ids: sort(own) }, { g: "Andre apparater", ids: sort(other) }, { g: "Entiteter", ids: sort(loose) }].filter((x) => x.ids.length);
+}
+/* which things of the room run now: [{ kind, it }]. linked: [{ kind, it, on, show }] – pieces with an entity of their
+   own; they follow it alone, and the room's appliances and players drive the rest */
+export function liveOf(ctx, roomId, R, apps = [], media = [], linked = []) {
+  const out = [], used = new Set(linked.map((l) => l.it.id));
   const visible = (it) => !it.gone && it.lo && it.lo[0] < 1e8 && showOf(ctx, roomId, it.id) !== 2;
+  for (const l of linked) if (l.on && visible(l.it) && (LIVE_KIND[l.kind] || l.kind === "speaker")) out.push(l.show ? { kind: l.kind, it: l.it, show: l.show } : { kind: l.kind, it: l.it });
   const pick = (kind) => R.items.find((it) => !used.has(it.id) && visible(it) && LIVE_KIND[kind](it));
   // a library washer or dryer with its own entity
   for (const it of R.items)
-    if (it.spin && it.ent && visible(it) && RUNNING.test(String(ctx.hass.states[it.ent]?.state || "").replace(/\s+/g, ""))) {
+    if (it.spin && it.ent && !used.has(it.id) && visible(it) && RUNNING.test(String(ctx.hass.states[it.ent]?.state || "").replace(/\s+/g, ""))) {
       used.add(it.id);
       out.push({ kind: it.fk === "dryer" ? "dryer" : "washer", it });
     }
-  for (const { kind, on } of apps) {
-    if (!LIVE_KIND[kind]) continue;
+  const mine = new Set(linked.map((l) => l.ent).filter(Boolean));
+  for (const { kind, on, ent } of apps) {
+    if (!LIVE_KIND[kind] || (ent && mine.has(ent))) continue;
     const it = pick(kind);
     if (!it) continue;
     used.add(it.id);
@@ -535,13 +603,13 @@ export function liveOf(ctx, roomId, R, apps = [], media = []) {
   // every TV of the room (its own size and place), the biggest first; one inside another is the same TV once
   if (tvOn) {
     const face = (it) => Math.max(it.hi[0] - it.lo[0], it.hi[2] - it.lo[2]) * (it.hi[1] - it.lo[1]);
-    const tvs = R.items.filter((it) => visible(it) && LIVE_KIND.tv(it)).sort((a, b) => face(b) - face(a));
+    const tvs = R.items.filter((it) => !used.has(it.id) && visible(it) && LIVE_KIND.tv(it)).sort((a, b) => face(b) - face(a));
     const over = (a, b) => [0, 1, 2].every((k) => Math.min(a.hi[k], b.hi[k]) - Math.max(a.lo[k], b.lo[k]) > -0.08);
     const kept = [];
     for (const it of tvs) if (!kept.some((k) => over(k, it))) kept.push(it);
     for (const it of kept) out.push({ kind: "tv", it });
   }
-  if (play) for (const it of R.items) if (visible(it) && !LIVE_KIND.tv(it) && LIVE_KIND.speaker(it)) out.push({ kind: "speaker", it });
+  if (play) for (const it of R.items) if (!used.has(it.id) && visible(it) && !LIVE_KIND.tv(it) && LIVE_KIND.speaker(it)) out.push({ kind: "speaker", it });
   return out;
 }
 /* the side of a thing that looks into the room: its middle, along it (unit), up, and its width and height. Its back is
@@ -594,7 +662,7 @@ function tvScreen(show) {
 }
 export function liveSvg(view, R, list, tv = null) {
   const parts = [];
-  list.forEach(({ kind, it }, i) => {
+  list.forEach(({ kind, it, show }, i) => {
     const f = it.spin ? null : frontOf(it, R.pts), up = [0, 1, 0];
     if (kind === "washer" || kind === "dryer") {
       const d = it.spin || { c: add3([f.c[0], it.lo[1] + f.h * 0.48, f.c[2]], f.n, 0.004), u: f.u.map((v) => v * Math.min(f.w, f.h) * 0.3), r: Math.min(f.w, f.h) * 0.3 };
@@ -627,7 +695,7 @@ export function liveSvg(view, R, list, tv = null) {
       const tl = add3(add3([f.c[0], it.lo[1] + f.h * 0.52 + sh / 2, f.c[2]], f.n, 0.006), f.u, -sw / 2);
       const C = view.px(tl), A = view.px(add3(tl, f.u, sw / 16)), B = view.px(add3(tl, [0, -sh / 9, 0]));
       const m = `matrix(${(A[0] - C[0]).toFixed(3)},${(A[1] - C[1]).toFixed(3)},${(B[0] - C[0]).toFixed(3)},${(B[1] - C[1]).toFixed(3)},${C[0].toFixed(1)},${C[1].toFixed(1)})`;
-      parts.push(`<g transform="${m}"><clipPath id="lvtv${i}"><rect width="16" height="9"/></clipPath><g clip-path="url(#lvtv${i})">${tvScreen(tv)}</g></g>`);
+      parts.push(`<g transform="${m}"><clipPath id="lvtv${i}"><rect width="16" height="9"/></clipPath><g clip-path="url(#lvtv${i})">${tvScreen(show || tv)}</g></g>`);
     } else if (kind === "speaker") {
       // rings going out from the speaker, round on the screen whichever way it faces
       const m = [(it.lo[0] + it.hi[0]) / 2, (it.lo[1] + it.hi[1]) / 2, (it.lo[2] + it.hi[2]) / 2], c = view.px(m);
@@ -646,12 +714,23 @@ function live(ctx, room, cv, view, R) {
     try {
       const apps = appliancesInRoom(ctx, room).map((a) => {
         const k = status(ctx, a).key;
-        return { kind: a.kind, on: k === "run" || (a.kind === "coffee" && k === "prep") || (["hood", "hob", "oven"].includes(a.kind) && k === "on") };
+        return { kind: a.kind, ent: a.entity, on: k === "run" || (a.kind === "coffee" && k === "prep") || (["hood", "hob", "oven"].includes(a.kind) && k === "on") };
       });
-      const players = roomMedia(ctx, room), tvs = players.filter((id) => tvLike(ctx, id) || isScreen(ctx, id));
+      // pieces with an entity of their own follow it (0.44); a player one of them follows drives no other piece
+      const linked = [];
+      for (const it of R.items) {
+        const kind = funcOf(it);
+        if (!kind || kind === "light") continue;
+        const ent = pieceEnt(ctx, room.id, R, it);
+        if (!ent) continue;
+        const show = kind === "tv" ? tvShow(ctx, [ent]) : null;
+        linked.push({ kind, it, ent, on: kind === "tv" ? !!show?.on || linkedOn(ctx, kind, ent) : linkedOn(ctx, kind, ent), show });
+      }
+      const taken = new Set(linked.map((l) => l.ent));
+      const players = roomMedia(ctx, room).filter((id) => !taken.has(id)), tvs = players.filter((id) => tvLike(ctx, id) || isScreen(ctx, id));
       tv = tvs.length ? tvShow(ctx, tvs) : null;
       const media = players.map((id) => ({ tv: tvs.includes(id), on: tvs.includes(id) ? !!tv?.on : false, playing: ctx.hass.states[id]?.state === "playing" }));
-      list = liveOf(ctx, room.id, R, apps, media);
+      list = liveOf(ctx, room.id, R, apps, media, linked);
       // Husbyggeren's speakers in the room that the 3D room has no speaker for (on the wall, in the ceiling …): where
       // the drawing has them, at their kind's height; each follows its own player, else the room's
       if (R.map) {
@@ -1033,6 +1112,12 @@ const acts = {
     V.sig = "";
     ctx.render(true);
   },
+  // the pencil on a room in 3D: the room's editor (0.44), where everything in it is moved, removed, added and coupled
+  "m3-ed": async (el, ev, ctx) => {
+    V.edit = null;
+    const { openEdit } = await import("./hv-m3-edit.js");
+    openEdit(ctx, el.dataset.id, {});
+  },
   "m3-meb": (el, ev, ctx) => {
     const id = el.dataset.id;
     if (V.edit?.room === id) {
@@ -1251,4 +1336,5 @@ const inputs = {
     keepRows(ctx);
   },
 };
+export { catOf as groupOf, GROUPS, nameOf, srcOf, samePlace, applyMap, inPoly };
 export default { id: "m3", views: {}, acts, inputs, css, en };

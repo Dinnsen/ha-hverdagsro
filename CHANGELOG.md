@@ -2,6 +2,16 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.44.0] - 2026-12-12
+
+### Added
+- **The room's editor.** The pencil on a room in 3D opens the editor straight away: tap a thing in the 3D room or on the plan and drag it (over the floor in 3D too, along its wall for wall pieces), turn it, hide it or remove it. Every thing on the plan is at least 44 px to hit, and where several small things stand together you pick which one. *Ting i rummet* lists everything with a switch (and the things that stand in the same place); *Væg mod dig* moved to *Rummet*.
+- **Everything can follow an entity.** Lamps, TVs, speakers and every appliance – the 3D file's built-in ones too – get a *Følger* choice with the fitting entities (Apparater's machines first). The animations in 3D use it: a coupled speaker rings only when its own player plays, a coupled TV shows what that TV shows, a coupled machine runs when it runs.
+- **The library knows the house.** *I huset* has what Husbyggeren's drawing has in the room with an entity but no 3D piece (put in at its place, coupled), and the other rooms' library pieces to copy. *Fra Home Assistant* has the room's players and machines that nothing follows yet, put in coupled.
+
+### Changed
+- **Start billigst:** the three prices are choices now – *Billigst*, *Start nu* or *Vælg tid* (a start time from a list) – and the button does what is chosen. Tomorrow at 17 is still in the sentence under them.
+
 ## [0.43.6] - 2026-12-12
 
 ### Fixed

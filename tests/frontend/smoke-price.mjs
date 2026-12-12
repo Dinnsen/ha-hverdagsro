@@ -27,7 +27,22 @@ const LUFT = (layout) => `(async () => { ${WAIT} const L = await import('${FE}hv
 /* Klima: the dial, + twice is one set_temperature, the dial follows; a mode chip; the curves of today. */
 const KLIMA = `(async () => { ${WAIT} const Kl = await import('${FE}hv-klima.js'); const ctx = window.__panel.ctx; if (!Kl.openKlima(ctx, 'sovevaerelse')) throw new Error('no sheet'); await wait(1500); if (!root.querySelector('.kl-dial')) throw new Error('no dial'); const plus = () => root.querySelector('.kl [data-act=kl-step][data-d="1"]'); plus().click(); plus().click(); await until(() => calls.some((c) => c.service === 'set_temperature')); await wait(300); const sent = calls.filter((c) => c.domain === 'climate' && c.service === 'set_temperature'); if (sent.length !== 1 || sent[0].data.temperature !== 21.5) throw new Error('set_temperature ' + JSON.stringify(sent)); await wait(3200); if (!/21[,.]5/.test(root.querySelector('.kl-mid b').textContent)) throw new Error('dial shows ' + root.querySelector('.kl-mid b').textContent); if (!root.querySelector('.kl-today path.kl-line')) throw new Error('no curves'); root.querySelector('.kl [data-act=kl-mode][data-v=off]').click(); await wait(500); if (!calls.some((c) => c.service === 'set_hvac_mode' && c.data.hvac_mode === 'off')) throw new Error('mode not sent'); if (Kl.openKlima(ctx, 'oskar')) throw new Error('a sheet for a room without air'); return 'Klima: dial 21.5, mode off, ' + root.querySelectorAll('.kl-tile').length + ' tiles'; })()`;
 
+/* 0.44: how it starts is chosen with the tiles: Start nu, Vælg tid (a time from the list) and Billigst; the button
+   does what is chosen */
+const PICK = `(async () => { ${WAIT} root.querySelector('[data-act=en-price]').click(); await wait(900); root.querySelector('.ep-app[data-id=opvask] .ep-row').click(); await wait(500);
+  const sb = () => root.querySelector('.ep-app.open .sb'); if (!sb()) throw new Error('no StartBilligst');
+  const tile = (v) => sb().querySelector('[data-act=sb-pick][data-v=' + v + ']'); const go = () => sb().querySelector('[data-act=sb-plan]');
+  if (!tile('now') || !tile('best')) throw new Error('the tiles are not buttons');
+  tile('now').click(); await wait(300); if (go().dataset.at !== 'now' || tile('now').getAttribute('aria-pressed') !== 'true') throw new Error('Start nu is not chosen: ' + go().dataset.at);
+  if (tile('time')) { tile('time').click(); await wait(300); const sel = sb().querySelector('select[data-in=sb-time]'); if (!sel) throw new Error('no times');
+    sel.value = sel.options[Math.min(3, sel.options.length - 1)].value; sel.dispatchEvent(new Event('change', { bubbles: true })); await wait(300);
+    if (go().dataset.at !== sel.value && go().dataset.at !== root.querySelector('.ep-app.open select[data-in=sb-time]').value) throw new Error('the button does not follow the time'); }
+  tile('best').click(); await wait(300); if (tile('best').getAttribute('aria-pressed') !== 'true') throw new Error('Billigst is not chosen');
+  for (const b of sb().querySelectorAll('.sb-tile')) if (b.getBoundingClientRect().height < 43.5) throw new Error('a small tile');
+  return 'Start nu, Vælg tid and Billigst chosen with the tiles'; })()`;
+
 export const runs = [
+  ["--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--eval", PICK],
   ["--view", "hjem", "--narrow", "--width", "390", "--wait", "1500", "--eval", PRICE],
   ["--view", "hjem", "--width", "1280", "--dark", "--lang", "en", "--wait", "1500", "--eval", PRICE],
   ["--view", "hjem", "--eval", SLOTS],

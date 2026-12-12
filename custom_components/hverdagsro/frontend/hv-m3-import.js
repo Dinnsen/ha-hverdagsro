@@ -625,7 +625,8 @@ function result(out) {
   const before = cfg3(C);
   const model = { file: { size: I.size, at: new Date().toISOString().slice(0, 19), kept: !!(I.uploaded && !I.del) }, rooms: out, things: {}, extra: {}, lamps: {} };
   for (const [id, e] of Object.entries(ents)) model.lamps[id] = { ent: e || "" };
-  for (const [rid, set] of Object.entries(I.furn)) for (const [id, on] of Object.entries(set)) if (!on && done.has(rid)) model.things[`${rid}:${id}`] = { show: 2 };
+  // hidden here; what else the family set for it (an entity it follows) stays
+  for (const [rid, set] of Object.entries(I.furn)) for (const [id, on] of Object.entries(set)) if (!on && done.has(rid)) model.things[`${rid}:${id}`] = { ...(thingsBefore()[`${rid}:${id}`] || {}), show: 2 };
   for (const id of done) {
     const ex = [...extraOf(id), ...ownExtra(id)];
     if (ex.length) model.extra[id] = ex.map((x) => ({ ...x, h: x.h || 0.8 }));

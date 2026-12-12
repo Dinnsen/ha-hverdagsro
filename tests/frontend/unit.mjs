@@ -732,5 +732,24 @@ await atest("0.43: what runs in a 3D room is found among its things (library kin
   assert.deepEqual(M3.liveOf(ctx, "r1", R, [], [{ tv: true, on: false }]), []);
 });
 
+await atest("0.44: a piece with its own entity follows it alone; the room's players and machines drive the rest", async () => {
+  const M3 = await import(FE("hv-m3.js"));
+  const box = (id, n, extra = {}) => ({ id, n, lo: [0, 0, 0], hi: [0.6, 0.9, 0.6], ...extra });
+  assert.equal(M3.funcOf(box("a", "Vaskemaskine")), "washer");
+  assert.equal(M3.funcOf(box("b", "", { fk: "micro" })), "micro");
+  assert.equal(M3.funcOf(box("c", "Sofabord", { fk: "coffee" })), null);
+  assert.equal(M3.funcOf(box("d", "Indbygget ovn", { k: "oven" })), "oven");
+  assert.equal(M3.funcOf(box("e", "", { lamp: 0 })), "light");
+  assert.equal(M3.funcOf(box("f", "Højttaler i hjørnet", { fk: "sonos" })), "speaker");
+  const R = { items: [box("s1", "", { fk: "sonos" }), box("s2", "", { fk: "sonos" }), box("o", "Ovn", { k: "oven" })], lamps: [] };
+  const ctx = { data: { model3d: { things: { "r1:o": { ent: "sensor.oven" } }, extra: { r1: [{ id: "s1", fk: "sonos", ent: "media_player.a" }] } }, appliances: [] }, hass: { states: { "media_player.a": { state: "paused" }, "sensor.oven": { state: "Run" } } } };
+  assert.equal(M3.pieceEnt(ctx, "r1", R, R.items[0]), "media_player.a");
+  assert.equal(M3.pieceEnt(ctx, "r1", R, R.items[2]), "sensor.oven");
+  const linked = R.items.filter((it) => M3.pieceEnt(ctx, "r1", R, it)).map((it) => { const kind = M3.funcOf(it), ent = M3.pieceEnt(ctx, "r1", R, it); return { kind, it, ent, on: M3.linkedOn(ctx, kind, ent) }; });
+  // its own player is paused: that speaker is still; another player of the room plays: the other speaker rings
+  const got = M3.liveOf(ctx, "r1", R, [{ kind: "oven", on: false, ent: "sensor.oven" }], [{ tv: false, playing: true }], linked).map((x) => x.kind + ":" + x.it.id);
+  assert.deepEqual(got.sort(), ["oven:o", "speaker:s2"]);
+});
+
 console.log(failed ? `${failed} of ${failed + passed} failed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);
