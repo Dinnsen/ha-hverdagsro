@@ -1,8 +1,20 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-12 (0.46.0). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-12 (0.47.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.47.0: `BUILD_V` / `stale3` (hv-m3.js); rooms carry `bv` (validation: int 0–1000, else dropped); import and the
+  editor's remake stamp it. `rebuildRooms(ctx, ids, step)` (hv-m3-edit.js, shares `makeRoom` with `remake`) reads the
+  kept GLB once in a Pool(1) and builds + bakes + saves each stale room; Indstillinger card shows *Byg rummene igen*
+  (`m3-rebuild`, `RB` state, `.m3-redo`) on a computer with a kept file. Build: wall tops over own thickness only
+  (no `span` to the mitred outer corner), end caps own thickness, convex outer corner quads in group `-20000 - i` →
+  groups carry the next side's normal as q[6], q[7]; the view hides a group when either normal faces the viewer.
+  Colours: `lampStates` linearizes `rgb_color` (pow 2.2) and sets `col`; glow uses neutral weights for `col`.
+  The owner's pantry door (kitchen extra p13 `kdoor`) was moved in his data to z -6.068 (front flush with the tall
+  cabinets at -6.03); it shows after *Byg rummene igen*. The mock serves the kept GLB back (`m3glb`); smoke REBUILD run.
+  Open from his 19:20 message: the editor rethought (design canvas first: snapping to walls, auto widths/heights,
+  TVs only screen-out, navigation/selection); appliances on the ceiling (Genvex/Nilan in the loft); the kitchen's
+  alcove partition stays in front (an inner wall with a baked diagonal shadow) – look at it after his rebuild.
 - 0.46.0: build: inner wall faces/tops grouped -10 - side (hide with their side); a side's own faces only up to
   min(1.2, 0.45 × the room's depth); library wall pieces carry `wall` (bake `ONWALL`, editor WALLY = ONWALL). Editor
   scrolls on a phone (sticky header/bar, svg pan-y, `tallp`). Preset: L worktop, `set` on pieces (validation word),

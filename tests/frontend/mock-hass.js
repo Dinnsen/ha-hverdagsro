@@ -345,6 +345,7 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
   // 3D-hus (0.38.0): the room files kept on Home Assistant (model3d.py), here in memory
   if (model3d) store.model3d = model3d;
   const m3files = new Map();
+  let m3glb = null; // the kept 3D file itself (0.47: Byg rummene igen reads it)
   let m3undo = null;
   for (const s of extra?.(st) || []) states[s.entity_id] = s;
   // a child far enough on to enter every town (xp=… in the address of the harness)
@@ -698,13 +699,14 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
           const b = await new Response(init.body).arrayBuffer();
           if (b.byteLength < 12 || new DataView(b).getUint32(0, true) !== 0x46546c67) return json({ error: "not_glb" }, 400);
           m3files.set("glb", b.byteLength);
+          m3glb = b;
           return json({ size: b.byteLength });
         }
         if (method === "DELETE") {
           m3files.delete("glb");
           return json({ kept: false });
         }
-        return m3files.has("glb") ? new Response(new ArrayBuffer(16)) : json({ error: "not_found" }, 404);
+        return m3files.has("glb") ? new Response(m3glb ? m3glb.slice(0) : new ArrayBuffer(16)) : json({ error: "not_found" }, 404);
       }
       if (m[3]) {
         // the library's own models (0.42)

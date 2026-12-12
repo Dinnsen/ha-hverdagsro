@@ -72,6 +72,11 @@ def test_validate_model3d() -> None:
         },
     )
     assert clean["rooms"]["stue"] == {"rev": REV, "yaw": 2, "bytes": 99}
+    # the builder's version (0.47) is kept, as a small number
+    rooms = validate_section("model3d", {"rooms": {"stue": {"rev": REV, "bv": 1}, "gang": {"rev": REV, "bv": "x"}}})[
+        "rooms"
+    ]
+    assert rooms["stue"]["bv"] == 1 and "bv" not in rooms["gang"]
     assert clean["things"]["stue:n12"] == {"show": 1, "dx": 0.25}
     assert clean["extra"]["stue"][0]["fk"] == "chair"
     for bad in (

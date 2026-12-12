@@ -13,7 +13,7 @@
 import { esc } from "./hv-core.js";
 import { addTexts } from "./hv-text.js";
 import { houseModel } from "./hv-house.js";
-import { cfg3, room3, roomBin, put3, Pool, lampStates, forgetBin, yawOf, syncDrawing, loadMine, mineOf, libUrl, sha } from "./hv-m3.js";
+import { BUILD_V, cfg3, room3, roomBin, put3, Pool, lampStates, forgetBin, yawOf, syncDrawing, loadMine, mineOf, libUrl, sha } from "./hv-m3.js";
 import { funcOf, pieceEnt, entChoices, groupOf, GROUPS, nameOf, srcOf, samePlace, applyMap, inPoly, nearOf } from "./hv-m3.js";
 import { ownOf, setOwn, encodeOwn } from "./hv-m3-ownreg.js";
 import { view3d, dragTurn } from "./hv-m3-view.js";
@@ -726,7 +726,7 @@ async function view() {
   if (E.yaw == null) E.yaw = (yawOf(C, E.room) * Math.PI) / 2;
   S.yaw = E.yaw;
   dragTurn(cv, () => (E.drag3 ? null : E.view), { onEnd: (y) => (E.yaw = y) });
-  S.lamps = lampStates(C, E.P).map((s) => ({ on: 1, b: Math.max(0.7, s.b), c: s.c }));
+  S.lamps = lampStates(C, E.P).map((s) => ({ on: 1, b: Math.max(0.7, s.b), c: s.c, col: s.col }));
   S.amb = [0.24, 0.24, 0.28];
   S.item = E.P.items.map((it, i) => (E.del.has(i) ? 0 : showOf(it) === 2 ? 0.12 : showOf(it) === 1 ? 0.32 : 1));
   const o = roomOpts();
@@ -914,7 +914,7 @@ async function save() {
     draw();
     if (buf) {
       const { rev, bytes } = await put3(C, buf);
-      m.rooms[E.room] = { ...(m.rooms[E.room] || {}), rev, bytes };
+      m.rooms[E.room] = { ...(m.rooms[E.room] || {}), rev, bytes, ...(E.opts ? { bv: BUILD_V } : {}) };
       forgetBin(E.rev);
     }
     await C.save("model3d", m);
@@ -941,26 +941,66 @@ function progress(p) {
 }
 /* the room made again from the house's 3D file (kept on Home Assistant), with everything the family set up */
 async function remake(m) {
-  const res = await C.hass.fetchWithAuth("/api/hverdagsro/model3d/glb");
-  if (!res.ok) throw Object.assign(new Error("glb " + res.status), { code: "nofile" });
+  const glb = await keptFile();
   E.saving = { txt: t("Læser 3D-filen …") };
   draw();
-  const glb = await res.arrayBuffer();
   await E.pool.run({ op: "read", buf: glb, house: houseModel(C) }, { on: 0, transfer: [glb] });
-  const H = houseModel(C), o = m.opts[E.room] || {}, ents = {}, skip = [], things = {}, move = {};
+  E.saving = { pct: 0 };
+  return makeRoom(C, E.pool, m, E.room, progress);
+}
+async function keptFile() {
+  const res = await C.hass.fetchWithAuth("/api/hverdagsro/model3d/glb");
+  if (!res.ok) throw Object.assign(new Error("glb " + res.status), { code: "nofile" });
+  return res.arrayBuffer();
+}
+/* one room built and lit from the file already read in the worker, with the corrections kept in m (model3d) */
+async function makeRoom(ctx, pool, m, roomId, onPct = null) {
+  const H = houseModel(ctx), o = m.opts?.[roomId] || {}, ents = {}, skip = [], things = {}, move = {};
   for (const [id, v] of Object.entries(m.lamps || {})) v.skip ? skip.push(id) : (ents[id] = v.ent || "");
   for (const [k, v] of Object.entries(m.things || {})) {
     const [rid, id] = k.split(":");
-    if (rid !== E.room) continue;
+    if (rid !== roomId) continue;
     if (v.show === 2) things[id] = { show: 2 };
     if (v.dx || v.dz || v.turn || v.dy) move[id] = [v.dx || 0, v.dz || 0, v.turn || 0, v.dy || 0];
   }
-  const opts = { rtype: H.rooms.find((r) => r.id === E.room)?.rtype || "", ents, skipLamps: skip, things, extra: m.extra[E.room] || [], shut: o.shut || [], tiles: o.tiles || [], with: o.with || [], floor: o.floor || null, move };
-  E.saving = { pct: 0 };
-  const built = await E.pool.run({ op: "build", room: E.room, opts }, { on: 0 });
-  const baked = await E.pool.run({ op: "bake", mesh: built.mesh, quality: 0.4 }, { on: 0, progress });
+  const opts = { rtype: H.rooms.find((r) => r.id === roomId)?.rtype || "", ents, skipLamps: skip, things, extra: m.extra?.[roomId] || [], shut: o.shut || [], tiles: o.tiles || [], with: o.with || [], floor: o.floor || null, move };
+  const built = await pool.run({ op: "build", room: roomId, opts }, { on: 0 });
+  const baked = await pool.run({ op: "bake", mesh: built.mesh, quality: 0.4 }, { on: 0, progress: onPct || undefined });
   return baked.buf;
 }
+/* Byg rummene igen (0.47): every 3D room made again from the kept file by today's builder (walls cut away towards the
+   viewer, corners), with everything the family set up; one room at a time, each saved as it is done */
+export async function rebuildRooms(ctx, ids, step = () => {}) {
+  // the editor's words (and houseModel) through this page's ctx, also when the editor has not been opened
+  C = ctx;
+  await loadMine(ctx);
+  const pool = new Pool(1);
+  try {
+    step({ txt: t("Henter 3D-filen …") });
+    const res = await ctx.hass.fetchWithAuth("/api/hverdagsro/model3d/glb");
+    if (!res.ok) throw Object.assign(new Error("glb " + res.status), { code: "nofile" });
+    const glb = await res.arrayBuffer();
+    step({ txt: t("Læser 3D-filen …") });
+    await pool.run({ op: "read", buf: glb, house: houseModel(ctx) }, { on: 0, transfer: [glb] });
+    let done = 0;
+    for (const id of ids) {
+      step({ txt: t("Bygger rum {n} af {m} …", { n: done + 1, m: ids.length }) });
+      const m = JSON.parse(JSON.stringify(cfg3(ctx)));
+      if (!m.rooms?.[id]) continue;
+      const buf = await makeRoom(ctx, pool, m, id);
+      const { rev, bytes } = await put3(ctx, buf);
+      const old = m.rooms[id].rev;
+      m.rooms[id] = { ...m.rooms[id], rev, bytes, bv: BUILD_V };
+      await ctx.save("model3d", m);
+      forgetBin(old);
+      done++;
+    }
+    return done;
+  } finally {
+    pool.stop();
+  }
+}
+
 async function fetchBuf() {
   const res = await C.hass.fetchWithAuth(`/api/hverdagsro/model3d/room/${E.rev}`);
   if (!res.ok) throw new Error("room " + res.status);
@@ -1609,7 +1649,7 @@ const en = {
   "Hænger på væggen": "Hangs on the wall", "I loftet": "In the ceiling", "Står på gulvet": "Stands on the floor", Fjern: "Remove", Ingen: "None", Ned: "Down", Op: "Up", Følger: "Follows", "Lyset følger": "The light follows",
   Bibliotek: "Library", "Luk biblioteket": "Close the library", "Søg, fx TV eller plante": "Search, e.g. TV or plant", "Søg i biblioteket": "Search the library", "Intet fundet": "Nothing found", "{n} størrelser": "{n} sizes",
   "på væggen": "on the wall", Væg: "Wall", "Forrige væg": "Previous wall", "Næste væg": "Next wall", "Højde til midten": "Height to the middle", Ramme: "Frame", Sort: "Black", Eg: "Oak", Hvid: "White",
-  "Træk {name} i 3D for at flytte den langs væggen.": "Drag the {name} in 3D to move it along the wall.", Åben: "Open", Låger: "Doors", Skuffer: "Drawers", Hvidevare: "Appliance", Under: "Base", Over: "Wall", Høj: "Tall",
+  "Bygger rum {n} af {m} …": "Building room {n} of {m} …", "Henter 3D-filen …": "Fetching the 3D file …", "Træk {name} i 3D for at flytte den langs væggen.": "Drag the {name} in 3D to move it along the wall.", Åben: "Open", Låger: "Doors", Skuffer: "Drawers", Hvidevare: "Appliance", Under: "Base", Over: "Wall", Høj: "Tall",
   "Skabe på væggen": "Cabinets on the wall", Væggen: "The wall", "{a} af {b} cm": "{a} of {b} cm", "Tilføj modul": "Add module", Modul: "Module", Farve: "Colour", Bordplade: "Worktop", "Fjern modul": "Remove module",
   Nord: "North", Øst: "East", Syd: "South", Vest: "West", "Åben i 3D-filen": "Open in the 3D file", Lukket: "Closed", "{name} lukket": "{name} closed", Vægge: "Walls", "Hvad betyder Lukket?": "What does Closed mean?",
   "En væg, der er åben i 3D-filen, kan lukkes her. Døre og vinduer bliver, hvor de er.": "A wall that is open in the 3D file can be closed here. Doors and windows stay where they are.",

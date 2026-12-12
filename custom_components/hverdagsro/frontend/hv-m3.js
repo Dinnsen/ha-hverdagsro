@@ -25,6 +25,10 @@ import { roomMedia } from "./hv-roomkit.js";
 import { tvShow, tvLike, isScreen } from "./hv-rooms.js";
 
 /* ------------------------------------------------------------------ the settings and the room files */
+/* the version of the room builder (hv-m3-build.js): a room made by an older one is offered Byg rummene igen.
+   1 = 0.47 (walls and corners cut away towards the viewer) */
+export const BUILD_V = 1;
+export const stale3 = (ctx) => Object.entries(cfg3(ctx).rooms || {}).filter(([, r]) => (r.bv || 0) < BUILD_V).map(([id]) => id);
 export const cfg3 = (ctx) => (ctx?.data?.model3d && typeof ctx.data.model3d === "object" ? ctx.data.model3d : {});
 export const room3 = (ctx, roomId) => cfg3(ctx).rooms?.[roomId] || null;
 export const binUrl = (rev) => `/api/hverdagsro/model3d/room/${rev}`;
@@ -247,8 +251,11 @@ export function lampStates(ctx, R) {
     const on = s.state === "on" ? 1 : 0;
     const b = a.brightness != null ? Math.max(0.05, a.brightness / 255) : 1;
     let c = kelvinRgb(a.color_temp_kelvin || (a.color_temp ? 1e6 / a.color_temp : 2700));
-    if (COLOR.has(a.color_mode) && Array.isArray(a.rgb_color)) c = a.rgb_color.map((v) => Math.max(0.04, v / 255));
-    return { on, b, c, ent: ents[i], una: s.state === "unavailable" };
+    // a colour (0.47): Home Assistant's rgb is sRGB; the view adds light in linear terms, so it is made linear here –
+    // used as it was, a blue or a purple came out pale and every colour ran into the next
+    const col = COLOR.has(a.color_mode) && Array.isArray(a.rgb_color);
+    if (col) c = a.rgb_color.map((v) => Math.max(0.004, Math.pow(Math.max(0, v) / 255, 2.2)));
+    return { on, b, c, col, ent: ents[i], una: s.state === "unavailable" };
   });
 }
 
@@ -427,7 +434,7 @@ async function after3(ctx, room, layer, key) {
   const view = V.view, S = view.S;
   if (!V.turning) S.yaw = (yawOf(ctx, room.id) * Math.PI) / 2;
   const st = lampStates(ctx, R);
-  S.lamps = st.map((s) => ({ on: s.on, b: s.b, c: s.c }));
+  S.lamps = st.map((s) => ({ on: s.on, b: s.b, c: s.c, col: s.col }));
   // a lamp taken out of the room (Møbler: Skjul) does not light it either
   R.items.forEach((it) => {
     if (it.lamp == null || !S.lamps[it.lamp]) return;

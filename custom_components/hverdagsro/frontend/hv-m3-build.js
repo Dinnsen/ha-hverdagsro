@@ -694,7 +694,8 @@ export function buildRoom(G, A, room, opts = {}) {
         const Y = topAt(s, u0 + 1e-3);
         let u1 = Math.min(b, (Math.floor(u0 / BIN + 1e-6) + 1) * BIN);
         while (u1 < b - 1e-4 && topAt(s, u1 + 1e-3) === Y) u1 = Math.min(b, u1 + BIN);
-        put(up(quad(P(u0, Y, 0), P(u1, Y, 0), span(u1, Y, [o0, o1], s.thk), span(u0, Y, [o0, o1], s.thk)), [0, 1, 0]), capCol, s.i);
+        // over its own thickness only; the corner beyond goes with both walls (below)
+        put(up(quad(P(u0, Y, 0), P(u1, Y, 0), P(u1, Y, s.thk), P(u0, Y, s.thk)), [0, 1, 0]), capCol, s.i);
         const Y2 = u1 < b - 1e-4 ? topAt(s, u1 + 1e-3) : Y;
         if (Y2 !== Y) put(up(quad(P(u1, Y, 0), P(u1, Y2, 0), P(u1, Y2, s.thk), P(u1, Y, s.thk)), [s.d[0] * (Y2 > Y ? -1 : 1), 0, s.d[1] * (Y2 > Y ? -1 : 1)]), capCol, s.i);
         u0 = u1;
@@ -707,12 +708,27 @@ export function buildRoom(G, A, room, opts = {}) {
       put(up(quad(span(a, FL - 0.1, [l0, l1], 0.12), span(b, FL - 0.1, [l0, l1], 0.12), span(b, hh, [l0, l1], 0.12), span(a, hh, [l0, l1], 0.12)), [-s.inn[0], 0, -s.inn[1]]), rim, -1);
       for (const [u, sg] of [[a, -1], [b, 1]]) if (u > 0.01 && u < s.len - 0.01) put(up(quad(P(u, FL - 0.1, -w), P(u, hh, -w), P(u, hh, 0.12), P(u, FL - 0.1, 0.12)), [s.d[0] * sg, 0, s.d[1] * sg]), edgeCol, -1);
     }
+    // the outer corner after this wall (to the next one's outer face): there only while both walls are (a corner group),
+    // so no lid is left over the corner when either wall is cut away towards the viewer
+    {
+      const s2 = sides[(i + 1) % n], cv = s2.d[0] * s.inn[0] + s2.d[1] * s.inn[1];
+      const tp = along(s, "top"), tp2 = along(s2, "top");
+      if (cv > 0.2 && tp.some(([, b]) => b >= s.len - 0.02) && tp2.some(([a]) => a <= 0.02)) {
+        const Y = Math.min(topAt(s, s.len - 1e-3), topAt(s2, 1e-3));
+        const Q = (u, w, S) => [S.p[0] + S.d[0] * u - S.inn[0] * w, Y, S.p[1] + S.d[1] * u - S.inn[1] * w];
+        put(up(quad(Q(s.len, 0, s), Q(s.len, s.thk, s), [o1[0], Y, o1[1]], Q(0, s2.thk, s2)), [0, 1, 0]), capCol, -20000 - i);
+      }
+    }
+    void span;
     // the wall's ends, where the room's corner is cut open
     for (const [u, end, sg] of [[0, o0, -1], [s.len, o1, 1]]) {
       const tops = along(s, "top");
       if (!tops.some(([a, b]) => u >= a - 0.02 && u <= b + 0.02)) continue;
+      // across its own thickness only: the wall it meets there has its own end, and when that wall is cut away (towards
+      // the viewer) no slab as thick as that wall is left standing beyond the room's corner
       const Y = topAt(s, u ? u - 1e-3 : 0);
-      put(up(quad(P(u, FL - 0.1, 0), P(u, Y, 0), [end[0], Y, end[1]], [end[0], FL - 0.1, end[1]]), [s.d[0] * sg, 0, s.d[1] * sg]), capCol, s.i);
+      void end;
+      put(up(quad(P(u, FL - 0.1, 0), P(u, Y, 0), P(u, Y, s.thk), P(u, FL - 0.1, s.thk)), [s.d[0] * sg, 0, s.d[1] * sg]), capCol, s.i);
     }
   });
 
@@ -970,8 +986,9 @@ export function buildRoom(G, A, room, opts = {}) {
   order.forEach((t, i) => (tri[i] = t));
   return {
     pos, nrm, col, emi, own, F: F2, groups: grp.map((q) => {
-      const s = q.g >= 0 && q.g < 1000 ? sides[q.g % 500] : q.g >= 1000 ? hugs(items[q.g - 1000]) : q.g <= -10 ? sides[-10 - q.g] : null;
-      return [q.at, q.n, s ? s.inn[0] : 0, s ? s.inn[1] : 0, q.g >= 1000 ? 2 : q.g >= 500 ? 1 : 0, q.g >= 1000 ? q.g - 1000 : 0];
+      const s = q.g >= 0 && q.g < 1000 ? sides[q.g % 500] : q.g >= 1000 ? hugs(items[q.g - 1000]) : q.g <= -20000 ? sides[-20000 - q.g] : q.g <= -10 ? sides[-10 - q.g] : null;
+      const s2 = q.g <= -20000 ? sides[(-20000 - q.g + 1) % sides.length] : null;
+      return [q.at, q.n, s ? s.inn[0] : 0, s ? s.inn[1] : 0, q.g >= 1000 ? 2 : q.g >= 500 ? 1 : 0, q.g >= 1000 ? q.g - 1000 : 0, ...(s2 ? [s2.inn[0], s2.inn[1]] : [])];
     }),
     tris: order.map((t) => [T[t * 3], T[t * 3 + 1], T[t * 3 + 2]]), triOwn: order.map((t) => O[t]), triCol: order.map((t) => (C[t][0] + C[t][1] + C[t][2]) / 3),
     items, pts, out: outer, floor: FL, h: H, lamps: lampsHere, map: room.map || null, ops: opsOut(),

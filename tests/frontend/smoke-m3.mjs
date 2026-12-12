@@ -81,6 +81,26 @@ const IMPORT = ev(`
   return 'imported ' + Object.keys(m.rooms).length + ' rooms; 3D, Vend, the editor, layer';
 `);
 
+/* Byg rummene igen (0.47): rooms made by an older builder are made again from the kept file, each saved with its version */
+const REBUILD = ev(`
+  const m = await doImport();
+  const { BUILD_V } = await import('/custom_components/hverdagsro/frontend/hv-m3.js');
+  must(Object.values(m.rooms).every((r) => r.bv === BUILD_V), 'the import does not keep the builder version');
+  const old = JSON.parse(JSON.stringify(m));
+  for (const r of Object.values(old.rooms)) delete r.bv;
+  await P.ctx.save('model3d', old);
+  P.ctx.go('indstillinger:hjemmet'); await wait(1200);
+  const b = await until(() => $('[data-act="m3-rebuild"]')); must(b, 'no Byg rummene igen'); must($('.m3-redo'), 'no note why');
+  const r = box(b); must(r.height >= 43.5, 'a small target: Byg rummene igen');
+  b.click();
+  const done = await until(() => { const x = P.ctx.data.model3d; return Object.values(x.rooms).every((q) => q.bv === BUILD_V) && x; }, 90000);
+  must(done, 'the rooms were not built again');
+  for (const [id, q] of Object.entries(done.rooms)) must(q.rev !== old.rooms[id].rev && q.yaw === old.rooms[id].yaw, 'room ' + id + ' not replaced, or turned');
+  must(await until(() => !$('[data-act="m3-rebuild"]'), 4000), 'the button stays');
+  words();
+  return 'rooms of an older builder built again: ' + Object.keys(done.rooms).length;
+`);
+
 /* A new file of the same house: no changes; Husbyggeren with 3D: add a chair, move it, Gem lights it again */
 const UPDATE = ev(`
   const m = await doImport();
@@ -185,6 +205,7 @@ export const runs = [
   ["--user", "anna", "--view", "hjem", "--wait", "1500", "--eval", IMPORT],
   ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--eval", IMPORT],
   ["--user", "anna", "--view", "hjem", "--dark", "--width", "1280", "--height", "800", "--eval", UPDATE],
+  ["--user", "anna", "--view", "hjem", "--width", "1280", "--height", "800", "--eval", REBUILD],
   ["--user", "anna", "--view", "hjem", "--eval", FALLBACK],
   ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--lang", "en", "--eval", BAD],
   ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--eval", OWN],

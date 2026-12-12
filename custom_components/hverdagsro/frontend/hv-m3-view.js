@@ -179,7 +179,8 @@ export function view3d(cv, R, o = {}) {
     const A3 = [0, 0.24, 1], NEAR_A = A3[S.near || 0], OP_A = A3[S.nearOp ?? S.near ?? 0], front = [];
     for (const q of R.gr) {
       const wl = q[4] === 2 && R.items[q[5]] && R.items[q[5]].wall;
-      const isNear = wl ? wl[0] * vx + wl[1] * vz < 0.04 : (q[2] || q[3]) && q[2] * vx + q[3] * vz < 0.04, na = q[4] === 1 || q[4] === 3 ? OP_A : NEAR_A;
+      // a wall's group faces the viewer; a corner's (two sides) goes when either of its walls does
+      const isNear = wl ? wl[0] * vx + wl[1] * vz < 0.04 : ((q[2] || q[3]) && q[2] * vx + q[3] * vz < 0.04) || (q.length > 7 && q[6] * vx + q[7] * vz < 0.04), na = q[4] === 1 || q[4] === 3 ? OP_A : NEAR_A;
       if (isNear && !na) continue;
       let a = q[4] === 1 ? S.glass : q[4] === 2 && S.item[q[5]] != null ? S.item[q[5]] : 1;
       if (isNear) a = q[4] === 1 ? Math.min(a, na) : a * na;
@@ -227,7 +228,9 @@ export function view3d(cv, R, o = {}) {
       const big = GLOW[L.kind] || 0.15;
       g.uniform3fv(un(Gp, "o"), L.p);
       g.uniform1f(un(Gp, "r"), ((big * 2.1) / S.h) * (0.7 + 0.3 * l.b));
-      g.uniform3f(un(Gp, "k"), l.c[0] * 0.55 * l.b, l.c[1] * 0.5 * l.b, l.c[2] * 0.42 * l.b);
+      // a white lamp's glow a little warm; a coloured one in its own colour
+      const wk = l.col ? [0.5, 0.5, 0.5] : [0.55, 0.5, 0.42];
+      g.uniform3f(un(Gp, "k"), l.c[0] * wk[0] * l.b, l.c[1] * wk[1] * l.b, l.c[2] * wk[2] * l.b);
       g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
     });
     g.depthMask(true);
