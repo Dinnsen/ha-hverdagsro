@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.43.2] - 2026-12-12
+
+### Changed
+- Importing and changing the 3D house is now done on a computer: the whole file is read in the browser, which is too much for a phone and could close the app there. On a phone the 3D-hus card says so; the 3D rooms themselves still show everywhere.
+
 ## [0.43.1] - 2026-12-12
 
 ### Fixed

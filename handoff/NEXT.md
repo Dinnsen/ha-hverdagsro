@@ -1,8 +1,10 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-12 (0.43.1). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-12 (0.43.2). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.43.2: `onComputer()` in hv-m3-import.js (any-pointer: fine and not a phone UA) gates the 3D import buttons and act;
+  the card shows a note on phones (the owner's import crashed his iPhone).
 - 0.43.1: build — floor in openings in its side's group (`floorAdd` [quad, s.i]), tops only over the side's own high
   face (`s.face`); `sameTv` in Samme sted; osky keeps `refresh` (never in state) and `_renew`s once on a failed fetch;
   settings show *Log ind igen* on an account error. The owner must sign in to Ønskeskyen once more to get a renewal key.
