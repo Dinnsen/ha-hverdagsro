@@ -2,6 +2,12 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.50.0] - 2026-12-13
+
+### Added
+- **The 3D house rebuilds itself.** Rooms made by an older room builder are built again by themselves once, on an administrator's computer, a little while after Hverdagsro is opened (a small note shows how far it is). *Byg rummene igen* in Settings still does it at once.
+- **Mål** in the room's editor: the chosen thing's distance to the walls around it, shown over the room.
+
 ## [0.49.0] - 2026-12-12
 
 ### Added

@@ -948,6 +948,7 @@ const acts = {
 };
 
 const css = `
+.m3-rbpill { position: fixed; z-index: 60; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: calc(100% - 32px); box-sizing: border-box; padding: 10px 16px; border-radius: 22px; background: #221F33; color: #F1EFFA; font-size: 13px; font-weight: 700; box-shadow: 0 10px 30px -10px rgba(0,0,0,.6); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .m3-redo { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: rgba(124,108,255,.14); border: 1px solid rgba(124,108,255,.45); font-size: 13px; font-weight: 600; line-height: 1.4; }
 .m3-pc { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: rgba(251,191,36,.14); border: 1px solid rgba(251,191,36,.45); color: inherit; font-size: 13px; font-weight: 600; line-height: 1.4; }
 .m3i { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: #0F0E19; color: #F1EFFA; font-family: var(--font-body, Inter, system-ui, sans-serif); }
@@ -1080,7 +1081,7 @@ const en = {
   "Henter 3D-filen …": "Fetching the 3D file …",
   "Rummene kan bygges bedre: væggene mod jer fjernes helt.": "The rooms can be built better: the walls towards you are removed completely.",
   "Byg rummene igen": "Build the rooms again", "Bygger …": "Building …", "{n} rum er bygget igen.": "{n} rooms built again.",
-  "Rummene kunne ikke bygges. Prøv igen.": "The rooms could not be built. Try again.",
+  "Rummene kunne ikke bygges. Prøv igen.": "The rooms could not be built. Try again.", "3D-huset bygges om": "The 3D house is being rebuilt",
   "Den gemte 3D-fil kunne ikke hentes. Vælg filen igen.": "The kept 3D file could not be fetched. Choose the file again.",
   "Importér 3D-hus": "Import 3D house", "Opdatér 3D-hus": "Update 3D house", "Hent ny fil": "Get a new file", Tilbage: "Back", Hjælp: "Help",
   Fil: "File", Rum: "Rooms", Lamper: "Lamps", Indretning: "Furnishing", Færdig: "Done", Næste: "Next", Annullér: "Cancel", "Opdatér huset": "Update the house",
@@ -1123,4 +1124,41 @@ const en = {
 };
 addTexts(en, "m3import");
 
-export default { id: "m3import", views: {}, acts, inputs: {}, css, en };
+/* 0.50: rooms made by an older builder are built again by themselves, once, on a computer of an administrator, when
+   the panel has been open a little while (the kept file is read in the background; a pill shows how far it is) */
+function autoRebuild(ctx) {
+  const KEY = "hv-m3-autorebuild";
+  setTimeout(async function tryIt() {
+    try {
+      if (!C) C = ctx;
+      if (RB.busy || !onComputer() || !ctx.hass?.user?.is_admin || !cfg3(ctx).file?.kept || document.hidden) return setTimeout(tryIt, 60000);
+      const ids = stale3(ctx);
+      if (!ids.length) return;
+      const last = +localStorage.getItem(KEY) || 0;
+      if (Date.now() - last < 6 * 3600e3) return;
+      localStorage.setItem(KEY, String(Date.now()));
+      Object.assign(RB, { busy: true, txt: "" });
+      const pill = document.createElement("div");
+      pill.className = "m3-rbpill";
+      pill.setAttribute("role", "status");
+      (ctx.root.querySelector("#app") || ctx.root).appendChild(pill);
+      const step = (st) => {
+        RB.txt = st.txt;
+        pill.textContent = t("3D-huset bygges om") + " · " + st.txt;
+      };
+      try {
+        const n = await rebuildRooms(ctx, ids, step);
+        ctx.toast(t("{n} rum er bygget igen.", { n }));
+        localStorage.removeItem(KEY);
+      } catch (err) {
+        console.warn("Hverdagsro: the rooms could not be built again", err?.message);
+      }
+      pill.remove();
+      Object.assign(RB, { busy: false, txt: "" });
+      ctx.render(true);
+    } catch (err) {
+      /* a nicety: the button in Indstillinger does the same */
+    }
+  }, 20000);
+}
+export default { id: "m3import", views: {}, acts, inputs: {}, css, en, init: autoRebuild };

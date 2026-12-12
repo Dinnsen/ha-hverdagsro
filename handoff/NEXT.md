@@ -1,8 +1,12 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-12 (0.49.0). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-13 (0.50.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.50.0: `autoRebuild` (hv-m3-import.js `init`): 20 s after start, on `onComputer()` + admin + kept file + visible
+  page, `stale3` rooms are rebuilt with `rebuildRooms` and a `.m3-rbpill`; at most every 6 h (localStorage
+  `hv-m3-autorebuild`, cleared on success). Editor `Mål` (`E.meas`, `measure()`: nearest gap per compass side, top 3,
+  in `.m3e-snapt`). The owner had not pressed Byg rummene igen by 00:10 – his rooms had no `bv`.
 - 0.49.0 (editor step 1 of the approved design "runde 8"): hv-m3-edit.js `snapped` → `snapWall` (WALLY: nearest
   non-open side, back to it, `turn` = atan2(-inn), centred over a solid within 12 cm or the wall's middle) /
   `snapFloor` (nearest side within `SNAP` 12 cm flush, corner, `BACKWALL` pieces turned round when facing the wall,
