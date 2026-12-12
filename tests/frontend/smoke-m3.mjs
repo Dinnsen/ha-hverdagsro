@@ -101,6 +101,53 @@ const REBUILD = ev(`
   return 'rooms of an older builder built again: ' + Object.keys(done.rooms).length;
 `);
 
+/* The editor settles things (0.49): a TV on the nearest wall with Venstre/Midt/Højre, the arrows, a worktop that fills
+   the gap along its wall, and Snap that can be turned off */
+const SNAP = ev(`
+  const m = await doImport();
+  const id = Object.keys(m.rooms)[0];
+  P.ctx.go('husbygger'); await wait(300);
+  const { openEdit } = await import('/custom_components/hverdagsro/frontend/hv-m3-edit.js');
+  await openEdit(P.ctx, id);
+  must(await until(() => $('.m3e')), 'no editor');
+  must($('.m3e-snapb') && $('.m3e-snapb').getAttribute('aria-pressed') === 'true', 'no Snap (on)');
+  const add = async (word) => {
+    if ($('[data-a="unsel"]')) await click('[data-a="unsel"]');
+    await click('.m3e-btn[data-a="lib"]'); must(await until(() => $('.m3e-pane.lib')), 'no library');
+    const q = $('.m3e-search input'); q.value = word; q.dispatchEvent(new Event('input', { bubbles: true })); await wait(300);
+    const card = $('.m3e-card'); must(card, 'the library has no ' + word); await click(card);
+    await click('.m3e-btn[data-a="put"]'); await wait(500);
+    await click('[data-a="plan"]'); await wait(400);
+    must($('.m3e-it.sel'), word + ' is not chosen');
+  };
+  await add('tv på væg');
+  must(await until(() => $('.m3e-place [data-a="wpos"]')), 'no Venstre/Midt/Højre for a TV on the wall');
+  await click('[data-a="wpos"][data-v="r"]'); await wait(300);
+  must($('[data-a="wpos"][data-v="r"]').getAttribute('aria-pressed') === 'true', 'Højre is not chosen');
+  const w0 = $('.m3e-place .m3e-step b').textContent;
+  await click('.m3e-place [data-a="wall"][data-v="1"]'); await wait(300);
+  must($('.m3e-place .m3e-step b').textContent !== w0, 'Næste væg did not move it');
+  must($$('.m3e-pad button').length === 4 && $$('.m3e-pad button').every((b) => box(b).height >= 43.5), 'no arrows (44 px)');
+  await click('[data-a="nudge"][data-v="l"]'); await wait(200);
+  await add('bordplade');
+  const fill = await until(() => $('[data-a="fill"]')); must(fill, 'no Fyld ud for a worktop against a wall: ' + $('.m3e-f').textContent.slice(0, 200) + ' / ' + JSON.stringify((P.ctx.data.model3d.extra[id]||[])));
+  await click(fill); await wait(400);
+  await add('airfryer');
+  must(await until(() => $('.m3e-on [data-a="on"][data-v="På møbel"]')), 'no Sidder på for an air fryer');
+  await click('.m3e-on [data-a="on"][data-v="Gulv"]'); await wait(300);
+  must($('.m3e-on [data-a="on"][data-v="Gulv"]').getAttribute('aria-pressed') === 'true', 'Gulv is not chosen');
+  await click('.m3e-snapb'); must($('.m3e-snapb').getAttribute('aria-pressed') === 'false', 'Snap does not turn off');
+  small(); words();
+  await click('.m3e-btn[data-a="save"]');
+  must(await until(() => !$('.m3e'), 30000), 'Gem did not finish');
+  const ex = P.ctx.data.model3d.extra[id] || [];
+  const tv = ex.find((x) => x.fk === 'tvw'), top = ex.find((x) => x.fk === 'wtop');
+  must(tv && top, 'the TV or the worktop is not kept');
+  must(top.w > 1.0, 'the worktop did not fill the wall: ' + top.w);
+  const f = [-Math.sin(tv.turn), Math.cos(tv.turn)];
+  return 'tv on a wall (front ' + f.map((v) => v.toFixed(2)) + '), worktop ' + top.w + ' m';
+`);
+
 /* A new file of the same house: no changes; Husbyggeren with 3D: add a chair, move it, Gem lights it again */
 const UPDATE = ev(`
   const m = await doImport();
@@ -206,6 +253,8 @@ export const runs = [
   ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--eval", IMPORT],
   ["--user", "anna", "--view", "hjem", "--dark", "--width", "1280", "--height", "800", "--eval", UPDATE],
   ["--user", "anna", "--view", "hjem", "--width", "1280", "--height", "800", "--eval", REBUILD],
+  ["--user", "anna", "--view", "hjem", "--width", "1280", "--height", "800", "--eval", SNAP],
+  ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--eval", SNAP],
   ["--user", "anna", "--view", "hjem", "--eval", FALLBACK],
   ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--lang", "en", "--eval", BAD],
   ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--eval", OWN],
