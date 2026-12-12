@@ -1,8 +1,11 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-12 (0.43.5). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-12 (0.43.6). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.43.6: `slow` is a timestamp (6 h; old `true` ignored), measured over 8 draws (first 2 and Husbyggeren left out,
+  > 150 ms); a failed view frees the prints' canvas and is retried (`GL_FAILS` < 3, after 5 s); `retry3()` and the
+  room's *Vis i 3D* button (`r5-3d`). The owner's phone lost 3D after he added speakers in Husbyggeren.
 - 0.43.5: TV screen flipped to read left-to-right on the page; speaker rings are screen circles; Husbyggeren speakers
   without a 3D piece (applyMap of the drawing, height by `sk`) join the live list. `liveSvg` exported (tests/checks).
 - 0.43.4: `frontOf` (exported) picks the back as the side nearest a wall (`rayGap` to the room's outline), else the
