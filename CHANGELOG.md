@@ -2,6 +2,18 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.46.0] - 2026-12-12
+
+### Fixed
+- **3D: walls towards you go away in small rooms too.** In a narrow room (a pantry, an alcove) a face across the room was counted as the far wall's and stayed standing in front; a wall standing inside the room (a niche's side, tall cabinets drawn as a wall) and its top now go away with the side they stand along. Pieces hung on a wall (shelves, pictures, a TV) go away with their wall. Rooms take this when they are built or saved again.
+- **The room's editor scrolls on a phone**: one page (the room, the plan, the bar), the header and the bar stay; a swipe on the plan scrolls, a drag on a thing moves it.
+
+### Changed
+- **Indret rummet › Viktualierum**: the worktop turns the corner (an L) where a wall beside it has no door, and a second tap replaces the set put in before instead of adding another.
+
+### Added
+- **EV chargers** as appliances (*Billader*): the charger on the wall, the cable to the car with the current flowing while it charges, the battery and the power. Apparater finds chargers, heat pumps and the house's ventilation (Nilan, Genvex) in Home Assistant; room thermostats and cars are left out. Robot mops and window robots come in as robots.
+
 ## [0.45.0] - 2026-12-12
 
 ### Added

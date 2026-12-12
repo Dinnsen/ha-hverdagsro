@@ -17,7 +17,7 @@ import { cfg3, room3, roomBin, put3, Pool, lampStates, forgetBin, yawOf, syncDra
 import { funcOf, pieceEnt, entChoices, groupOf, GROUPS, nameOf, srcOf, samePlace, applyMap, inPoly, nearOf } from "./hv-m3.js";
 import { ownOf, setOwn, encodeOwn } from "./hv-m3-ownreg.js";
 import { view3d, dragTurn } from "./hv-m3-view.js";
-import { pack, unpack, roomMesh, editMesh } from "./hv-m3-bake.js";
+import { pack, unpack, roomMesh, editMesh, ONWALL } from "./hv-m3-bake.js";
 import { libraryMesh, libraryLamps } from "./hv-m3-lib.js";
 import { CAT, CELL_W, CELL_H, COLS, footOf, EN as CAT_EN } from "./hv-m3-cat.js";
 
@@ -110,7 +110,7 @@ function houseItems() {
   }
   return out;
 }
-const WALLY = new Set(["pic", "canvas", "mirror", "tvw", "spkw", "wallc", "hood", "nsw", "wallunit", "vanityw", "hang", "soap", "tubtap", "niche", "sonos", "hooks", "dryw", "screen", "pshelf"]);
+const WALLY = ONWALL;
 
 export async function openEdit(ctx, roomId, o = {}) {
   C = ctx;
@@ -250,6 +250,7 @@ function draw() {
   E.el.classList.toggle("wide", wide);
   E.el.classList.toggle("rum", E.mode === "rum");
   E.el.classList.toggle("libm", E.mode === "lib" || E.mode === "own");
+  E.el.classList.toggle("tallp", E.mode === "list" || E.mode === "rum");
   const save = E.saving ? (E.saving.pct != null ? t("Lyset regnes ud … {n} %", { n: Math.round(E.saving.pct * 100) }) : E.saving.txt || t("Gemmer …")) : t("Gem");
   const left = E.mode === "own" ? ownPanel() : E.mode === "lib" ? libPanel() : E.mode === "pic" ? picPanel() : E.mode === "mod" ? modPanel() : E.mode === "rum" ? rumPanel() : E.mode === "list" ? listPanel() : `<div class="m3e-plan">${planSvg()}</div>`;
   const put = E.put ? `<div class="m3e-put" role="status">${ico(CHECK, 18, 2.8)}<span>${esc(t("{name} står i rummet. Gem lyser det op.", { name: E.put }))}</span></div>` : "";
@@ -580,12 +581,18 @@ function doorSides() {
 function preset(kind) {
   if (kind !== "pantry") return;
   const sides = wallsOf(), H = E.R.H || 2.4, doors = doorSides(), id = () => `x${Date.now().toString(36)}${E.n++}`;
-  // what an earlier tap put in goes first
+  // what an earlier tap put in goes first: this session's, and a saved set (its pieces carry set; one saved before
+  // they did is known by the worktop's id, the set's pieces having been put in together)
   E.add = E.add.filter((x) => !x.pre);
+  const saved = cfg3(C).extra?.[E.room] || [], top0 = saved.find((x) => x.fk === "wtop"), stem = top0 ? top0.id.replace(/\d+$/, "") : null;
+  for (const x of saved) if (x.set === kind || (stem && !x.set && x.id.replace(/\d+$/, "") === stem)) E.del.add(E.P.items.findIndex((it) => it.id === x.id));
+  E.del.delete(-1);
   const free = sides.filter((sd) => !doors.has(sd.i) && sd.len >= 0.5), walls = free.length ? free : sides;
   const main = walls.reduce((a, b) => (b.len > a.len ? b : a));
   const touch = (a, b) => Math.hypot(a.p[0] - b.q[0], a.p[1] - b.q[1]) < 0.05 || Math.hypot(a.q[0] - b.p[0], a.q[1] - b.p[1]) < 0.05;
   const tw = +Math.min(main.len - 0.04, 2.0).toFixed(2), u0 = (main.len - tw) / 2, end = u0 + tw;
+  // the worktop turns the corner onto a wall beside it (an L), when there is one without a door
+  const side = walls.find((sd) => sd !== main && touch(sd, main) && sd.len >= 0.9);
   const appl = (C.data?.appliances || []).find((a) => a.kind === "airfryer" && (a.room === E.room || !a.room));
   const light = (C.data?.house?.rooms || []).find((r) => r.id === E.room)?.light || "";
   const out = [
@@ -595,6 +602,12 @@ function preset(kind) {
     { fk: "airfryer", w: 0.3, d: 0.38, h: 0.33, y: 0.9, ...(appl ? { ent: appl.entity } : {}), ...onWall(main, 0.3, 0.38, Math.min(end - 0.17, u0 + 0.72)) },
     { fk: "pshelf", fill: "pantry", seed: 3, w: tw, d: 0.3, h: +Math.max(0.5, Math.min(1.1, H - 1.6)).toFixed(2), y: 1.3, ...onWall(main, tw, 0.3) },
   ];
+  if (side) {
+    // from the corner (where the main worktop's depth ends) to near the far end
+    const atEnd = Math.hypot(side.q[0] - main.p[0], side.q[1] - main.p[1]) < 0.05 || Math.hypot(side.q[0] - main.q[0], side.q[1] - main.q[1]) < 0.05;
+    const w2 = +Math.min(side.len - 0.62, 1.6).toFixed(2), u = atEnd ? side.len - 0.6 - w2 / 2 : 0.6 + w2 / 2;
+    if (w2 >= 0.3) out.push({ fk: "wtop", w: w2, d: 0.6, h: 0.9, ...onWall(side, w2, 0.6, u) });
+  }
   let seed = 4;
   for (const sd of walls) {
     if (sd === main) continue;
@@ -604,7 +617,7 @@ function preset(kind) {
   }
   const pts = E.R.pts, lamp = libItem("lk", "ceiling");
   out.push({ lk: "ceiling", w: 0.32, d: 0.32, h: 0.1, x: +(pts.reduce((a, p) => a + p[0], 0) / pts.length).toFixed(3), z: +(pts.reduce((a, p) => a + p[1], 0) / pts.length).toFixed(3), y: +footOf(lamp, "Loft", H).toFixed(3), ...(light ? { ent: light } : {}) });
-  for (const x of out) E.add.push({ id: id(), name: T(libItem(x.fk ? "fk" : "lk", x.fk || x.lk)?.n || ""), turn: 0, ...x, pre: 1 });
+  for (const x of out) E.add.push({ id: id(), name: T(libItem(x.fk ? "fk" : "lk", x.fk || x.lk)?.n || ""), turn: 0, ...x, set: kind, pre: 1 });
   rebuild();
   E.sel = E.selId = null;
   E.mode = "plan";
@@ -1418,7 +1431,8 @@ export const css = `
 .m3e.wide.rum .m3e-b > .m3e-3d { order: -1; }
 .m3e-left { min-height: 0; display: grid; }
 .m3e-plan { border-radius: 24px; background: #15223A; padding: 12px; min-height: 0; display: grid; }
-.m3e-svg { width: 100%; height: 100%; touch-action: none; }
+.m3e-svg { width: 100%; height: 100%; touch-action: pan-y; }
+.m3e-it { touch-action: none; }
 .m3e-wall { fill: #F4F1EA; }
 .m3e-floor { stroke: none; }
 .m3e-it rect { fill: #2A2740; stroke: #6B6690; stroke-width: 3; }
@@ -1548,6 +1562,12 @@ export const css = `
 .m3e:not(.wide) .m3e-links .m3e-hint { display: none; }
 .m3e:not(.wide) .m3e-links .m3e-btn { flex: 1; }
 .m3e:not(.wide).libm .m3e-b { grid-template-rows: 26vh minmax(0, 1fr); }
+/* the phone: the editor is one page that scrolls (the room, the plan, then the bar), the header and the bar stay */
+.m3e:not(.wide) { overflow-y: auto; overscroll-behavior: contain; }
+.m3e:not(.wide) .m3e-h { position: sticky; top: 0; z-index: 3; background: #0F0E19; flex: none; }
+.m3e:not(.wide) .m3e-b { flex: none; grid-template-rows: 42vh minmax(280px, 40vh); }
+.m3e:not(.wide).libm .m3e-b, .m3e:not(.wide).tallp .m3e-b { grid-template-rows: 26vh 64vh; }
+.m3e:not(.wide) .m3e-f { position: sticky; bottom: 0; z-index: 3; background: #0F0E19; max-height: 58vh; overflow-y: auto; overscroll-behavior: contain; }
 .m3e:not(.wide) .m3e-pane.lib .m3e-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 4px 14px; }
 .m3e:not(.wide) .m3e-pane.lib .m3e-chip { flex: none; }
 .m3e:not(.wide).libm .m3e-sel { padding: 8px 4px; background: transparent; }

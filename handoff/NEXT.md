@@ -1,8 +1,15 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-12 (0.45.0). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-12 (0.46.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.46.0: build: inner wall faces/tops grouped -10 - side (hide with their side); a side's own faces only up to
+  min(1.2, 0.45 × the room's depth); library wall pieces carry `wall` (bake `ONWALL`, editor WALLY = ONWALL). Editor
+  scrolls on a phone (sticky header/bar, svg pan-y, `tallp`). Preset: L worktop, `set` on pieces (validation word),
+  replaces a saved set (legacy: same id stem as its worktop). Appliance kind `charger` (+ suggestions for climate/fan
+  heat pumps and ventilation, charger states). Open: the pantry door in the kitchen (library `kdoor`) – asked the owner
+  which line it should follow (the oven tower stands 60 cm out from the wall; the tall cabinets to the right are in
+  the wall's line).
 - 0.45.0: appliance kind `airfryer` (validation, KINDS, guessKind, `airfryerSvg`, `airfryerScene`, house/iso/3D);
   library `pshelf` (fill "pantry", seed), `wtop`, `airfryer`; sprite regenerated (tests/frontend/tools/thumbs.mjs);
   editor `PRESETS` / `preset()` / `doorSides()` (Indret rummet › Viktualierum; pieces marked `pre` in the session).
@@ -133,9 +140,9 @@ Notes for both house pictures:
 
 ## The one-house plan (approved 2026-12-12)
 One model for the house (rooms, walls and openings, things with an entity), one editor (the room's editor = Husbyggeren
-zoomed in), 2D and 3D as views of the same house. Steps: 0.44 the room's editor (done) · 0.46 one model (merge the
+zoomed in), 2D and 3D as views of the same house. Steps: 0.44 the room's editor (done) · 0.47 one model (merge the
 drawing and the 3D corrections; full copy first, the old kept until the owner approves, a way back in Indstillinger) ·
-0.47 a drawn house becomes 3D, the doll's house drawn from the model only where 3D can't run · 0.48 Sikkerhed: the plan
+0.48 a drawn house becomes 3D, the doll's house drawn from the model only where 3D can't run · 0.49 Sikkerhed: the plan
 from the model and the whole house in 3D with the same markers and animations – the owner wants the same full model on
-the iPhone, not a light one (try that first) · 0.49 clean-up (old Tilpas rummet, Møbler panel, perspective drawing,
+the iPhone, not a light one (try that first) · 0.50 clean-up (old Tilpas rummet, Møbler panel, perspective drawing,
 double storage). The owner wants entities on every appliance, speaker and TV, built-in ones too.

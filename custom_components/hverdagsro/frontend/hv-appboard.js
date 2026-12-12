@@ -21,7 +21,7 @@ import * as Roomkit from "./hv-roomkit.js";
 import { own } from "./hv-text.js";
 
 /* Accents that pass 4.5:1 as text on white and carry white text as a fill (SPEC.md round 2 point 6). */
-export const ACCENT = { airfryer: "#B4461A", coffee: "#A0521C", dish: "#1F64B8", oven: "#B23A12", hob: "#B23A12", hood: "#5A45C8", fridge: "#1F64B8", freezer: "#1A5F96", washer: "#1F64B8", dryer: "#B23A17", vacuum: "#1F65B8", mower: "#1C7A4E", vent: "#1F6FB8", heatpump: "#C2410C", other: "#6250D6" };
+export const ACCENT = { airfryer: "#B4461A", charger: "#15803D", coffee: "#A0521C", dish: "#1F64B8", oven: "#B23A12", hob: "#B23A12", hood: "#5A45C8", fridge: "#1F64B8", freezer: "#1A5F96", washer: "#1F64B8", dryer: "#B23A17", vacuum: "#1F65B8", mower: "#1C7A4E", vent: "#1F6FB8", heatpump: "#C2410C", other: "#6250D6" };
 const BAD = new Set(["unavailable", "unknown", "", "none"]);
 const LAUNDRY = ["dish", "washer", "dryer"];
 const num = (v) => {
@@ -121,7 +121,7 @@ export function seenText(ctx, d) {
   const when = days < 6 ? `${ctx.fmt.rel(d)} ${ctx.fmt.time(d)}` : ctx.fmt.date(d, { day: "numeric", month: "short" });
   return ctx.t("Sidst set {when}", { when });
 }
-const RUNWORD = { airfryer: "Steger", washer: "Vasker", dryer: "Tørrer", dish: "Vasker op", oven: "Varmer", hob: "Tændt", hood: "Suger", coffee: "Brygger", vacuum: "Støvsuger", mower: "Klipper", vent: "Kører", heatpump: "Varmer", other: "Kører", fridge: "Køler", freezer: "{_}Fryser" };
+const RUNWORD = { airfryer: "Steger", charger: "Lader", washer: "Vasker", dryer: "Tørrer", dish: "Vasker op", oven: "Varmer", hob: "Tændt", hood: "Suger", coffee: "Brygger", vacuum: "Støvsuger", mower: "Klipper", vent: "Kører", heatpump: "Varmer", other: "Kører", fridge: "Køler", freezer: "{_}Fryser" };
 export function pillText(ctx, a, m) {
   switch (m.mode) {
     case "offline": return ctx.t("Svarer ikke");
@@ -773,6 +773,22 @@ ${eye && on ? `<path class="apb-hp-scan" d="M116 66 L268 42 L268 112 Z" fill="#7
   return { h: 240, bg: "linear-gradient(180deg,#FFF5EE 0%,#FCE9DD 62%,#E4EEF8 62%)", body, over, tone: "light", gray: m.offline ? "all" : "", self: true };
 }
 
+/* ---- Billader (0.46): the box on the carport wall, the cable to the car; current flows along it while it charges */
+function chargerScene(ctx, a, m) {
+  const run = m.mode === "run", off = m.mode === "off" || m.offline;
+  const flow = run ? `<path class="apb-ch-flow" d="M118 128 C118 178 170 190 214 168" fill="none" stroke="#4ADE80" stroke-width="4" stroke-linecap="round" stroke-dasharray="6 14"/>` : "";
+  const body = `${svgO(230)}<rect x="0" y="196" width="${SW}" height="34" fill="#C9C4D6"/><rect x="0" y="0" width="${SW}" height="196" fill="#E9E6F1"/>
+<rect x="90" y="56" width="58" height="78" rx="14" fill="#fff" stroke="#D4D0E0" stroke-width="2"/><rect x="99" y="66" width="40" height="24" rx="6" fill="#1E1C2A"/><path d="M121 69 L113 79 H120 L116 87 L126 76 H119 Z" fill="${run ? "#22C55E" : off ? "#5C5874" : "#9F9AB6"}"/>
+<path d="M118 128 C118 178 170 190 214 168" fill="none" stroke="#2A2838" stroke-width="7" stroke-linecap="round"/>${flow}
+<path d="M196 168 q10 -30 46 -34 h54 q26 4 34 30 v22 h-140z" fill="#3A3650"/><circle cx="222" cy="190" r="14" fill="#1E1C2A"/><circle cx="300" cy="190" r="14" fill="#1E1C2A"/><rect x="246" y="140" width="40" height="18" rx="4" fill="#8FB3E8" opacity=".7"/></svg>`;
+  const soc = sibNum(ctx, m, "sensor", /state_of_charge|battery_level|\bsoc\b|batteri/);
+  const power = sibNum(ctx, m, "sensor", /charg\w*_power|power|effekt/);
+  let over = `<div class="apb-top">${pillEl(pillText(ctx, a, m), run ? "#22C55E" : dotOf(m), true, "position:static")}</div>`;
+  const facts = [soc != null ? [ctx.t("Batteri"), `${Math.round(soc)} %`] : null, run && power != null ? [ctx.t("Effekt"), `${power >= 100 ? (power / 1000).toFixed(1) : power.toFixed(1)} kW`] : null].filter(Boolean);
+  if (facts.length) over += `<div class="apb-hp-facts">${facts.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div>`;
+  return { h: 230, bg: "linear-gradient(180deg,#F1EEF8,#E4E0EE)", body, over, tone: "light" };
+}
+
 function otherScene(ctx, a, m) {
   const run = m.running;
   const body = `${svgO(230)}<circle cx="179" cy="115" r="62" fill="#fff"/>${run ? `<circle class="apb-ping" cx="179" cy="115" r="62" fill="none" stroke="#6250D6" stroke-width="3"/>` : ""}<g transform="translate(143 79) scale(3)" fill="none" stroke="#6250D6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></g></svg>`;
@@ -783,6 +799,7 @@ function scene(ctx, a, m, card) {
   switch (a.kind) {
     case "coffee": return coffeeScene(ctx, a, m);
     case "airfryer": return airfryerScene(ctx, a, m);
+    case "charger": return chargerScene(ctx, a, m);
     case "dish": return dishScene(ctx, a, m);
     case "oven": return ovenScene(ctx, a, m);
     case "hob": return hobScene(ctx, a, m);
@@ -1370,6 +1387,7 @@ const heroCss = `
 .apb-ov-fan { transform-box: fill-box; transform-origin: center; animation: apb-ov-spin 1.2s linear infinite; } @keyframes apb-ov-spin { to { transform: rotate(360deg); } }
 .apb-ov-heat { opacity: 0; animation: apb-ov-heat 3.4s ease-in-out infinite; } @keyframes apb-ov-heat { 0% { opacity: 0; transform: translateY(6px); } 40% { opacity: .75; } 100% { opacity: 0; transform: translateY(-24px); } }
 .apb-ov-steam { opacity: 0; animation: apb-ov-steam 5.5s ease-out infinite; } @keyframes apb-ov-steam { 0% { opacity: 0; transform: translate(0,6px) scale(.7); } 30% { opacity: .5; } 100% { opacity: 0; transform: translate(8px,-28px) scale(1.35); } }
+.apb-ch-flow { animation: apb-ch-flow 1.2s linear infinite; } @keyframes apb-ch-flow { to { stroke-dashoffset: -40; } }
 .apb-af-air { transform-box: view-box; transform-origin: 168px 134px; opacity: .7; animation: apb-af-air 2.4s linear infinite; } @keyframes apb-af-air { to { transform: rotate(360deg); } }
 .apb-ov-off .apb-af-air { animation-play-state: paused; }
 .apb-ov-glow { animation: apb-ov-glow 4.5s ease-in-out infinite; } @keyframes apb-ov-glow { 50% { opacity: .82; } }
@@ -1534,7 +1552,7 @@ const en = {
   "Filteret skal skiftes eller renses": "The filter needs changing or cleaning", "Skift filter": "Change the filter", "Færdig {time}": "Done {time}", "Holder {t}": "Holding {t}", lukket: "closed", Ret: "Edit", Luk: "Close",
   "Skyller …": "Rinsing …", "Vælg drik": "Choose a drink", "Varmer op": "Heating up", Mælkeskum: "Milk foam", "{n} s": "{n} s",
   Forvask: "Pre-wash", Vask: "Wash", Skyl: "Rinse", Tørring: "Drying", "Færdig og tør": "Finished and dry", "Døren kan åbnes": "The door can be opened", "Tænd for at vælge program": "Turn on to choose a programme", "{h} t {m} min": "{h} h {m} min", "færdig {time} ved start nu": "done {time} if started now",
-  Steger: "Cooking", Forvarmer: "Preheating", "Holder varmt": "Keeping warm", "Kold · {t}": "Cold · {t}", "Køler af · {t}": "Cooling down · {t}", "{t} af {s}": "{t} of {s}", "tiden starter, når den er varm": "the timer starts when it is hot",
+  Steger: "Cooking", Forvarmer: "Preheating", "Holder varmt": "Keeping warm", Lader: "Charging", Effekt: "Power", "Kold · {t}": "Cold · {t}", "Køler af · {t}": "Cooling down · {t}", "{t} af {s}": "{t} of {s}", "tiden starter, når den er varm": "the timer starts when it is hot",
   "{n} zoner i brug": "{n} zones in use", "Emhætte trin {n}": "Hood step {n}", "Emhætte svarer ikke": "Hood not responding", "Emhætte slukket": "Hood off",
   "Suget er slukket": "Extraction is off", "Automatik · trin {n}": "Automatic · step {n}", "Trin {n}": "Step {n}", "Ingen målinger": "No readings", "Pande {t}": "Pan {t}", "Luft {v}": "Air {v}",
   "Super-køl": "Super cool", "Super-frys": "Super freeze", Indstillet: "Set to", "køler hårdt nu": "cooling hard now", "køler stille": "cooling quietly", "fryser hårdt nu": "freezing hard now", "fryser roligt": "freezing calmly", "Dør åben {m} min": "Door open {m} min",
