@@ -774,5 +774,12 @@ await atest("0.46: EV chargers, heat pumps and ventilation are found; thermostat
   assert.ok(A.KINDS.includes("charger"));
 });
 
+await atest("0.47: rooms made by an older builder are offered a rebuild", async () => {
+  const M3 = await import(FE("hv-m3.js"));
+  const ctx = { data: { model3d: { rooms: { a: { rev: "x" }, b: { rev: "y", bv: M3.BUILD_V }, c: { rev: "z", bv: 0 } } } } };
+  assert.deepEqual(M3.stale3(ctx).sort(), ["a", "c"]);
+  assert.deepEqual(M3.stale3({ data: {} }), []);
+});
+
 console.log(failed ? `${failed} of ${failed + passed} failed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);

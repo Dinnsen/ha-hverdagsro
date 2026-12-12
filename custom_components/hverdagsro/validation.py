@@ -822,7 +822,7 @@ def _key3(value: Any) -> str:
 
 
 def _model3d(value: Any) -> dict[str, Any]:
-    """The 3D house: {file: {size, at, kept}, rooms: {room: {rev, yaw, bytes}}, things: {id: {show, dx, dz, turn}},
+    """The 3D house: {file: {size, at, kept}, rooms: {room: {rev, yaw, bytes, bv}}, things: {id: {show, dx, dz, turn}},
     extra: {room: [library items]}, lamps: {id: {ent}}}. The geometry itself is never in here (model3d.py)."""
     if value in (None, {}):
         return {}
@@ -849,6 +849,10 @@ def _model3d(value: Any) -> dict[str, Any]:
             "yaw": int(_num(room.get("yaw", 0), 0, 3, 0)),
             "bytes": int(_num(room.get("bytes", 0), 0, 1e9, 0)),
         }
+        # the version of the builder that made the room (0.47): an older one is offered a rebuild
+        bv = room.get("bv")
+        if isinstance(bv, int) and not isinstance(bv, bool) and 0 <= bv <= 1000:
+            out["rooms"][_key3(key)]["bv"] = bv
     things = value.get("things") or {}
     if not isinstance(things, dict) or len(things) > MAX_MODEL3D_THINGS:
         raise vol.Invalid(f"at most {MAX_MODEL3D_THINGS} pieces of furniture")

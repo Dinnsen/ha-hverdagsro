@@ -2,6 +2,15 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.47.0] - 2026-12-12
+
+### Added
+- **Byg rummene igen** (Settings › Home › 3D house, on a computer): rooms made by an older room builder are made again from the kept 3D file, with everything set up for them (furniture, library pieces, lamps, closed sides, tiles). Each room is saved as it is done. Fixes in how rooms are built now reach rooms made before them; Gem in the room's editor only changed what was already built.
+
+### Fixed
+- **3D: no lids or slabs left at the corners.** A wall's top and its cut end now cover only its own thickness; the corner between two walls is there only while both walls are. Before, the top of a wall reached out over a thick neighbouring wall and stayed standing as a slanted plate when that wall was cut away towards you.
+- **3D: coloured lights keep their colour.** Home Assistant's colours are now turned into light the way the room is lit (linear), so blue, red and purple lamps show as blue, red and purple instead of pale pinks running into each other; a coloured lamp's glow is in its own colour.
+
 ## [0.46.0] - 2026-12-12
 
 ### Fixed

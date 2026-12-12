@@ -15,7 +15,8 @@
 import { esc } from "./hv-core.js";
 import { addTexts, own } from "./hv-text.js";
 import { houseModel, guessType, LIGHTK } from "./hv-house.js";
-import { Pool, cfg3, put3, webglOk, forgetBin, drawingOf, loadMine } from "./hv-m3.js";
+import { Pool, cfg3, put3, webglOk, forgetBin, drawingOf, loadMine, BUILD_V, stale3 } from "./hv-m3.js";
+import { rebuildRooms } from "./hv-m3-edit.js";
 import { view3d, dragTurn } from "./hv-m3-view.js";
 import { pack, unpack, editMesh } from "./hv-m3-bake.js";
 import { libraryMesh } from "./hv-m3-lib.js";
@@ -524,7 +525,7 @@ async function finish(apply = null) {
       const yaw = mine != null ? ((Math.round(mine / (Math.PI / 2)) % 4) + 4) % 4 : bestYaw(mesh);
       const baked = await I.pool.run({ op: "bake", mesh, quality: globalThis.__hvM3Quality || QUALITY }, { off: 0 });
       const { rev, bytes } = await put3(C, baked.buf);
-      out[r.id] = { rev, yaw, bytes };
+      out[r.id] = { rev, yaw, bytes, bv: BUILD_V };
       I.saving.done++;
       draw();
     };
@@ -880,17 +881,21 @@ export const onComputer = () => {
 };
 
 /* ------------------------------------------------------------------ Indstillinger › Hjemmet */
+const RB = { busy: false, txt: "" };
 export const card = own("m3import", (ctx) => {
   if (!ctx.isParent || !ctx.on("house")) return "";
   C = ctx;
   const c = cfg3(ctx), n = Object.keys(c.rooms || {}).length;
+  const redo = onComputer() && c.file?.kept && (RB.busy || stale3(ctx).length > 0);
   const status = n ? t("{n} rum i 3D", { n }) + (c.file?.kept ? " · " + t("originalen gemt ({n})", { n: fmtMB(c.file.size || 0) }) : "") : t("Intet 3D-hus – rummene tegnes som dukkehus");
   return `<section class="card m3-card" data-st="hjemmet" id="hus3d"><div class="card-head"><h2>${esc(t("3D-hus"))}</h2><span class="meta">.glb</span></div>
     <p class="t-sub" style="margin:-6px 0 12px">${esc(t("Jeres eget 3D-hus: hvert rum i 3D med jeres møbler og lamper."))}</p>
     <p class="hb-stat num">${esc(status)}</p>
     ${onComputer() ? "" : `<p class="m3-pc" role="note">${esc(t("Import og ret 3D-huset på en computer – filen er for stor til en telefon."))}</p>`}
+    ${redo ? `<p class="m3-redo" role="status">${esc(RB.txt || t("Rummene kan bygges bedre: væggene mod jer fjernes helt."))}</p>` : ""}
     <div class="hb-acts">
-      ${onComputer() && n && c.file?.kept ? `<button class="btn" data-act="m3-import" data-k="edit">${esc(t("Ret 3D-huset"))}</button>` : ""}
+      ${redo ? `<button class="btn" data-act="m3-rebuild" ${RB.busy ? "disabled" : ""}>${esc(t(RB.busy ? "Bygger …" : "Byg rummene igen"))}</button>` : ""}
+      ${onComputer() && n && c.file?.kept ? `<button class="btn${redo ? " soft" : ""}" data-act="m3-import" data-k="edit">${esc(t("Ret 3D-huset"))}</button>` : ""}
       ${onComputer() ? `<button class="btn${n && c.file?.kept ? " soft" : ""}" data-act="m3-import" data-k="${n ? "update" : "new"}">${esc(t(n ? "Hent ny fil" : "Importér 3D-hus"))}</button>` : ""}
       ${onComputer() && n ? `<button class="btn soft" data-act="m3-import" data-k="new">${esc(t("Importér forfra"))}</button>` : ""}
       ${ctx.data?.model3d_undo ? `<button class="btn soft" data-act="m3-undo">${esc(t("Fortryd sidste import"))}</button>` : ""}
@@ -899,6 +904,29 @@ export const card = own("m3import", (ctx) => {
 });
 
 const acts = {
+  "m3-rebuild": async (el, ev, ctx) => {
+    if (RB.busy) return;
+    const ids = stale3(ctx);
+    if (!ids.length) return;
+    Object.assign(RB, { busy: true, txt: "" });
+    ctx._busy = true;
+    ctx.render(true);
+    const step = (s) => {
+      RB.txt = s.txt;
+      const p = ctx.root.querySelector(".m3-redo");
+      if (p) p.textContent = s.txt;
+    };
+    try {
+      const n = await rebuildRooms(ctx, ids, step);
+      ctx.toast(t("{n} rum er bygget igen.", { n }));
+    } catch (err) {
+      console.error("Hverdagsro:", err);
+      ctx.toast(t(err?.code === "nofile" ? "Den gemte 3D-fil kunne ikke hentes. Vælg filen igen." : "Rummene kunne ikke bygges. Prøv igen."));
+    }
+    Object.assign(RB, { busy: false, txt: "" });
+    ctx._busy = false;
+    ctx.render(true);
+  },
   "m3-import": (el, ev, ctx) => (onComputer() ? openImport(ctx, ["update", "edit"].includes(el.dataset.k) ? el.dataset.k : "new") : ctx.toast(t("Import og ret 3D-huset på en computer – filen er for stor til en telefon."))),
   "m3-undo": async (el, ev, ctx) => {
     try {
@@ -920,6 +948,7 @@ const acts = {
 };
 
 const css = `
+.m3-redo { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: rgba(124,108,255,.14); border: 1px solid rgba(124,108,255,.45); font-size: 13px; font-weight: 600; line-height: 1.4; }
 .m3-pc { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: rgba(251,191,36,.14); border: 1px solid rgba(251,191,36,.45); color: inherit; font-size: 13px; font-weight: 600; line-height: 1.4; }
 .m3i { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: #0F0E19; color: #F1EFFA; font-family: var(--font-body, Inter, system-ui, sans-serif); }
 .m3i-h { flex: none; height: 72px; padding: env(safe-area-inset-top, 0px) 24px 0; display: flex; align-items: center; gap: 14px; border-bottom: 1px solid rgba(255,255,255,.08); box-sizing: content-box; }
@@ -1049,6 +1078,9 @@ const en = {
   "Spot 1–{n} følger hver sit lys": "Spot 1–{n} each follow their own light",
   "Import og ret 3D-huset på en computer – filen er for stor til en telefon.": "Import and change the 3D house on a computer – the file is too big for a phone.",
   "Henter 3D-filen …": "Fetching the 3D file …",
+  "Rummene kan bygges bedre: væggene mod jer fjernes helt.": "The rooms can be built better: the walls towards you are removed completely.",
+  "Byg rummene igen": "Build the rooms again", "Bygger …": "Building …", "{n} rum er bygget igen.": "{n} rooms built again.",
+  "Rummene kunne ikke bygges. Prøv igen.": "The rooms could not be built. Try again.",
   "Den gemte 3D-fil kunne ikke hentes. Vælg filen igen.": "The kept 3D file could not be fetched. Choose the file again.",
   "Importér 3D-hus": "Import 3D house", "Opdatér 3D-hus": "Update 3D house", "Hent ny fil": "Get a new file", Tilbage: "Back", Hjælp: "Help",
   Fil: "File", Rum: "Rooms", Lamper: "Lamps", Indretning: "Furnishing", Færdig: "Done", Næste: "Next", Annullér: "Cancel", "Opdatér huset": "Update the house",
