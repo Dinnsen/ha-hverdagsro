@@ -705,6 +705,14 @@ function nameOf(ctx, roomId, it) {
 }
 const srcOf = (it) => (String(it.id).startsWith("hb-") ? "Husbyggeren" : it.lib ? "Bibliotek" : "3D-filen");
 /* pieces that stand in the same place (the file's and the library's bed, say): the family picks one */
+/* two TVs on the same wall, one over the other (any sizes, a little apart): a third of the smaller one covered */
+function sameTv(a, b) {
+  if (!LIVE_KIND.tv(a) || !LIVE_KIND.tv(b)) return false;
+  const ov = (k) => Math.min(a.hi[k], b.hi[k]) - Math.max(a.lo[k], b.lo[k]), len = (it, k) => it.hi[k] - it.lo[k];
+  const wide = (it) => (len(it, 0) > len(it, 2) ? 0 : 2), k = wide(a), d = 2 - k;
+  if (wide(b) !== k || ov(d) < -0.3) return false;
+  return ov(k) > Math.min(len(a, k), len(b, k)) / 3 && ov(1) > Math.min(len(a, 1), len(b, 1)) / 3;
+}
 function samePlace(items) {
   // each piece as a box at least 15 cm thick in every way (a TV on the wall is only a few cm deep): two boxes that mostly
   // overlap are the same thing twice (the file's TV and the library's, say)
@@ -723,7 +731,7 @@ function samePlace(items) {
       // TVs of any size in the same place are the same TV, whichever group they ended in
       if (b === a || seen.has(b.it.id) || (b.cat !== a.cat && !(LIVE_KIND.tv(a.it) && LIVE_KIND.tv(b.it)))) continue;
       const B = box(b.it), o = [0, 1, 2].reduce((v, k) => v * Math.max(0, Math.min(A[k][1], B[k][1]) - Math.max(A[k][0], B[k][0])), 1);
-      if (o > 0.5 * Math.min(vol(A), vol(B))) g.push(b);
+      if (o > 0.5 * Math.min(vol(A), vol(B)) || sameTv(a.it, b.it)) g.push(b);
     }
     if (g.length > 1) {
       g.forEach((e) => seen.add(e.it.id));

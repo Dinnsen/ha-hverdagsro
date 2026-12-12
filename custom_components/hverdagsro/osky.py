@@ -1,7 +1,8 @@
 """Ønskeskyen (GoWish): the family's wish lists.
 
 Each parent logs in with their own Ønskeskyen account. Hverdagsro signs in the way onskeskyen.dk does
-(auth.gowish.com/token with client_id "web") and keeps only the key it gets back, never the password.
+(auth.gowish.com/token with client_id "web") and keeps only the keys it gets back (the key and, when given, the key to
+renew it when it runs out), never the password.
 The wish lists (the parent's own and those shared with them) are fetched with Ønskeskyen's GraphQL API.
 """
 
@@ -95,7 +96,7 @@ class Osky:
         """Accounts without their keys, and the lists."""
         return {
             "accounts": {
-                member: {key: value for key, value in account.items() if key != "token"}
+                member: {key: value for key, value in account.items() if key not in ("token", "refresh")}
                 for member, account in self._accounts.items()
             },
             "lists": list(self.lists.values()),
@@ -122,12 +123,39 @@ class Osky:
         me = (await self._query(token, Q_ME, {})).get("me") or {}
         self._accounts[member_id] = {
             "token": token,
+            **({"refresh": body["refresh_token"]} if body.get("refresh_token") else {}),
             "name": " ".join(x for x in (me.get("firstName"), me.get("lastName")) if x),
             "user": me.get("id"),
             "at": dt_util.now().isoformat(),
         }
         await self._store.async_save({"accounts": self._accounts})
         await self.async_refresh()
+
+    async def _renew(self, account: dict[str, Any]) -> bool:
+        """A new key from the renewal key, when the old one has run out; False when that isn't possible."""
+        if not account.get("refresh"):
+            return False
+        session = async_get_clientsession(self.hass)
+        try:
+            async with session.post(
+                TOKEN_URL,
+                json={"grant_type": "refresh_token", "refresh_token": account["refresh"], "client_id": "web"},
+                headers={"Origin": ORIGIN},
+                timeout=TIMEOUT,
+            ) as resp:
+                if resp.status >= 400:
+                    return False
+                body = await resp.json()
+        except (aiohttp.ClientError, TimeoutError, ValueError):
+            return False
+        token = body.get("id_token") or body.get("access_token")
+        if not token:
+            return False
+        account["token"] = token
+        if body.get("refresh_token"):
+            account["refresh"] = body["refresh_token"]
+        await self._store.async_save({"accounts": self._accounts})
+        return True
 
     async def async_logout(self, member_id: str) -> None:
         self._accounts.pop(member_id, None)
@@ -161,8 +189,15 @@ class Osky:
     async def async_refresh(self) -> None:
         lists: dict[str, dict[str, Any]] = {}
         for member_id, account in list(self._accounts.items()):
+            variables = {"kinds": ["My", "Shared"], "input": {"limit": 50}}
             try:
-                data = await self._query(account["token"], Q_LISTS, {"kinds": ["My", "Shared"], "input": {"limit": 50}})
+                try:
+                    data = await self._query(account["token"], Q_LISTS, variables)
+                except OskyError:
+                    # the key may have run out: renew it once and try again
+                    if not await self._renew(account):
+                        raise
+                    data = await self._query(account["token"], Q_LISTS, variables)
             except OskyError as err:
                 _LOGGER.warning("Ønskeskyen: could not fetch the wish lists for %s: %s", member_id, err)
                 account["error"] = str(err)
