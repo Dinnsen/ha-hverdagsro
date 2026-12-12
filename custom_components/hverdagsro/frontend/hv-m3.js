@@ -29,8 +29,11 @@ export const cfg3 = (ctx) => (ctx?.data?.model3d && typeof ctx.data.model3d === 
 export const room3 = (ctx, roomId) => cfg3(ctx).rooms?.[roomId] || null;
 export const binUrl = (rev) => `/api/hverdagsro/model3d/room/${rev}`;
 
-let GL_OK = null;
+let GL_OK = null, GL_FAILS = 0, GL_AGAIN = 0;
+/* the device draws WebGL. A view that could not be made (the browser had no context to spare just then) is tried
+   again a little later; only a device that fails three times keeps the doll's house for the session. */
 export function webglOk() {
+  if (GL_OK === false && GL_FAILS < 3 && Date.now() > GL_AGAIN) GL_OK = null;
   if (GL_OK != null) return GL_OK;
   try {
     const c = document.createElement("canvas");
@@ -59,7 +62,18 @@ const store = {
     }
   },
 };
-export const slow = () => !!store.get("slow", false);
+/* too slow here (0.43.6: for some hours, then tried again – a phone busy for a moment is not a slow phone) */
+export const slow = () => {
+  const v = store.get("slow", 0);
+  return typeof v === "number" && v > Date.now();
+};
+/* the room in 3D again, now (the button on a room drawn as a doll's house) */
+export function retry3() {
+  store.set("slow", 0);
+  GL_OK = null;
+  GL_FAILS = 0;
+  FAILED.clear();
+}
 /* the room is drawn in 3D: it has a file, the device can, and it was not too slow here */
 export function has3d(ctx, roomId) {
   const r = room3(ctx, roomId);
@@ -379,10 +393,21 @@ async function after3(ctx, room, layer, key) {
       setTimeout(() => syncDrawing(ctx, room.id, R), 1500);
     }
     if (!V.view) {
+      // no context to spare: let the prints' canvas go and try once more before the doll's house
+      P3.view?.dispose();
+      P3.view = null;
+      V.view = view3d(cv, R, { pad: 1.06, dpr: 2, gain: 1.55 });
+    }
+    if (!V.view) {
       GL_OK = false;
+      GL_FAILS++;
+      GL_AGAIN = Date.now() + 5000;
+      setTimeout(() => ctx.render(true), 5200);
       ctx.render(true);
       return;
     }
+    GL_FAILS = 0;
+    V.times = [];
   }
   // drag sideways to turn the room any way round (kept on this device, like Vend)
   dragTurn(cv, () => (V.canvas === cv ? V.view : null), {
@@ -444,11 +469,12 @@ async function after3(ctx, room, layer, key) {
     const t0 = performance.now();
     view.draw();
     const dt = performance.now() - t0;
-    V.times.push(dt);
-    if (V.times.length > 4) V.times.shift();
-    // too slow on this device (a draw should take a few milliseconds): the doll's house instead, from now on
-    if (V.times.length >= 4 && V.times.slice(1).every((x) => x > 120)) {
-      store.set("slow", true);
+    // the first draws of a view (shaders being made) and draws while the page is busy elsewhere don't count
+    if (document.visibilityState === "visible" && !V.edit) V.times.push(dt);
+    if (V.times.length > 8) V.times.shift();
+    // too slow on this device (a draw should take a few milliseconds): the doll's house instead, for some hours
+    if (V.times.length >= 8 && V.times.slice(2).every((x) => x > 150)) {
+      store.set("slow", Date.now() + 6 * 3600 * 1000);
       V.view.dispose();
       V.view = null;
       ctx.render(true);

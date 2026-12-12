@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.43.6] - 2026-12-12
+
+### Fixed
+- Rooms in 3D could all turn into the doll's house for good on a phone after a busy moment (saving a room in Husbyggeren while the room was drawn): a few slow drawings marked the device as too slow for ever. Now only lasting slowness counts, outside Husbyggeren and the first drawings, and only for some hours; a view that couldn't be made is tried again; and a room with a 3D house drawn as the doll's house has a *Vis i 3D* button.
+
 ## [0.43.5] - 2026-12-12
 
 ### Fixed

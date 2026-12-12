@@ -41,7 +41,7 @@ import { roomOrder } from "./hv-hjemrum.js";
 import { allRooms, findRoom, meta, roomLights, roomMedia, roomAir, roomClimate, roomSafety, careItems, alertLevel, personsHome, undoScene, roomEnts, roomToday } from "./hv-roomkit.js";
 import { scene, setLight, repaint, typeName, placing, dedupePlayers, tvLike, tvShow, playerName, paintPics } from "./hv-rooms.js";
 import { isoRoom, isoHas } from "./hv-iso.js";
-import { has3d, stage3, mebCard, editing } from "./hv-m3.js";
+import { has3d, stage3, mebCard, editing, room3, retry3 } from "./hv-m3.js";
 import { appliancesInRoom, status as applStatus } from "./hv-appliances.js";
 import { own } from "./hv-text.js";
 
@@ -318,7 +318,7 @@ export function roomShell(ctx, roomId) {
   return `<div class="r5${wide ? " wide" : ""}${iso ? " iso3" : ""} ly-${layer}" data-room="${esc(room.id)}" style="--pc:${color};--c:var(--ly-${layer});--clt:var(--ly-${layer}-lt)${iso && !wide ? `;--r5-rh:${rh}px` : ""}">
   <section class="r5-top${xray ? " xray" : ""}" aria-label="${esc(room.name)}">
     <div class="r5-stage">
-      <div class="r5-room${layer === "lys" ? " lys" : ""}${placer ? " placing" : ""}" role="group" aria-label="${esc(t("{name}, lag {layer}. Stryg til siden for at skifte lag.", { name: room.name, layer: t(NAMES[layer]) }))}">${svg}${iso ? "" : `<span class="r5-fade" aria-hidden="true"></span>`}${placer || iso ? "" : overlay(ctx, room, layer)}<span class="r5-scan" data-n="${UI.n}" aria-hidden="true"></span>${placer}</div>
+      <div class="r5-room${layer === "lys" ? " lys" : ""}${placer ? " placing" : ""}" role="group" aria-label="${esc(t("{name}, lag {layer}. Stryg til siden for at skifte lag.", { name: room.name, layer: t(NAMES[layer]) }))}">${svg}${iso ? "" : `<span class="r5-fade" aria-hidden="true"></span>`}${placer || iso ? "" : overlay(ctx, room, layer)}<span class="r5-scan" data-n="${UI.n}" aria-hidden="true"></span>${placer}${!d3 && room3(ctx, room.id) ? `<button class="r5-3d" data-act="r5-3d">${esc(t("Vis i 3D"))}</button>` : ""}</div>
       <div class="r5-bar">
         <div class="r5-tt" aria-live="polite"><h1>${esc(room.name)}</h1><div class="r5-st">${esc(statusLine(ctx, room, layer, lights))}${people}</div></div>
         <button class="r5-ib r5-ting ${level}" data-act="r5-open" data-k="ting" aria-label="${esc(tingAria)}"><span class="r5-halo"></span>${ico(BELL, 22, "r5-bell", 2.1)}${level === "calm" ? `<span class="r5-ok">${ico(CHECK, 10, "", 3.4)}</span>` : `<span class="r5-badge">${esc(badge)}</span>`}</button>
@@ -721,6 +721,8 @@ const acts = {
     return lightsBack(ctx, room);
   },
   "r5-room": (el, ev, ctx) => stepRoom(ctx, +el.dataset.d || 1),
+  // a room with a 3D house drawn as the doll's house (the device was busy or had no WebGL to spare): try 3D again
+  "r5-3d": (el, ev, ctx) => (retry3(), ctx.render(true)),
   "r5-more": (el, ev, ctx) => moreInfo(ctx, el.dataset.id),
   "r5-media": (el, ev, ctx) => ctx.call("media_player", "media_play_pause", { entity_id: el.dataset.id }),
   // the doll's house's curtain chip: open or close the room's curtains
@@ -742,6 +744,7 @@ const css = `
 .r5 { --r5-rh: clamp(240px, 62vw, 440px); --r5-rt: calc(var(--hv-top, 82px) + 22px); }
 .r5-stage { position: relative; height: calc(var(--r5-rt) + var(--r5-rh) + 82px); }
 .r5-room { position: absolute; left: 0; right: 0; top: var(--r5-rt); height: var(--r5-rh); touch-action: pan-y; isolation: isolate; }
+.r5-3d { position: absolute; left: 12px; bottom: 12px; z-index: 3; height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: rgba(20,17,38,.82); color: #F1EFFA; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
 .r5-room .rm-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transition: filter .8s ease; }
 .r5.iso3 { --r5-rt: calc(var(--hv-top, 82px) + 44px); }
 .r5-room svg.iso { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -895,7 +898,7 @@ const en = {
   åben: "open", lukket: "closed", "bevægelse nu": "motion now", rolig: "quiet", ulåst: "unlocked", låst: "locked", alarm: "alarm", ok: "OK",
   "Åbn luften i rummet": "Open the room's air", "God luft": "Good air", "Luften kan blive bedre": "The air could be better", Åbn: "Open",
   "Ting i rummet: alt er i orden. Åbn": "Things in the room: all is well. Open", "Ting i rummet: alarm. Åbn": "Things in the room: alarm. Open", "Ting i rummet: {n} trænger til noget. Åbn": "Things in the room: {n} need something. Open",
-  "{names} er hjemme": "{names} are home", "Andre rum": "Other rooms", "Forrige rum": "Previous room", "Næste rum": "Next room",
+  "Vis i 3D": "Show in 3D", "{names} er hjemme": "{names} are home", "Andre rum": "Other rooms", "Forrige rum": "Previous room", "Næste rum": "Next room",
   "Sluk alt": "All off", "Tænd igen": "On again", Tænd: "On", "Træk i snoren: sluk alt lys i rummet (Hverdagsro)": "Pull the cord: turn off every light in the room (Hverdagsro)", "Træk i snoren: tænd lyset igen": "Pull the cord: turn the lights back on",
   Fortryd: "Undo", "Lag i rummet": "Layers in the room", "Lag {name}": "Layer {name}", Lys: "Light", Lyd: "Sound", Tryghed: "Safety", Luft: "Air", Apparater: "Appliances",
   "{name}, lag {layer}. Stryg til siden for at skifte lag.": "{name}, layer {layer}. Swipe sideways to change layer.", "Find i rummet: søg i alt det sjældne": "Find in the room: search everything rarely used",

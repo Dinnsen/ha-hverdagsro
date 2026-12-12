@@ -110,7 +110,7 @@ const UPDATE = ev(`
 const FALLBACK = ev(`
   const m = await doImport();
   const id = Object.keys(m.rooms)[0];
-  localStorage.setItem('hv-m3-slow', 'true');
+  localStorage.setItem('hv-m3-slow', String(Date.now() + 3600e3));
   P.ctx.go('rum:' + id); await wait(2500);
   must(!$('canvas.m3-cv'), 'drawn in 3D where it is too slow');
   must($('.r5-room svg.iso'), 'no doll\\'s house');
