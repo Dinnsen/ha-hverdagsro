@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.43.3] - 2026-12-12
+
+### Fixed
+- 3D import: when a room's spots were each given their own light in the list of new lamps, they all got the last one chosen. Each spot now keeps its own light – also through a later *Ret 3D-huset* or a new file – and picking "… Spot 3" for a room's spots gives them "… Spot 1 … n" each when the room has them.
+
 ## [0.43.2] - 2026-12-12
 
 ### Changed
