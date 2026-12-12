@@ -342,6 +342,12 @@ export function buildRoom(G, A, room, opts = {}) {
     }
   };
   // a face of a wall standing inside the room is whole: all its triangles in one plane go together
+  // how deep the room is from a side, inwards
+  const SPAN = new Map();
+  const spanOf = (sd) => {
+    if (!SPAN.has(sd.i)) SPAN.set(sd.i, Math.max(...pts.map((p) => (p[0] - sd.p[0]) * sd.inn[0] + (p[1] - sd.p[1]) * sd.inn[1])));
+    return SPAN.get(sd.i);
+  };
   const planeKey = (a, N) => [N[0], N[1], N[2], (N[0] * a[0] + N[1] * a[1] + N[2] * a[2]) / 2].map((v) => Math.round(v * 30)).join();
   const pick = (W, horiz) => {
     const inner = new Set();
@@ -363,11 +369,26 @@ export function buildRoom(G, A, room, opts = {}) {
         const wm2 = G.mats[W.mats ? W.mats[k / 9] : -1];
         if (wm2 && (wm2.clear > 0.5 || /glass|glas\b/i.test(wm2.name))) continue;
         if (horiz) {
+          // its top goes with the side its wall goes with (the nearest, within a step of it)
           const yy = Math.min(cy, FL + H);
-          put(up([a, b, c].map((p) => [p[0], yy, p[2]]), [0, 1, 0]), capCol, -1, -3);
+          let near = null;
+          for (const sd of sides) {
+            const w = (cx - sd.p[0]) * sd.inn[0] + (cz - sd.p[1]) * sd.inn[1];
+            if (w < 1.2 && (!near || w < near.w)) near = { sd, w };
+          }
+          put(up([a, b, c].map((p) => [p[0], yy, p[2]]), [0, 1, 0]), capCol, near ? -10 - near.sd.i : -1, -3);
         } else {
           const t3 = clipTris([a, b, c], (p) => p[1] - (FL + H));
-          if (t3.length) putWall(t3, W.mats ? W.mats[k / 9] : -1, -1, bath && tiled.size > 0);
+          // it goes with the side it stands along on its own half of the room (-10 - side): towards the viewer it is cut
+          // away with that side, so a small room's inner faces (a niche, a run of tall cabinets drawn as a wall) don't
+          // stay standing in front of it
+          let near = null;
+          for (const sd of sides) {
+            if (Math.abs(N[0] * sd.inn[0] + N[2] * sd.inn[1]) < 0.7) continue;
+            const w = (cx - sd.p[0]) * sd.inn[0] + (cz - sd.p[1]) * sd.inn[1];
+            if (!near || w < near.w) near = { sd, w };
+          }
+          if (t3.length) putWall(t3, W.mats ? W.mats[k / 9] : -1, near ? -10 - near.sd.i : -1, bath && tiled.size > 0);
         }
         continue;
       }
@@ -402,8 +423,9 @@ export function buildRoom(G, A, room, opts = {}) {
           let t2 = null;
           if (Math.abs(par) > 0.9) {
             const w = Wd(s, [cx, 0, cz]);
-            // the drawing's side can be a little off the wall's face, either way
-            if (w < -s.thk - 0.3 || w > 1.2) continue;
+            // the drawing's side can be a little off the wall's face, either way (in a small room not past its middle:
+            // there the face belongs to the side across)
+            if (w < -s.thk - 0.3 || w > Math.min(1.2, spanOf(s) * 0.45)) continue;
             // past its ends only as far as the wall it meets there is thick (its cut end), not on into the next room
             const t0 = sides[(s.i + n - 1) % n].thk, t1 = sides[(s.i + 1) % n].thk;
             t2 = clipTris(clipTris([a, b, c], (p) => -U(s, p) - (t0 + 0.02)), (p) => U(s, p) - s.len - (t1 + 0.02));
@@ -948,7 +970,7 @@ export function buildRoom(G, A, room, opts = {}) {
   order.forEach((t, i) => (tri[i] = t));
   return {
     pos, nrm, col, emi, own, F: F2, groups: grp.map((q) => {
-      const s = q.g >= 0 && q.g < 1000 ? sides[q.g % 500] : q.g >= 1000 ? hugs(items[q.g - 1000]) : null;
+      const s = q.g >= 0 && q.g < 1000 ? sides[q.g % 500] : q.g >= 1000 ? hugs(items[q.g - 1000]) : q.g <= -10 ? sides[-10 - q.g] : null;
       return [q.at, q.n, s ? s.inn[0] : 0, s ? s.inn[1] : 0, q.g >= 1000 ? 2 : q.g >= 500 ? 1 : 0, q.g >= 1000 ? q.g - 1000 : 0];
     }),
     tris: order.map((t) => [T[t * 3], T[t * 3 + 1], T[t * 3 + 2]]), triOwn: order.map((t) => O[t]), triCol: order.map((t) => (C[t][0] + C[t][1] + C[t][2]) / 3),

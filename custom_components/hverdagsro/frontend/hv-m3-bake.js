@@ -390,6 +390,8 @@ function withTris(mesh) {
 
 /* Changes from Husbyggeren: furniture and lamps moved, turned or lifted ({ move: { item: [dx, dz, turn, dy] } }), and things
    from the library ({ add: [{ id, name, fk | lk, x, z, w, d, h, turn, y?, ent? }] }, made by libraryMesh). */
+/* the library's pieces that hang on a wall (the editor's WALLY) */
+export const ONWALL = new Set(["pic", "canvas", "mirror", "tvw", "spkw", "wallc", "hood", "nsw", "wallunit", "vanityw", "hang", "soap", "tubtap", "niche", "sonos", "hooks", "dryw", "screen", "pshelf"]);
 export function editMesh(mesh, edits = {}, libraryMesh = null, libraryLamps = null) {
   const lib = libraryMesh || editMesh.library, libL = libraryLamps || editMesh.lamps;
   for (const [key, mv] of Object.entries(edits.move || {})) {
@@ -469,7 +471,9 @@ export function editMesh(mesh, edits = {}, libraryMesh = null, libraryLamps = nu
     F2.set(ix, at);
     mesh.F = F2;
     mesh.groups.push([at, ix.length, 0, 0, 2, it]);
-    mesh.items.push({ id: x.id, n: x.name || "", lo, hi, lamp: li ?? undefined, lib: 1, show: 0 });
+    // a piece hung on a wall goes away with its wall when that wall is towards the viewer (0.46)
+    const t = x.turn || 0, wall = ONWALL.has(x.fk) || x.lk === "mirrorl" ? [+(-Math.sin(t)).toFixed(4), +Math.cos(t).toFixed(4)] : null;
+    mesh.items.push({ id: x.id, n: x.name || "", lo, hi, lamp: li ?? undefined, lib: 1, show: 0, ...(wall ? { wall } : {}) });
   }
   return withTris(mesh);
 }

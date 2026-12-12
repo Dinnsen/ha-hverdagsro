@@ -13,8 +13,8 @@ import * as Board from "./hv-appboard.js";
 import * as Roomkit from "./hv-roomkit.js";
 
 // Mirrors APPLIANCE["kind"] in validation.py.
-export const KINDS = ["washer", "dryer", "dish", "oven", "hob", "airfryer", "coffee", "fridge", "freezer", "vacuum", "mower", "vent", "hood", "heatpump", "other"];
-export const KIND_NAME = { washer: "Vaskemaskine", dryer: "Tørretumbler", dish: "Opvasker", oven: "Ovn", hob: "Kogeplade", airfryer: "Airfryer", coffee: "Kaffemaskine", fridge: "Køleskab", freezer: "Fryser", vacuum: "Robotstøvsuger", mower: "Plæneklipper", vent: "Ventilation", hood: "Emhætte", heatpump: "Varmepumpe", other: "Andet apparat" };
+export const KINDS = ["washer", "dryer", "dish", "oven", "hob", "airfryer", "coffee", "fridge", "freezer", "vacuum", "mower", "vent", "hood", "heatpump", "charger", "other"];
+export const KIND_NAME = { washer: "Vaskemaskine", dryer: "Tørretumbler", dish: "Opvasker", oven: "Ovn", hob: "Kogeplade", airfryer: "Airfryer", coffee: "Kaffemaskine", fridge: "Køleskab", freezer: "Fryser", vacuum: "Robotstøvsuger", mower: "Plæneklipper", vent: "Ventilation", hood: "Emhætte", heatpump: "Varmepumpe", charger: "Billader", other: "Andet apparat" };
 const MAIN_DOMAINS = /^(sensor|binary_sensor|switch|vacuum|lawn_mower|fan|climate|water_heater|select|humidifier|input_boolean|button)\./;
 
 let editing = false;
@@ -23,10 +23,11 @@ const sched = {}; // appliance id → the start time we asked for (Home Connect:
 // The prototype's "kommende" list: appliance kinds Hverdagsro will learn later. Shown in Tilpas as "Kommer senere".
 // (Cooker hoods and heat pumps are appliances of their own since 0.32.0.)
 export const kindName = (k) => KIND_NAME[k] || KIND_NAME.other;
-const APPL_FUT = [["sol", "Solceller og batteri", "Energi-dashboardet", "sun"], ["fjernvarme", "Fjernvarme", "Kamstrup Multical", "heat"], ["vand", "Vandmåler og hovedhane", "Kamstrup og lækagesensorer", "drop"], ["vindue", "Vinduespudserrobot", "Til de store glaspartier", "vacuum"], ["mop", "Robotmoppe", "Køkken og bad", "vacuum"], ["affugter", "Affugter", "Bryggers og bad", "drop"], ["luftrenser", "Luftrenser", "Pollen om foråret", "fan"]];
+// (robot mops and window robots are robots: they come in as Robotstøvsuger, 0.46)
+const APPL_FUT = [["sol", "Solceller og batteri", "Energi-dashboardet", "sun"], ["fjernvarme", "Fjernvarme", "Kamstrup Multical", "heat"], ["vand", "Vandmåler og hovedhane", "Kamstrup og lækagesensorer", "drop"], ["affugter", "Affugter", "Bryggers og bad", "drop"], ["luftrenser", "Luftrenser", "Pollen om foråret", "fan"]];
 
 // ------------------------------------------------------------------ status
-const RUN = /^(run|running|on_running|cleaning|mowing|washing|drying|rinsing|spinning|heating|cooking|baking|brewing|preheating|in_progress|inprogress|active|program_running|working|operating)$/;
+const RUN = /^(run|running|on_running|cleaning|mowing|washing|drying|rinsing|spinning|heating|cooking|baking|brewing|preheating|in_progress|inprogress|active|program_running|working|operating|charging|lader)$/;
 const DONE = /^(finished|finish|done|complete|completed|end|ended|program_finished|programfinished|keep_warm|keepwarm|keeping_warm)$/;
 const READY = /^(ready|idle|standby|inactive|waiting|power_on|on_standby)$/;
 const PAUSE = /^(pause|paused|stopped)$/;
@@ -34,6 +35,11 @@ const SCHED = /^(delayedstart|delayed_start|scheduled|delay|reserved|appointment
 const DOCK = /^(docked|charging|charged)$/;
 const BACK = /^(returning|return_to_base|returning_home)$/;
 const ERR = /^(error|fault|actionrequired|action_required|aborting|stuck|failure)$/;
+
+/* an EV charger: the box on the wall, its cable and plug; a bolt that pulses while it charges */
+export function chargerSvg(run, R = "") {
+  return `<svg viewBox="0 0 120 120" class="ap-svg${R}" aria-hidden="true"><rect x="30" y="12" width="52" height="70" rx="12" fill="#ECEAF3"/><rect x="38" y="22" width="36" height="22" rx="6" fill="#1E1C2A"/><path d="M58 25 L51 34 H57 L54 41 L62 31 H56 Z" fill="${run ? "#22C55E" : "#5C5874"}"${run ? ' class="ap-glow"' : ""}/><circle cx="56" cy="60" r="8" fill="#D8D5E3"/><path d="M56 82 C56 100 80 102 86 92" stroke="#2A2838" stroke-width="5" fill="none" stroke-linecap="round"/><rect x="82" y="84" width="16" height="12" rx="4" fill="#2A2838" transform="rotate(-25 90 90)"/>${run ? '<rect x="30" y="88" width="20" height="4" rx="2" fill="#22C55E" opacity=".8" class="ap-glow"/>' : ""}</svg>`;
+}
 
 /* an air fryer: a dark box, the drawer with its handle, the display; hot air going round and steam while it cooks */
 export function airfryerSvg(run, R = "", left = null) {
@@ -47,7 +53,9 @@ export function airfryerSvg(run, R = "", left = null) {
 
 export function guessKind(entity, name = "") {
   const d = entity.split(".")[0], n = `${entity} ${name}`.toLowerCase();
-  if (d === "vacuum" || /støvsuger|stovsuger|roomba|vacuum|roborock|dreame/.test(n)) return "vacuum";
+  if (d === "vacuum" || /støvsuger|stovsuger|roomba|vacuum|roborock|dreame|moppe|\bmop|braava|winbot|vinduespuds/.test(n)) return "vacuum";
+  // an EV charger (the box on the wall, not the car's own charging sensors)
+  if (/ladeboks|ladepakke|wallbox|easee|zaptec|go-?e_?charger|ohme|monta|\bevse|ev_?charger|charge_?point|billader/.test(n)) return "charger";
   if (d === "lawn_mower" || /klipper|mower|sileno|automower|landroid/.test(n)) return "mower";
   if (/tørre|torre|dryer|tumbler/.test(n)) return "dryer";
   if (/opvask|dish/.test(n)) return "dish";
@@ -57,10 +65,10 @@ export function guessKind(entity, name = "") {
   if (/plade|induktion|cooktop|hob|komfur/.test(n)) return "hob";
   if (/kaffe|coffee|espresso/.test(n)) return "coffee";
   if (/emhætte|emhaette|hood|hetta|safera/.test(n)) return "hood";
-  if (/varmepumpe|heat_?pump|luft.?til.?luft|aircondition|air_?con|mitsubishi|daikin|panasonic|toshiba|nibe/.test(n) || (d === "climate" && !/vent|genvinding|nilan|recuperat/.test(n))) return "heatpump";
+  if (/varmepumpe|heat_?pump|luft.?til.?luft|aircondition|air_?con|mitsubishi|daikin|panasonic|toshiba|nibe/.test(n) || (d === "climate" && !/vent|genvinding|nilan|genvex|recuperat|wavin|gulvvarme|floor|termostat|thermostat|tesla|model_?\d|_car\b|\bbil\b/.test(n))) return "heatpump";
   if (/frys|freezer/.test(n)) return "freezer";
   if (/køle|kole|fridge|refrigerator/.test(n)) return "fridge";
-  if (d === "fan" || /vent|genvinding|recuperat|nilan/.test(n)) return "vent";
+  if (d === "fan" || /vent|genvinding|recuperat|nilan|genvex/.test(n)) return "vent";
   return "other";
 }
 
@@ -447,6 +455,8 @@ export function apArt(kind, x = {}) {
         .join("")}</svg>`;
     case "airfryer":
       return airfryerSvg(run, R, x.left);
+    case "charger":
+      return chargerSvg(run, R);
     case "coffee":
       return `<svg viewBox="0 0 120 120" class="ap-svg${R}" aria-hidden="true"><rect x="10" y="10" width="100" height="100" rx="4" fill="#1C1E24"/><rect x="18" y="16" width="84" height="12" rx="3" fill="${run ? "#2E4A3A" : "#2A2D34"}"/><circle cx="96" cy="22" r="2.6" fill="${run ? "#3CCB83" : "#555"}"/><rect x="40" y="34" width="40" height="70" rx="3" fill="#101216"/><rect x="52" y="34" width="16" height="10" rx="2" fill="#5B5F68"/>${
         run ? `<rect x="58.5" y="44" width="3" height="32" fill="#6B3E1F" class="ap-pour"/>` : ""
@@ -621,6 +631,10 @@ function suggest(ctx) {
     const d = id.split(".")[0], s = ctx.hass.states[id], n = `${id} ${ctx.name(id)}`.toLowerCase();
     if (d === "vacuum" || d === "lawn_mower") return 1;
     if (d === "fan" && guessKind(id, ctx.name(id)) === "hood") return 1;
+    // a heat pump or the house's ventilation (its climate or fan; not a room's thermostat or a car)
+    if ((d === "climate" || d === "fan") && ["heatpump", "vent"].includes(guessKind(id, `${ctx.name(id)} ${modelOf(ctx, id)}`))) return 2;
+    // an EV charger: its charging state
+    if (d === "sensor" && guessKind(id, ctx.name(id)) === "charger" && /charg\w*_?(state|status)|\bstatus\b|_state$|tilstand/.test(n)) return 2;
     // The machine's state, never its programme progress (unavailable whenever no programme runs; 0.32.1).
     if (d === "sensor" && /operation_?state|operationstate|machine_?state|appliance_?state/.test(n)) return 2;
     if (d === "sensor" && s?.attributes?.device_class === "enum" && !/door|dør|alarm|empty|full|finished|nearly/.test(n) && guessKind(id, ctx.name(id)) !== "other") return 3;
@@ -1301,7 +1315,7 @@ const en = {
   Opvasker: "Dishwasher",
   Ovn: "Oven",
   Kogeplade: "Hob",
-  Kaffemaskine: "Coffee machine", Airfryer: "Air fryer",
+  Kaffemaskine: "Coffee machine", Airfryer: "Air fryer", Billader: "EV charger",
   Køleskab: "Fridge",
   Fryser: "Freezer",
   Robotstøvsuger: "Robot vacuum",

@@ -360,6 +360,7 @@ SETTINGS = vol.Schema(
 # Mirrored in KINDS in frontend/hv-appliances.js.
 APPLIANCE_KINDS = (
     "airfryer",
+    "charger",
     "washer",
     "dryer",
     "dish",
@@ -807,7 +808,7 @@ _EXTRA_NUM3 = {
 }
 _EXTRA_HEX3 = ("col", "top", "frame", "tap", "bed", "art")
 _EXTRA_BOOL3 = ("pin", "hung", "round", "canopy", "down", "clothes", "spin", "tower")
-_EXTRA_WORD3 = ("fill", "kind", "own")
+_EXTRA_WORD3 = ("fill", "kind", "own", "set")
 _PL3 = ("Gulv", "Væg", "Loft", "På møbel")
 _GROUP3 = ("mob", "app", "skab", "pynt")
 _FLOOR3 = ("boards", "tiles", "epoxy")

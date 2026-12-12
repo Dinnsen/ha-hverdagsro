@@ -761,5 +761,18 @@ await atest("0.45: an air fryer is an appliance of its own (its kind, its piece 
   assert.equal(M3.funcOf({ k: "", n: "Mikroovn" }), "micro");
 });
 
+await atest("0.46: EV chargers, heat pumps and ventilation are found; thermostats and cars are not appliances", async () => {
+  const A = await import(FE("hv-appliances.js"));
+  assert.equal(A.guessKind("sensor.garage_min_ok_ladepakke_charging_state", "Min OK ladepakke Charging state"), "charger");
+  assert.equal(A.guessKind("sensor.easee_home_status", "Easee Home status"), "charger");
+  assert.equal(A.guessKind("climate.vaerksted_varmepumpe", "Værksted varmepumpe"), "heatpump");
+  assert.equal(A.guessKind("climate.remote_lscontrol_dk_ventilation", "Nilan CTS 400"), "vent");
+  assert.equal(A.guessKind("climate.genvex_optima", "Genvex"), "vent");
+  assert.notEqual(A.guessKind("climate.wavin_climate_stue", "Wavin stue"), "heatpump");
+  assert.notEqual(A.guessKind("climate.model3_climate", "Tesla Model 3"), "heatpump");
+  assert.equal(A.guessKind("vacuum.braava", "Braava mop"), "vacuum");
+  assert.ok(A.KINDS.includes("charger"));
+});
+
 console.log(failed ? `${failed} of ${failed + passed} failed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);
