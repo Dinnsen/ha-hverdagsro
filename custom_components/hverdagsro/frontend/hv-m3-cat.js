@@ -57,12 +57,15 @@ export const CAT = [
     f("Ovn", "oven", [0.6, 0.56, 0.6], "Gulv", { y: 0.85 }), f("Mikroovn", "micro", [0.5, 0.4, 0.4], "På møbel"), f("Opvaskemaskine", "dish", [0.6, 0.6, 0.88]),
     f("Vaskemaskine", "washer", [0.6, 0.6, 0.85]), f("Tørretumbler", "dryer", [0.6, 0.6, 0.85]), f("Vinkøleskab", "winec", [0.6, 0.5, 0.88]),
     f("Kogeplade", "hob", [0.6, 0.52, 0.01], "På møbel", { y: 0.91 }), f("Emhætte", "hood", [0.6, 0.5, 0.6], "Væg", { y: 1.5 }), f("Emhætte i loftet", "hoodc", [0.9, 0.5, 0.04], "Loft"),
+    f("Airfryer", "airfryer", [0.3, 0.38, 0.33], "På møbel"), f("Lille køleskab", "fridge", [0.55, 0.57, 0.84]),
   ] },
   { c: "Skabe", items: [
     f("Åbent modul", "modo", [0.8, 0.6, 2.0], "Gulv", { x: { fill: "shelf" }, vars: [{ l: "Hylder", s: [0.8, 0.6, 2.0], x: { fill: "shelf" } }, { l: "Bøjler", s: [0.8, 0.6, 2.0], x: { fill: "hang" } }, { l: "Sko", s: [0.8, 0.6, 2.0], x: { fill: "shoes" } }] }),
     f("Modul med låger", "modc", [0.6, 0.6, 2.0]), f("Skuffemodul", "modd", [0.6, 0.6, 0.8]), f("Højskab", "tallc", [0.6, 0.6, 2.2]),
     f("Overskab", "wallc", [0.6, 0.35, 0.7], "Væg", { y: 1.45 }), f("Skab med fyldninger", "wardp", [1.0, 0.6, 2.3]),
     f("Hjørneskab", "wardl", [1.25, 0.6, 2.3], "Gulv", { x: { ret: 0.6, side: 1 } }), f("Garderobe med bænk", "locker", [1.6, 0.35, 1.9]),
+    f("Hylder på skinner", "pshelf", [1.0, 0.3, 1.1], "Væg", { y: 1.0, x: { fill: "pantry" }, vars: [{ l: "Med ting", s: [1.0, 0.3, 1.1], x: { fill: "pantry" } }, { l: "Tomme", s: [1.0, 0.3, 1.1], x: { fill: "" } }] }),
+    f("Bordplade på væg", "wtop", [1.2, 0.6, 0.9], "Gulv"),
     f("Knagerække", "hooks", [1.0, 0.04, 0.03], "Væg", { y: 1.7, x: { coats: 4 } }), f("Tørrestativ på væg", "dryw", [1.0, 0.45, 0.03], "Væg", { y: 1.0 }),
   ] },
   { c: "Køkken", items: [
@@ -101,6 +104,7 @@ export function footOf(item, pl, roomH = 2.5) {
 }
 // the categories and names in English
 export const EN = {
+  Airfryer: "Air fryer", "Lille køleskab": "Small fridge", "Hylder på skinner": "Shelves on rails", "Bordplade på væg": "Worktop on the wall", "Med ting": "With things", Tomme: "Empty",
   Møbler: "Furniture", Lamper: "Lamps", Planter: "Plants", Billeder: "Pictures", TV: "TV", Højttalere: "Speakers", Hvidevarer: "Appliances", Skabe: "Cabinets", Køkken: "Kitchen", Bad: "Bathroom", Børn: "Children", Garage: "Garage", Pynt: "Decoration",
   Sofa: "Sofa", "Sovesofa med chaiselong": "Sofa bed with chaise", Lænestol: "Armchair", "Lænestol med træstel": "Armchair with wooden frame", Spisebord: "Dining table", Stol: "Chair", Sofabord: "Coffee table", "Sofabord, marmor": "Coffee table, marble",
   Rullebord: "Trolley", Sidebord: "Side table", Dobbeltseng: "Double bed", "Seng med høj gavl": "Bed with tall headboard", Natbord: "Bedside table", "Natbord på væggen": "Floating bedside table", Kommode: "Chest of drawers", Skrivebord: "Desk", Kontorstol: "Office chair",

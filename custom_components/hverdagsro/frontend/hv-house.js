@@ -38,6 +38,7 @@ export const HT = {
   oven: ["Ovn", "flame", "#E4572E", "", "apparater"],
   hob: ["Induktion", "flame", "#E4572E", "", "apparater"],
   coffee: ["Kaffemaskine", "coffee", "#8B5E3C", "", "apparater"],
+  airfryer: ["Airfryer", "airfryer", "#B4461A", "", "apparater"],
   fridge: ["Køleskab", "plug", "#10B981", "", "apparater"],
   freezer: ["Fryser", "plug", "#38BDF8", "", "apparater"],
   hood: ["Emhætte", "hood", "#64748B", "", "apparater"],
@@ -54,7 +55,7 @@ export const HT = {
   bush: ["Busk", "tree", "#4E9F3D", "", "ude"],
 };
 const OPENING = new Set(["door", "window", "port"]);
-const APK = new Set(["washer", "dryer", "dish", "oven", "hob", "hood", "coffee", "fridge", "freezer", "vent", "vacuum", "mower"]);
+const APK = new Set(["washer", "dryer", "dish", "oven", "hob", "hood", "coffee", "airfryer", "fridge", "freezer", "vent", "vacuum", "mower"]);
 const ROBOT = new Set(["vacuum", "mower"]);
 const OBJ = new Set(["furn", "light", "car", "charger", "solar", "battery", "tree", "bush"]);
 const PX_M = 60;
@@ -974,6 +975,8 @@ function planArt(kind, L) {
       return `<svg viewBox="0 0 120 120" class="ap-svg"><rect x="10" y="12" width="100" height="96" rx="4" fill="#1C1E24"/><rect x="10" y="12" width="100" height="16" fill="#26292F"/><rect x="20" y="36" width="80" height="58" rx="5" fill="${run ? "#3A1E10" : "#0D0F13"}"/><line x1="26" y1="70" x2="94" y2="70" stroke="#5B5F68" stroke-width="1.6"/><rect x="22" y="98" width="76" height="4" rx="2" fill="#4A4E57"/></svg>`;
     case "hob":
       return `<svg viewBox="0 0 120 120" class="ap-svg"><rect x="8" y="18" width="104" height="84" rx="6" fill="#16181D"/>${[[34, 44, 15], [86, 44, 13], [34, 78, 13], [86, 78, 15]].map(([x, y, r], i) => `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${run && i === 0 ? "#E5484D" : "#3A3E47"}" stroke-width="1.2"/>`).join("")}</svg>`;
+    case "airfryer":
+      return Appl.airfryerSvg(run, "", L.left);
     case "coffee":
       return `<svg viewBox="0 0 120 120" class="ap-svg"><rect x="10" y="10" width="100" height="100" rx="4" fill="#1C1E24"/><rect x="18" y="16" width="84" height="12" rx="3" fill="${run ? "#2E4A3A" : "#2A2D34"}"/><circle cx="96" cy="22" r="2.6" fill="${run ? "#3CCB83" : "#555"}"/><rect x="40" y="34" width="40" height="70" rx="3" fill="#101216"/><rect x="52" y="34" width="16" height="10" rx="2" fill="#5B5F68"/><path d="M48,78 h24 l-3,20 h-18z" fill="#F4F1EC"/><path d="M72,82 q8,2 0,10" stroke="#F4F1EC" stroke-width="3" fill="none"/>${run ? `<g class="ap-steam"><path d="M56,74 q-3,-5 0,-9" stroke="#fff" stroke-width="1.4" fill="none"/><path d="M64,74 q3,-5 0,-9" stroke="#fff" stroke-width="1.4" fill="none"/></g>` : ""}<rect x="38" y="100" width="44" height="4" rx="1" fill="#3A3E47"/></svg>`;
     case "fridge":

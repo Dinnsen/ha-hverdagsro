@@ -50,7 +50,7 @@ function cats() {
   return [{ c: "I huset", house: true, items: E.cats.house }, { c: "Fra Home Assistant", ha: true, items: E.cats.ha }, ...cs];
 }
 /* the library piece a kind of thing is drawn with */
-const LIBK = { speaker: "spk", tv: "tvw", washer: "washer", dryer: "dryer", dish: "dish", oven: "oven", hob: "hob", hood: "hood", coffee: "coffeem2", micro: "micro", fridge: "fridge", freezer: "freezer", light: "ceiling" };
+const LIBK = { airfryer: "airfryer", speaker: "spk", tv: "tvw", washer: "washer", dryer: "dryer", dish: "dish", oven: "oven", hob: "hob", hood: "hood", coffee: "coffeem2", micro: "micro", fridge: "fridge", freezer: "freezer", light: "ceiling" };
 function libItem(k, v) {
   for (const c of CAT) for (const item of c.items) if (item.k === k && item.v === v) return item;
   return null;
@@ -88,7 +88,7 @@ function haItems() {
 }
 /* I huset: what Husbyggeren's drawing has in this room with an entity but no piece in 3D (speakers, TVs, machines), at
    its place; and the library pieces of the other rooms, to copy */
-const TYPE2K = { speaker: "speaker", tv: "tv", washer: "washer", dryer: "dryer", dish: "dish", oven: "oven", hob: "hob", coffee: "coffee", fridge: "fridge", freezer: "freezer" };
+const TYPE2K = { airfryer: "airfryer", speaker: "speaker", tv: "tv", washer: "washer", dryer: "dryer", dish: "dish", oven: "oven", hob: "hob", coffee: "coffee", fridge: "fridge", freezer: "freezer" };
 function houseItems() {
   const H = C.data?.house || {}, room = (H.rooms || []).find((r) => r.id === E.room), have = followed(), out = [];
   if (room?.pts && E.R.map)
@@ -110,7 +110,7 @@ function houseItems() {
   }
   return out;
 }
-const WALLY = new Set(["pic", "canvas", "mirror", "tvw", "spkw", "wallc", "hood", "nsw", "wallunit", "vanityw", "hang", "soap", "tubtap", "niche", "sonos", "hooks", "dryw", "screen"]);
+const WALLY = new Set(["pic", "canvas", "mirror", "tvw", "spkw", "wallc", "hood", "nsw", "wallunit", "vanityw", "hang", "soap", "tubtap", "niche", "sonos", "hooks", "dryw", "screen", "pshelf"]);
 
 export async function openEdit(ctx, roomId, o = {}) {
   C = ctx;
@@ -547,11 +547,72 @@ function rumPanel() {
 <div class="m3e-sh"><b>${esc(t("Fliser på væggen"))}</b></div><div class="m3e-chips">${tch}</div>
 <div class="m3e-sh"><b>${esc(t("Vis sammen med"))}</b>${qb("s", t("Hvad betyder Vis sammen med?"))}</div>${tip("s", t("Et rum, der ligger i dette rum eller åbner sig mod det, vises i samme billede."))}<div class="m3e-chips">${near}</div>
 <div class="m3e-sh"><b>${esc(t("Gulv"))}</b></div>${seg([["boards", t("Planker"), fl === "boards"], ["tiles", t("Fliser"), fl === "tiles"], ["epoxy", t("Glat"), fl === "epoxy"]], t("Gulv"), "floor")}
+<div class="m3e-sh"><b>${esc(t("Indret rummet"))}</b>${qb("p", t("Hvad gør Indret rummet?"))}</div>${tip("p", t("Lægger et sæt ting ind langs væggene, ud fra rummets mål og døre. Det kommer oven i det, der står i rummet, og kan flyttes og fjernes bagefter."))}<div class="m3e-chips">${PRESETS.map(([k, lab]) => `<button class="m3e-chip" data-a="preset" data-v="${k}">${esc(t(lab))}</button>`).join("")}</div>
 <div class="m3e-sh"><b>${esc(t("Væg mod dig"))}</b>${qb("n", t("Hvad er Væg mod dig?"))}</div>${tip("n", t("Væggen mellem dig og rummet, når du ser det. Gennemsigtig eller skjult giver frit udsyn."))}${seg(VIS3.map((lab, k) => [`0:${k}`, t(lab), nearNow()[0] === k]), t("Væg mod dig"), "near")}
 <div class="m3e-sh"><b>${esc(t("Vinduer og døre mod dig"))}</b></div>${seg(VIS3.map((lab, k) => [`1:${k}`, t(lab), nearNow()[1] === k]), t("Vinduer og døre mod dig"), "near")}</section>`;
 }
 
 const VIS3 = ["Vis", "Gennemsigtig", "Skjul"];
+/* ---- Indret rummet (0.45): a set of things laid along the walls from the room's own size and doors */
+const PRESETS = [["pantry", "Viktualierum"]];
+function doorSides() {
+  const sides = wallsOf(), out = new Set();
+  const nearest = (x, z) => {
+    let best = null;
+    for (const sd of sides) {
+      const rx = x - sd.p[0], rz = z - sd.p[1], u = rx * sd.d[0] + rz * sd.d[1], off = Math.abs(rx * sd.inn[0] + rz * sd.inn[1]) + Math.max(0, -u, u - sd.len);
+      if (!best || off < best.off) best = { sd, off };
+    }
+    return best?.off < 0.6 ? best.sd : null;
+  };
+  // openings that reach the floor (the file's), else the doors of Husbyggeren's drawing
+  for (const o of E.R.ops || []) if (o.y0 - (E.R.floor || 0) < 0.3) out.add(nearest((o.a[0] + o.b[0]) / 2, (o.a[1] + o.b[1]) / 2)?.i);
+  const H = C.data?.house || {}, room = (H.rooms || []).find((r) => r.id === E.room);
+  if (!out.size && E.R.map && room?.pts)
+    for (const i of H.items || [])
+      if ((i.type === "door" || i.type === "port") && Math.min(...room.pts.map((p) => Math.hypot(p[0] - i.x, p[1] - i.y))) < 400) {
+        const [x, z] = applyMap(E.R.map, i.x, i.y);
+        out.add(nearest(x, z)?.i);
+      }
+  out.delete(undefined);
+  return out;
+}
+function preset(kind) {
+  if (kind !== "pantry") return;
+  const sides = wallsOf(), H = E.R.H || 2.4, doors = doorSides(), id = () => `x${Date.now().toString(36)}${E.n++}`;
+  // what an earlier tap put in goes first
+  E.add = E.add.filter((x) => !x.pre);
+  const free = sides.filter((sd) => !doors.has(sd.i) && sd.len >= 0.5), walls = free.length ? free : sides;
+  const main = walls.reduce((a, b) => (b.len > a.len ? b : a));
+  const touch = (a, b) => Math.hypot(a.p[0] - b.q[0], a.p[1] - b.q[1]) < 0.05 || Math.hypot(a.q[0] - b.p[0], a.q[1] - b.p[1]) < 0.05;
+  const tw = +Math.min(main.len - 0.04, 2.0).toFixed(2), u0 = (main.len - tw) / 2, end = u0 + tw;
+  const appl = (C.data?.appliances || []).find((a) => a.kind === "airfryer" && (a.room === E.room || !a.room));
+  const light = (C.data?.house?.rooms || []).find((r) => r.id === E.room)?.light || "";
+  const out = [
+    { fk: "wtop", w: tw, d: 0.6, h: 0.9, ...onWall(main, tw, 0.6) },
+    { fk: "fridge", w: 0.55, d: 0.57, h: 0.84, col: "#F2F2F0", ...onWall(main, 0.55, 0.57, u0 + 0.3) },
+    { fk: "micro", w: 0.45, d: 0.35, h: 0.26, y: 0.9, ...onWall(main, 0.45, 0.35, u0 + 0.27) },
+    { fk: "airfryer", w: 0.3, d: 0.38, h: 0.33, y: 0.9, ...(appl ? { ent: appl.entity } : {}), ...onWall(main, 0.3, 0.38, Math.min(end - 0.17, u0 + 0.72)) },
+    { fk: "pshelf", fill: "pantry", seed: 3, w: tw, d: 0.3, h: +Math.max(0.5, Math.min(1.1, H - 1.6)).toFixed(2), y: 1.3, ...onWall(main, tw, 0.3) },
+  ];
+  let seed = 4;
+  for (const sd of walls) {
+    if (sd === main) continue;
+    // beside the worktop: above it; elsewhere from low down (bottles and crates at the bottom too)
+    const hi = touch(sd, main), y = hi ? 1.3 : 0.35, w = +(sd.len - 0.04).toFixed(2), h = +Math.max(0.5, Math.min(hi ? 1.1 : 1.8, H - 0.3 - y)).toFixed(2);
+    if (w >= 0.4) out.push({ fk: "pshelf", fill: "pantry", seed: seed++, w, d: 0.3, h, y, ...onWall(sd, w, 0.3) });
+  }
+  const pts = E.R.pts, lamp = libItem("lk", "ceiling");
+  out.push({ lk: "ceiling", w: 0.32, d: 0.32, h: 0.1, x: +(pts.reduce((a, p) => a + p[0], 0) / pts.length).toFixed(3), z: +(pts.reduce((a, p) => a + p[1], 0) / pts.length).toFixed(3), y: +footOf(lamp, "Loft", H).toFixed(3), ...(light ? { ent: light } : {}) });
+  for (const x of out) E.add.push({ id: id(), name: T(libItem(x.fk ? "fk" : "lk", x.fk || x.lk)?.n || ""), turn: 0, ...x, pre: 1 });
+  rebuild();
+  E.sel = E.selId = null;
+  E.mode = "plan";
+  E.put = t("Viktualierum");
+  clearTimeout(E.putT);
+  E.putT = setTimeout(() => ((E.put = null), draw()), 4000);
+  draw();
+}
 const UNSEL = () => `<button class="m3e-ix unsel" data-a="unsel" aria-label="${esc(t("Fravælg"))}">${ico(X)}</button>`;
 const nearNow = () => E.nearv || nearOf(C, E.room);
 /* the room's walls (its sides on the floor): where they are, which way they look, a name, and whether the file leaves
@@ -779,6 +840,7 @@ async function save() {
     for (const a of added) if (!gone.has(a.id)) extra.push(a);
     const clean = (x) => {
       const o = { ...x };
+      delete o.pre;
       for (const k of ["x", "z", "turn", "w", "d", "h", "y"]) if (o[k] != null) o[k] = +(+o[k]).toFixed(3);
       return o;
     };
@@ -993,6 +1055,7 @@ function onClick(e) {
     if (it) E.show[it.id] = showOf(it) === 2 ? 0 : 2;
     return draw();
   }
+  if (a === "preset") return preset(v);
   if (a === "unsel") {
     select(null);
     if (E.mode === "pic" || E.mode === "mod") E.mode = "plan";
@@ -1506,7 +1569,8 @@ export const css = `
 `;
 
 const en = {
-  "TV'et følger": "The TV follows", Fravælg: "Deselect", "Højttaleren følger": "The speaker follows", "Flere ting her – vælg en": "Several things here – pick one", Annullér: "Cancel",
+  "TV'et følger": "The TV follows", Fravælg: "Deselect", "Indret rummet": "Furnish the room", "Hvad gør Indret rummet?": "What does Furnish the room do?", Viktualierum: "Pantry",
+  "Lægger et sæt ting ind langs væggene, ud fra rummets mål og døre. Det kommer oven i det, der står i rummet, og kan flyttes og fjernes bagefter.": "Puts a set of things along the walls, from the room's size and doors. It comes on top of what is in the room and can be moved and removed afterwards.", "Højttaleren følger": "The speaker follows", "Flere ting her – vælg en": "Several things here – pick one", Annullér: "Cancel",
   "Ting i rummet": "Things in the room", "Tryk på en ting i rummet eller på planen": "Tap a thing in the room or on the plan", Alle: "All", "Samme sted": "Same place",
   "Står samme sted – slå dem fra, der ikke skal vises": "In the same place – switch off the ones not to show", "Ingen ting i rummet.": "Nothing in the room.", "Vis {name}": "Show {name}",
   "Væg mod dig": "Wall towards you", "Hvad er Væg mod dig?": "What is Wall towards you?", "Væggen mellem dig og rummet, når du ser det. Gennemsigtig eller skjult giver frit udsyn.": "The wall between you and the room as you look at it. See-through or hidden gives a clear view.",

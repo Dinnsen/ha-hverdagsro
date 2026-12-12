@@ -2,6 +2,13 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.45.0] - 2026-12-12
+
+### Added
+- **Air fryers.** A new appliance kind (found from names such as "air fryer" or Xiaomi's maf models): its own drawing on Apparater, a board with the basket, the hot air going round, the minutes left and the temperature, *Holder varmt* when it keeps the food warm; on Husbyggeren's plan, in the doll's house and in 3D (the drawer glows, steam from the top). The library has an air fryer piece, and it can follow the machine.
+- **Indret rummet.** Under *Rummet* in the room's editor: *Viktualierum* lays shelves on rails along the walls (a few crates, bottles and tins, not every shelf full), a worktop on the longest wall without a door with a small fridge under it, a microwave and an air fryer on it, and a ceiling lamp following the room's light. It comes on top of what is in the room and can be moved and removed afterwards.
+- Library: *Hylder på skinner* (with things or empty), *Bordplade på væg*, *Airfryer* and *Lille køleskab*.
+
 ## [0.44.0] - 2026-12-12
 
 ### Added

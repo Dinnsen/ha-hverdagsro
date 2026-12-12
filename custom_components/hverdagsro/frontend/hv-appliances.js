@@ -13,8 +13,8 @@ import * as Board from "./hv-appboard.js";
 import * as Roomkit from "./hv-roomkit.js";
 
 // Mirrors APPLIANCE["kind"] in validation.py.
-export const KINDS = ["washer", "dryer", "dish", "oven", "hob", "coffee", "fridge", "freezer", "vacuum", "mower", "vent", "hood", "heatpump", "other"];
-export const KIND_NAME = { washer: "Vaskemaskine", dryer: "Tørretumbler", dish: "Opvasker", oven: "Ovn", hob: "Kogeplade", coffee: "Kaffemaskine", fridge: "Køleskab", freezer: "Fryser", vacuum: "Robotstøvsuger", mower: "Plæneklipper", vent: "Ventilation", hood: "Emhætte", heatpump: "Varmepumpe", other: "Andet apparat" };
+export const KINDS = ["washer", "dryer", "dish", "oven", "hob", "airfryer", "coffee", "fridge", "freezer", "vacuum", "mower", "vent", "hood", "heatpump", "other"];
+export const KIND_NAME = { washer: "Vaskemaskine", dryer: "Tørretumbler", dish: "Opvasker", oven: "Ovn", hob: "Kogeplade", airfryer: "Airfryer", coffee: "Kaffemaskine", fridge: "Køleskab", freezer: "Fryser", vacuum: "Robotstøvsuger", mower: "Plæneklipper", vent: "Ventilation", hood: "Emhætte", heatpump: "Varmepumpe", other: "Andet apparat" };
 const MAIN_DOMAINS = /^(sensor|binary_sensor|switch|vacuum|lawn_mower|fan|climate|water_heater|select|humidifier|input_boolean|button)\./;
 
 let editing = false;
@@ -23,17 +23,27 @@ const sched = {}; // appliance id → the start time we asked for (Home Connect:
 // The prototype's "kommende" list: appliance kinds Hverdagsro will learn later. Shown in Tilpas as "Kommer senere".
 // (Cooker hoods and heat pumps are appliances of their own since 0.32.0.)
 export const kindName = (k) => KIND_NAME[k] || KIND_NAME.other;
-const APPL_FUT = [["sol", "Solceller og batteri", "Energi-dashboardet", "sun"], ["fjernvarme", "Fjernvarme", "Kamstrup Multical", "heat"], ["vand", "Vandmåler og hovedhane", "Kamstrup og lækagesensorer", "drop"], ["vindue", "Vinduespudserrobot", "Til de store glaspartier", "vacuum"], ["mop", "Robotmoppe", "Køkken og bad", "vacuum"], ["affugter", "Affugter", "Bryggers og bad", "drop"], ["luftrenser", "Luftrenser", "Pollen om foråret", "fan"], ["airfryer", "Airfryer", "Besked, når maden er klar", "food"]];
+const APPL_FUT = [["sol", "Solceller og batteri", "Energi-dashboardet", "sun"], ["fjernvarme", "Fjernvarme", "Kamstrup Multical", "heat"], ["vand", "Vandmåler og hovedhane", "Kamstrup og lækagesensorer", "drop"], ["vindue", "Vinduespudserrobot", "Til de store glaspartier", "vacuum"], ["mop", "Robotmoppe", "Køkken og bad", "vacuum"], ["affugter", "Affugter", "Bryggers og bad", "drop"], ["luftrenser", "Luftrenser", "Pollen om foråret", "fan"]];
 
 // ------------------------------------------------------------------ status
 const RUN = /^(run|running|on_running|cleaning|mowing|washing|drying|rinsing|spinning|heating|cooking|baking|brewing|preheating|in_progress|inprogress|active|program_running|working|operating)$/;
-const DONE = /^(finished|finish|done|complete|completed|end|ended|program_finished|programfinished)$/;
+const DONE = /^(finished|finish|done|complete|completed|end|ended|program_finished|programfinished|keep_warm|keepwarm|keeping_warm)$/;
 const READY = /^(ready|idle|standby|inactive|waiting|power_on|on_standby)$/;
 const PAUSE = /^(pause|paused|stopped)$/;
-const SCHED = /^(delayedstart|delayed_start|scheduled|delay|reserved)$/;
+const SCHED = /^(delayedstart|delayed_start|scheduled|delay|reserved|appointment|reservation)$/;
 const DOCK = /^(docked|charging|charged)$/;
 const BACK = /^(returning|return_to_base|returning_home)$/;
 const ERR = /^(error|fault|actionrequired|action_required|aborting|stuck|failure)$/;
+
+/* an air fryer: a dark box, the drawer with its handle, the display; hot air going round and steam while it cooks */
+export function airfryerSvg(run, R = "", left = null) {
+  const t = left != null && left > 0 ? `${Math.round(left)}′` : run ? "" : "";
+  return `<svg viewBox="0 0 120 120" class="ap-svg${R}" aria-hidden="true"><rect x="20" y="14" width="80" height="94" rx="16" fill="#1C1E24"/><rect x="34" y="20" width="52" height="16" rx="5" fill="#0B0C0F"/>${
+    t ? `<text x="60" y="32" font-size="10" fill="#FFB35C" text-anchor="middle" font-family="Figtree, sans-serif" font-weight="800">${t}</text>` : `<circle cx="60" cy="28" r="2.6" fill="${run ? "#FF8A2B" : "#555B66"}"/>`
+  }<rect x="26" y="52" width="68" height="50" rx="10" fill="#2A2D34"/><rect x="40" y="62" width="40" height="7" rx="3.5" fill="#8A8F99"/>${
+    run ? `<rect x="30" y="74" width="60" height="22" rx="6" fill="#FF8A2B" opacity=".35" class="ap-glow"/><g class="ap-steam"><path d="M48,12 q-3,-5 0,-9" stroke="#C9CDD3" stroke-width="2" fill="none"/><path d="M60,12 q3,-5 0,-9" stroke="#C9CDD3" stroke-width="2" fill="none"/><path d="M72,12 q-3,-5 0,-9" stroke="#C9CDD3" stroke-width="2" fill="none"/></g>` : ""
+  }<rect x="30" y="106" width="12" height="4" rx="2" fill="#3A3E47"/><rect x="78" y="106" width="12" height="4" rx="2" fill="#3A3E47"/></svg>`;
+}
 
 export function guessKind(entity, name = "") {
   const d = entity.split(".")[0], n = `${entity} ${name}`.toLowerCase();
@@ -42,6 +52,7 @@ export function guessKind(entity, name = "") {
   if (/tørre|torre|dryer|tumbler/.test(n)) return "dryer";
   if (/opvask|dish/.test(n)) return "dish";
   if (/vask|wash/.test(n)) return "washer";
+  if (/air_?fry|airfryer|air fryer|airfrier|\bmaf\d+|_fryer|\bfryer/.test(n)) return "airfryer";
   if (/ovn|oven|steam/.test(n)) return "oven";
   if (/plade|induktion|cooktop|hob|komfur/.test(n)) return "hob";
   if (/kaffe|coffee|espresso/.test(n)) return "coffee";
@@ -434,6 +445,8 @@ export function apArt(kind, x = {}) {
       return `<svg viewBox="0 0 120 120" class="ap-svg${R}" aria-hidden="true"><rect x="8" y="18" width="104" height="84" rx="6" fill="#16181D"/>${[[34, 44, 15], [86, 44, 13], [34, 78, 13], [86, 78, 15]]
         .map(([cx, cy, r], i) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${run && i % 3 === 0 ? "rgba(255,70,40,.35)" : "none"}" stroke="${run && i % 3 === 0 ? "#FF5A3C" : "#3A3E47"}" stroke-width="${run && i % 3 === 0 ? 2.2 : 1.2}" class="${run && i % 3 === 0 ? "ap-zone" : ""}"/>`)
         .join("")}</svg>`;
+    case "airfryer":
+      return airfryerSvg(run, R, x.left);
     case "coffee":
       return `<svg viewBox="0 0 120 120" class="ap-svg${R}" aria-hidden="true"><rect x="10" y="10" width="100" height="100" rx="4" fill="#1C1E24"/><rect x="18" y="16" width="84" height="12" rx="3" fill="${run ? "#2E4A3A" : "#2A2D34"}"/><circle cx="96" cy="22" r="2.6" fill="${run ? "#3CCB83" : "#555"}"/><rect x="40" y="34" width="40" height="70" rx="3" fill="#101216"/><rect x="52" y="34" width="16" height="10" rx="2" fill="#5B5F68"/>${
         run ? `<rect x="58.5" y="44" width="3" height="32" fill="#6B3E1F" class="ap-pour"/>` : ""
@@ -1288,7 +1301,7 @@ const en = {
   Opvasker: "Dishwasher",
   Ovn: "Oven",
   Kogeplade: "Hob",
-  Kaffemaskine: "Coffee machine",
+  Kaffemaskine: "Coffee machine", Airfryer: "Air fryer",
   Køleskab: "Fridge",
   Fryser: "Freezer",
   Robotstøvsuger: "Robot vacuum",

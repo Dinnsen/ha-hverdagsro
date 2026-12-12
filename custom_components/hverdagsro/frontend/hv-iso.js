@@ -41,7 +41,7 @@ const C = 0.8660254, HW = 2.5, SLAB = 0.22, TK = 0.14, PXM = 60;
 const BAD = new Set(["unavailable", "unknown"]);
 const COLOR_MODES = new Set(["hs", "xy", "rgb", "rgbw", "rgbww"]);
 const OPEN = new Set(["door", "window", "port"]);
-const APK = new Set(["washer", "dryer", "dish", "oven", "hob", "hood", "coffee", "fridge", "freezer", "vent", "vacuum", "mower"]);
+const APK = new Set(["washer", "dryer", "dish", "oven", "hob", "hood", "coffee", "airfryer", "fridge", "freezer", "vent", "vacuum", "mower"]);
 
 /* A lamp's shape (Husbyggeren's LIGHTK) → what it behaves like here; the shape itself is the lamp's variant (L.v). */
 const LBASE = { flat: "ceiling", globe: "pendant", bell: "pendant", disc: "pendant", tier: "pendant", linear: "pendant", domefl: "floor", mush: "table", ball: "table", updown: "wall", swing: "wall", cloud: "wall", rgb: "bulb", garden: "floor", bollard: "floor", cone: "floor", lamp: "table" };
@@ -106,6 +106,7 @@ const KIND3 = {
   freezer: IS3(/fryser|freezer/i, ["freezer"]),
   coffee: IS3(/kaffe|coffee|espresso/i, ["coffeem2"]),
   micro: IS3(/mikro|microwave/i, ["micro"]),
+  airfryer: IS3(/airfryer|air fryer|airfrier/i, ["airfryer"]),
 };
 const ell = (cx, cy, rx, ry) => `M${f1(cx - rx)} ${f1(cy)}a${f1(rx)} ${f1(ry)} 0 1 0 ${f1(2 * rx)} 0a${f1(rx)} ${f1(ry)} 0 1 0 ${f1(-2 * rx)} 0Z`;
 const circ = (cx, cy, r) => ell(cx, cy, r, r);
@@ -908,7 +909,7 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
   const along = (f) => (f.back === "w" || f.back === "e" || (!f.back && f.y1 - f.y0 > f.x1 - f.x0) ? "y" : "x");
   const addApp = (kind, x, y, it, rec) => {
     const a = { kind, rec, ent: rec?.entity || it?.ent || "", id: rec?.id || "", name: rec?.name || it?.name || "" };
-    const host = kind === "hood" ? apps.find((p) => p.kind === "hob" && p.host)?.host || kitchenHost(x, y) || furn.find((f) => KITCHEN.has(f.k) && f.wall) || null : ["dish", "oven", "hob", "coffee", "vent"].includes(kind) ? kitchenHost(x, y) || (it ? null : furn.find((f) => KITCHEN.has(f.k) && f.k !== "island")) : null;
+    const host = kind === "hood" ? apps.find((p) => p.kind === "hob" && p.host)?.host || kitchenHost(x, y) || furn.find((f) => KITCHEN.has(f.k) && f.wall) || null : ["dish", "oven", "hob", "coffee", "airfryer", "vent"].includes(kind) ? kitchenHost(x, y) || (it ? null : furn.find((f) => KITCHEN.has(f.k) && f.k !== "island")) : null;
     if (host) {
       const ax = along(host);
       const L0 = ax === "x" ? host.x0 : host.y0, L1 = ax === "x" ? host.x1 : host.y1;
@@ -919,7 +920,7 @@ function buildModel(ctx, room, P0, cfg, lights, mediaIds, coverIds, applList, ha
         for (let c = L0 + 0.32; c <= L1 - 0.32; c += 0.62) cands.push(c);
         u = cands.find((c) => !taken.some((q) => Math.abs(q - c) < 0.55)) ?? u;
       }
-      Object.assign(a, { mode: kind === "hob" ? "top" : kind === "coffee" ? "on" : kind === "vent" || kind === "hood" ? "hood" : "front", host, ax, u });
+      Object.assign(a, { mode: kind === "hob" ? "top" : kind === "coffee" || kind === "airfryer" ? "on" : kind === "vent" || kind === "hood" ? "hood" : "front", host, ax, u });
       if (kind === "vent" || kind === "hood") {
         const hob = apps.find((p) => p.kind === "hob" && p.host === host);
         if (hob) a.u = hob.u;
