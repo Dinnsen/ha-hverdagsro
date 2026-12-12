@@ -2,6 +2,12 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.43.5] - 2026-12-12
+
+### Fixed
+- The TV's screen in a 3D room is no longer mirrored: what it shows reads from left to right.
+- Playing speakers send their rings out round from the speaker itself, and the speakers drawn in Husbyggeren (on the wall, in the ceiling) that the 3D room has no piece for are shown playing too, at their height.
+
 ## [0.43.4] - 2026-12-12
 
 ### Fixed
