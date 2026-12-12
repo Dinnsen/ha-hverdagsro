@@ -49,20 +49,21 @@ const IMPORT = ev(`
   // every thing on the plan can be hit with a finger
   const hits = $$('.m3e-hit'); must(hits.length, 'no things on the plan');
   must(hits.every((c) => { const b = c.getBoundingClientRect(); return b.width >= 43 || b.width === 0; }), 'a thing on the plan is smaller than 44 px to hit');
+  // a tap in the room chooses a thing there
+  const cvr = box($('canvas.m3e-cv')); let picked = false;
+  const grid = []; for (let gy = 0.2; gy < 0.9; gy += 0.06) for (let gx = 0.12; gx < 0.9; gx += 0.06) grid.push([gx, gy]);
+  for (const [fx, fy] of grid) {
+    const x = cvr.left + cvr.width * fx, y = cvr.top + cvr.height * fy, o = { bubbles: true, composed: true, clientX: x, clientY: y, pointerId: 9 };
+    $('canvas.m3e-cv').dispatchEvent(new PointerEvent('pointerdown', o)); dispatchEvent(new PointerEvent('pointerup', o)); await wait(60);
+    if ($('.m3e-sel.piece, .m3e-sel .m3e-tools, .m3e-links.pick')) { picked = true; break; }
+  }
+  must(picked, 'a tap in the room chose nothing (canvas ' + $('canvas.m3e-cv').width + ')');
+  if ($('[data-a="unsel"]')) await click('[data-a="unsel"]'); else if ($('[data-a="pick"][data-v="-1"]')) await click('[data-a="pick"][data-v="-1"]');
   // Ting i rummet: a thing off with its switch
   const h0 = JSON.stringify(P.ctx.data.house.items);
   await click('[data-a="list"]'); must(await until(() => $$('.m3e-row').length), 'no things in the list');
   const sw = $('.m3e-row .m3e-sw'); must(sw, 'no switch'); const swI = +sw.dataset.v; await click(sw); await wait(300);
   must($$('.m3e-row.off').length >= 1, 'the switch did nothing');
-  // a tap in the room chooses a thing there
-  const cvr = box($('canvas.m3e-cv')); let picked = false;
-  const grid = []; for (let gy = 0.3; gy < 0.85; gy += 0.1) for (let gx = 0.2; gx < 0.85; gx += 0.1) grid.push([gx, gy]);
-  for (const [fx, fy] of grid) {
-    const x = cvr.left + cvr.width * fx, y = cvr.top + cvr.height * fy, o = { bubbles: true, composed: true, clientX: x, clientY: y, pointerId: 9 };
-    $('canvas.m3e-cv').dispatchEvent(new PointerEvent('pointerdown', o)); dispatchEvent(new PointerEvent('pointerup', o)); await wait(150);
-    if ($('.m3e-sel.piece, .m3e-sel .m3e-tools, .m3e-links.pick')) { picked = true; break; }
-  }
-  must(picked, 'a tap in the room chose nothing');
   // nothing chosen again (the cross, or Annullér where several stand), then Væg mod dig under Rummet
   if ($('[data-a="unsel"]')) await click('[data-a="unsel"]'); else if ($('[data-a="pick"][data-v="-1"]')) await click('[data-a="pick"][data-v="-1"]');
   await click('[data-a="rum"]'); await wait(300);
