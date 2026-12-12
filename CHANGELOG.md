@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.43.4] - 2026-12-12
+
+### Fixed
+- A running washing machine's or tumble dryer's drum is drawn on its door: the front of a machine is the side away from the wall it stands against, not the side that happens to face the middle of the room.
+
 ## [0.43.3] - 2026-12-12
 
 ### Fixed

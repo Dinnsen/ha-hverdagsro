@@ -1,8 +1,10 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-12 (0.43.3). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-12 (0.43.4). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.43.4: `frontOf` (exported) picks the back as the side nearest a wall (`rayGap` to the room's outline), else the
+  side towards the middle.
 - 0.43.3: lamp rows of the import keep per-spot lights (`r.each`, `entAt`, `spread`); the update's per-lamp choices no
   longer collapse to the last. The owner's spots (Voksenbad 5, Køkken 2) were saved collapsed before this: he re-picks
   them in Møbler › Lamper › Lyset følger.

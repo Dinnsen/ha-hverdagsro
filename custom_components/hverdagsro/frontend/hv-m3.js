@@ -518,17 +518,37 @@ export function liveOf(ctx, roomId, R, apps = [], media = []) {
   if (play) for (const it of R.items) if (visible(it) && !LIVE_KIND.tv(it) && LIVE_KIND.speaker(it)) out.push({ kind: "speaker", it });
   return out;
 }
-/* the side of a thing that looks into the room: its middle, along it (unit), up, and its width and height */
-function frontOf(it, pts) {
-  const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cz = pts.reduce((a, p) => a + p[1], 0) / pts.length;
-  const m = [(it.lo[0] + it.hi[0]) / 2, (it.lo[1] + it.hi[1]) / 2, (it.lo[2] + it.hi[2]) / 2];
-  const dx = cx - m[0], dz = cz - m[2];
-  if (Math.abs(dx) * (it.hi[2] - it.lo[2] + 0.01) > Math.abs(dz) * (it.hi[0] - it.lo[0] + 0.01)) {
-    const x = dx > 0 ? it.hi[0] : it.lo[0];
-    return { c: [x, m[1], m[2]], u: [0, 0, 1], n: [Math.sign(dx), 0, 0], w: it.hi[2] - it.lo[2], h: it.hi[1] - it.lo[1] };
+/* the side of a thing that looks into the room: its middle, along it (unit), up, and its width and height. Its back is
+   the side nearest a wall (a washing machine stands with its back to the wall); free-standing, the side towards the
+   middle of the room */
+function rayGap(pts, x, z, dx, dz) {
+  let best = Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % pts.length], ex = bx - ax, ez = bz - az;
+    const den = dx * ez - dz * ex;
+    if (Math.abs(den) < 1e-9) continue;
+    const t = ((ax - x) * ez - (az - z) * ex) / den, u = ((ax - x) * dz - (az - z) * dx) / den;
+    if (t >= -0.05 && u >= -0.01 && u <= 1.01) best = Math.min(best, t);
   }
-  const z = dz > 0 ? it.hi[2] : it.lo[2];
-  return { c: [m[0], m[1], z], u: [1, 0, 0], n: [0, 0, Math.sign(dz)], w: it.hi[0] - it.lo[0], h: it.hi[1] - it.lo[1] };
+  return best;
+}
+export function frontOf(it, pts) {
+  const m = [(it.lo[0] + it.hi[0]) / 2, (it.lo[1] + it.hi[1]) / 2, (it.lo[2] + it.hi[2]) / 2];
+  const sides = [
+    { n: [1, 0, 0], c: [it.hi[0], m[1], m[2]], u: [0, 0, 1], w: it.hi[2] - it.lo[2] },
+    { n: [-1, 0, 0], c: [it.lo[0], m[1], m[2]], u: [0, 0, 1], w: it.hi[2] - it.lo[2] },
+    { n: [0, 0, 1], c: [m[0], m[1], it.hi[2]], u: [1, 0, 0], w: it.hi[0] - it.lo[0] },
+    { n: [0, 0, -1], c: [m[0], m[1], it.lo[2]], u: [1, 0, 0], w: it.hi[0] - it.lo[0] },
+  ];
+  for (const s of sides) s.gap = rayGap(pts, s.c[0], s.c[2], s.n[0], s.n[2]);
+  const back = sides.reduce((a, b) => (b.gap < a.gap ? b : a));
+  let f;
+  if (back.gap < 0.3) f = sides[[1, 0, 3, 2][sides.indexOf(back)]];
+  else {
+    const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cz = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+    f = sides.reduce((a, b) => ((cx - m[0]) * b.n[0] + (cz - m[2]) * b.n[2] > (cx - m[0]) * a.n[0] + (cz - m[2]) * a.n[2] ? b : a));
+  }
+  return { c: f.c, u: f.u, n: f.n, w: f.w, h: it.hi[1] - it.lo[1] };
 }
 const add3 = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 /* an SVG matrix that draws a unit circle (or square) as the plane through c spanned by a and b (metres) */
