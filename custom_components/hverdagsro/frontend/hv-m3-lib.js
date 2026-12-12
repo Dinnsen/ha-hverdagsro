@@ -660,6 +660,59 @@ function piece(x) {
       break;
     }
     case "deco": P.push(...deco(-W2, W2, 0, -D2, D2, x.seed || 1, x.kind || "mix")); break;
+    case "pshelf": {
+      // shelves on wall rails (a pantry, a utility room): two rails on the wall, brackets, the shelves; x.fill "pantry"
+      // puts a few things on them (crates, bottles, tins), not every shelf full
+      const H = x.h || 1.2, col = c || WHITE, n = Math.max(1, Math.round(H / 0.36)), sd = x.seed || 1;
+      const rx = [-W2 + Math.min(0.12, W2 * 0.3), W2 - Math.min(0.12, W2 * 0.3)];
+      for (const r of rx) add(box(r - 0.012, 0, -D2, r + 0.012, H + 0.04, -D2 + 0.012, 0.002), col.map((v) => v * 0.9));
+      let rnd = sd * 9301 + 49297;
+      const R = () => ((rnd = (rnd * 9301 + 49297) % 233280) / 233280);
+      for (let i = 0; i <= n; i++) {
+        const y = (H * i) / n;
+        add(box(-W2, y, -D2, W2, y + 0.02, D2, 0.003), col);
+        for (const r of rx) add(box(r - 0.006, y - 0.08, -D2, r + 0.006, y, -D2 + d * 0.8, 0.002), col.map((v) => v * 0.85));
+        if (x.fill !== "pantry" || (i === n && H > 1.6) || R() < 0.45) continue;
+        // a crate or two, a few bottles or tins, room left between them (not every shelf full)
+        let px = -W2 + 0.03 + R() * 0.25, groups = 1 + Math.floor(R() * 2);
+        while (px < W2 - 0.2 && groups-- > 0) {
+          const kind = R();
+          if (kind < 0.4) {
+            const cw = 0.26 + R() * 0.08;
+            if (px + cw > W2 - 0.02) break;
+            add(box(px, y + 0.02, -D2 + 0.02, px + cw, y + 0.16, D2 - 0.03, 0.01), [lin([0.86, 0.86, 0.84]), lin([0.78, 0.8, 0.84]), lin([0.9, 0.88, 0.8])][Math.floor(R() * 3)]);
+            px += cw + 0.15 + R() * 0.3;
+          } else if (kind < 0.75) {
+            const m = 2 + Math.floor(R() * 2);
+            for (let j = 0; j < m && px < W2 - 0.06; j++, px += 0.085)
+              add(lathe([[0, 0], [0.035, 0], [0.036, 0.2], [0.014, 0.27], [0.013, 0.3], [0, 0.3]], px + 0.04, -D2 + d * 0.45, 10).map(([a, b, cc]) => [a, b + y + 0.02, cc]), [lin([0.18, 0.35, 0.2]), lin([0.45, 0.2, 0.12]), lin([0.85, 0.82, 0.7]), lin([0.3, 0.22, 0.12])][Math.floor(R() * 4)]);
+            px += 0.15 + R() * 0.3;
+          } else {
+            const m = 2 + Math.floor(R() * 2);
+            for (let j = 0; j < m && px < W2 - 0.06; j++, px += 0.08) add(cyl(px + 0.04, -D2 + d * 0.5, 0.036, y + 0.02, y + 0.13, 12), [lin([0.85, 0.3, 0.25]), lin([0.9, 0.85, 0.75]), lin([0.75, 0.75, 0.78])][Math.floor(R() * 3)]);
+            px += 0.15 + R() * 0.3;
+          }
+        }
+      }
+      break;
+    }
+    case "wtop": {
+      // a worktop on the wall: a slab at its height on two brackets, open under it
+      const H = x.h || 0.9, col = c || WHITE;
+      add(box(-W2, H - 0.03, -D2, W2, H, D2, 0.004), col);
+      for (const sx of [-1, 1]) add(box(sx * (W2 - 0.08) - 0.012, H - 0.22, -D2, sx * (W2 - 0.08) + 0.012, H - 0.03, -D2 + d * 0.7, 0.002), col.map((v) => v * 0.85));
+      break;
+    }
+    case "airfryer": {
+      // an air fryer: a dark box with rounded corners, the drawer with its handle at the front, a display on top
+      const H = x.h || 0.33, col = c || lin([0.07, 0.07, 0.08]);
+      add(box(-W2, 0.01, -D2, W2, H, D2, Math.min(0.05, W2 * 0.4)), col);
+      add(box(-W2 + 0.02, 0.03, D2 - 0.01, W2 - 0.02, H * 0.55, D2 + 0.006, 0.02), col.map((v) => v * 1.6));
+      add(box(-W2 * 0.45, H * 0.28, D2 + 0.006, W2 * 0.45, H * 0.36, D2 + 0.045, 0.012), lin([0.6, 0.6, 0.62]));
+      add(box(-W2 * 0.5, H - 0.003, -D2 * 0.2, W2 * 0.5, H + 0.002, D2 * 0.7, 0.01), lin([0.02, 0.02, 0.025]));
+      add(box(-W2 * 0.3, H + 0.002, D2 * 0.15, W2 * 0.3, H + 0.004, D2 * 0.55, 0), lin([0.95, 0.55, 0.2]), true);
+      break;
+    }
     case "kdeco": {
       // a kitchen worktop's things: a board, a kettle, a coffee machine or a bread box, bottles, a bowl of fruit
       const sd = x.seed || 1;

@@ -751,5 +751,15 @@ await atest("0.44: a piece with its own entity follows it alone; the room's play
   assert.deepEqual(got.sort(), ["oven:o", "speaker:s2"]);
 });
 
+await atest("0.45: an air fryer is an appliance of its own (its kind, its piece in 3D)", async () => {
+  const A = await import(FE("hv-appliances.js"));
+  assert.equal(A.guessKind("sensor.xiaomi_de_917403603_maf65_status_p_2_1", "Xiaomi Smart Air Fryer 6.5L Operating status"), "airfryer");
+  assert.equal(A.guessKind("sensor.ovn_operation_state", "Ovn"), "oven");
+  assert.ok(A.KINDS.includes("airfryer"));
+  const M3 = await import(FE("hv-m3.js"));
+  assert.equal(M3.funcOf({ fk: "airfryer", n: "" }), "airfryer");
+  assert.equal(M3.funcOf({ k: "", n: "Mikroovn" }), "micro");
+});
+
 console.log(failed ? `${failed} of ${failed + passed} failed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);

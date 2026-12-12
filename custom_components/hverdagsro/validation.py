@@ -359,6 +359,7 @@ SETTINGS = vol.Schema(
 
 # Mirrored in KINDS in frontend/hv-appliances.js.
 APPLIANCE_KINDS = (
+    "airfryer",
     "washer",
     "dryer",
     "dish",

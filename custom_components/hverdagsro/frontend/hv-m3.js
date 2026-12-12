@@ -509,6 +509,7 @@ const LIVE_KIND = {
   hob: IS(/kogeplade|induktion|\bhob\b/i, ["hob"]),
   hood: IS(/emhætte|hood/i, ["hoodc", "hood"]),
   coffee: IS(/kaffe|coffee|espresso/i, ["coffeem2"], [], /table|bord/i),
+  airfryer: IS(/airfryer|air fryer|airfrier/i, ["airfryer"]),
   tv: IS(/^tv\b|\btv$|fjernsyn/i, ["tvw", "tvf", "tv"], ["tv"]),
   speaker: IS(/sonos|højttal|speaker|\bera\b|\barc\b|beam|soundbar|\bsub\b/i, ["sonos", "spkf", "spkl", "spk", "spkw", "spkc", "sub", "bar"], ["speaker"]),
 };
@@ -520,10 +521,11 @@ const MORE_KIND = {
   fridge: IS(/køleskab|kølefryse|fridge|refrigerator/i, ["fridge", "frfr", "winec"], ["fridge"]),
   freezer: IS(/fryser|freezer/i, ["freezer"]),
 };
-export const FUNCS = ["light", "tv", "speaker", "washer", "dryer", "dish", "oven", "hob", "hood", "coffee", "micro", "fridge", "freezer"];
+export const FUNCS = ["light", "tv", "speaker", "washer", "dryer", "dish", "oven", "hob", "hood", "coffee", "airfryer", "micro", "fridge", "freezer"];
 export function funcOf(it) {
   if (!it) return null;
   if (it.lamp != null || it.lk) return "light";
+  if (LIVE_KIND.airfryer(it)) return "airfryer";
   if (MORE_KIND.micro(it)) return "micro";
   for (const k of ["tv", "washer", "dryer", "dish", "oven", "hob", "hood", "coffee"]) if (LIVE_KIND[k](it)) return k;
   if (LIVE_KIND.speaker(it)) return "speaker";
@@ -548,7 +550,7 @@ export function linkedOn(ctx, kind, ent) {
   const a = (ctx.data?.appliances || []).find((x) => x.entity === ent || (x.controls || []).includes(ent));
   if (a) {
     const k = status(ctx, a).key;
-    return k === "run" || (kind === "coffee" && k === "prep") || (["hood", "hob", "oven"].includes(kind) && k === "on");
+    return k === "run" || (kind === "coffee" && k === "prep") || (["hood", "hob", "oven", "airfryer"].includes(kind) && k === "on");
   }
   return RUNNING.test(String(st.state).replace(/\s+/g, ""));
 }
@@ -557,7 +559,7 @@ export function linkedOn(ctx, kind, ent) {
 const KIND_WORD = {
   washer: /vaskemaskine|washer|washing|\bvask/i, dryer: /tørre|tumble|dryer/i, dish: /opvask|dishwash/i, oven: /ovn|oven/i,
   hob: /kogeplade|induktion|\bhob\b|cooktop/i, hood: /emhætte|hood|hetta|safera/i, coffee: /kaffe|coffee|espresso/i,
-  micro: /mikro|micro/i, fridge: /køl|fridge|refrig/i, freezer: /frys|freez/i,
+  micro: /mikro|micro/i, fridge: /køl|fridge|refrig/i, freezer: /frys|freez/i, airfryer: /fryer|airfrier|maf\d/i,
 };
 export function entChoices(ctx, kind, roomId) {
   const S = ctx.hass.states, ids = Object.keys(S), E = ctx.hass.entities || {}, D = ctx.hass.devices || {};
@@ -678,6 +680,16 @@ export function liveSvg(view, R, list, tv = null) {
     } else if (kind === "hob") {
       const y = it.hi[1] + 0.003, m = [(it.lo[0] + it.hi[0]) / 2, y, (it.lo[2] + it.hi[2]) / 2], w = (it.hi[0] - it.lo[0]) / 4, d = (it.hi[2] - it.lo[2]) / 4;
       for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) parts.push(`<g transform="${plane(view, [m[0] + sx * w, y, m[2] + sz * d], [Math.min(w, d) * 0.7, 0, 0], [0, 0, Math.min(w, d) * 0.7])}"><circle r="1" class="lv-ring" style="animation-delay:${(((sx + 1) * 2 + sz + 1) * 0.35).toFixed(2)}s"/></g>`);
+    } else if (kind === "airfryer") {
+      // the drawer glows orange, steam from its top
+      const p = add3([f.c[0], it.lo[1] + f.h * 0.3, f.c[2]], f.n, 0.004);
+      parts.push(`<g transform="${plane(view, p, f.u.map((v) => v * f.w * 0.38), [0, -f.h * 0.2, 0])}"><rect x="-1" y="-1" width="2" height="2" rx=".3" class="lv-oven"/></g>`);
+      const m = [(it.lo[0] + it.hi[0]) / 2, it.hi[1] + 0.02, (it.lo[2] + it.hi[2]) / 2];
+      for (const k of [-1, 0, 1]) {
+        const a = view.px(add3(m, [k * 0.05, 0, 0])), b = view.px(add3(m, [k * 0.05, 0.22, 0]));
+        const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, wv = Math.max(3, Math.abs(b[1] - a[1]) * 0.18);
+        parts.push(`<path d="M${a[0].toFixed(1)} ${a[1].toFixed(1)}Q${(mx - wv).toFixed(1)} ${((a[1] + my) / 2).toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)}T${b[0].toFixed(1)} ${b[1].toFixed(1)}" class="lv-air" style="animation-delay:${((k + 1) * 0.45).toFixed(2)}s"/>`);
+      }
     } else if (kind === "hood" || kind === "coffee") {
       // air drawn up into the hood, or steam from the cup
       const top = kind === "hood" ? it.lo[1] - 0.05 : it.hi[1] + 0.02, h = kind === "hood" ? 0.35 : 0.22;
@@ -714,7 +726,7 @@ function live(ctx, room, cv, view, R) {
     try {
       const apps = appliancesInRoom(ctx, room).map((a) => {
         const k = status(ctx, a).key;
-        return { kind: a.kind, ent: a.entity, on: k === "run" || (a.kind === "coffee" && k === "prep") || (["hood", "hob", "oven"].includes(a.kind) && k === "on") };
+        return { kind: a.kind, ent: a.entity, on: k === "run" || (a.kind === "coffee" && k === "prep") || (["hood", "hob", "oven", "airfryer"].includes(a.kind) && k === "on") };
       });
       // pieces with an entity of their own follow it (0.44); a player one of them follows drives no other piece
       const linked = [];
@@ -1014,7 +1026,7 @@ function saveShows(ctx) {
    What a room in 3D shows is what the drawing (Husbyggeren, Sikkerhed's plan, the doll's house) shows: the file's
    furniture and the library's pieces as Husbyggeren furniture (m3: 1, m3r: room), Husbyggeren's own furniture and the
    lamps hidden in 3D hidden in the drawing too (off3: 1). Nothing is deleted. */
-const LIB2D = { sofa: "sofa", sofabed: "sofa", arm: "arm", lounge: "lounge", table: "table", tround: "table", chair: "chair", coffee: "coffee", coffeem: "coffee", sidet: "coffee", trolley: "coffee", pouf: "stool", stool: "stool", bedh: "bed2", bed2: "bed2", bed1: "bed1", jbed: "bed1", cot: "crib", nightstand: "dresser", dresser: "dresser", desk: "desk", ochair: "ochair", wardp: "wardrobe", wardl: "wardrobe", wardrobe: "wardrobe", tallc: "wardrobe", modd: "wardrobe", kbase: "counter", ksink: "sink", kisland: "island", winec: "counter", vitrine: "shelf", shelf: "shelf", wallunit: "shelf", toyshelf: "shelf", montana: "sideboard", tvw: "tvbench", rug: "rug", rugroad: "rug", ficus: "plant", monstera: "plant", plants: "plant", plant: "plant", vanityw: "sink", tub: "tub", washer: "wm", dryer: "wm", locker: "wardrobe", gym: "sideboard" };
+const LIB2D = { sofa: "sofa", sofabed: "sofa", arm: "arm", lounge: "lounge", table: "table", tround: "table", chair: "chair", coffee: "coffee", coffeem: "coffee", sidet: "coffee", trolley: "coffee", pouf: "stool", stool: "stool", bedh: "bed2", bed2: "bed2", bed1: "bed1", jbed: "bed1", cot: "crib", nightstand: "dresser", dresser: "dresser", desk: "desk", ochair: "ochair", wardp: "wardrobe", wardl: "wardrobe", wardrobe: "wardrobe", tallc: "wardrobe", modd: "wardrobe", kbase: "counter", ksink: "sink", kisland: "island", winec: "counter", vitrine: "shelf", shelf: "shelf", wallunit: "shelf", toyshelf: "shelf", montana: "sideboard", tvw: "tvbench", rug: "rug", rugroad: "rug", ficus: "plant", monstera: "plant", plants: "plant", plant: "plant", vanityw: "sink", tub: "tub", washer: "wm", dryer: "wm", locker: "wardrobe", gym: "sideboard", pshelf: "shelf", wtop: "counter" };
 const FILE2D = { sofa: "sofa", bed: "bed2", office: "ochair", arm: "arm", stool: "stool", chair: "chair", desk: "desk", coffee: "coffee", tv: "tvbench", screen: "desk", pc: "desk", table: "table", shelf: "shelf", rug: "rug", curtain: "wshelf", tub: "tub", shower: "shower", toilet: "toilet", tap: "sink", sink: "sink", oven: "ovenc", fridge: "fridgec", washer: "wm", plant: "plant", cabinet: "sideboard", thing: "sideboard" };
 const NAME2D = [[/^seng|bed/i, "bed2"], [/sofabord|coffee/i, "coffee"], [/sofa/i, "sofa"], [/kontorstol|office/i, "ochair"], [/stol|chair|ch24/i, "chair"], [/skrivebord|desk/i, "desk"], [/bord|table/i, "table"], [/reol|hylde|shelf/i, "shelf"], [/^tv\b/i, "tvbench"], [/toilet/i, "toilet"], [/badekar|tub/i, "tub"], [/bruser|shower/i, "shower"], [/højskab|garderobe|wardrobe/i, "wardrobe"], [/skab|cabinet/i, "sideboard"], [/plante|plant/i, "plant"], [/tæppe|rug/i, "rug"]];
 const inPoly = (x, y, pts) => {
