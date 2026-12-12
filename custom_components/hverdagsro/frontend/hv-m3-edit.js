@@ -252,8 +252,11 @@ function draw() {
   E.el.classList.toggle("rum", E.mode === "rum");
   E.el.classList.toggle("libm", E.mode === "lib" || E.mode === "own");
   E.el.classList.toggle("tallp", E.mode === "list" || E.mode === "rum");
+  // a computer: the chosen thing's controls stand to the right of the room, as an inspector (0.49)
+  const chosen = E.sel != null && E.P.items[E.sel] && !E.del.has(E.sel) && !E.pick;
+  E.el.classList.toggle("insp", wide && chosen && E.mode !== "lib" && E.mode !== "own");
   const save = E.saving ? (E.saving.pct != null ? t("Lyset regnes ud … {n} %", { n: Math.round(E.saving.pct * 100) }) : E.saving.txt || t("Gemmer …")) : t("Gem");
-  const left = E.mode === "own" ? ownPanel() : E.mode === "lib" ? libPanel() : E.mode === "pic" ? picPanel() : E.mode === "mod" ? modPanel() : E.mode === "rum" ? rumPanel() : E.mode === "list" ? listPanel() : `<div class="m3e-plan">${planSvg()}</div>`;
+  const left = E.mode === "own" ? ownPanel() : E.mode === "lib" ? libPanel() : E.mode === "pic" ? picPanel() : E.mode === "mod" ? modPanel() : E.mode === "rum" ? rumPanel() : E.mode === "list" ? listPanel() : `<div class="m3e-plan${wide ? " tabs" : ""}">${wide ? `<div class="m3e-ltabs" role="group" aria-label="${esc(t("Vis"))}"><button class="on" aria-pressed="true" data-a="plan">${esc(t("Plan"))}</button><button aria-pressed="false" data-a="list">${esc(t("Ting i rummet"))}</button></div>` : ""}${planSvg()}</div>`;
   const put = E.put ? `<div class="m3e-put" role="status">${ico(CHECK, 18, 2.8)}<span>${esc(t("{name} står i rummet. Gem lyser det op.", { name: E.put }))}</span></div>` : "";
   E.el.innerHTML = `<header class="m3e-h"><button class="m3e-x" data-a="close" aria-label="${esc(t("Tilbage"))}">${ico(BACK)}</button><h2>${esc(t("Husbyggeren"))} <span>· ${esc(E.name)}</span></h2><button class="m3e-btn soft" data-a="reset" ${dirty() && !E.saving ? "" : "disabled"}>${ico(UNDO, 18)}<span>${esc(t("Fortryd alt"))}</span></button><button class="m3e-btn go" data-a="save" ${dirty() && !E.saving ? "" : "disabled"}>${esc(save)}</button></header>
 <main class="m3e-b"><div class="m3e-left">${left}</div><div class="m3e-3d"><canvas class="m3e-cv" role="img" aria-label="${esc(t("Rummet i 3D"))}"></canvas>${put}<button class="m3e-turn" data-a="vend" aria-label="${esc(t("Vend rummet"))}"><span>${ico(TURNI, 16, 2.4)}${esc(t("Vend"))}</span></button><button class="m3e-turn m3e-snapb${E.snap === false ? "" : " on"}" data-a="snap" aria-pressed="${E.snap !== false}" aria-label="${esc(t("Snap til vægge og ting"))}"><span>${ico(MAGI, 16, 2.4)}${esc(t("Snap"))}</span></button><p class="m3e-snapt" role="status" hidden></p></div></main>
@@ -327,7 +330,12 @@ function pieceBar(it) {
     const sd = wallsOf()[sideAt(movedOf(x, E.sel))], g = wallGap(sd, boxOf(E.sel));
     if ((g != null && Math.abs(g) < 0.06) || BACKWALL.has(x.fk)) place = `<button class="m3e-tb fill" data-a="fill">${esc(t("Fyld ud"))}</button>`;
   }
-  return `<div class="m3e-sel piece"><div class="m3e-sn"><b>${name}</b><span>${esc(t(wall ? "Hænger på væggen" : cat?.pl === "Loft" ? "I loftet" : "Står på gulvet"))}</span><div class="m3e-tools"><button class="m3e-tb sm" data-a="turn">${esc(t("Drej"))}</button><button class="m3e-tb sm red" data-a="remove">${esc(t("Fjern"))}</button></div></div>${place}<div class="m3e-dims">${dims}</div>${nudgeHtml()}${ents}${pin}${UNSEL()}</div>`;
+  // a phone: the controls in three tabs (Flyt, Størrelse, Følger); a computer shows them all
+  const tabs = [["flyt", "Flyt"], ["str", "Størrelse"], ...(ents || pin ? [["fol", "Følger"]] : [])];
+  if (!tabs.some(([k]) => k === E.ptab)) E.ptab = "flyt";
+  const pg = (k, html) => `<div class="m3e-pg${E.ptab === k ? " on" : ""}">${html}</div>`;
+  const tabBar = `<div class="m3e-ptabs" role="tablist" aria-label="${esc(name)}">${tabs.map(([k, lab]) => `<button role="tab" data-a="ptab" data-v="${k}" aria-selected="${E.ptab === k}" class="${E.ptab === k ? "on" : ""}">${esc(t(lab))}</button>`).join("")}</div>`;
+  return `<div class="m3e-sel piece"><div class="m3e-sn"><b>${name}</b><span>${esc(t(wall ? "Hænger på væggen" : cat?.pl === "Loft" ? "I loftet" : "Står på gulvet"))}</span><div class="m3e-tools"><button class="m3e-tb sm" data-a="turn">${esc(t("Drej"))}</button><button class="m3e-tb sm red" data-a="remove">${esc(t("Fjern"))}</button></div></div>${tabBar}${pg("flyt", place + nudgeHtml())}${pg("str", `<div class="m3e-dims">${dims}</div>`)}${pg("fol", ents + pin)}${UNSEL()}</div>`;
 }
 /* a library piece where it is now (this session's move put on it) */
 function movedOf(x, i) {
@@ -1388,6 +1396,7 @@ function onClick(e) {
     return draw();
   }
   if (a === "snap") return ((E.snap = E.snap === false), draw());
+  if (a === "ptab") return ((E.ptab = v), draw());
   if (a === "nstep") return ((E.nstep = +v), draw());
   if (E.sel == null) return;
   const it = E.P.items[E.sel], x = pieceOf(it);
@@ -1708,6 +1717,28 @@ export const css = `
 .m3e-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
 .m3e-turn { position: absolute; left: 12px; bottom: 12px; height: 44px; padding: 0; border: 0; background: transparent; color: #fff; cursor: pointer; }
 .m3e-turn > span { height: 34px; padding: 0 14px 0 11px; border-radius: 17px; background: rgba(15,12,32,.72); display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 800; }
+.m3e.wide.insp { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto minmax(0, 1fr); }
+.m3e.wide.insp .m3e-h { grid-column: 1 / -1; }
+.m3e.wide.insp .m3e-b { grid-row: 2; grid-column: 1; padding-right: 0; }
+.m3e.wide.insp .m3e-f { grid-row: 2; grid-column: 2; align-items: stretch; padding: 18px 24px 14px 20px; overflow-y: auto; min-height: 0; scrollbar-width: none; }
+.m3e.wide.insp .m3e-sel { flex-direction: column; align-items: stretch; gap: 16px; padding: 16px; align-self: flex-start; }
+.m3e.wide.insp .m3e-sn { width: auto; padding-right: 44px; }
+.m3e.wide.insp .m3e-dims { display: grid; grid-template-columns: 1fr 1fr; flex: none; }
+.m3e.wide.insp .m3e-dim button { width: 36px; }
+.m3e.wide.insp .m3e-place, .m3e.wide.insp .m3e-ents { width: auto; }
+.m3e.wide.insp .m3e-pin { width: auto; border-left: 0; padding-left: 0; }
+.m3e.wide.insp .m3e-tb.fill { align-self: stretch; }
+.m3e.wide.insp .m3e-nudge { flex-direction: row; justify-content: center; gap: 14px; }
+.m3e-pg { display: contents; }
+.m3e-ptabs { display: none; }
+.m3e:not(.wide) .m3e-ptabs { display: flex; flex: 1 1 100%; gap: 4px; padding: 4px; border-radius: 16px; background: #221F33; }
+.m3e:not(.wide) .m3e-ptabs button { flex: 1; height: 44px; border: 0; border-radius: 12px; background: transparent; color: #C9C5DD; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+.m3e:not(.wide) .m3e-ptabs button.on { background: #6E4AFF; color: #fff; }
+.m3e:not(.wide) .m3e-pg:not(.on) { display: none; }
+.m3e-plan.tabs { grid-template-rows: auto minmax(0, 1fr); gap: 10px; }
+.m3e-ltabs { display: flex; gap: 4px; padding: 4px; border-radius: 16px; background: rgba(15,12,32,.5); }
+.m3e-ltabs button { flex: 1; height: 44px; border: 0; border-radius: 12px; background: transparent; color: #C9C5DD; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+.m3e-ltabs button.on { background: #6E4AFF; color: #fff; }
 .m3e-snapb { left: 112px; } .m3e-snapb.on > span { background: #6E4AFF; }
 .m3e-snapt { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); max-width: calc(100% - 24px); box-sizing: border-box; margin: 0; padding: 7px 14px; border-radius: 18px; background: #2CC4B8; color: #06201e; font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .m3e-snapt[hidden] { display: none; }
@@ -1883,6 +1914,7 @@ const en = {
   "Hænger på væggen": "Hangs on the wall", "I loftet": "In the ceiling", "Står på gulvet": "Stands on the floor", Fjern: "Remove", Ingen: "None", Ned: "Down", Op: "Up", Følger: "Follows", "Lyset følger": "The light follows",
   Bibliotek: "Library", "Luk biblioteket": "Close the library", "Søg, fx TV eller plante": "Search, e.g. TV or plant", "Søg i biblioteket": "Search the library", "Intet fundet": "Nothing found", "{n} størrelser": "{n} sizes",
   "på væggen": "on the wall", Væg: "Wall", "Forrige væg": "Previous wall", "Næste væg": "Next wall", "Højde til midten": "Height to the middle", Ramme: "Frame", Sort: "Black", Eg: "Oak", Hvid: "White",
+  Plan: "Plan",
   "Mod væggen": "Against the wall", "I hjørnet": "In the corner", "Op ad {name}": "Against the {name}", "Midt for {name}": "Centred on the {name}",
   "På væggen · skærmen ud mod rummet": "On the wall · screen facing the room", "På væggen": "On the wall", "Midt over {name}": "Centred over the {name}", "Midt på væggen": "Centre of the wall",
   "Snap til vægge og ting": "Snap to walls and things", Snap: "Snap", Venstre: "Left", Midt: "Centre", Højre: "Right",

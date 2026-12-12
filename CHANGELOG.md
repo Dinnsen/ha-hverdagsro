@@ -13,6 +13,7 @@ All notable changes to Hverdagsro. The version is the one in `custom_components/
 - **A piece on the wall**: which wall (‹ ›) and *Venstre / Midt / Højre*; its height is shown to its middle.
 - **Arrows to move** any thing in small steps (1 or 10 cm), the way they point on the screen.
 - New cabinets, worktops and sofas from the library are put against a wall.
+- **On a computer** the chosen thing's controls stand to the right of the room, and the left side switches between the plan and *Ting i rummet*. **On a phone** they are in three tabs: *Flyt*, *Størrelse* and *Følger*.
 
 ### Fixed
 - Changing the size of a piece you had moved in the same session no longer moves something else.
