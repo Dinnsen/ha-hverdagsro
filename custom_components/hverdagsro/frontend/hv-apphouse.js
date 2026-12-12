@@ -41,6 +41,7 @@ function roomInfo(ctx) {
   const idx = new Map(order.map((r, i) => [r.id, i]));
   const name = (id) => {
     if (id === AROUND) return ctx.t("Rundt i huset");
+    if (id === AP.LOFT) return ctx.t("Loftet");
     const r = order.find((x) => x.id === id) || Roomkit.findRoom(ctx, id);
     return r?.name || ctx.hass?.areas?.[String(id).replace(/^area:/, "")]?.name || String(id).replace(/^area:/, "");
   };
@@ -82,19 +83,23 @@ function headHtml(ctx, R, editing) {
 }
 
 /* The house: a roof over a facade of rooms with their appliances, alive. */
-function houseHtml(ctx, G) {
-  if (!G.length) return "";
-  const n = G.length, wide = !ctx.narrow && (ctx.host?.clientWidth || innerWidth) >= 900;
+function houseHtml(ctx, G0) {
+  if (!G0.length) return "";
+  // the loft's appliances (ventilation) up in the roof; the rooms below
+  const loft = G0.find((g) => g.id === AP.LOFT), G = G0.filter((g) => g !== loft);
+  const n = G.length || 1, wide = !ctx.narrow && (ctx.host?.clientWidth || innerWidth) >= 900;
   const cols = wide ? Math.min(n, 6) : n <= 4 ? n : n <= 6 ? 3 : 4;
-  const cells = G.map((g, i) => {
+  const cell = (g, i, cls = "") => {
     const run = g.items.some((r) => r.w.tone === "run"), plan = g.items.some((r) => r.w.tone === "plan"), alert = g.items.some((r) => r.w.tone === "alert");
     const on = pick === g.id, other = pick && !on;
     const minis = g.items.slice(0, 4).map((r) => `<span class="ap2-mini${r.m.offline ? " dim" : ""}">${AP.apArt(r.a.kind, { run: r.w.tone === "run", temp: r.m.temp, door: r.m.door, battery: r.m.battery, key: r.m.st.key, light: r.m.lightOn, cool: /cool/.test(String(r.m.cs?.attributes?.hvac_action || "")) })}</span>`).join("");
     const more = g.items.length > 4 ? `<span class="ap2-more">+${g.items.length - 4}</span>` : "";
     const say = g.items.map((r) => `${r.a.name || ctx.name(r.a.entity)}: ${r.w.sub}`).join(", ");
-    return `<button class="ap2-cell${run ? " run" : ""}${on ? " on" : ""}${other ? " other" : ""}${woke ? "" : " wake"}" style="--i:${i}" data-act="ap2-room" data-id="${esc(g.id)}" aria-pressed="${on}" aria-label="${esc(`${g.name}: ${say}. ${on ? ctx.t("Vis hele huset") : ctx.t("Vis kun {room}", { room: g.name.toLowerCase() })}`)}"><span class="ap2-cn">${esc(g.name)}</span>${plan ? `<span class="ap2-moon">${svg("moon")}</span>` : alert ? `<i class="ap2-warn"></i>` : ""}<span class="ap2-minis">${minis}${more}</span></button>`;
-  }).join("");
-  return `<div class="ap2-house ap2-in" style="animation-delay:.08s"><svg class="ap2-roof" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path d="M1 19.5 L50 1 L99 19.5 Z" fill="#2A2650" stroke="#4B4684" stroke-width=".6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg><svg class="ap2-sky" viewBox="0 0 60 40" aria-hidden="true"><circle cx="44" cy="14" r="7" fill="#F6E7B8" opacity=".9"/><g fill="#fff" opacity=".6"><circle cx="10" cy="8" r=".9"/><circle cx="26" cy="22" r=".8"/><circle cx="56" cy="34" r=".9"/></g></svg><div class="ap2-facade" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${cells}</div><div class="ap2-ground"></div></div>`;
+    return `<button class="ap2-cell${run ? " run" : ""}${on ? " on" : ""}${other ? " other" : ""}${woke ? "" : " wake"}" style="--i:${i}" data-act="ap2-room" data-id="${esc(g.id)}" aria-pressed="${on}" aria-label="${esc(`${g.name}: ${say}. ${on ? ctx.t("Vis hele huset") : ctx.t("Vis kun {room}", { room: g.name.toLowerCase() })}`)}"><span class="ap2-cn">${esc(g.name)}</span>${plan ? `<span class="ap2-moon">${svg("moon")}</span>` : alert ? `<i class="ap2-warn"></i>` : ""}<span class="ap2-minis">${minis}${more}</span></button>`.replace('class="ap2-cell', `class="ap2-cell${cls}`);
+  };
+  const cells = G.map((g, i) => cell(g, i)).join("");
+  const attic = loft ? cell(loft, G.length, " ap2-loft") : "";
+  return `<div class="ap2-house ap2-in${loft ? " has-loft" : ""}" style="animation-delay:.08s">${attic}<svg class="ap2-roof" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path d="M1 19.5 L50 1 L99 19.5 Z" fill="#2A2650" stroke="#4B4684" stroke-width=".6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg><svg class="ap2-sky" viewBox="0 0 60 40" aria-hidden="true"><circle cx="44" cy="14" r="7" fill="#F6E7B8" opacity=".9"/><g fill="#fff" opacity=".6"><circle cx="10" cy="8" r=".9"/><circle cx="26" cy="22" r=".8"/><circle cx="56" cy="34" r=".9"/></g></svg><div class="ap2-facade" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${cells}</div><div class="ap2-ground"></div></div>`;
 }
 
 /* Tonight: the quarter-hour prices from this hour to "færdig senest", the cheapest three hours, plans and runs. */
@@ -240,6 +245,9 @@ const css = `
 .ap2-dot { width: 8px; height: 8px; border-radius: 4px; display: inline-block; }
 .ap2-house { position: relative; padding-top: 40px; }
 .ap2-roof { position: absolute; left: 0; right: 0; top: 0; width: 100%; height: 44px; }
+.ap2-house.has-loft { padding-top: 92px; } .ap2-house.has-loft .ap2-roof { height: 96px; }
+.ap2-house .ap2-cell.ap2-loft { position: absolute; z-index: 1; left: 50%; top: 46px; width: 38%; min-height: 0; height: 44px; transform: translateX(-50%); flex-direction: row; align-items: center; gap: 6px; background: #3A2C52; }
+.ap2-cell.ap2-loft .ap2-cn { flex: 1; padding-right: 0; } .ap2-cell.ap2-loft .ap2-minis { flex-wrap: nowrap; } .ap2-cell.ap2-loft .ap2-mini, .ap2-cell.ap2-loft .ap2-mini .ap-svg { width: 30px; height: 30px; }
 .ap2-sky { position: absolute; right: 0; top: -6px; width: 60px; height: 40px; }
 .ap2-facade { position: relative; display: grid; gap: 4px; padding: 4px; background: #1C1940; border: 2px solid #4B4684; border-top: 0; border-radius: 0 0 4px 4px; margin: 0 8px; }
 .ap2-ground { height: 10px; margin: 0 -16px; background: #151231; }
@@ -320,7 +328,7 @@ const en = {
   "{n} kører": "{n} running",
   "1 venter på natten": "1 waiting for the night",
   "{n} venter på natten": "{n} waiting for the night",
-  "{n} svarer ikke": "{n} not responding",
+  Loftet: "The loft", "{n} svarer ikke": "{n} not responding",
   "Alt er stille": "All quiet",
   Apparater: "Appliances",
   "{n} i huset": "{n} in the house",

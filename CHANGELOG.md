@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.48.0] - 2026-12-12
+
+### Added
+- **The loft on Apparater.** Appliances on the loft are drawn up in the house's roof, above the rooms; tap it to see only them. Ventilation units go there unless a room is chosen for them, and any appliance can be put there (Rum › *Loftet*).
+
 ## [0.47.0] - 2026-12-12
 
 ### Added

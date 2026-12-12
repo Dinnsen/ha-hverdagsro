@@ -781,5 +781,13 @@ await atest("0.47: rooms made by an older builder are offered a rebuild", async 
   assert.deepEqual(M3.stale3({ data: {} }), []);
 });
 
+await atest("0.48: ventilation is on the loft unless a room is chosen for it", async () => {
+  const A = await import(FE("hv-appliances.js"));
+  const ctx = { data: { house: { rooms: [], items: [] } }, hass: { states: {}, areas: {}, entities: {} }, area: () => null };
+  assert.equal(A.applianceRoom(ctx, { id: "v", entity: "fan.v", kind: "vent" }), A.LOFT);
+  assert.equal(A.applianceRoom(ctx, { id: "v", entity: "fan.v", kind: "vent", room: "bryggers" }), "bryggers");
+  assert.equal(A.applianceRoom(ctx, { id: "w", entity: "sensor.w", kind: "washer", room: A.LOFT }), A.LOFT);
+});
+
 console.log(failed ? `${failed} of ${failed + passed} failed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);
