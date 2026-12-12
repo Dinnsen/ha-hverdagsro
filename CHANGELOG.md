@@ -7,6 +7,9 @@ All notable changes to Hverdagsro. The version is the one in `custom_components/
 ### Added
 - **The loft on Apparater.** Appliances on the loft are drawn up in the house's roof, above the rooms; tap it to see only them. Ventilation units go there unless a room is chosen for them, and any appliance can be put there (Rum › *Loftet*).
 
+### Fixed
+- **Lydrummet: the rear speakers stay where they are.** Their dots took an animation meant for something else and flew round in circles over the room; they now sit in their corners, with the rings that show they are playing.
+
 ## [0.47.0] - 2026-12-12
 
 ### Added

@@ -10,7 +10,8 @@ Last updated: 2026-12-12 (0.48.0). Read `CLAUDE.md` first. Write to the owner in
   ("Ser fint ud") – Main (computer: list / 3D with Vend, Snap, Mål / inspector with Sidder på, væg, Venstre-Midt-Højre,
   size, Følger), Snap (tv snaps screen-out to the nearest wall and centres over what it stands by; worktops fill the gap
   to wall/neighbour, offer an L), Telefon (sheet with Flyt / Størrelse / Følger, 1/10 cm nudges). Its Loft board was a
-  misunderstanding; next: build the editor from Main/Snap/Telefon.
+  misunderstanding; next: build the editor from Main/Snap/Telefon. Lydrummet: rear-speaker dots used the class `sat`,
+  which the global style spins (points orbit) – now `v5y-sat`. Avoid generic class names in SVG.
 - 0.47.0: `BUILD_V` / `stale3` (hv-m3.js); rooms carry `bv` (validation: int 0–1000, else dropped); import and the
   editor's remake stamp it. `rebuildRooms(ctx, ids, step)` (hv-m3-edit.js, shares `makeRoom` with `remake`) reads the
   kept GLB once in a Pool(1) and builds + bakes + saves each stale room; Indstillinger card shows *Byg rummene igen*

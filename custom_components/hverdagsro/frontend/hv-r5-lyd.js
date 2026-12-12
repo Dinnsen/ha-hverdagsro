@@ -479,7 +479,7 @@ function planOf(ctx, room, P, plan, { music, src, volId, set }) {
       const w = +it.w || 60, h = +it.h || 6;
       const rotd = it.w && it.rot != null ? +it.rot || 0 : (Math.atan2(-(geo.A[0] - x), geo.A[1] - y) * 180) / Math.PI;
       dots.push(`<g transform="matrix(${geo.m})"><g transform="translate(${f1(it.x)} ${f1(it.y)}) rotate(${f1(rotd)})">${on ? `<path d="M${f1(-w / 2)} ${f1(h / 2)}L${f1(w / 2)} ${f1(h / 2)}L${f1(w * 0.8)} ${f1(h / 2 + w * 0.7)}L${f1(-w * 0.8)} ${f1(h / 2 + w * 0.7)}Z" class="v5y-beam"/>` : ""}<rect x="${f1(-w / 2)}" y="${f1(-h / 2)}" width="${f1(w)}" height="${f1(h)}" rx="2" class="v5y-tvr${on ? " on" : ""}" vector-effect="non-scaling-stroke"/></g></g>`);
-    } else if (!isMain) dots.push(`${play ? [0.5, 1].map((f, j) => `<circle class="v5y-ring" cx="${f1(x)}" cy="${f1(y)}" r="${f1(14 + 16 * f)}" style="animation-delay:${j * 1.2}s"/>`).join("") : ""}<circle cx="${f1(x)}" cy="${f1(y)}" r="${it.ent === src ? 5.5 : 7}" class="v5y-dot${it.ent === src ? " sat" : ""}${play ? " on" : ""}"/>`);
+    } else if (!isMain) dots.push(`${play ? [0.5, 1].map((f, j) => `<circle class="v5y-ring" cx="${f1(x)}" cy="${f1(y)}" r="${f1(14 + 16 * f)}" style="animation-delay:${j * 1.2}s"/>`).join("") : ""}<circle cx="${f1(x)}" cy="${f1(y)}" r="${it.ent === src ? 5.5 : 7}" class="v5y-dot${it.ent === src ? " v5y-sat" : ""}${play ? " on" : ""}"/>`);
     if (!seen.has(it.ent) && (isMain || it.ent !== src)) {
       seen.add(it.ent);
       const [lx, ly] = isMain ? geo.A : [x, y];
@@ -1020,7 +1020,7 @@ const css = `
 .v5y-pulse { transform-box: view-box; animation: v5ypu 5.6s cubic-bezier(.25,.6,.35,1) infinite; opacity: 0; } .v5y-pulse.p2 { animation-delay: 2.8s; }
 .v5y-pl { fill: none; stroke: var(--fc); stroke-width: 2; }
 @keyframes v5ypu { 0% { transform: scale(.15); opacity: 0 } 12% { opacity: .55 } 100% { transform: scale(1); opacity: 0 } }
-.v5y-dot { fill: #fff; stroke: #6250d6; stroke-width: 3; } .v5y-dot.sat { stroke-width: 2.5; } .v5y-plan.tvm .v5y-dot { stroke: #1F64B8; }
+.v5y-dot { fill: #fff; stroke: #6250d6; stroke-width: 3; } .v5y-dot.v5y-sat { stroke-width: 2.5; } .v5y-plan.tvm .v5y-dot { stroke: #1F64B8; }
 .v5y-dot.main { fill: #fff; }
 .v5y-bar { fill: #2B2838; }
 .v5y-tvr { fill: #2B2838; stroke: none; } .v5y-tvr.on { fill: #1F64B8; }
