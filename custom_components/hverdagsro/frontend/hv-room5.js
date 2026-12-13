@@ -44,6 +44,7 @@ import { isoRoom, isoHas } from "./hv-iso.js";
 import { has3d, stage3, mebCard, room3, retry3 } from "./hv-m3.js";
 import { appliancesInRoom, status as applStatus } from "./hv-appliances.js";
 import { own } from "./hv-text.js";
+import { playPause } from "./hv-music.js";
 
 /* The layers in their order: Lys · Lyd · Tryghed · Luft · Apparater, each with its module ({ LAYER, layer }). */
 export const R5_LAYERS = [Lys, Lyd, Tryg, Luft, App].map((m) => ({ ...m.LAYER, layer: (...args) => m.layer(...args) }));
@@ -724,7 +725,7 @@ const acts = {
   // a room with a 3D house drawn as the doll's house (the device was busy or had no WebGL to spare): try 3D again
   "r5-3d": (el, ev, ctx) => (retry3(), ctx.render(true)),
   "r5-more": (el, ev, ctx) => moreInfo(ctx, el.dataset.id),
-  "r5-media": (el, ev, ctx) => ctx.call("media_player", "media_play_pause", { entity_id: el.dataset.id }),
+  "r5-media": (el, ev, ctx) => playPause(ctx, el.dataset.id),
   // the doll's house's curtain chip: open or close the room's curtains
   "r5-cover": (el, ev, ctx) => {
     const ids = String(el.dataset.ids || "").split(",").filter((id) => ctx.hass.states[id]);

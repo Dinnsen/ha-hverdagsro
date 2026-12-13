@@ -16,6 +16,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dis
 from homeassistant.util import dt as dt_util
 
 from . import funplay, model3d
+from .appicons import app_icons
 from .const import BOARD_SLOTS, DOMAIN, ROLE_PARENT, SECTIONS, SKIN_MODES, SKINS
 from .family import MAX_UNLOCK, Family
 from .music import FOLLOW, TRACK_URI, URI, music
@@ -714,6 +715,21 @@ async def ws_music_covers(
     connection.send_result(msg["id"], {"covers": await spotify(hass).covers(msg["ids"])})
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/music/app_icons",
+        vol.Required("ids"): vol.All([vol.All(cv.string, vol.Match(r"^[A-Za-z0-9._-]{1,120}$"))], vol.Length(max=100)),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_music_app_icons(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """The icons of a TV's apps, by bundle id (Musik > Udforsk)."""
+    connection.send_result(msg["id"], {"icons": await app_icons(hass, msg["ids"])})
+
+
 # ------------------------------------------------------------------ Kør billigst: planned starts
 
 
@@ -793,6 +809,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_music_follow,
         ws_music_stop,
         ws_music_covers,
+        ws_music_app_icons,
         ws_appliance_plan,
         ws_appliance_plan_cancel,
     ):
