@@ -98,11 +98,12 @@ export async function syncFromDrawing(ctx, before, after) {
       changed.add(room);
     }
   }
-  // removed
+  // removed (not when the room itself is gone from the drawing: a new or cleared drawing hides nothing in 3D)
+  const still = new Set((after.rooms || []).map((r) => r.id));
   for (const old of before.items || []) {
     if (now.has(old.id) || old.type !== "furn") continue;
     const room = old.m3r && m.rooms?.[old.m3r] ? old.m3r : room3At(ctx, before, +old.x, +old.y);
-    if (!room || !m.rooms?.[room]) continue;
+    if (!room || !m.rooms?.[room] || !still.has(room)) continue;
     const lib = old.m3 ? libId(room, old.id) : null, pid = lib || (!old.m3 ? "hb-" + old.id : null);
     if (pid && pieceOf(room, pid)) {
       m.extra[room] = m.extra[room].filter((x) => x.id !== pid);
