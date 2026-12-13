@@ -4,7 +4,8 @@
 
    Settings: ctx.data.husfront, saved with ctx.save("husfront", …) and checked in validation.py:
      day, dusk, night, winter   the pictures (/local/… or http(s)), all the same size, the sky at the top of them dark
-                    or blue as the time of day; dusk and night come in by the sun's height, winter while `snow` is on
+                    or blue as the time of day; dusk and night come in by the sun's height, winter while snow lies
+                    (`snow` on, else Hverdagsro's own Sne på jorden)
      size [w, h]    the pictures' own pixels; every point below is in these pixels
      eave           [[x, y], [x, y]] – the edge of the roof: where flags and light chains hang
      layers         [{ url, at, when: [{entity, is|not|max}], light, occasion }] – pictures of one thing each, same size,
@@ -157,6 +158,15 @@ function carsOf(ctx, c) {
   });
 }
 
+/* Snow on the house (0.54): the family's own switch (settings `snow`) when it is on, else Hverdagsro's own "Sne på
+   jorden", which counts the snow that has fallen and melted (binary_sensor of this integration, snow.py) */
+const autoSnow = (ctx) => Object.values(ctx.hass.entities || {}).find((e) => e.platform === "hverdagsro" && e.translation_key === "snow")?.entity_id || null;
+function snowLies(ctx, c) {
+  if (c.snow && ctx.st(c.snow)?.state === "on") return true;
+  const id = autoSnow(ctx);
+  return !!id && ctx.st(id)?.state === "on";
+}
+
 /* ------------------------------------------------------------------ the house: one canvas */
 /* What is drawn now, in order. Every item is plain data, so the whole list is the key of the picture. */
 function drawing(ctx, c, S, cars, occ) {
@@ -167,7 +177,7 @@ function drawing(ctx, c, S, cars, occ) {
     if (okUrl(c.dusk)) img(c.dusk, S.v1);
     if (okUrl(c.day)) img(c.day, S.v2);
   } else o.push(["f", `rgba(6,9,20,${(0.62 * S.dark).toFixed(2)})`]); // only a day picture: darkened in the evening
-  if (okUrl(c.winter) && c.snow && ctx.st(c.snow)?.state === "on") img(c.winter);
+  if (okUrl(c.winter) && snowLies(ctx, c)) img(c.winter);
   const L = (c.layers || []).filter((l) => {
     if ((l.when || []).some((w) => holds(ctx, w) !== true)) return false;
     if (l.occasion && (!occ || l.occasion !== occ.key || S.dark < 0.3)) return false;

@@ -23,9 +23,10 @@ async def test_setup_and_unload(
     assert init_integration.state is ConfigEntryState.LOADED
     register.assert_called_once()
 
-    # Each child gets points and a missions list; parents get nothing.
+    # Each child gets points and a missions list; parents get nothing. The home has snow on the ground (0.54).
     entities = er.async_entries_for_config_entry(er.async_get(hass), ENTRY_ID)
     assert sorted(entity.entity_id for entity in entities) == [
+        "binary_sensor.hverdagsro_snow_on_the_ground",
         "sensor.ida_points",
         "sensor.oskar_points",
         "todo.ida_missions",

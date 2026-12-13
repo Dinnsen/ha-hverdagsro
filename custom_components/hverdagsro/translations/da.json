@@ -26,6 +26,19 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "snow": {
+        "name": "Sne på jorden",
+        "state_attributes": {
+          "snow_hours": {
+            "name": "Snefald talt (timer)"
+          },
+          "weather": {
+            "name": "Vejr"
+          }
+        }
+      }
+    },
     "sensor": {
       "points": {
         "name": "Point",

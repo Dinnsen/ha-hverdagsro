@@ -10,7 +10,7 @@ DOMAIN: Final = "hverdagsro"
 DEFAULT_NAME: Final = "Hverdagsro"
 MANUFACTURER: Final = "Hverdagsro"
 DOCS_URL: Final = "https://github.com/Dinnsen/ha-hverdagsro"
-PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.TODO]
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.TODO]
 
 STORAGE_KEY: Final = "hverdagsro.{entry_id}"
 STORAGE_VERSION: Final = 1
