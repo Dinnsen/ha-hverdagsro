@@ -1,8 +1,16 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-13 (0.54.0). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-13 (0.55.0, waiting for the owner's approval of the design). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.55.0 (branch, released after the owner approves the board "C · Pynt i himlen" in the Forside canvas):
+  hv-husfront-sky.js `skyDeco(key, { W, t, wide, dark })` → `{ back, front }` (moon behind the house in #hf-skyin,
+  figures over it in #hf-fall) for jul (Santa team, two gallop frames, golden dust, every 75 s), halloween (witch +
+  bats + orange moon), sankthans (witch), nytaar (rockets + streak sparks, dark only, 3 bursts on a phone), fodselsdag
+  (balloons); silhouettes get moonlight from a light copy under them (`.rim`) and a radial glow (no CSS filters, the
+  HOME smoke forbids them in #hf). The band is the free sky over the roof (phone 85 px, wide 110 px). The art (paths)
+  was drawn in the prototype (`art.mjs` in the session; now inside the module). Also fixed: husfront's CSS lost the
+  closing brace of its reduced-motion @media line, nesting every later module's CSS in it.
 - 0.54.0: snow on the ground – `snow.py` (`step`: minutes of snowfall counted at ≤ 1.5 °C, sleet half; melts above
   1 °C at 0.25 min per minute and degree, twice in rain; `lies`: on from 60, off at 0) and `binary_sensor.py`
   `SnowSensor` (platform added; device "Hverdagsro"/Hjemmet; follows settings.weather or the first weather entity,

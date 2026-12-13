@@ -69,7 +69,10 @@ const WALK = ev(`
 /* Holidays on the house; a holiday greets on its own day and never changes the weather. */
 const DECOR = ev(`
   must(await drawn(), 'not drawn'); const wx = $('.hf-wxs').textContent; for (const k of ['jul', 'nytaar', 'fastelavn', 'paaske', 'grundlov', 'sankthans', 'halloween', 'valentin', 'fodselsdag']) { P._preview = k; P._decorKey = ''; P._render(); await wait(700); must($('.hf-wxs').textContent === wx, k + ' changed the weather'); must(!/undefined|\\{/.test($('.greet h1').textContent), k + ': ' + $('.greet h1').textContent);
-    if (['fastelavn', 'paaske', 'grundlov', 'halloween', 'fodselsdag'].includes(k)) must($('#hf-deco').innerHTML.length > 50, 'nothing on the house for ' + k); }
+    if (['fastelavn', 'paaske', 'grundlov', 'halloween', 'fodselsdag'].includes(k)) must($('#hf-deco').innerHTML.length > 50, 'nothing on the house for ' + k);
+    // 0.55: the figures in the sky
+    const fig = { jul: '.hfx-santa', halloween: '.hfx-witch', sankthans: '.hfx-witch', fodselsdag: '.hfx-bal' }[k]; if (fig) must($(fig), 'nothing in the sky for ' + k); }
+  must(!$$('#hf, #hf *').some((el) => getComputedStyle(el).filter !== 'none'), 'a filter in the sky');
   P._preview = 'nytaar'; P._decorKey = ''; P._render(); await wait(500); must($('.greet h1').textContent === 'Godt nytår', 'greeting: ' + $('.greet h1').textContent); P._preview = null; P._decorKey = ''; P._render(); await wait(300); return 'decor ok';`);
 /* Without a picture the panel is as before. */
 const NONE = ev(`

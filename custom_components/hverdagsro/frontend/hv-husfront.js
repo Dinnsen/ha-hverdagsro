@@ -39,6 +39,7 @@ import { alarmLabel, alarmState } from "./hv-quick.js";
 import { openCount } from "./hv-security.js";
 import { occasions } from "./hv-decor.js";
 import { decoSvg, DRAWN } from "./hv-husfront-deco.js";
+import { skyDeco, css as skyCss } from "./hv-husfront-sky.js";
 
 const BAD = new Set(["unknown", "unavailable", "", undefined, null]);
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -381,21 +382,14 @@ function skyHtml(S, W, G, mode, wide, occ) {
       const w = (wide ? 260 : 190) + r() * 160, hh = w * 0.46;
       h += `<i class="hf-cloud${i % 2 ? " b" : ""}" style="left:${Math.round(-60 + r() * (W - 40))}px;top:${Math.round(10 + r() * (wide ? 140 : 220))}px;width:${Math.round(w)}px;height:${Math.round(hh)}px;background:radial-gradient(closest-side,rgba(${col},${(S.clouds * 0.42).toFixed(2)}),rgba(${col},${(S.clouds * 0.2).toFixed(2)}) 45%,rgba(${col},0))"></i>`;
     }
-    if (occ?.key === "nytaar" && S.dark > 0.4) {
-      const R = wide ? 34 : 26;
-      h += [[0.2, 0.8, "#FFD166", 0], [0.74, 0.74, "#F472B6", -0.9], [0.48, 0.9, "#7DD3FC", -1.7], [0.9, 0.86, "#A7F3D0", -2.4]]
-        .map(([x, y, c, dl]) => `<i class="hf-burst" style="left:${x * 100}%;top:${Math.round(G.t * y)}px;background:${c};animation-delay:${dl}s;box-shadow:${Array.from({ length: 14 }, (_, i) => `${(R * Math.cos((i / 7) * Math.PI)).toFixed(1)}px ${(R * Math.sin((i / 7) * Math.PI)).toFixed(1)}px 0 1.6px ${c}`).join(",")}"></i>`)
-        .join("");
-    }
-    if (occ?.key === "halloween")
-      h += [[0.15, 0.5, 0], [0.55, 0.36, -3], [0.82, 0.62, -6]]
-        .map(([x, y, dl]) => `<svg class="hf-bat" viewBox="0 0 44 20" style="left:${x * 100}%;top:${Math.round(G.t * y)}px;animation-delay:${dl}s"><path d="M22 8 q-4-6-10-6 q2 4 0 6 q-5-3-12 2 q8 0 10 8 q4-6 12-4 q8-2 12 4 q2-8 10-8 q-7-5-12-2 q-2-2 0-6 q-6 0-10 6z" fill="#120E1C"/></svg>`)
-        .join("");
+    // 0.55: the occasion's figures (hv-husfront-sky.js): the moon behind the house
+    if (occ) h += skyDeco(occ.key, { W, t: G.t, wide, dark: S.dark }).back;
   }
   return h;
 }
-function fallHtml(S, wide, occ, G) {
-  let h = "";
+function fallHtml(S, wide, occ, G, W) {
+  // the occasion's figures over the house (Santa, the witch, bats, fireworks, balloons)
+  let h = occ ? skyDeco(occ.key, { W, t: G.t, wide, dark: S.dark }).front : "";
   if (S.kind === "rain") {
     const r = rnd(7), n = wide ? 91 : 53;
     for (let i = 0; i < n; i++) h += `<i class="hf-drop" style="left:${(r() * 100).toFixed(1)}%;height:${Math.round(12 + r() * 10)}px;opacity:${(0.25 + r() * 0.35).toFixed(2)};animation-duration:${(0.75 + r() * 0.45).toFixed(2)}s;animation-delay:-${(r() * 2).toFixed(2)}s"></i>`;
@@ -662,7 +656,7 @@ function header(panel, { big }) {
   box.classList.toggle("side", !!G.side);
   box.classList.toggle("sub", mode === "sub");
   put(ctx.$("hf-skyin"), "sky", skyHtml(S, W, G, mode, wide, occ));
-  put(ctx.$("hf-fall"), "fall", mode === "home" ? fallHtml(S, wide, occ, G) : "");
+  put(ctx.$("hf-fall"), "fall", mode === "home" ? fallHtml(S, wide, occ, G, W) : "");
   put(ctx.$("hf-arc"), "arc", mode === "home" ? arcHtml(ctx, S, G, W) : "");
   put(ctx.$("hf-cable"), "cable", cableSvg(c, cars));
   put(ctx.$("hf-deco"), "deco", occ ? decoSvg(occ.key, { eave: c.eave ? c.eave.map(([x, y]) => [(x * 1195) / size[0], (y * 465) / size[1]]) : null, dark: S.dark, chain: (c.layers || []).some((l) => l.occasion === "jul" || (l.at === "front" && l.light)) }) : "");
@@ -828,14 +822,12 @@ const css = `
 .hf-scrim { position: absolute; left: 0; right: 0; top: calc(0px - env(safe-area-inset-top, 0px)); height: 190px; background: linear-gradient(180deg, rgba(6,8,24,var(--hf-sc)), rgba(6,8,24,0)); } .hf-top.sub .hf-scrim { height: 120px; }
 .hf-fade { position: absolute; left: 0; right: 0; bottom: 0; height: 96px; background: linear-gradient(180deg, transparent, var(--bg)); } .hf-top.sub .hf-fade { display: none; }
 .hf-fall { position: absolute; inset: 0; overflow: hidden; }
-.hf-star, .hf-cloud, .hf-drop, .hf-flake, .hf-spark, .hf-burst, .hf-bat { position: absolute; display: block; pointer-events: none; }
+.hf-star, .hf-cloud, .hf-drop, .hf-flake, .hf-spark { position: absolute; display: block; pointer-events: none; }
 .hf-star { border-radius: 50%; background: #fff; animation: hftw 4.5s ease-in-out infinite; }
 .hf-cloud { animation: hfdrift 40s ease-in-out infinite alternate; } .hf-cloud.b { animation: hfdrift 56s ease-in-out -20s infinite alternate-reverse; }
 .hf-drop { top: -30px; width: 1.3px; border-radius: 1px; background: linear-gradient(180deg, rgba(200,215,255,0), rgb(214,226,255)); animation: hffall 1s linear infinite; }
 .hf-flake { top: -10px; border-radius: 50%; background: #fff; animation: hfsnow 10s linear infinite; } .hf-conf { width: 5px; height: 8px; border-radius: 1px; }
 .hf-spark { width: 3px; height: 3px; border-radius: 50%; background: #FFC46B; box-shadow: 0 0 6px 2px rgba(255,150,60,.8); animation: hfrise 4s ease-out infinite; }
-.hf-burst { width: 3px; height: 3px; border-radius: 50%; animation: hfburst 2.8s cubic-bezier(.15,.7,.3,1) infinite; }
-.hf-bat { width: 22px; height: 10px; animation: hfbat 9s ease-in-out infinite; }
 .hf-tw { animation: hftw2 .6s ease-in-out infinite; } .hf-wave { transform-origin: 239px 99px; animation: hfwave 3s ease-in-out infinite; }
 .hf-flow { stroke-dasharray: 5 15; animation: hfflow 1.1s linear infinite; } .hf-pulse { animation: hfpulse 1.6s ease-in-out infinite; }
 /* the sun */
@@ -914,14 +906,12 @@ const css = `
 @keyframes hffall { from { transform: translate(0, -40px) rotate(8deg); } to { transform: translate(-78px, 590px) rotate(8deg); } }
 @keyframes hfsnow { 0% { transform: translate(0, -10px); } 50% { transform: translate(16px, 270px); } 100% { transform: translate(-8px, 560px); } }
 @keyframes hfrise { 0% { transform: translate(0, 0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(-14px, -150px); opacity: 0; } }
-@keyframes hfburst { 0% { transform: scale(.1); opacity: 0; } 8% { opacity: 1; } 60% { opacity: .9; } 100% { transform: scale(1); opacity: 0; } }
-@keyframes hfbat { 0%, 100% { transform: translate(0,0) scaleY(1); } 25% { transform: translate(30px,-8px) scaleY(.5); } 50% { transform: translate(60px,4px) scaleY(1); } 75% { transform: translate(30px,10px) scaleY(.5); } }
 @keyframes hfwave { 0%, 100% { transform: skewY(0); } 50% { transform: skewY(4deg); } }
 @keyframes hfflow { to { stroke-dashoffset: -40; } }
 @keyframes hfpulse { 0%, 100% { opacity: .7; } 50% { opacity: 1; } }
 @keyframes hfcharge { from { background-position: 0 0; } to { background-position: 40px 0; } }
 @keyframes hfflame { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(.92, .84); } }
-@media (prefers-reduced-motion: reduce) { .hf-drop, .hf-flake, .hf-spark { display: none; } .hf-burst { opacity: .8; transform: scale(.8); } .hf-flow { stroke-dasharray: none; opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { .hf-drop, .hf-flake, .hf-spark { display: none; } .hf-flow { stroke-dasharray: none; opacity: .5; } }
 `;
 
 const en = {
@@ -948,4 +938,4 @@ const en = {
 
 const _header = own("husfront", header), _chips = own("husfront", chipsHtml), _cards = own("husfront", cardsHtml), _card = own("husfront", card), _greeting = own("husfront", dayGreeting), _weather = own("husfront", weatherSheet);
 export { _header as header, _chips as chips, _cards as cards, _card as card, _greeting as greeting, _weather as weather };
-export default { id: "husfront", views: {}, acts, inputs, css, en };
+export default { id: "husfront", views: {}, acts, inputs, css: css + skyCss, en };
