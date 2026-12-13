@@ -55,7 +55,8 @@ async def test_new_family_starts_empty(
     assert family.data["setup_done"] is False
     assert family.data["family"] == []
     assert family.data["modules"]["missions"] is True
-    assert er.async_entries_for_config_entry(er.async_get(hass), ENTRY_ID) == []
+    # no child yet: only the home's snow on the ground (0.54)
+    assert [e.unique_id for e in er.async_entries_for_config_entry(er.async_get(hass), ENTRY_ID)] == [f"{ENTRY_ID}_snow"]
 
 
 async def test_old_storage_gets_new_defaults(

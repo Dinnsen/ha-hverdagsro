@@ -63,15 +63,18 @@ class SnowSensor(BinarySensorEntity, RestoreEntity):
 
     def _weather_id(self) -> str | None:
         chosen = (self.family.data.get("settings") or {}).get("weather")
-        if chosen and self.hass.states.get(chosen):
+        if isinstance(chosen, str) and chosen and self.hass.states.get(chosen):
             return chosen
         ids = sorted(self.hass.states.async_entity_ids("weather"))
         return ids[0] if ids else None
 
     @staticmethod
     def _temp(state: State | None) -> float | None:
+        value = state.attributes.get("temperature") if state else None
+        if value is None:
+            return None
         try:
-            return float(state.attributes.get("temperature")) if state else None
+            return float(value)
         except (TypeError, ValueError):
             return None
 
