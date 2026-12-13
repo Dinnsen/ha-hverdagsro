@@ -1829,6 +1829,9 @@ main { padding-block: 22px 40px; }
 .sx-edit .ic { width: 14px; height: 14px; }
 .hx-wall { stroke: color-mix(in srgb, var(--ink) 78%, var(--surface)); stroke-width: 7; stroke-linecap: square; }
 .hx-wall.k-ext { stroke-width: 12; stroke: var(--ink); }
+.hx-wall3 path { fill: color-mix(in srgb, var(--ink) 82%, var(--surface)); }
+.hx-op3.k-door { fill: var(--surface); }
+.hx-op3.k-window { fill: color-mix(in srgb, #7CC4F2 55%, var(--surface)); }
 .hx-wall.k-open { stroke-width: 4; stroke-dasharray: 10 9; opacity: .55; }
 .hx-drive { fill: color-mix(in srgb, #9A9A98 35%, var(--surface-2)); } .hx-lawn { fill: color-mix(in srgb, #7FA36A 45%, var(--surface-2)); }
 .sec-room { stroke: none !important; }

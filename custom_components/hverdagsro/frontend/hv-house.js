@@ -209,6 +209,22 @@ const roomAt = (H, x, y) => {
   }
   return hit;
 };
+/* where a room's name goes: the middle of its box, or the middle of its widest row when that is outside it (an L) */
+const labelAt = (p) => {
+  const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]), c = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+  if (pip(c, p)) return c;
+  let best = centroid(p), bw = 0;
+  for (let k = 1; k < 10; k++) {
+    const y = Math.min(...ys) + ((Math.max(...ys) - Math.min(...ys)) * k) / 10, cut = [];
+    for (let i = 0; i < p.length; i++) {
+      const a = p[i], b = p[(i + 1) % p.length];
+      if ((a[1] > y) !== (b[1] > y)) cut.push(a[0] + ((y - a[1]) * (b[0] - a[0])) / (b[1] - a[1]));
+    }
+    cut.sort((u, v) => u - v);
+    for (let i = 0; i + 1 < cut.length; i += 2) if (cut[i + 1] - cut[i] > bw) [bw, best] = [cut[i + 1] - cut[i], [(cut[i] + cut[i + 1]) / 2, y]];
+  }
+  return best;
+};
 const centroid = (p) => [p.reduce((a, q) => a + q[0], 0) / p.length, p.reduce((a, q) => a + q[1], 0) / p.length];
 const bbox = (p) => {
   const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]);
@@ -1100,16 +1116,23 @@ function houseSvg(H, o) {
       s += `<g class="hx-area k-${esc(a.kind)}${sel}"${at}><polygon points="${pts(a.pts)}" ${fill(a.kind) ? `fill="${fill(a.kind)}"` : `class="hx-${esc(a.kind)}"`}/>${a.kind === "bed" || !areaLabel(a) ? "" : `<text x="${f1(cx)}" y="${f1(cy + 8)}" class="sec-lbl out" text-anchor="middle">${esc(a.name)}</text>`}</g>`;
     }
   });
-  H.rooms.forEach((r) => {
-    const lit = plan && (!Ls || Ls.has("lys")) && roomLit(r), [cx, cy] = centroid(r.pts), sel = o.sel === "room:" + r.id;
+  // 0.52: rooms with a 3D room are drawn with its real outline, walls and openings (Sikkerhed's plan)
+  const W3 = plan && o.rooms3d ? o.rooms3d : null;
+  const shape = (r) => (W3 && W3[r.id] ? W3[r.id].pts : r.pts);
+  const roomsDrawn = W3 ? [...H.rooms.filter((r) => W3[r.id]), ...H.rooms.filter((r) => !W3[r.id])] : H.rooms;
+  roomsDrawn.forEach((r) => {
+    if (!r.pts) return;
+    const rp = shape(r);
+    const lit = plan && (!Ls || Ls.has("lys")) && roomLit(r), [cx, cy] = centroid(rp), sel = o.sel === "room:" + r.id;
     const at = plan ? `data-go="rum:${esc(r.id)}" tabindex="0" role="link" aria-label="${esc(t("Åbn {room}", { room: r.name }))}"` : `data-he="room:${esc(r.id)}"`;
-    s += `<polygon points="${pts(r.pts)}" class="sec-room${lit ? " lit" : ""}${sel ? " sel" : ""}" ${at}/>${lit ? `<circle cx="${f1(cx)}" cy="${f1(cy)}" r="80" fill="url(#hx-lit-${m})" class="sx-glow" pointer-events="none"/>` : ""}`;
+    s += `<polygon points="${pts(rp)}" class="sec-room${lit ? " lit" : ""}${sel ? " sel" : ""}" ${at}/>${lit ? `<circle cx="${f1(cx)}" cy="${f1(cy)}" r="80" fill="url(#hx-lit-${m})" class="sx-glow" pointer-events="none"/>` : ""}`;
   });
   const litRooms = new Set();
   if (plan) H.rooms.forEach((r) => (!Ls || Ls.has("lys")) && roomLit(r) && litRooms.add(r.id));
   const lbls = H.rooms
+    .filter((r) => r.pts)
     .map((r) => {
-      const [cx, cy] = centroid(r.pts);
+      const [cx, cy] = W3?.[r.id] ? labelAt(shape(r)) : centroid(r.pts);
       return `<text x="${f1(cx)}" y="${f1(cy + 7)}" class="sec-lbl rlbl${litRooms.has(r.id) ? " lit" : ""}${r.pts.length > 4 && r.pts.length > 6 ? " sm" : ""}" text-anchor="middle" pointer-events="none">${esc(r.name)}</text>`;
     })
     .join("");
@@ -1118,7 +1141,23 @@ function houseSvg(H, o) {
   const I = H.items.filter(vis);
   I.filter((i) => i.type === "furn" && i.fk === "rug").forEach((i) => (s += hObj(i, o)));
   I.filter((i) => i.type === "furn" && i.fk !== "rug").forEach((i) => (s += hObj(i, o)));
+  let w3rings = [];
+  if (W3) {
+    // the 3D rooms' walls: the band from the inner outline to the outer one; doors and windows cut out of them
+    const ring = (r) => `M${pts(r.out)}Z M${pts(r.pts)}Z`;
+    w3rings = Object.values(W3).filter((r) => r.out);
+    if (w3rings.length) {
+      const cid = `hx-w3c-${m}`;
+      s += `<clipPath id="${cid}">${w3rings.map((r) => `<path d="${ring(r)}" clip-rule="evenodd"/>`).join("")}</clipPath>`;
+      s += `<g class="hx-wall3" pointer-events="none">${w3rings.map((r) => `<path d="${ring(r)}" fill-rule="evenodd"/>`).join("")}</g>`;
+      const gaps = w3rings.flatMap((r) => r.ops.map((q) => `<polygon points="${pts([q.a, q.b, q.c, q.d])}" class="hx-op3 k-${q.k}"/>`));
+      if (gaps.length) s += `<g clip-path="url(#${cid})" pointer-events="none">${gaps.join("")}</g>`;
+    }
+  }
+  // the drawing's own walls where a 3D room draws its own are left out (hedges and fences stay)
+  const under3 = (w) => w3rings.some((r) => pip([(w.a[0] + w.b[0]) / 2, (w.a[1] + w.b[1]) / 2], r.out));
   H.walls.forEach((w) => {
+    if (W3 && w.k !== "hedge" && w.k !== "fence" && under3(w)) return;
     const k = w.k || "int", sel = o.sel === "wall:" + w.id || o.msel?.has("wall:" + w.id);
     s += `<line x1="${w.a[0]}" y1="${w.a[1]}" x2="${w.b[0]}" y2="${w.b[1]}" class="hx-wall k-${esc(k)}${sel ? " sel" : ""}"${plan ? ` pointer-events="none"` : ` data-he="wall:${esc(w.id)}"`}/>`;
     if (k === "hedge" || k === "fence") s += `<line x1="${w.a[0]}" y1="${w.a[1]}" x2="${w.b[0]}" y2="${w.b[1]}" class="hx-${k}2"/>`;
@@ -1232,7 +1271,7 @@ export function housePlan(ctx, opts = {}) {
   const style = opts.height ? ` style="max-height:${typeof opts.height === "number" ? opts.height + "px" : opts.height}"` : "";
   const pop = popId ? hPop(H, popId, vb) : "";
   if (popId && !pop) popId = null;
-  return `<div class="hp-plan sec-scroll${opts.compact ? " compact" : ""}"><div class="sx-stage hp-stage"><svg class="sec-plan" viewBox="${vb.map(f1).join(" ")}" role="img" aria-label="${esc(t("Grundplan for {name}", { name: H.name || t("huset") }))}"${style}><rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" rx="24" class="sec-ground" data-act="house-pop-close"/>${houseSvg(H, { mode: "plan", layers })}</svg>${pop}</div></div>`;
+  return `<div class="hp-plan sec-scroll${opts.compact ? " compact" : ""}"><div class="sx-stage hp-stage"><svg class="sec-plan" viewBox="${vb.map(f1).join(" ")}" role="img" aria-label="${esc(t("Grundplan for {name}", { name: H.name || t("huset") }))}"${style}><rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" rx="24" class="sec-ground" data-act="house-pop-close"/>${houseSvg(H, { mode: "plan", layers, rooms3d: opts.rooms3d || null })}</svg>${pop}</div></div>`;
 }
 
 /* A sensor of a device class on the same device, e.g. the smoke alarm's battery. */

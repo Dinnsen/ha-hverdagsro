@@ -21,6 +21,7 @@ import { view3d, dragTurn } from "./hv-m3-view.js";
 import { pack, unpack, editMesh } from "./hv-m3-bake.js";
 import { libraryMesh } from "./hv-m3-lib.js";
 import { inPts, backMap } from "./hv-m3-plan.js";
+import { drawnGlb } from "./hv-m3-drawn.js";
 
 const MAX_GLB = 400 * 1024 * 1024;
 const QUALITY = 0.4;
@@ -85,6 +86,14 @@ export function openImport(ctx, mode = "new") {
   draw();
   // Ret 3D-huset: the file kept on Home Assistant, read again with everything set up before
   if (mode === "edit") openKept();
+}
+/* 0.53: the house drawn in Husbyggeren made into a 3D file and imported like the family's own */
+export async function openDrawn(ctx) {
+  openImport(ctx, "new");
+  const kinds = Object.fromEntries(Object.entries(LIGHTK).map(([k, v]) => [k, v[2]]));
+  const buf = drawnGlb(houseModel(ctx), kinds);
+  if (!buf) return fail("nowalls");
+  await pick(new File([buf], "tegningen.glb", { type: "model/gltf-binary" }), { drawn: true });
 }
 async function openKept() {
   I.mode = "new";
@@ -186,6 +195,7 @@ async function pick(file, o = {}) {
   if (buf.byteLength < 12 || dv.getUint32(0, true) !== 0x46546c67) return fail("notglb");
   if (dv.getUint32(4, true) !== 2) return fail("version");
   // the original goes privately to Home Assistant (administrators), while it is read here (already there: kept)
+  I.fromDrawing = !!o.drawn;
   if (o.kept) I.uploaded = true;
   else if (C.hass.user?.is_admin)
     C.hass
@@ -624,7 +634,7 @@ function result(out) {
     house.items.push({ type: "light", lk, id: "m3-" + L.id, name: L.name, x: Math.round(x), y: Math.round(y), w: 27, h: 27, rot: 0, ent: ents[L.id] || "", m3: 1 });
   }
   const before = cfg3(C);
-  const model = { file: { size: I.size, at: new Date().toISOString().slice(0, 19), kept: !!(I.uploaded && !I.del) }, rooms: out, things: {}, extra: {}, lamps: {} };
+  const model = { file: { size: I.size, at: new Date().toISOString().slice(0, 19), kept: !!(I.uploaded && !I.del), ...(I.fromDrawing ? { drawn: true } : {}) }, rooms: out, things: {}, extra: {}, lamps: {} };
   for (const [id, e] of Object.entries(ents)) model.lamps[id] = { ent: e || "" };
   // hidden here; what else the family set for it (an entity it follows) stays
   for (const [rid, set] of Object.entries(I.furn)) for (const [id, on] of Object.entries(set)) if (!on && done.has(rid)) model.things[`${rid}:${id}`] = { ...(thingsBefore()[`${rid}:${id}`] || {}), show: 2 };
@@ -887,16 +897,21 @@ export const card = own("m3import", (ctx) => {
   C = ctx;
   const c = cfg3(ctx), n = Object.keys(c.rooms || {}).length;
   const redo = onComputer() && c.file?.kept && (RB.busy || stale3(ctx).length > 0);
-  const status = n ? t("{n} rum i 3D", { n }) + (c.file?.kept ? " · " + t("originalen gemt ({n})", { n: fmtMB(c.file.size || 0) }) : "") : t("Intet 3D-hus – rummene tegnes som dukkehus");
+  const drawnRooms = (houseModel(ctx).rooms || []).filter((r) => Array.isArray(r.pts) && r.pts.length >= 3).length;
+  const fromDrawing = !!c.file?.drawn;
+  const status = n ? t("{n} rum i 3D", { n }) + (fromDrawing ? " · " + t("bygget fra tegningen") : c.file?.kept ? " · " + t("originalen gemt ({n})", { n: fmtMB(c.file.size || 0) }) : "") : t("Intet 3D-hus – rummene tegnes som dukkehus");
+  // 0.53: a house drawn in Husbyggeren can be made into 3D without a file of its own
+  const drawBtn = onComputer() && drawnRooms && (!n || fromDrawing) ? `<button class="btn${n ? " soft" : ""}" data-act="m3-drawn">${esc(t(n ? "Byg igen fra tegningen" : "Byg 3D fra tegningen"))}</button>` : "";
   return `<section class="card m3-card" data-st="hjemmet" id="hus3d"><div class="card-head"><h2>${esc(t("3D-hus"))}</h2><span class="meta">.glb</span></div>
     <p class="t-sub" style="margin:-6px 0 12px">${esc(t("Jeres eget 3D-hus: hvert rum i 3D med jeres møbler og lamper."))}</p>
     <p class="hb-stat num">${esc(status)}</p>
     ${onComputer() ? "" : `<p class="m3-pc" role="note">${esc(t("Import og ret 3D-huset på en computer – filen er for stor til en telefon."))}</p>`}
     ${redo ? `<p class="m3-redo" role="status">${esc(RB.txt || t("Rummene kan bygges bedre: væggene mod jer fjernes helt."))}</p>` : ""}
     <div class="hb-acts">
+      ${drawBtn}
       ${redo ? `<button class="btn" data-act="m3-rebuild" ${RB.busy ? "disabled" : ""}>${esc(t(RB.busy ? "Bygger …" : "Byg rummene igen"))}</button>` : ""}
       ${onComputer() && n && c.file?.kept ? `<button class="btn${redo ? " soft" : ""}" data-act="m3-import" data-k="edit">${esc(t("Ret 3D-huset"))}</button>` : ""}
-      ${onComputer() ? `<button class="btn${n && c.file?.kept ? " soft" : ""}" data-act="m3-import" data-k="${n ? "update" : "new"}">${esc(t(n ? "Hent ny fil" : "Importér 3D-hus"))}</button>` : ""}
+      ${onComputer() ? `<button class="btn${(n && c.file?.kept) || drawBtn ? " soft" : ""}" data-act="m3-import" data-k="${n && !fromDrawing ? "update" : "new"}">${esc(t(n && !fromDrawing ? "Hent ny fil" : "Importér 3D-hus"))}</button>` : ""}
       ${onComputer() && n ? `<button class="btn soft" data-act="m3-import" data-k="new">${esc(t("Importér forfra"))}</button>` : ""}
       ${ctx.data?.model3d_undo ? `<button class="btn soft" data-act="m3-undo">${esc(t("Fortryd sidste import"))}</button>` : ""}
       ${n ? `<button class="btn soft" data-act="m3-clear">${esc(t("Fjern 3D-huset"))}</button>` : ""}
@@ -928,6 +943,7 @@ const acts = {
     ctx.render(true);
   },
   "m3-import": (el, ev, ctx) => (onComputer() ? openImport(ctx, ["update", "edit"].includes(el.dataset.k) ? el.dataset.k : "new") : ctx.toast(t("Import og ret 3D-huset på en computer – filen er for stor til en telefon."))),
+  "m3-drawn": (el, ev, ctx) => (onComputer() ? openDrawn(ctx) : ctx.toast(t("Import og ret 3D-huset på en computer – filen er for stor til en telefon."))),
   "m3-undo": async (el, ev, ctx) => {
     try {
       await ctx.ws("model3d_undo", {});
@@ -1083,6 +1099,7 @@ const en = {
   "Byg rummene igen": "Build the rooms again", "Bygger …": "Building …", "{n} rum er bygget igen.": "{n} rooms built again.",
   "Rummene kunne ikke bygges. Prøv igen.": "The rooms could not be built. Try again.", "3D-huset bygges om": "The 3D house is being rebuilt",
   "Den gemte 3D-fil kunne ikke hentes. Vælg filen igen.": "The kept 3D file could not be fetched. Choose the file again.",
+  "Byg 3D fra tegningen": "Build 3D from the drawing", "Byg igen fra tegningen": "Build again from the drawing", "bygget fra tegningen": "built from the drawing",
   "Importér 3D-hus": "Import 3D house", "Opdatér 3D-hus": "Update 3D house", "Hent ny fil": "Get a new file", Tilbage: "Back", Hjælp: "Help",
   Fil: "File", Rum: "Rooms", Lamper: "Lamps", Indretning: "Furnishing", Færdig: "Done", Næste: "Next", Annullér: "Cancel", "Opdatér huset": "Update the house",
   "Resten er uændret. Koblinger og egne rettelser bliver.": "The rest is unchanged. Couplings and your own corrections stay.",

@@ -2,6 +2,14 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.52.0] - 2026-12-13
+
+### Added
+- **Build 3D from the drawing.** A house drawn in Husbyggeren can become a 3D house without a 3D file of its own: *Byg 3D fra tegningen* (Settings › Hjemmet › 3D-hus, on a computer) makes the rooms' walls (thin between rooms, thick outside), the doors, windows and gates as openings, the floor, and the drawn lamps, and goes through the same import as a file. Husbyggeren's furniture is placed as library pieces. *Byg igen fra tegningen* builds it again after the drawing has changed.
+
+### Changed
+- **Sikkerhed's plan follows the 3D house.** With a 3D house, the 2D plan draws each 3D room with its real outline, its walls as thick as in 3D, and its doors and windows as openings in them; the drawing's own walls there are left out. The room outlines are read once per room and kept on the device.
+
 ## [0.51.0] - 2026-12-13
 
 ### Added

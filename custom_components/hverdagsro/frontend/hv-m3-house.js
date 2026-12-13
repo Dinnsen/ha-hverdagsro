@@ -9,7 +9,7 @@
    The rooms' files are fetched once and kept while the page is open (a separate cache from the room page's). A room
    drawn together with another (opts.with) is drawn as part of that one. Positions on the plan (Husbyggeren units) are
    taken to the file's metres with the map each room was imported with. */
-import { cfg3, roomBin, webglOk, lampStates, applyMap, inPoly, showOf } from "./hv-m3.js";
+import { cfg3, roomBin, webglOk, lampStates, applyMap, inPoly, showOf, binUrl } from "./hv-m3.js";
 import { viewHouse, dragTurn } from "./hv-m3-view.js";
 import { houseModel } from "./hv-house.js";
 import { own } from "./hv-text.js";
@@ -148,6 +148,134 @@ function marksDraw(ctx, box, marks) {
     out.push(`<button class="m3h-m ${cls} k-${m.kind}" style="left:${px.toFixed(1)}px;top:${py.toFixed(1)}px" data-act="sec-more" data-id="${ctx.esc(m.ent)}" aria-label="${ctx.esc(`${m.name}: ${m.txt || ""}`)}">${m.bad || m.live ? "<i></i>" : ""}<span>${ctx.svg(m.icon || "door")}</span></button>`);
   }
   host.innerHTML = out.join("");
+}
+
+/* ---- the plan drawn from the 3D house (0.52): each 3D room's real outline, its walls (inner outline to outer, as
+   thick as the file's) and its doors and windows, in plan units (each room's map taken back). Only the small header
+   of a room file is read; the outlines are kept on this device by the file's name, so the files are fetched once. */
+const OL = new Map(), OL_KEY = "hv-m3-ol:";
+let olBusy = false;
+function olGet(rev) {
+  if (OL.has(rev)) return OL.get(rev);
+  try {
+    const s = localStorage.getItem(OL_KEY + rev);
+    if (s) {
+      const o = JSON.parse(s);
+      OL.set(rev, o);
+      return o;
+    }
+  } catch (err) {
+    /* not kept here */
+  }
+  return undefined;
+}
+async function olFetch(ctx, rev) {
+  const res = ctx.hass.fetchWithAuth ? await ctx.hass.fetchWithAuth(binUrl(rev)) : await fetch(binUrl(rev));
+  if (!res.ok) throw new Error("room " + res.status);
+  const buf = await res.arrayBuffer(), dv = new DataView(buf);
+  if (buf.byteLength < 12 || dv.getUint32(0, true) !== 0x44335648) throw new Error("not a room");
+  const m = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 12, dv.getUint32(8, true))));
+  return { pts: m.pts || null, out: m.out || null, ops: (m.ops || []).map((o) => ({ k: o.k, a: o.a, b: o.b, n: o.n })), map: m.map || null };
+}
+async function olLoad(ctx, revs) {
+  if (olBusy) return;
+  olBusy = true;
+  let got = 0;
+  try {
+    for (const rev of revs) {
+      let o = null;
+      try {
+        o = await olFetch(ctx, rev);
+      } catch (err) {
+        o = null; // a file that cannot be read: the drawing's room stays
+      }
+      OL.set(rev, o);
+      got++;
+      try {
+        if (o) localStorage.setItem(OL_KEY + rev, JSON.stringify(o));
+      } catch (err) {
+        /* full: kept in memory only */
+      }
+    }
+    // the outlines of files no longer in use go
+    const live = new Set(Object.values(cfg3(ctx).rooms || {}).map((r) => r.rev));
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(OL_KEY) && !live.has(k.slice(OL_KEY.length))) localStorage.removeItem(k);
+    }
+  } catch (err) {
+    /* fine */
+  } finally {
+    olBusy = false;
+  }
+  if (got && ctx.view === "sikkerhed") ctx.render(true);
+}
+const backMap = (m, X, Z) => {
+  const a = (X - m.ox) / m.sx, b = (Z - m.oz) / m.sz;
+  return m.k === 0 ? [a, b] : m.k === 1 ? [-b, a] : m.k === 2 ? [-a, -b] : [b, -a];
+};
+/* { roomId: { pts, out, ops: [{ k, a, b, c, d }] } } in plan units, or null (no 3D house, or not read yet: then it is
+   fetched and the page drawn again) */
+const TURN = [(p) => p, (p) => [p[1], -p[0]], (p) => [-p[0], -p[1]], (p) => [-p[1], p[0]]];
+/* least squares over all rooms: the drawing (turned) → the file, one scale and offset per axis */
+function houseMap(list) {
+  const k = list[0]?.map.k ?? 0, S = [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0]];
+  for (const o of list) {
+    if (o.map.k !== k) continue;
+    for (const p of o.pts) {
+      const t = TURN[k](backMap(o.map, p[0], p[1]));
+      for (const a of [0, 1]) {
+        const s = S[a];
+        s[0]++;
+        s[1] += t[a];
+        s[2] += p[a];
+        s[3] += t[a] * t[a];
+        s[4] += t[a] * p[a];
+      }
+    }
+  }
+  const fit = (s) => {
+    const den = s[0] * s[3] - s[1] * s[1];
+    if (s[0] < 3 || Math.abs(den) < 1e-9) return null;
+    const m = (s[0] * s[4] - s[1] * s[2]) / den;
+    return m > 0 ? [m, (s[2] - m * s[1]) / s[0]] : null;
+  };
+  const fx = fit(S[0]), fz = fit(S[1]);
+  return fx && fz ? { k, sx: fx[0], ox: fx[1], sz: fz[0], oz: fz[1] } : null;
+}
+let PM = { key: "", res: null };
+export function planFromModel(ctx) {
+  const c = cfg3(ctx), ids = roomIds(ctx);
+  if (!ids.length) return null;
+  const key = ids.map((id) => id + ":" + c.rooms[id].rev + ":" + (OL.has(c.rooms[id].rev) ? 1 : 0)).join(",");
+  if (PM.key === key) return PM.res;
+  const res = {}, need = [], got = [];
+  for (const id of ids) {
+    const rev = c.rooms[id].rev, o = olGet(rev);
+    if (o === undefined) {
+      need.push(rev);
+      continue;
+    }
+    if (!o?.map || !Array.isArray(o.pts) || o.pts.length < 3) continue;
+    got.push([id, o]);
+  }
+  // one map for the whole house, fitted over every room's own (each room's own map stretches it onto its box in the
+  // drawing, which would draw the wall between two rooms twice)
+  const G = houseMap(got.map(([, o]) => o));
+  for (const [id, o] of got) {
+    const M = G && G.k === o.map.k ? G : o.map;
+    const B = (p) => backMap(M, p[0], p[1]).map((v) => Math.round(v * 10) / 10);
+    // a door or a window: across the wall, from a little inside the room to well outside it (cut to the walls)
+    const ops = (o.ops || []).filter((q) => q.a && q.b && q.n).map((q) => {
+      const n = q.n, at = (p, d) => B([p[0] + n[0] * d, p[1] + n[1] * d]);
+      return { k: q.k === "window" ? "window" : "door", a: at(q.a, 0.06), b: at(q.b, 0.06), c: at(q.b, -0.9), d: at(q.a, -0.9) };
+    });
+    res[id] = { pts: o.pts.map(B), out: Array.isArray(o.out) && o.out.length === o.pts.length ? o.out.map(B) : null, ops };
+  }
+  if (need.length) setTimeout(() => olLoad(ctx, need), 0);
+  const out = Object.keys(res).length ? res : null;
+  if (!need.length) PM = { key, res: out };
+  return out;
 }
 
 const acts = {

@@ -1,8 +1,21 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-13 (0.51.0). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-13 (0.52.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.52.0 (one-house plan steps 1 and 2): **Sikkerhed's 2D plan from the 3D house** – hv-m3-house.js `planFromModel(ctx)`
+  reads only the header of each room file (`olFetch`, outlines kept in localStorage `hv-m3-ol:<rev>`, unused ones
+  pruned), maps the rooms back with one map for the whole house (`houseMap`: least squares over every room's own map, so
+  shared walls are drawn once) → `{ room: { pts, out, ops: [{k, a, b, c, d}] } }` in plan units; hv-house.js
+  `housePlan(ctx, { rooms3d })` → `houseSvg` draws those rooms with their outline, walls as the band `out`–`pts`
+  (`.hx-wall3`, evenodd) and openings cut out of the band (`.hx-op3`, clipped to all bands); drawing walls under a 3D
+  band are left out (hedges/fences stay); labels by `labelAt`. **A drawn house becomes 3D** – hv-m3-drawn.js
+  `drawnGlb(house, lightKinds)` makes a .glb of the drawing (`wallsOf`: room sides once, shared runs 0.1 m in the
+  middle, outer runs 0.3 m outside, outer walls round the house's corners only; `opensOf`: doors/windows/ports by
+  position and angle → openings with a door, gate or window+glass; a floor slab; lamps by LIGHTK kind) and
+  hv-m3-import.js `openDrawn(ctx)` imports it like a file (`I.fromDrawing` → `model3d.file.drawn`, validated). Card:
+  *Byg 3D fra tegningen* / *Byg igen fra tegningen* (mode new). Furniture comes in as Husbyggeren's own kept pieces
+  (`extraOf`). Smoke `SEC2D`, `DRAWN`; unit test with a 3-room drawing.
 - 0.51.0 (one-house plan step "Sikkerhed 3D", see the plan at the bottom): hv-m3-view.js `make(cv, Rs, o)` draws one or
   many rooms (`view3d` = one; `viewHouse` = many, `rooms: [{ R, S: { lamps, item, off } }]`, shared `S` for yaw,
   near, light). New hv-m3-house.js: `has3dHouse`, `houseHtml` (canvas + `.m3h-mk` markers), `houseAfter(ctx, marks)`
@@ -170,6 +183,8 @@ Notes for both house pictures:
 - Offered, not answered: a "Ny version – tryk for at opdatere" note in the open app after an update.
 - Check with the owner on his phone with his real images: light layers and cut-outs in Kamera, name plates that overlap,
   the car buttons and windows on the house front.
+- Flaky: price smoke runs around 06:40 local ("no prices tonight", "Billigst is not chosen", the cheapest window
+  "fits": false) and the narrow "car card" run under load; re-run them.
 - Flaky: two Luft smoke runs fail in the first minutes after a full hour ("cursor did not move", `hv-r5-luft.js`).
   The Dagen-i-rummet runs (`smoke-hjem.mjs`) skip stepping back just after midnight (nothing has happened yet).
 
@@ -183,7 +198,8 @@ Notes for both house pictures:
   canvases' `project/notes/` files (owner-only).
 
 ## The one-house plan – where it stands (2026-12-13, the owner: "Lav den store plan nu uden at holde pause")
-Done: editor (0.44–0.50), Sikkerhed 3D (0.51). Next, in this order – each its own release:
+Done: editor (0.44–0.50), Sikkerhed 3D (0.51), 2D plan from the 3D house and a drawn house in 3D (0.52). Next:
+3 (one model) is being built in hv-m3-sync.js, then 4 (clean-up). The earlier wording:
 1. **2D plan from the 3D house** (Sikkerhed's plan when a 3D house exists): draw the plan from the rooms' outlines
    (`R.pts`/`R.out`) and openings (`R.ops`) mapped to plan units (inverse of `applyMap`), instead of the drawing's
    rooms; keep hv-house.js `housePlan` overlays (items, layers) on top. Idea: hv-m3-house.js `planFromModel(ctx)` →
