@@ -63,6 +63,8 @@ export default {
   Fødselsdage: "Birthdays",
   Grundlovsdag: "Constitution Day",
   "Sankt Hans": "Midsummer",
+  "4. maj": "4 May",
+  Befrielsesaften: "Liberation Eve",
   Valentinsdag: "Valentine's Day",
   Årsdag: "Anniversary",
   Bryllupsdag: "Wedding anniversary",

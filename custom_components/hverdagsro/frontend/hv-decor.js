@@ -30,6 +30,7 @@ export function occasions(settings, family) {
     ["nytaar", "Nytår", "🎆", "#E3A21A", (Y) => [[dn(Y, 12, 31), dn(Y + 1, 1, 1)]], [0, 1], "Godt nytår"],
     ["fastelavn", "Fastelavn", "🎭", "#8B5CF6", (Y) => [[easter(Y) - 49, easter(Y) - 49]], [2, 0], "Glædelig fastelavn"],
     ["paaske", "Påske", "🐣", "#D4A20B", (Y) => [[easter(Y) - 3, easter(Y) + 1]], [4, 0], "God påske"],
+    ["maj4", "4. maj", "🕯️", "#E8A33D", (Y) => [[dn(Y, 5, 4), dn(Y, 5, 4)]], [0, 0], "Befrielsesaften"],
     ["halloween", "Halloween", "🎃", "#F97316", (Y) => [[dn(Y, 10, 31), dn(Y, 10, 31)]], [7, 0], "Glædelig halloween"],
     ["fodselsdag", "Fødselsdage", "🎂", "#E4568C", (Y) => (family || []).filter((p) => p.birthday).map((p) => { const [, m, d] = parse(p.birthday); return [dn(Y, m, d), dn(Y, m, d), p.id]; }), [1, 0], "Tillykke"],
     ["grundlov", "Grundlovsdag", "🇩🇰", "#C8102E", (Y) => [[dn(Y, 6, 5), dn(Y, 6, 5)]], [0, 0], "God grundlovsdag"],

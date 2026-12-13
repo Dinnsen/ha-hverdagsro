@@ -376,6 +376,25 @@ def test_husfront() -> None:
     assert value["windows"][0]["lamp"] == [0.5, 1.0]
     assert value["cars"][0]["badge"] == [760.0, 234.0]
     assert value["spots"][1] == {"box": [1.0, 1.0, 9.0, 9.0], "act": "toggle", "entities": ["light.have"]}
+    # 0.55: where the occasions stand in front of the house, and a window with something before its sill
+    garden = validate_section(
+        "husfront",
+        {
+            "day": "/local/d.png",
+            "windows": [
+                {"room": "stue", "box": [10, 20, 60, 80], "sill": False},
+                {"room": "kokken", "box": [1, 2, 3, 4], "sill": True},
+            ],
+            "flag": [120, 352, 276],
+            "fire": [150, 366],
+            "pumpkins": [[284, 338, 19, True], [301, 341, 13, 0], [424, 352, 17]],
+            "flowers": [[282, 316, 54]],
+        },
+    )
+    assert garden["windows"][0]["sill"] is False and "sill" not in garden["windows"][1]
+    assert garden["flag"] == [120.0, 352.0, 276.0] and garden["fire"] == [150.0, 366.0]
+    assert garden["pumpkins"] == [[284.0, 338.0, 19.0, 1], [301.0, 341.0, 13.0, 0], [424.0, 352.0, 17.0]]
+    assert garden["flowers"] == [[282.0, 316.0, 54.0]]
     base = {"day": "/local/d.png"}
     for broken in (
         {**base, "night": "javascript:alert(1)"},
@@ -391,6 +410,11 @@ def test_husfront() -> None:
         {**base, "spots": [{"box": [0, 0, 5, 5], "act": "toggle"}]},
         {**base, "eave": [[0, 0]]},
         {**base, "snow": "sne"},
+        {**base, "flag": [1, 2]},
+        {**base, "fire": [1, 2, 3, 4]},
+        {**base, "pumpkins": [[1, 2, 3, "ja"]]},
+        {**base, "flowers": [[1, 2, 3, 1]]},
+        {**base, "pumpkins": [[1, 2, 3]] * 13},
         [],
     ):
         with pytest.raises(vol.Invalid):

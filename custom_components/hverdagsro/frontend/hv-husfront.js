@@ -15,6 +15,7 @@
      cars           [{ name, ev, home, soc, plugged, charging, done, lock, garage, warn, image, image_plugged,
                     image_charging, cable, port, badge, box, garage_box }]
      spots          [{ box, act: toggle|more|waste|alarm, entities, name }] – more that can be tapped
+     flag, fire, pumpkins, flowers, windows[].sill – where the occasions stand (hv-husfront-deco.js, 0.55)
    Without a picture the top of the pages is the painted sky as before.
 
    Sådan bygges det (performance on a phone): the house is ONE canvas (pictures, lights and windows drawn once per
@@ -38,7 +39,8 @@ import { dinnerOn, mealsFor } from "./hv-lists.js";
 import { alarmLabel, alarmState } from "./hv-quick.js";
 import { openCount } from "./hv-security.js";
 import { occasions } from "./hv-decor.js";
-import { decoSvg, DRAWN } from "./hv-husfront-deco.js";
+import { pyntHtml, PYNT, css as pyntCss } from "./hv-husfront-deco.js";
+import { skyDeco, css as skyCss } from "./hv-husfront-sky.js";
 
 const BAD = new Set(["unknown", "unavailable", "", undefined, null]);
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -194,7 +196,6 @@ function drawing(ctx, c, S, cars, occ) {
   for (const k of cars) if (k.home && k.state !== "none") img(k.state === "charging" ? k.cfg.image_charging || k.cfg.image_plugged : k.cfg.image_plugged);
   for (const l of L) if (l.at === "mid" || !l.at) img(l.url, bright(l));
   o.push(["f", `rgba(0,0,0,${(S.scrim * 0.45).toFixed(2)})`]);
-  const tint = { paaske: [255, 214, 80], halloween: [255, 118, 24] }[occ?.key];
   for (const w of c.windows || []) {
     let col = [255, 190, 120], I = 0, lit = false;
     try {
@@ -212,10 +213,6 @@ function drawing(ctx, c, S, cars, occ) {
       }
     } catch (e) {
       /* the room is gone */
-    }
-    if (tint) {
-      col = lit ? mix(col, tint, 0.55) : tint;
-      if (!lit) (lit = true), (I = 0.3);
     }
     o.push(["w", w.box, w.path || "", w.lamp || [0.5, 0.25], lit ? col.map((v) => Math.round(v / 8) * 8) : null, Math.round(I * 10) / 10, Math.round(S.dark * 20) / 20]);
   }
@@ -381,21 +378,14 @@ function skyHtml(S, W, G, mode, wide, occ) {
       const w = (wide ? 260 : 190) + r() * 160, hh = w * 0.46;
       h += `<i class="hf-cloud${i % 2 ? " b" : ""}" style="left:${Math.round(-60 + r() * (W - 40))}px;top:${Math.round(10 + r() * (wide ? 140 : 220))}px;width:${Math.round(w)}px;height:${Math.round(hh)}px;background:radial-gradient(closest-side,rgba(${col},${(S.clouds * 0.42).toFixed(2)}),rgba(${col},${(S.clouds * 0.2).toFixed(2)}) 45%,rgba(${col},0))"></i>`;
     }
-    if (occ?.key === "nytaar" && S.dark > 0.4) {
-      const R = wide ? 34 : 26;
-      h += [[0.2, 0.8, "#FFD166", 0], [0.74, 0.74, "#F472B6", -0.9], [0.48, 0.9, "#7DD3FC", -1.7], [0.9, 0.86, "#A7F3D0", -2.4]]
-        .map(([x, y, c, dl]) => `<i class="hf-burst" style="left:${x * 100}%;top:${Math.round(G.t * y)}px;background:${c};animation-delay:${dl}s;box-shadow:${Array.from({ length: 14 }, (_, i) => `${(R * Math.cos((i / 7) * Math.PI)).toFixed(1)}px ${(R * Math.sin((i / 7) * Math.PI)).toFixed(1)}px 0 1.6px ${c}`).join(",")}"></i>`)
-        .join("");
-    }
-    if (occ?.key === "halloween")
-      h += [[0.15, 0.5, 0], [0.55, 0.36, -3], [0.82, 0.62, -6]]
-        .map(([x, y, dl]) => `<svg class="hf-bat" viewBox="0 0 44 20" style="left:${x * 100}%;top:${Math.round(G.t * y)}px;animation-delay:${dl}s"><path d="M22 8 q-4-6-10-6 q2 4 0 6 q-5-3-12 2 q8 0 10 8 q4-6 12-4 q8-2 12 4 q2-8 10-8 q-7-5-12-2 q-2-2 0-6 q-6 0-10 6z" fill="#120E1C"/></svg>`)
-        .join("");
+    // 0.55: the occasion's figures (hv-husfront-sky.js): the moon behind the house
+    if (occ) h += skyDeco(occ.key, { W, t: G.t, wide, dark: S.dark }).back;
   }
   return h;
 }
-function fallHtml(S, wide, occ, G) {
-  let h = "";
+function fallHtml(S, wide, occ, G, W) {
+  // the occasion's figures over the house (Santa, the witch, bats, fireworks, balloons)
+  let h = occ ? skyDeco(occ.key, { W, t: G.t, wide, dark: S.dark }).front : "";
   if (S.kind === "rain") {
     const r = rnd(7), n = wide ? 91 : 53;
     for (let i = 0; i < n; i++) h += `<i class="hf-drop" style="left:${(r() * 100).toFixed(1)}%;height:${Math.round(12 + r() * 10)}px;opacity:${(0.25 + r() * 0.35).toFixed(2)};animation-duration:${(0.75 + r() * 0.45).toFixed(2)}s;animation-delay:-${(r() * 2).toFixed(2)}s"></i>`;
@@ -405,14 +395,6 @@ function fallHtml(S, wide, occ, G) {
       const s = (2 + r() * 3).toFixed(1);
       h += `<i class="hf-flake" style="left:${(r() * 100).toFixed(1)}%;width:${s}px;height:${s}px;opacity:${(0.5 + r() * 0.45).toFixed(2)};animation-duration:${(7 + r() * 6).toFixed(1)}s;animation-delay:-${(r() * 12).toFixed(1)}s"></i>`;
     }
-  }
-  if (occ?.key === "fastelavn") {
-    const r = rnd(31), cc = ["#F472B6", "#FBBF24", "#60A5FA", "#34D399", "#A78BFA", "#F87171"];
-    for (let i = 0; i < (wide ? 36 : 24); i++) h += `<i class="hf-flake hf-conf" style="left:${(r() * 100).toFixed(1)}%;background:${cc[i % 6]};animation-duration:${(6 + r() * 5).toFixed(1)}s;animation-delay:-${(r() * 10).toFixed(1)}s"></i>`;
-  }
-  if (occ?.key === "sankthans") {
-    const r = rnd(5);
-    for (let i = 0; i < 16; i++) h += `<i class="hf-spark" style="left:${(45 + r() * 45).toFixed(1)}%;top:${Math.round(G.t + G.h * 0.22)}px;animation-duration:${(3 + r() * 3).toFixed(1)}s;animation-delay:-${(r() * 6).toFixed(1)}s"></i>`;
   }
   return h;
 }
@@ -647,13 +629,13 @@ function header(panel, { big }) {
   }
   FRONT.W = W;
   const G = geometry(W, mode, size, wide), S = scene(ctx, c);
-  const occAll = panel._decor?.() || [], occ = occAll.find((d) => DRAWN[d.key] || ["jul", "aarsdag", "bryllup", "sankthans"].includes(d.key)) || null;
+  const occAll = panel._decor?.() || [], occ = occAll.find((d) => PYNT.has(d.key)) || null;
   const cars = carsOf(ctx, c);
   FRONT.cars = cars;
   const page = PAGE[ctx.view] || (ctx.view === "person" && ctx.member(ctx.arg)?.color) || "#8B7CFF";
   app.style.setProperty("--hf-h", `${G.HF}px`);
   if (!box.firstElementChild)
-    box.innerHTML = `<div class="hf-sky" id="hf-sky"><div id="hf-skyin"></div></div><div class="hf-in"><div class="hf-house" id="hf-house"><div class="hf-frame" id="hf-frame"><canvas class="hf-cv" data-hf-cv width="2" height="2"></canvas><canvas class="hf-cv" data-hf-old width="2" height="2" style="opacity:0"></canvas><span class="hf-blend"></span><svg class="hf-svg" viewBox="0 0 ${size[0]} ${size[1]}" preserveAspectRatio="none" aria-hidden="true" id="hf-cable"></svg><span class="hf-bon" id="hf-bon" hidden></span><svg class="hf-svg" viewBox="0 0 1195 465" preserveAspectRatio="none" aria-hidden="true" id="hf-deco"></svg><span id="hf-banner"></span><div id="hf-hot"></div></div></div><span class="hf-tint"></span><div class="hf-fall" id="hf-fall" aria-hidden="true"></div><div id="hf-arc"></div><span class="hf-scrim"></span><span class="hf-fade"></span></div>`;
+    box.innerHTML = `<div class="hf-sky" id="hf-sky"><div id="hf-skyin"></div></div><div class="hf-in"><div class="hf-house" id="hf-house"><div class="hf-frame" id="hf-frame"><canvas class="hf-cv" data-hf-cv width="2" height="2"></canvas><canvas class="hf-cv" data-hf-old width="2" height="2" style="opacity:0"></canvas><span class="hf-blend"></span><svg class="hf-svg" viewBox="0 0 ${size[0]} ${size[1]}" preserveAspectRatio="none" aria-hidden="true" id="hf-cable"></svg><div id="hf-hot"></div></div></div><div class="hf-pynt" aria-hidden="true"><div class="hf-frame"><div class="hfp-layer" id="hf-deco"></div></div></div><span class="hf-tint"></span><div class="hf-fall" id="hf-fall" aria-hidden="true"></div><div id="hf-arc"></div><span class="hf-scrim"></span><span class="hf-fade"></span></div>`;
   const st = box.style;
   for (const [k, v] of [["--hf-l", `${G.l.toFixed(1)}px`], ["--hf-t", `${G.t.toFixed(1)}px`], ["--hf-w", `${G.w.toFixed(1)}px`], ["--hf-hh", `${G.h.toFixed(1)}px`], ["--hf-ar", `${size[0]} / ${size[1]}`], ["--hf-top", rgb(S.top)], ["--hf-mid", rgb(mix(S.top, S.bot, 0.55))], ["--hf-bot", rgb(S.bot)], ["--hf-bot0", rgb(S.bot, 0)], ["--hf-sc", S.day > 0.5 ? ".42" : ".28"], ["--hf-page", page]]) if (st.getPropertyValue(k) !== v) st.setProperty(k, v);
   app.style.setProperty("--hf-page", page);
@@ -662,17 +644,16 @@ function header(panel, { big }) {
   box.classList.toggle("side", !!G.side);
   box.classList.toggle("sub", mode === "sub");
   put(ctx.$("hf-skyin"), "sky", skyHtml(S, W, G, mode, wide, occ));
-  put(ctx.$("hf-fall"), "fall", mode === "home" ? fallHtml(S, wide, occ, G) : "");
+  put(ctx.$("hf-fall"), "fall", mode === "home" ? fallHtml(S, wide, occ, G, W) : "");
   put(ctx.$("hf-arc"), "arc", mode === "home" ? arcHtml(ctx, S, G, W) : "");
   put(ctx.$("hf-cable"), "cable", cableSvg(c, cars));
-  put(ctx.$("hf-deco"), "deco", occ ? decoSvg(occ.key, { eave: c.eave ? c.eave.map(([x, y]) => [(x * 1195) / size[0], (y * 465) / size[1]]) : null, dark: S.dark, chain: (c.layers || []).some((l) => l.occasion === "jul" || (l.at === "front" && l.light)) }) : "");
-  ctx.$("hf-bon").hidden = occ?.key !== "sankthans";
-  let banner = "";
-  if (occ?.key === "fodselsdag") {
-    const m = ctx.member(occ.who);
-    banner = `<span class="hf-banner"><svg width="12" height="9" viewBox="0 0 37 28" aria-hidden="true"><rect width="37" height="28" fill="#C8102E"/><path d="M12 0h4v28h-4z M0 12h37v4H0z" fill="#fff"/></svg>${esc(m?.name || ctx.t("Tillykke"))}</span>`;
-  }
-  put(ctx.$("hf-banner"), "banner", banner);
+  // 0.55: the occasion on the house and in the garden, in the picture's own pixels, scaled to the house. The flag flies
+  // on the day from 8 to sunset, the bonfire burns on the evening.
+  const deco = ctx.$("hf-deco"), today = !!occ && occ.d0 <= 0 && !occ.past;
+  const k = G.w / size[0], seen = [Math.max(0, -G.l / k), Math.min(size[0], (W - G.l) / k)].map(Math.round);
+  put(deco, "deco", occ ? pyntHtml(occ.key, { ...c, size }, { lit: S.dark >= 0.35, flag: today && S.hour >= 8 && S.el > -0.83, fire: today && S.dark >= 0.35, seen }) : "");
+  const dk = `width:${size[0]}px;height:${size[1]}px;transform:scale(${k.toFixed(5)})`;
+  if (deco.style.cssText !== dk) deco.style.cssText = dk;
   const parent = !ctx.isKid;
   put(ctx.$("hf-hot"), "hot", mode === "home" && parent ? hotHtml(ctx, c, cars, size) : "", true);
   paintHouse(size, drawing(ctx, c, S, cars, occ));
@@ -689,7 +670,8 @@ function header(panel, { big }) {
 /* The day's occasion greets in the greeting's place ("Glædelig jul"), on the day itself. */
 function dayGreeting(ctx, panel) {
   const e = (panel._decor?.() || [])[0];
-  if (!e || e.past || e.d0 > 0) return "";
+  // the evening of 4 May is quiet: the candles say it
+  if (!e || e.past || e.d0 > 0 || e.key === "maj4") return "";
   const o = occasions(ctx.data.settings, ctx.data.family).find((x) => x[0] === e.key);
   if (!o) return "";
   return e.key === "fodselsdag" ? [ctx.t("Tillykke"), ctx.member(e.who)?.name].filter(Boolean).join(", ") : ctx.t(o[6]);
@@ -822,21 +804,18 @@ const css = `
 .hf-frame { position: absolute; left: 0; right: 0; bottom: 0; aspect-ratio: var(--hf-ar); }
 .hf-top .hf-house canvas.hf-cv, .hf-svg { position: absolute; z-index: 0; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; } .hf-svg { overflow: visible; }
 .hf-blend { position: absolute; left: 0; right: 0; top: 0; height: 18%; background: linear-gradient(180deg, var(--hf-bot), var(--hf-bot0)); }
-.hf-bon { position: absolute; inset: 0; background: radial-gradient(38% 36% at 78% 30%, rgba(255,140,40,.4), rgba(255,90,20,.14) 55%, rgba(255,90,20,0)); } .hf-bon[hidden] { display: none; }
-.hf-banner { position: absolute; left: 24%; top: 59.5%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 3px; height: 16px; padding: 0 6px; border-radius: 3px; font-size: 10px; font-weight: 800; color: #fff; white-space: nowrap; background: #C8102E; box-shadow: 0 0 0 1.5px #fff, 0 2px 8px rgba(0,0,0,.4); }
+/* the occasions (0.55): over the house as big as it, without its fade at the top (a flag stands up into the sky) */
+.hf-pynt { position: absolute; left: var(--hf-l); top: var(--hf-t); width: var(--hf-w); height: var(--hf-hh); overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .7s ease; } .hf-top.drawn .hf-pynt { opacity: 1; }
+.hf-top.sub .hf-pynt { -webkit-mask-image: linear-gradient(180deg, #000 0, #000 62%, transparent 100%); mask-image: linear-gradient(180deg, #000 0, #000 62%, transparent 100%); }
 .hf-tint { display: none; } .hf-top.sub .hf-tint { display: block; position: absolute; left: 0; right: 0; top: calc(var(--hf-t) + var(--hf-hh) - 150px); height: 120px; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--hf-page) 14%, transparent) 60%, transparent); }
 .hf-scrim { position: absolute; left: 0; right: 0; top: calc(0px - env(safe-area-inset-top, 0px)); height: 190px; background: linear-gradient(180deg, rgba(6,8,24,var(--hf-sc)), rgba(6,8,24,0)); } .hf-top.sub .hf-scrim { height: 120px; }
 .hf-fade { position: absolute; left: 0; right: 0; bottom: 0; height: 96px; background: linear-gradient(180deg, transparent, var(--bg)); } .hf-top.sub .hf-fade { display: none; }
 .hf-fall { position: absolute; inset: 0; overflow: hidden; }
-.hf-star, .hf-cloud, .hf-drop, .hf-flake, .hf-spark, .hf-burst, .hf-bat { position: absolute; display: block; pointer-events: none; }
+.hf-star, .hf-cloud, .hf-drop, .hf-flake { position: absolute; display: block; pointer-events: none; }
 .hf-star { border-radius: 50%; background: #fff; animation: hftw 4.5s ease-in-out infinite; }
 .hf-cloud { animation: hfdrift 40s ease-in-out infinite alternate; } .hf-cloud.b { animation: hfdrift 56s ease-in-out -20s infinite alternate-reverse; }
 .hf-drop { top: -30px; width: 1.3px; border-radius: 1px; background: linear-gradient(180deg, rgba(200,215,255,0), rgb(214,226,255)); animation: hffall 1s linear infinite; }
-.hf-flake { top: -10px; border-radius: 50%; background: #fff; animation: hfsnow 10s linear infinite; } .hf-conf { width: 5px; height: 8px; border-radius: 1px; }
-.hf-spark { width: 3px; height: 3px; border-radius: 50%; background: #FFC46B; box-shadow: 0 0 6px 2px rgba(255,150,60,.8); animation: hfrise 4s ease-out infinite; }
-.hf-burst { width: 3px; height: 3px; border-radius: 50%; animation: hfburst 2.8s cubic-bezier(.15,.7,.3,1) infinite; }
-.hf-bat { width: 22px; height: 10px; animation: hfbat 9s ease-in-out infinite; }
-.hf-tw { animation: hftw2 .6s ease-in-out infinite; } .hf-wave { transform-origin: 239px 99px; animation: hfwave 3s ease-in-out infinite; }
+.hf-flake { top: -10px; border-radius: 50%; background: #fff; animation: hfsnow 10s linear infinite; }
 .hf-flow { stroke-dasharray: 5 15; animation: hfflow 1.1s linear infinite; } .hf-pulse { animation: hfpulse 1.6s ease-in-out infinite; }
 /* the sun */
 .hf-arc { position: absolute; left: 0; top: 0; overflow: visible; }
@@ -909,19 +888,14 @@ const css = `
 .hf-wd { display: grid; grid-template-columns: minmax(70px, 1fr) 24px 54px 34px minmax(60px, 1.4fr) 34px; align-items: center; gap: 8px; min-height: 44px; border-top: 1px solid var(--line); font-size: 14px; } .hf-wd span { position: relative; height: 6px; border-radius: 3px; background: var(--surface-2); } .hf-wd span i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(90deg, #60A5FA, #FBBF24); } .hf-wd small:last-child { color: var(--ink); text-align: right; }
 .hf-prev { aspect-ratio: 5 / 2; } .hf-prev img { object-fit: cover; } .hf-prev img.half { clip-path: polygon(0 0, 50% 0, 50% 100%, 0 100%); }
 @keyframes hftw { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
-@keyframes hftw2 { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 @keyframes hfdrift { from { transform: translateX(-26px); } to { transform: translateX(26px); } }
 @keyframes hffall { from { transform: translate(0, -40px) rotate(8deg); } to { transform: translate(-78px, 590px) rotate(8deg); } }
 @keyframes hfsnow { 0% { transform: translate(0, -10px); } 50% { transform: translate(16px, 270px); } 100% { transform: translate(-8px, 560px); } }
-@keyframes hfrise { 0% { transform: translate(0, 0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(-14px, -150px); opacity: 0; } }
-@keyframes hfburst { 0% { transform: scale(.1); opacity: 0; } 8% { opacity: 1; } 60% { opacity: .9; } 100% { transform: scale(1); opacity: 0; } }
-@keyframes hfbat { 0%, 100% { transform: translate(0,0) scaleY(1); } 25% { transform: translate(30px,-8px) scaleY(.5); } 50% { transform: translate(60px,4px) scaleY(1); } 75% { transform: translate(30px,10px) scaleY(.5); } }
-@keyframes hfwave { 0%, 100% { transform: skewY(0); } 50% { transform: skewY(4deg); } }
 @keyframes hfflow { to { stroke-dashoffset: -40; } }
 @keyframes hfpulse { 0%, 100% { opacity: .7; } 50% { opacity: 1; } }
 @keyframes hfcharge { from { background-position: 0 0; } to { background-position: 40px 0; } }
 @keyframes hfflame { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(.92, .84); } }
-@media (prefers-reduced-motion: reduce) { .hf-drop, .hf-flake, .hf-spark { display: none; } .hf-burst { opacity: .8; transform: scale(.8); } .hf-flow { stroke-dasharray: none; opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { .hf-drop, .hf-flake { display: none; } .hf-flow { stroke-dasharray: none; opacity: .5; } }
 `;
 
 const en = {
@@ -948,4 +922,4 @@ const en = {
 
 const _header = own("husfront", header), _chips = own("husfront", chipsHtml), _cards = own("husfront", cardsHtml), _card = own("husfront", card), _greeting = own("husfront", dayGreeting), _weather = own("husfront", weatherSheet);
 export { _header as header, _chips as chips, _cards as cards, _card as card, _greeting as greeting, _weather as weather };
-export default { id: "husfront", views: {}, acts, inputs, css, en };
+export default { id: "husfront", views: {}, acts, inputs, css: css + skyCss + pyntCss, en };

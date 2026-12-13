@@ -713,11 +713,44 @@ def _front_car(value: dict[str, Any]) -> dict[str, Any]:
     return car
 
 
+def _garden(value: dict[str, Any], out: dict[str, Any]) -> None:
+    """Where the occasions stand in front of the house (0.55), in the picture's pixels."""
+    if value.get("flag"):
+        flag = value["flag"]
+        if not isinstance(flag, list) or len(flag) != 3:
+            raise vol.Invalid("the flag is [x, y, height]")
+        out["flag"] = [*_point(flag[:2]), _num(flag[2], 1)]
+    if value.get("fire"):
+        fire = value["fire"]
+        if not isinstance(fire, list) or len(fire) not in (2, 3):
+            raise vol.Invalid("the fire is [x, y] or [x, y, size]")
+        out["fire"] = [*_point(fire[:2]), *([_num(fire[2], 0.1, 20)] if len(fire) == 3 else [])]
+    for key, most in (("pumpkins", 4), ("flowers", 3)):
+        spots = value.get(key) or []
+        if not isinstance(spots, list) or len(spots) > 12:
+            raise vol.Invalid(f"{key}: a list of at most 12")
+        items = []
+        for spot in spots:
+            if not isinstance(spot, list) or not 3 <= len(spot) <= most:
+                raise vol.Invalid(f"{key}: [x, y, width]")
+            item = [*_point(spot[:2]), _num(spot[2], 1)]
+            if len(spot) == 4:
+                if not isinstance(spot[3], bool | int) or spot[3] not in (0, 1):
+                    raise vol.Invalid("carved is true or false")
+                item.append(1 if spot[3] else 0)
+            items.append(item)
+        if items:
+            out[key] = items
+
+
 def _husfront(value: Any) -> dict[str, Any]:
     """The front of the house: {day, dusk, night, winter: addresses, size: [w, h] (every point is in these pixels),
     snow: entity (on = the winter picture lies over), eave: [[x, y], [x, y]] (where garlands hang),
     layers: [{url, at: back|light|mid|front, when: [conditions], light?: entity (brightness), occasion?}],
-    windows: [{room, box, path?, lamp?}], cars: [...], spots: [{box, act, entities?, name?}]}. {} = none."""
+    windows: [{room, box, path?, lamp?, sill?: false = something hides the sill, nothing stands on it}], cars: [...],
+    spots: [{box, act, entities?, name?}], and where the occasions are put up in the garden (0.55): flag [x, y, height]
+    (the flagpole's foot), fire [x, y, size?] (Sankt Hans), pumpkins [[x, y, width, carved?]], flowers [[x, y, width]]}.
+    {} = none."""
     if not isinstance(value, dict):
         raise vol.Invalid("expected an object")
     out: dict[str, Any] = {key: picture(value.get(key)) for key in ("day", "dusk", "night", "winter")}
@@ -759,6 +792,8 @@ def _husfront(value: Any) -> dict[str, Any]:
             item["path"] = _svg_path(window["path"])
         if window.get("lamp"):
             item["lamp"] = [max(0.0, min(1.0, v)) for v in _point(window["lamp"])]
+        if window.get("sill") is False:
+            item["sill"] = False
         out["windows"].append(item)
     out["cars"] = [_front_car(car) for car in _items(value.get("cars"), "cars", 4)]
     out["spots"] = []
@@ -776,6 +811,7 @@ def _husfront(value: Any) -> dict[str, Any]:
         if spot.get("name"):
             item["name"] = str(spot["name"]).strip()[:60]
         out["spots"].append(item)
+    _garden(value, out)
     if len(json.dumps(out, separators=(",", ":"))) > MAX_HUSFRONT_BYTES:
         raise vol.Invalid("the picture settings are too large")
     if not out["day"] and not out["night"]:

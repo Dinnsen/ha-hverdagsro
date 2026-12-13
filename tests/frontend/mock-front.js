@@ -23,6 +23,11 @@ export function front() {
       { box: [420, 160, 480, 220], act: "toggle", entities: ["light.front_lampe"] },
       { box: [10, 220, 70, 300], act: "waste" },
     ],
+    // 0.55: where the occasions stand in front of the house
+    flag: [470, 300, 190],
+    fire: [740, 300],
+    pumpkins: [[100, 292, 18], [122, 295, 12], [380, 300, 20]],
+    flowers: [[165, 252, 44], [285, 252, 44]],
   };
 }
 export const states = (st) => [
