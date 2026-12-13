@@ -464,6 +464,7 @@ function render(ctx) {
       presets.push(`<button class="fchip" data-act="mu-area" data-id="${esc(ar)}" aria-pressed="${same(ids)}">${esc(ctx.hass.areas?.[ar]?.name || ar)}</button>`);
     }
   }
+  const canJoin = has(S, F.GROUPING) ? groupable(ctx, lead) : [];
   const spks = list
     .map((id) => {
       const s = ctx.hass.states[id], inSel = group.includes(id), pl = s?.state === "playing";
@@ -478,10 +479,14 @@ function render(ctx) {
           : has(s, F.PAUSE) || has(s, F.PLAY)
             ? `<button class="mu-sp" data-act="mu-spk" data-id="${esc(id)}" aria-label="${esc(ctx.t(pl ? "Pause i {name}" : "Afspil i {name}", { name: ctx.name(id) }))}">${svg(pl ? "pause" : "play")}</button>`
             : "";
+      // 0.56: play along with the open zone, or leave it
+      const lk = id !== lead && !bad && !off && canJoin.includes(id)
+        ? `<button class="mu-sp mu-lk" data-act="mu-link" data-id="${esc(id)}" aria-pressed="${inSel}" aria-label="${esc(ctx.t(inSel ? "{name} holder op med at spille med {zone}" : "{name} spiller med {zone}", { name: ctx.name(id), zone: zoneName(ctx, group) }))}">${svg("link")}</button>`
+        : "";
       // a speaker that stands in no room has no Lydrummet: its sound settings are here
       const gear = !ctx.area(id) && settingsOf(ctx, id).length ? `<button class="iconbtn mu-gear" data-act="mu-gear" data-id="${esc(id)}" aria-label="${esc(ctx.t("Klang for {name}", { name: ctx.name(id) }))}">${svg("sliders")}</button>` : "";
       return `<article class="mu-sk${pl ? " playing" : ""}${inSel ? " sel" : ""}${bad ? " mu-off" : ""}"><button class="mu-well dk-well" data-act="mu-zone" data-id="${esc(id)}" aria-label="${esc(ctx.t("Vælg {name}", { name: ctx.name(id) }))}">${spkImg(ctx, id)}${pl ? `<span class="mu-eq on sm"><i></i><i></i><i></i></span>` : ""}</button>
-        <div class="mu-sx"><div class="mu-sh"><button class="mu-sn" data-act="mu-zone" data-id="${esc(id)}"><b>${esc(ctx.name(id))}</b><small>${esc(small)}${g.length > 1 ? ` · ${esc(ctx.t("{n} sammen", { n: g.length }))}` : ""}</small></button>${gear}${btn}</div>
+        <div class="mu-sx"><div class="mu-sh"><button class="mu-sn" data-act="mu-zone" data-id="${esc(id)}"><b>${esc(ctx.name(id))}</b><small>${esc(small)}${g.length > 1 ? ` · ${esc(ctx.t("{n} sammen", { n: g.length }))}` : ""}</small></button>${gear}${lk}${btn}</div>
         ${
           has(s, F.VOLUME_SET) && !bad && s.attributes.volume_level != null
             ? `<div class="mu-sv"><span class="mu-rw" style="--p:${v}%"><input class="mu-r" type="range" min="0" max="100" value="${v}" data-in="mu-vol" data-id="${esc(id)}" aria-label="${esc(ctx.t("Lydstyrke {name}", { name: ctx.name(id) }))}"></span><b class="num">${v}</b></div>`
@@ -554,10 +559,14 @@ function browsePane(ctx, lead, group) {
   else if (err && !res) body = `<p class="t-sub">${esc(ctx.t("Kunne ikke hente biblioteket: {error}", { error: err }))}</p>`;
   else {
     const kids = (res.children || []).slice(0, 200);
+    // a TV's apps come without pictures: their icons from the App Store, by bundle id (0.56)
+    const apps = kids.filter((c) => !c.thumbnail && c.media_class === "app" && /^[A-Za-z0-9-]+(\.[A-Za-z0-9_-]+)+$/.test(c.media_content_id || "")).map((c) => c.media_content_id).slice(0, 100);
+    const icons = (apps.length && ctx.load(`mu-ai:${apps.join(",")}`, () => ctx.ws("music/app_icons", { ids: apps }), 86400000)?.icons) || {};
     body = kids.length
       ? `<div class="mu-grid" id="mu-br" data-none="${esc(ctx.t("Intet fundet."))}">${kids
           .map((c, i) => {
-            const thumb = c.thumbnail ? `<img class="cover" src="${esc(thumbUrl(ctx, c.thumbnail))}" alt="" loading="lazy">` : cover(String(mAcc) + (c.title || i), (c.title || "").length < 14 && !c.can_expand ? c.title : "");
+            const icon = icons[c.media_content_id];
+            const thumb = icon ? `<img class="cover app" src="${esc(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : c.thumbnail ? `<img class="cover" src="${esc(thumbUrl(ctx, c.thumbnail))}" alt="" loading="lazy">` : cover(String(mAcc) + (c.title || i), (c.title || "").length < 14 && !c.can_expand ? c.title : "");
             return `<button class="mu-item" data-act="mu-item" data-id="${i}" data-title="${esc((c.title || "").toLowerCase())}" style="animation-delay:${Math.min(i, 20) * 25}ms">${thumb}<b>${esc(c.title || "")}</b><small>${esc(mediaClass(ctx, c))}</small>${c.can_play ? `<span class="mu-pi">${svg("play")}</span>` : ""}</button>`;
           })
           .join("")}</div>`
@@ -958,6 +967,17 @@ const cur = (ctx) => pickZone(ctx, players(ctx));
 const lead = (ctx) => leaderOf(ctx, cur(ctx));
 const at = (el, ctx) => el?.dataset?.lead || lead(ctx); // the player a button is for: its own, else the page's
 const mp = (ctx, service, data) => ctx.call("media_player", service, data);
+/* Play or pause a zone. A speaker that Music Assistant played to holds only MA's stream address, which is gone once
+   MA's queue stopped: pressing play there does nothing (0.56). Then MA's own player for the speaker plays its queue
+   again; anything else is sent to the speaker itself. */
+export function playPause(ctx, l) {
+  const S = ctx.hass.states[l], a = S?.attributes || {};
+  if (S?.state !== "playing" && ctx.platform(l) !== "music_assistant" && /^https?:\/\//.test(a.media_content_id || "")) {
+    const ma = radioPlayer(ctx, l), M = ma && ctx.hass.states[ma];
+    if (M && M.state !== "playing" && (M.attributes.media_title || "") === (a.media_title || "")) return mp(ctx, "media_play", { entity_id: ma });
+  }
+  return mp(ctx, "media_play_pause", { entity_id: l });
+}
 const join = (ctx, leader, ids) => (ids.length ? mp(ctx, "join", { entity_id: leader, group_members: ids }) : Promise.resolve(true));
 const setZone = (id) => {
   zone = id;
@@ -986,7 +1006,7 @@ const acts = {
     tab = el.dataset.id;
     ctx.render();
   },
-  "mu-play": (el, e, ctx) => mp(ctx, "media_play_pause", { entity_id: at(el, ctx) }),
+  "mu-play": (el, e, ctx) => playPause(ctx, at(el, ctx)),
   "mu-stop": (el, e, ctx) => mp(ctx, "media_stop", { entity_id: at(el, ctx) }),
   "mu-next": (el, e, ctx) => {
     const l = at(el, ctx);
@@ -1001,9 +1021,15 @@ const acts = {
   },
   "mu-spk": async (el, e, ctx) => {
     const id = el.dataset.id, l = leaderOf(ctx, id), pl = ctx.hass.states[l]?.state === "playing";
-    if (await mp(ctx, "media_play_pause", { entity_id: l })) ctx.toast(`${zoneName(ctx, groupOf(ctx, l))}: ${pl ? ctx.t("på pause") : ctx.t("spiller")}`);
+    if (await playPause(ctx, l)) ctx.toast(`${zoneName(ctx, groupOf(ctx, l))}: ${pl ? ctx.t("på pause") : ctx.t("spiller")}`);
   },
   "mu-poweron": (el, e, ctx) => mp(ctx, "turn_on", { entity_id: el.dataset.id }),
+  "mu-link": async (el, e, ctx) => {
+    const id = el.dataset.id, l = leaderOf(ctx, lead(ctx)), g = groupOf(ctx, l);
+    if (g.includes(id)) {
+      if (await mp(ctx, "unjoin", { entity_id: id })) ctx.toast(ctx.t("{name} spiller for sig selv", { name: ctx.name(id) }));
+    } else if (await join(ctx, l, [id])) ctx.toast(ctx.t("{name} spiller nu med {other}", { name: ctx.name(id), other: zoneName(ctx, g) }));
+  },
   "mu-joinzone": async (el, e, ctx) => {
     const target = el.dataset.id, me = cur(ctx);
     if (await join(ctx, leaderOf(ctx, target), [me])) ctx.toast(ctx.t("{name} spiller nu med {other}", { name: ctx.name(me), other: zoneName(ctx, groupOf(ctx, target)) }));
@@ -1330,6 +1356,8 @@ button.mu-qm { cursor: pointer; }
 .mu-sx .mu-sn { flex: 1; min-width: 0; cursor: pointer; font: inherit; } .mu-sx .mu-sn b { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .mu-sx .mu-sn small { font-size: 13px; }
 .mu-sx .mu-sp { width: 46px; height: 46px; flex: none; background: var(--surface-2); color: var(--ink); cursor: pointer; } .mu-sx .mu-sp .ic { width: 20px; height: 20px; fill: currentColor; }
 .mu-sk.playing .mu-sp { background: var(--ink); color: var(--bg); }
+.mu-sx .mu-lk, .mu-sk.playing .mu-lk { background: var(--surface-2); color: var(--ink-3, #8E89A8); } .mu-sx .mu-lk .ic { fill: none; stroke: currentColor; }
+.mu-sx .mu-lk[aria-pressed="true"] { background: var(--accent, #7C5CFF); color: #fff; }
 .mu-sx .mu-sv, .mu-pr .mu-sv { display: flex; align-items: center; gap: 10px; grid-template-columns: none; margin-top: 2px; } .mu-sx .mu-sv b, .mu-pr .mu-sv b { width: 26px; text-align: right; font-size: 15px; }
 .mu-rw { flex: 1; min-width: 0; display: block; }
 .mu-r { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 44px; margin: 0; background: transparent; cursor: pointer; }
@@ -1415,6 +1443,7 @@ button.mu-qm { cursor: pointer; }
 .mu-q img.cover { width: 100%; aspect-ratio: 1; border-radius: 12px; display: block; object-fit: cover; }
 .mu-item[hidden] { display: none; }
 .mu-item img.cover { width: 100%; aspect-ratio: 1; border-radius: 14px; display: block; object-fit: cover; box-shadow: 0 6px 16px rgba(0,0,0,.12); transition: transform .2s; background: var(--surface-2); }
+.mu-item img.cover.app { border-radius: 22%; }
 @media (hover: hover) { .mu-item:hover img.cover { transform: translateY(-3px); } }
 .mu-item b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mu-grid[data-empty="1"]::after { content: attr(data-none); color: var(--muted); }
@@ -1576,6 +1605,9 @@ const en = {
   "{name} er taget ud af gruppen": "{name} has left the group",
   "{name} spiller nu med": "{name} is now playing along",
   "{name} spiller nu med {other}": "{name} is now playing with {other}",
+  "{name} spiller for sig selv": "{name} plays on its own",
+  "{name} spiller med {zone}": "{name} plays along with {zone}",
+  "{name} holder op med at spille med {zone}": "{name} stops playing along with {zone}",
   "Musikken spiller nu overalt": "The music is now playing everywhere",
   "Kun {name} spiller nu": "Only {name} is playing now",
   "{area} spiller sammen": "{area} is playing together",

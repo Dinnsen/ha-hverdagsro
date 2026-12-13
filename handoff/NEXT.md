@@ -1,8 +1,13 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-13 (0.55.0). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-13 (0.56.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.56.0: Musik. Højttalere: `mu-link` per speaker (join/unjoin with the open zone, groupable() = same platform).
+  Udforsk: apps without thumbnails get App Store icons via `hverdagsro/music/app_icons` (appicons.py, iTunes lookup by
+  bundleId, then entity=tvSoftware; memory cache 7 d / misses 1 d, nothing cached when the store fails). Play:
+  `playPause()` sends media_play to the Music Assistant twin (radioPlayer) when the speaker holds an http stream
+  with the same title and is not playing (an MA stream URL dies with MA's queue); used by mu-play, mu-spk, r5-media.
 - 0.55.0 (boards "C · Pynt i himlen" and "C · Pynt på huset, fotoversion" in the Forside canvas, approved):
   **house decor** – hv-husfront-deco.js (rewritten) `pyntHtml(key, c, { lit, flag, fire, seen })` → small photo-like
   pictures (frontend/pynt/*.webp, made offline in the session with numpy/cv2) in a layer as big as the picture

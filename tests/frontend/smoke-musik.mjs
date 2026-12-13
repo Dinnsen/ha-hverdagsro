@@ -25,7 +25,14 @@ const SPEAKERS = ev(`
   const t = [...root.querySelectorAll('.mu-sk')]; must(t.length === 4, 'speakers: ' + t.length);
   const ida = must(t.find((x) => /Idas/.test(x.textContent)), 'no Ida'); must(await until(() => root.querySelector('.mu-sk img.dk-spk')), 'no icon from the pack'); must(/^blob:/.test([...root.querySelectorAll('.mu-sk')].find((x) => /Idas/.test(x.textContent)).querySelector('img.dk-spk').src), 'icon');
   must(root.querySelector('.mu-sk .mu-well svg.spk'), 'no drawn icon for the others');
-  const r = root.querySelector('.mu-sk [data-in=mu-vol]'); r.value = '40'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); await wait(300); must(svc('media_player', 'volume_set').pop().data.volume_level === 0.4, 'volume'); return 'speakers ok';
+  const r = root.querySelector('.mu-sk [data-in=mu-vol]'); r.value = '40'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); await wait(300); must(svc('media_player', 'volume_set').pop().data.volume_level === 0.4, 'volume');
+  // 0.56: play along with the open zone, or leave it
+  const lk = (n) => [...root.querySelectorAll('.mu-sk')].find((x) => n.test(x.textContent))?.querySelector('[data-act=mu-link]');
+  must(lk(/Køkken/)?.getAttribute('aria-pressed') === 'true' && lk(/Idas/)?.getAttribute('aria-pressed') === 'false', 'the links show who plays along');
+  must(!lk(/TV i stuen/), 'no link for a TV');
+  lk(/Idas/).click(); await wait(300); const j = svc('media_player', 'join').pop(); must(j && j.data.entity_id === 'media_player.stue' && j.data.group_members.join() === 'media_player.ida', 'Ida joins');
+  lk(/Køkken/).click(); await wait(300); must(svc('media_player', 'unjoin').pop()?.data.entity_id === 'media_player.kokken', 'Køkken leaves');
+  return 'speakers ok';
 `);
 const FOLLOW = ev(`
   try { localStorage.removeItem('hverdagsro-music-follow'); } catch (e) {}

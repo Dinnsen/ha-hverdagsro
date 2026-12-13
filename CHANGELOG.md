@@ -2,6 +2,15 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.56.0
+
+### Added
+- **Music › Speakers: choose who plays along.** Every speaker that can group with the open one has a link button: tap it to let the speaker play along, tap again to let it play on its own.
+- **Music › Explore: real app icons.** A TV's apps (Apple TV gives only names) are shown with their icons from the App Store, looked up by bundle id. The TV's own apps that are not in the store keep their drawn tile.
+
+### Fixed
+- **Play did nothing on a speaker Music Assistant had played to.** Such a speaker only holds Music Assistant's stream address, which is gone once Music Assistant's queue stopped. Play now starts Music Assistant's own player for the speaker again (on the Music page and the room pages).
+
 ## [0.55.0] - 2026-12-13
 
 ### Added
