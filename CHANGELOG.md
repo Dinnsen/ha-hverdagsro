@@ -5,7 +5,12 @@ All notable changes to Hverdagsro. The version is the one in `custom_components/
 ## [0.55.0] - 2026-12-13
 
 ### Added
-- **Decorations in the sky over the house front.** On the home page with the house front, the occasions now fly in the free sky over the roof, as silhouettes lit by the moon: Santa and his reindeer with a golden trail (jul, after dark before a moon), fireworks with rockets and falling sparks (nytår, after dark), the witch on her broom and bats before an orange full moon (halloween), the witch on her way to Bloksbjerg (sankt hans) and balloons rising (birthdays). They pass now and then, not all the time, and are left out when the device asks for less motion.
+- **Decorations in the sky over the house front.** On the home page with the house front, the occasions now fly in the free sky over the roof, as silhouettes lit by the moon: Santa and his reindeer with a golden trail (jul, after dark before a moon), fireworks with rockets and falling sparks (nytår, after dark), the witch on her broom and bats before an orange full moon (halloween), the witch on her way to Bloksbjerg (sankt hans) and balloons rising (birthdays). They pass now and then, not all the time, and are left out when the device asks for less motion. The moon and the balloons are photo-like pictures.
+- **Decorations on the house itself.** The occasions now stand in the house's own windows and front garden as small photo-like pictures: advent stars and candlesticks (jul), birch rods with feathers (fastelavn), a string of hearts (valentinsdag, årsdag), Easter branches with eggs and daffodils in the beds (påske), pumpkins on the sills and in the garden and cobwebs in the corners (halloween), lit at night. Dannebrog flies on the flagpole on Grundlovsdag, birthdays and the wedding day from 8 o'clock to sunset, its cloth waving, and the bonfire burns on Sankt Hans evening. Where they go is set in the house front's JSON: `flag` [x, y, height], `fire` [x, y], `pumpkins` [[x, y, width]], `flowers` [[x, y, width]] and `"sill": false` on a window that something stands in front of. On a phone, which cuts the sides of the picture, the flag and the fire are moved onto the screen.
+- **4 May.** A new occasion: two candles in every window on the evening of 4 May (Befrielsesaften).
+
+### Changed
+- The old drawn decorations on the house (flat flags, pennants along the eave, confetti, sparks) are replaced by the new ones, and the windows are no longer tinted at Easter and Halloween.
 
 ## [0.54.0] - 2026-12-13
 

@@ -826,5 +826,36 @@ test("0.53: a drawn house is made into 3D: its rooms, doors, windows and lamps a
   assert.ok(mesh.F.length > 300 && mesh.ops.length >= 2, `ops ${mesh.ops.length}`);
 });
 
+/* ---- the occasions on the house front (0.55): what goes in which window and in the garden */
+const Pynt = await import(FE("hv-husfront-deco.js"));
+const Decor = await import(FE("hv-decor.js"));
+test("0.55: the occasions on the house: windows, a sill that is hidden, a door's glass, the flag kept on the screen", () => {
+  const n = (h, cls) => (h.match(new RegExp(`class="hfp ${cls}"`, "g")) || []).length;
+  // a wide window, a square one, one with a hedge before it, a door's glass
+  const c = { size: [1000, 400], windows: [{ box: [100, 200, 180, 250] }, { box: [300, 200, 345, 250] }, { box: [500, 200, 590, 260], sill: false }, { box: [400, 200, 412, 255] }] };
+  const jul = Pynt.pyntHtml("jul", c, { lit: true });
+  assert.equal(n(jul, "starL"), 2 + 1 + 2 + 1);
+  assert.equal(n(jul, "bridgeL"), 2, "candlesticks only where something can stand");
+  assert.equal(n(Pynt.pyntHtml("jul", c), "starD"), 6, "by day the stars are not lit");
+  assert.equal(n(Pynt.pyntHtml("maj4", c, { lit: true }), "candleL"), 2 + 2 + 1);
+  assert.equal(Pynt.pyntHtml("maj4", c), "", "the candles are lit in the evening");
+  const hw = Pynt.pyntHtml("halloween", { ...c, pumpkins: [[600, 380, 20], [620, 382, 12], [640, 380, 20, 0]] }, { lit: true });
+  assert.equal(n(hw, "pumpL"), 2 + 1);
+  assert.equal(n(hw, "plainN"), 2);
+  assert.equal((hw.match(/<path /g) || []).length, 3, "a cobweb in each wide window");
+  assert.equal(n(Pynt.pyntHtml("paaske", { ...c, flowers: [[300, 300, 50]] }), "eggs"), 3);
+  assert.equal(n(Pynt.pyntHtml("fastelavn", c), "feath"), 2);
+  assert.ok(!Pynt.pyntHtml("grundlov", { ...c, flag: [50, 350, 276] }).includes("hfp-flag"), "the flag waits for the morning");
+  const fl = Pynt.pyntHtml("grundlov", { ...c, flag: [50, 350, 276] }, { flag: true, seen: [120, 880] });
+  const x = +fl.match(/hfp-at" style="left:([\d.]+)px/)[1];
+  assert.ok(x > 120 + 760 * 0.09 && x < 400, `the flag at ${x} is on the screen`);
+  assert.ok(Pynt.pyntHtml("sankthans", { ...c, fire: [500, 380] }, { fire: true }).includes("hfp-logs"));
+  assert.equal(Pynt.pyntHtml("sankthans", { ...c, fire: [500, 380] }), "", "the bonfire burns in the evening");
+  assert.equal(Pynt.pyntHtml("nytaar", c), "", "new year is in the sky");
+  // 4 May is one of the occasions, on its day
+  const may = Decor.activeDecor(new Date(2027, 4, 4, 20), {}, []);
+  assert.deepEqual(may.map((d) => d.key), ["maj4"]);
+});
+
 console.log(failed ? `${failed} of ${failed + passed} failed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);

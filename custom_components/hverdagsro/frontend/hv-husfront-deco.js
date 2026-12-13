@@ -1,55 +1,190 @@
-/* Hverdagsro – the occasions drawn on the front of the house (hv-husfront.js, 0.35.0). Prototype: "Forside C · Levende
-   foto", højtider. Every drawing stands in a frame of 1195 × 465 that is stretched over the household's own picture, so
-   it lies roughly where a house front has its wall, its door and its drive; what hangs (flags, hearts, a chain of
-   lights) follows the eave of the settings. Keys are hv-decor.js'. Occasions never change the weather. */
-export const FRAME = [1195, 465];
-export const DRAWN = {
-  nytaar: `<g class="hf-tw"><path d="M388 318 l9.0 0.0 M388 318 l7.8 4.5 M388 318 l4.5 7.8 M388 318 l0.0 9.0 M388 318 l-4.5 7.8 M388 318 l-7.8 4.5 M388 318 l-9.0 0.0 M388 318 l-7.8 -4.5 M388 318 l-4.5 -7.8 M388 318 l-0.0 -9.0 M388 318 l4.5 -7.8 M388 318 l7.8 -4.5 " stroke="#FFF3C4" stroke-width="1.4" stroke-linecap="round"/><circle cx="388" cy="318" r="3" fill="#fff"/><circle cx="388" cy="318" r="12" fill="url(#hf-pglow2)"/></g><path d="M388 318 l-6 22" stroke="#9CA3AF" stroke-width="1.5"/><g class="hf-tw"><path d="M612 340 l9.0 0.0 M612 340 l7.8 4.5 M612 340 l4.5 7.8 M612 340 l0.0 9.0 M612 340 l-4.5 7.8 M612 340 l-7.8 4.5 M612 340 l-9.0 0.0 M612 340 l-7.8 -4.5 M612 340 l-4.5 -7.8 M612 340 l-0.0 -9.0 M612 340 l4.5 -7.8 M612 340 l7.8 -4.5 " stroke="#FFF3C4" stroke-width="1.4" stroke-linecap="round"/><circle cx="612" cy="340" r="3" fill="#fff"/><circle cx="612" cy="340" r="12" fill="url(#hf-pglow2)"/></g><path d="M612 340 l-6 22" stroke="#9CA3AF" stroke-width="1.5"/>`,
-  fastelavn: `<path d="M252 214 v34" stroke="#D6C7A1" stroke-width="1.5"/><rect x="234" y="248" width="36" height="38" rx="9" fill="#9A5B2E"/><path d="M234 257h36 M234 277h36" stroke="#5B3418" stroke-width="2.5"/><path d="M244 266 q8 -10 16 0 l2 -5 2 6 q1 8 -10 9 q-11 -1 -10 -9 l2 -6z" fill="#111"/><path d="M440 226 q10 -6 20 0 q10 -6 20 0 q0 12 -12 12 q-6 0 -8 -5 q-2 5 -8 5 q-12 0 -12 -12z" fill="#A78BFA"/><ellipse cx="450" cy="229" rx="4" ry="2.6" fill="#111"/><ellipse cx="470" cy="229" rx="4" ry="2.6" fill="#111"/><path d="M500 222 q10 -6 20 0 q10 -6 20 0 q0 12 -12 12 q-6 0 -8 -5 q-2 5 -8 5 q-12 0 -12 -12z" fill="#FBBF24"/><ellipse cx="510" cy="225" rx="4" ry="2.6" fill="#111"/><ellipse cx="530" cy="225" rx="4" ry="2.6" fill="#111"/>`,
-  paaske: `<path d="M472 334 v-34" stroke="#4E8B32" stroke-width="2"/><ellipse cx="475.6" cy="300.0" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(0 475.6 300.0)"/><ellipse cx="473.8" cy="303.1" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(60 473.8 303.1)"/><ellipse cx="470.2" cy="303.1" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(120 470.2 303.1)"/><ellipse cx="468.4" cy="300.0" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(180 468.4 300.0)"/><ellipse cx="470.2" cy="296.9" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(240 470.2 296.9)"/><ellipse cx="473.8" cy="296.9" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(300 473.8 296.9)"/><circle cx="472" cy="300" r="2.6" fill="#F59E0B"/><path d="M486 334 v-42" stroke="#4E8B32" stroke-width="2"/><ellipse cx="489.6" cy="292.0" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(0 489.6 292.0)"/><ellipse cx="487.8" cy="295.1" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(60 487.8 295.1)"/><ellipse cx="484.2" cy="295.1" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(120 484.2 295.1)"/><ellipse cx="482.4" cy="292.0" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(180 482.4 292.0)"/><ellipse cx="484.2" cy="288.9" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(240 484.2 288.9)"/><ellipse cx="487.8" cy="288.9" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(300 487.8 288.9)"/><circle cx="486" cy="292" r="2.6" fill="#F59E0B"/><path d="M503 334 v-30" stroke="#4E8B32" stroke-width="2"/><ellipse cx="506.6" cy="304.0" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(0 506.6 304.0)"/><ellipse cx="504.8" cy="307.1" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(60 504.8 307.1)"/><ellipse cx="501.2" cy="307.1" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(120 501.2 307.1)"/><ellipse cx="499.4" cy="304.0" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(180 499.4 304.0)"/><ellipse cx="501.2" cy="300.9" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(240 501.2 300.9)"/><ellipse cx="504.8" cy="300.9" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(300 504.8 300.9)"/><circle cx="503" cy="304" r="2.6" fill="#F59E0B"/><path d="M520 334 v-40" stroke="#4E8B32" stroke-width="2"/><ellipse cx="523.6" cy="294.0" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(0 523.6 294.0)"/><ellipse cx="521.8" cy="297.1" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(60 521.8 297.1)"/><ellipse cx="518.2" cy="297.1" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(120 518.2 297.1)"/><ellipse cx="516.4" cy="294.0" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(180 516.4 294.0)"/><ellipse cx="518.2" cy="290.9" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(240 518.2 290.9)"/><ellipse cx="521.8" cy="290.9" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(300 521.8 290.9)"/><circle cx="520" cy="294" r="2.6" fill="#F59E0B"/><path d="M538 334 v-33" stroke="#4E8B32" stroke-width="2"/><ellipse cx="541.6" cy="301.0" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(0 541.6 301.0)"/><ellipse cx="539.8" cy="304.1" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(60 539.8 304.1)"/><ellipse cx="536.2" cy="304.1" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(120 536.2 304.1)"/><ellipse cx="534.4" cy="301.0" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(180 534.4 301.0)"/><ellipse cx="536.2" cy="297.9" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(240 536.2 297.9)"/><ellipse cx="539.8" cy="297.9" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(300 539.8 297.9)"/><circle cx="538" cy="301" r="2.6" fill="#F59E0B"/><path d="M556 334 v-44" stroke="#4E8B32" stroke-width="2"/><ellipse cx="559.6" cy="290.0" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(0 559.6 290.0)"/><ellipse cx="557.8" cy="293.1" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(60 557.8 293.1)"/><ellipse cx="554.2" cy="293.1" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(120 554.2 293.1)"/><ellipse cx="552.4" cy="290.0" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(180 552.4 290.0)"/><ellipse cx="554.2" cy="286.9" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(240 554.2 286.9)"/><ellipse cx="557.8" cy="286.9" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(300 557.8 286.9)"/><circle cx="556" cy="290" r="2.6" fill="#F59E0B"/><path d="M572 334 v-30" stroke="#4E8B32" stroke-width="2"/><ellipse cx="575.6" cy="304.0" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(0 575.6 304.0)"/><ellipse cx="573.8" cy="307.1" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(60 573.8 307.1)"/><ellipse cx="570.2" cy="307.1" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(120 570.2 307.1)"/><ellipse cx="568.4" cy="304.0" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(180 568.4 304.0)"/><ellipse cx="570.2" cy="300.9" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(240 570.2 300.9)"/><ellipse cx="573.8" cy="300.9" rx="3.4" ry="2" fill="#FFE14D" transform="rotate(300 573.8 300.9)"/><circle cx="572" cy="304" r="2.6" fill="#F59E0B"/><ellipse cx="478" cy="328" rx="4.5" ry="6" fill="#F9A8D4" stroke="rgba(0,0,0,.25)" stroke-width=".6"/><ellipse cx="497" cy="330" rx="4.5" ry="6" fill="#93C5FD" stroke="rgba(0,0,0,.25)" stroke-width=".6"/><ellipse cx="516" cy="327" rx="4.5" ry="6" fill="#FDE68A" stroke="rgba(0,0,0,.25)" stroke-width=".6"/><ellipse cx="536" cy="330" rx="4.5" ry="6" fill="#A7F3D0" stroke="rgba(0,0,0,.25)" stroke-width=".6"/><ellipse cx="556" cy="328" rx="4.5" ry="6" fill="#C4B5FD" stroke="rgba(0,0,0,.25)" stroke-width=".6"/><ellipse cx="268" cy="306" rx="4.5" ry="6" fill="#FDE68A" stroke="rgba(0,0,0,.25)" stroke-width=".6"/><ellipse cx="292" cy="307" rx="4.5" ry="6" fill="#F9A8D4" stroke="rgba(0,0,0,.25)" stroke-width=".6"/><ellipse cx="318" cy="306" rx="4.5" ry="6" fill="#93C5FD" stroke="rgba(0,0,0,.25)" stroke-width=".6"/>`,
-  halloween: `<circle cx="378" cy="330" r="27" fill="url(#hf-pglow)"/><ellipse cx="378" cy="330" rx="11" ry="9" fill="#E8701A"/><path d="M374 321 q-4 9 0 18 M381 321 q4 9 0 18" fill="none" stroke="#B4500E" stroke-width="1.5"/><path d="M373 328l1 -3h-3z M379 328l1 -3h-3z M372 332q5 4 10 0z" fill="#FFE07A"/><rect x="376" y="316" width="3" height="6" rx="1" fill="#4D7C2A"/><circle cx="468" cy="330" r="33" fill="url(#hf-pglow)"/><ellipse cx="468" cy="330" rx="13" ry="11" fill="#E8701A"/><path d="M463 319 q-5 11 0 22 M472 319 q5 11 0 22" fill="none" stroke="#B4500E" stroke-width="1.5"/><path d="M461 328l2 -3h-4z M469 328l2 -3h-4z M461 332q6 4 13 0z" fill="#FFE07A"/><rect x="466" y="314" width="3" height="6" rx="1" fill="#4D7C2A"/><circle cx="566" cy="334" r="24" fill="url(#hf-pglow)"/><ellipse cx="566" cy="334" rx="10" ry="8" fill="#E8701A"/><path d="M562 326 q-4 8 0 16 M569 326 q4 8 0 16" fill="none" stroke="#B4500E" stroke-width="1.5"/><path d="M561 332l1 -2h-3z M567 332l1 -2h-3z M561 336q4 3 9 0z" fill="#FFE07A"/><rect x="564" y="321" width="3" height="6" rx="1" fill="#4D7C2A"/>`,
-  fodselsdag: `<path d="M408 247 q-4 18 3 34 q-6 14 2 30" fill="none" stroke="rgba(255,255,255,.7)" stroke-width="1"/><ellipse cx="408" cy="236" rx="9" ry="11" fill="#E11D48"/><ellipse cx="405" cy="232" rx="3" ry="4" fill="#fff" opacity=".45"/><path d="M426 239 q-4 18 3 34 q-6 14 2 30" fill="none" stroke="rgba(255,255,255,.7)" stroke-width="1"/><ellipse cx="426" cy="228" rx="9" ry="11" fill="#F8FAFC"/><ellipse cx="423" cy="224" rx="3" ry="4" fill="#fff" opacity=".45"/><path d="M443 251 q-4 18 3 34 q-6 14 2 30" fill="none" stroke="rgba(255,255,255,.7)" stroke-width="1"/><ellipse cx="443" cy="240" rx="9" ry="11" fill="#E3B341"/><ellipse cx="440" cy="236" rx="3" ry="4" fill="#fff" opacity=".45"/><path d="M482 336 v-36" stroke="#D6C7A1" stroke-width="1.4"/><rect x="482.0" y="300.0" width="22.0" height="16.6" fill="#C8102E"/><path d="M489.1 300.0h2.4v16.6h-2.4z M482.0 307.1h22.0v2.4h-22.0z" fill="#fff"/><path d="M522 336 v-36" stroke="#D6C7A1" stroke-width="1.4"/><rect x="522.0" y="300.0" width="22.0" height="16.6" fill="#C8102E"/><path d="M529.1 300.0h2.4v16.6h-2.4z M522.0 307.1h22.0v2.4h-22.0z" fill="#fff"/><path d="M562 336 v-36" stroke="#D6C7A1" stroke-width="1.4"/><rect x="562.0" y="300.0" width="22.0" height="16.6" fill="#C8102E"/><path d="M569.1 300.0h2.4v16.6h-2.4z M562.0 307.1h22.0v2.4h-22.0z" fill="#fff"/>`,
-  grundlov: `<path d="M238 322 V96" stroke="#E5E7EB" stroke-width="3"/><circle cx="238" cy="94" r="3.5" fill="#E3B341"/><g class="hf-wave"><rect x="239.0" y="99.0" width="58.0" height="43.9" fill="#C8102E"/><path d="M257.8 99.0h6.3v43.9h-6.3z M239.0 117.8h58.0v6.3h-58.0z" fill="#fff"/></g>`,
-  valentin: `<path d="M551.0 248.0 C535.0 237.0 543.0 225.0 551.0 233.5 C559.0 225.0 567.0 237.0 551.0 248.0 Z" fill="#FF5C9A" opacity="0.35"/><path d="M551.0 244.0 C541.4 237.4 546.2 230.2 551.0 235.3 C555.8 230.2 560.6 237.4 551.0 244.0 Z" fill="#FF9EC4" opacity="1"/><path d="M590.0 248.0 C574.0 237.0 582.0 225.0 590.0 233.5 C598.0 225.0 606.0 237.0 590.0 248.0 Z" fill="#FF5C9A" opacity="0.35"/><path d="M590.0 244.0 C580.4 237.4 585.2 230.2 590.0 235.3 C594.8 230.2 599.6 237.4 590.0 244.0 Z" fill="#FF9EC4" opacity="1"/><path d="M346.0 253.0 C330.0 242.0 338.0 230.0 346.0 238.5 C354.0 230.0 362.0 242.0 346.0 253.0 Z" fill="#FF5C9A" opacity="0.35"/><path d="M346.0 249.0 C336.4 242.4 341.2 235.2 346.0 240.3 C350.8 235.2 355.6 242.4 346.0 249.0 Z" fill="#FF9EC4" opacity="1"/><path d="M380.0 253.0 C364.0 242.0 372.0 230.0 380.0 238.5 C388.0 230.0 396.0 242.0 380.0 253.0 Z" fill="#FF5C9A" opacity="0.35"/><path d="M380.0 249.0 C370.4 242.4 375.2 235.2 380.0 240.3 C384.8 235.2 389.6 242.4 380.0 249.0 Z" fill="#FF9EC4" opacity="1"/><path d="M201.0 255.0 C185.0 244.0 193.0 232.0 201.0 240.5 C209.0 232.0 217.0 244.0 201.0 255.0 Z" fill="#FF5C9A" opacity="0.35"/><path d="M201.0 251.0 C191.4 244.4 196.2 237.2 201.0 242.3 C205.8 237.2 210.6 244.4 201.0 251.0 Z" fill="#FF9EC4" opacity="1"/><path d="M221.0 255.0 C205.0 244.0 213.0 232.0 221.0 240.5 C229.0 232.0 237.0 244.0 221.0 255.0 Z" fill="#FF5C9A" opacity="0.35"/><path d="M221.0 251.0 C211.4 244.4 216.2 237.2 221.0 242.3 C225.8 237.2 230.6 244.4 221.0 251.0 Z" fill="#FF9EC4" opacity="1"/>`,
-};
+/* Hverdagsro – pynt på huset (0.55): the occasions on the household's own house front, as small photo-like pictures
+   (frontend/pynt/*.webp) set in its windows and its front garden. Design canvas "runde 4: Forside med husfront",
+   artboard "C · Pynt på huset, fotoversion".
 
-const DEFS = `<defs><radialGradient id="hf-pglow"><stop offset="0" stop-color="#FF9A3C" stop-opacity=".55"/><stop offset="1" stop-color="#FF7A1A" stop-opacity="0"/></radialGradient><radialGradient id="hf-pglow2"><stop offset="0" stop-color="#FFE7A3" stop-opacity=".8"/><stop offset="1" stop-color="#FFB347" stop-opacity="0"/></radialGradient></defs>`;
-/* Along the eave ([x0, y0] → [x1, y1], frame coordinates): pennants, beads with hearts, or small lamps. */
-function garland(kind, [[x0, y0], [x1, y1]]) {
-  const ey = (x) => y0 + ((y1 - y0) * (x - x0)) / (x1 - x0 || 1);
-  let a = "", b = "", h = "";
-  for (let x = x0 + 10, i = 0; x < x1 - 8; x += kind === "bulb" ? 13 : 34, i++) {
-    const y = ey(x) + 4 * Math.sin(((x - x0) / 136) * Math.PI) ** 2;
-    if (kind === "flag") {
-      const d = `M${x.toFixed(1)} ${y.toFixed(1)} L${(x + 28).toFixed(1)} ${(y - 1.3).toFixed(1)} L${(x + 14).toFixed(1)} ${(y + 20).toFixed(1)}z `;
-      if (i % 2) b += d;
-      else a += d;
-    } else if (kind === "bulb") (i % 2 ? (b += `M${x.toFixed(1)} ${y.toFixed(1)}h.1 `) : (a += `M${x.toFixed(1)} ${y.toFixed(1)}h.1 `));
-    else {
-      a += `M${(x + 0.1).toFixed(1)} ${y.toFixed(1)}a3.6 3.6 0 1 0 0.1 0z `;
-      if (i % 3 === 1) h += `M${(x + 17).toFixed(1)} ${(y + 8).toFixed(1)}c-5-5-11 0-6 5l6 6 6-6c5-5-1-10-6-5z `;
+   Where things go comes from the house front's settings (hv-husfront.js), all in the picture's own pixels:
+     windows [{ box, sill }]   stars and candlesticks (jul), two candles (4. maj, in the evening), pumpkins and cobwebs
+                               (halloween), Easter branches (påske), birch rods with feathers (fastelavn), a string of
+                               hearts (valentin, årsdag). sill: false = something stands before it, nothing goes on it;
+                               a narrow window (a door's glass) gets only a star and a candle
+     flag [x, y, height]       Dannebrog on the flagpole on grundlovsdag, birthdays and the wedding day, from 8 to sunset
+     fire [x, y, size?]        the bonfire on Sankt Hans evening
+     pumpkins [[x, y, w, c?]]  pumpkins in the garden (halloween), carved (c) unless said otherwise when 15 px or wider
+     flowers [[x, y, w]]       daffodils in the beds (påske)
+   Nothing in here knows a household.
+
+     pyntHtml(key, c, { lit, flag, fire, seen }) → the inside of a layer as big as the picture (its own pixels); seen
+                                                 [x0, x1]: the part of the picture on the screen (a phone cuts the
+                                                 sides), the flag and the fire are moved into it
+     PYNT                                       the occasions that have something on the house
+     css                                        the classes (hfp-)
+
+   Small pictures and CSS movement only: no filters, no blend modes. */
+export const PYNT = new Set(["jul", "nytaar", "fastelavn", "valentin", "paaske", "maj4", "grundlov", "fodselsdag", "bryllup", "aarsdag", "sankthans", "halloween"]);
+const url = (n) => new URL(`./pynt/${n}.webp`, import.meta.url).href;
+const f = (n) => +(+n).toFixed(1);
+// a picture whose foot stands at (x, foot), or that hangs from (x, top)
+const sp = (cls, x, foot, w, h, more = "") => `<i class="hfp ${cls}" style="left:${f(x - w / 2)}px;top:${f(foot - h)}px;width:${f(w)}px;height:${f(h)}px${more}"></i>`;
+const hang = (cls, x, top, w, h) => sp(cls, x, top + h, w, h);
+const pool = (x, y, rx, ry, a) => `<i class="hfp-pool" style="left:${f(x - rx)}px;top:${f(y - ry)}px;width:${f(rx * 2)}px;height:${f(ry * 2)}px;opacity:${a}"></i>`;
+// a cobweb in a window's upper corner (side 1: the left corner, -1: the right)
+function web(x, y, r, side) {
+  let s = "";
+  const ang = [0, 22, 45, 68, 90].map((a) => (a * Math.PI) / 180);
+  for (const a of ang) s += `M${f(x)},${f(y)} l${f(side * Math.cos(a) * r)},${f(Math.sin(a) * r)} `;
+  for (const k of [0.35, 0.6, 0.85])
+    ang.forEach((a, i) => {
+      const px = x + side * Math.cos(a) * r * k, py = y + Math.sin(a) * r * k;
+      s += `${i ? `Q${f(x + side * Math.cos(a - 0.2) * r * k * 0.86)},${f(y + Math.sin(a - 0.2) * r * k * 0.86)} ` : "M"}${f(px)},${f(py)} `;
+    });
+  return `<path d="${s}" fill="none" stroke="#E7E3EA" stroke-width=".3" opacity=".75"/>`;
+}
+
+/* The windows as the decorations see them: their middle and sill, narrow ones (a door's glass), the order of the wide
+   ones (cobwebs take turns between the left and the right corner). */
+function windowsOf(c) {
+  let n = 0;
+  return (c.windows || [])
+    .filter((w) => Array.isArray(w?.box) && w.box.length === 4 && w.box[2] > w.box[0] && w.box[3] > w.box[1])
+    .map((win) => {
+      const [x0, y0, x1, y1] = win.box, w = x1 - x0, h = y1 - y0, narrow = w < 0.4 * h;
+      return { x0, y0, x1, y1, w, h, mid: (x0 + x1) / 2, narrow, sill: win.sill !== false, two: w >= 1.15 * h, i: narrow ? -1 : n++ };
+    });
+}
+// The size the decorations were designed at: a window about 52 px high (the median of the house's windows)
+function unit(c, W) {
+  const hs = W.map((w) => w.h).sort((a, b) => a - b);
+  if (hs.length) return (hs[Math.floor((hs.length - 1) / 2)] + hs[Math.floor(hs.length / 2)]) / 2 / 52;
+  return (c.size?.[1] || 465) / 465;
+}
+
+function inWindows(key, W, L, U) {
+  let s = "", ov = "";
+  for (const w of W) {
+    const foot = w.y1 - 0.5;
+    if (key === "jul") {
+      const st = Math.min(0.85 * w.w, w.narrow ? 0.4 * w.h : 9 + 0.22 * w.h), xs = w.narrow || !w.two ? [w.mid] : [w.x0 + 0.255 * w.w, w.x1 - 0.245 * w.w];
+      for (const x of xs) s += hang(L ? "starL" : "starD", x, w.y0 - st * 0.04, st, st);
+      if (w.sill && !w.narrow) {
+        const bw = Math.min(0.74 * w.w, 0.74 * w.h);
+        s += sp(L ? "bridgeL" : "bridgeD", w.mid, foot + 0.5, bw, bw * 0.56);
+      }
+    } else if (key === "maj4") {
+      if (!L || (!w.sill && !w.narrow)) continue;
+      for (const x of w.narrow ? [w.mid] : [w.x0 + w.w / 3, w.x1 - w.w / 3]) s += sp("candleL", x, foot + 0.5, 7.5 * U, 23 * U);
+    } else if (w.narrow) continue;
+    else if (key === "halloween") {
+      if (w.sill) {
+        const pw = 0.33 * w.h, x = w.mid + (w.two ? 0.15 * w.w : 0);
+        if (L) s += pool(x, w.y1 + 1, pw * 0.8, 3 * U, 0.5);
+        s += sp(L ? "pumpL" : "pumpD", x, w.y1, pw, pw * 0.875);
+      }
+      const side = w.i % 2 ? -1 : 1;
+      ov += web(side > 0 ? w.x0 + 0.5 : w.x1 - 0.5, w.y0 + 0.5, 0.29 * w.h, side);
+    } else if (key === "paaske") {
+      if (w.sill) {
+        const ew = Math.min(0.58 * w.w, 0.56 * w.h);
+        s += sp("eggs", w.mid, foot, ew, ew * 1.283);
+      } else s += sp("eggs", w.x0 + 0.265 * w.w, w.y1 - 0.245 * w.h, 0.44 * w.h, 0.44 * w.h * 1.283);
+    } else if (key === "fastelavn") {
+      if (!w.sill) continue;
+      const fw = Math.min(0.58 * w.w, 0.58 * w.h);
+      s += sp("feath", w.mid, foot, fw, fw * 1.283);
+    } else if (key === "valentin" || key === "aarsdag") {
+      // a string of hearts hanging in a curve over the window
+      const n = Math.max(4, Math.round(w.w / 9)), x0 = w.x0 + 2, x1 = w.x1 - 2, y = w.y0 + 1.5 * U;
+      ov += `<path d="M${f(x0)},${f(y)} Q${f((x0 + x1) / 2)},${f(w.y0 + 12 * U)} ${f(x1)},${f(y)}" fill="none" stroke="#EDE7DA" stroke-width="${f(0.4 * U)}"/>`;
+      for (let i = 1; i < n; i++) {
+        const t = i / n;
+        s += hang(i % 2 ? "heart" : "heart2", x0 + (x1 - x0) * t, y + 21 * U * t * (1 - t) + 0.6 * U, 6.5 * U, 6.5 * U);
+      }
     }
   }
-  return { a, b, h, line: `M${x0} ${y0} L${x1} ${y1}` };
+  return { s, ov };
 }
-/* The occasion on the house as the inside of an svg with viewBox 0 0 1195 465. opts: { eave, dark (0–1), chain (the
-   household has its own picture of the lights) } */
-export function decoSvg(key, { eave = null, dark = 0, chain = false } = {}) {
-  if (!key) return "";
-  let s = DRAWN[key] || "";
-  if (eave) {
-    if (key === "fodselsdag" || key === "grundlov") {
-      const g = garland("flag", eave);
-      s += `<path d="${g.line}" stroke="rgba(255,255,255,.6)" stroke-width="1"/><path d="${g.a}" fill="#C8102E"/><path d="${g.b}" fill="#F8FAFC"/>`;
+
+/* Dannebrog: the cloth in narrow strips that rise and fall one after the other, a wave from the pole out; each strip
+   darkens as it turns away from the light. Drawn for a pole 276 px high and scaled to the settings'. */
+function flagHtml([x, foot, h]) {
+  const fw = 70, fh = 52, n = 14, sw = fw / n;
+  let strips = "";
+  for (let i = 0; i < n; i++) strips += `<i class="hfp-fs" style="left:${f(i * sw)}px;width:${f(sw + 0.6)}px;background-position:-${f(i * sw)}px 0;--a:${f(0.4 + 2.2 * (i / (n - 1)) ** 1.2)}px;animation-delay:-${f(i * 0.09)}s"></i>`;
+  return `<div class="hfp-at" style="left:${f(x)}px;top:${f(foot)}px;transform:scale(${f(h / 276 * 1000) / 1000})"><i class="hfp-shadow"></i><i class="hfp-pole"></i><i class="hfp-knob"></i><div class="hfp-flag">${strips}</div></div>`;
+}
+/* The bonfire: logs with embers, five tongues of flame that flicker each in their own time, sparks that rise; its light
+   falls on the ground round it. */
+function fireHtml([x, foot, size], U) {
+  const T = [[-9, 17, 30, 0, 0.43], [7, 18, 34, 1, 0.51], [-2, 22, 46, 2, 0.39], [-14, 13, 22, 1, 0.57], [12, 13, 24, 0, 0.47]];
+  let t = "";
+  for (const [dx, w, hh, k, d] of T) t += `<i class="hfp-ft t${k}" style="left:${f(28 + dx - w / 2)}px;width:${w}px;height:${hh}px;animation-duration:${d}s;animation-delay:-${f(d * 0.6)}s"></i>`;
+  let e = "";
+  for (let i = 0; i < 9; i++) e += `<i class="hfp-em" style="left:${f(18 + ((i * 37) % 22))}px;animation-delay:-${f(i * 0.27)}s;animation-duration:${f(1.4 + (i % 3) * 0.35)}s"></i>`;
+  return `<div class="hfp-at" style="left:${f(x)}px;top:${f(foot)}px;transform:scale(${f((size || U) * 1000) / 1000})"><i class="hfp-ground"></i><i class="hfp-glow"></i><div class="hfp-fire"><i class="hfp-logs"></i>${t}${e}</div></div>`;
+}
+
+// a flag or a fire that would stand where the screen cuts the picture is moved in, `right` wide from its foot
+function inside(x, right, seen, more = 0) {
+  if (!seen) return x;
+  const m = (seen[1] - seen[0]) * (0.09 + (seen[0] > 0 ? more : 0));
+  return Math.max(seen[0] + m, Math.min(seen[1] - m - right, x));
+}
+export function pyntHtml(key, c, { lit = false, flag = false, fire = false, seen = null } = {}) {
+  if (!PYNT.has(key) || !c) return "";
+  const W = windowsOf(c), U = unit(c, W), L = !!lit;
+  let { s, ov } = inWindows(key, W, L, U);
+  if (key === "halloween")
+    for (const [x, y, w, cv] of c.pumpkins || []) {
+      const face = cv == null ? w >= 15 : !!cv;
+      if (L && face) s += pool(x, y + 1, w * 1.6, w * 0.45, 0.6);
+      s += sp(face ? (L ? "pumpL" : "pumpD") : L ? "plainN" : "plainD", x, y + 1, w, w * (face ? 0.875 : 0.8));
     }
-    if (key === "aarsdag" || key === "bryllup") {
-      const g = garland("bead", eave), gold = key === "bryllup";
-      s += `<path d="${g.line}" stroke="${gold ? "#E3B341" : "#F472B6"}" stroke-width="1.2" opacity=".8"/><path d="${g.a}" fill="${gold ? "#E3B341" : "#F472B6"}"/><path d="${g.h}" fill="${gold ? "#F5D27A" : "#FB7185"}"/>`;
-    }
-    if (key === "jul" && !chain && dark > 0.3) {
-      const g = garland("bulb", eave);
-      s += `<g fill="none" stroke-linecap="round"><path d="${g.a}${g.b}" stroke="#FFC27A" stroke-width="9" opacity=".22"/><path d="${g.a}" stroke="#FFE7B0" stroke-width="3.4"/><path class="hf-tw" d="${g.b}" stroke="#FFD58A" stroke-width="3.4"/></g>`;
-    }
+  if (key === "paaske") for (const [x, y, w] of c.flowers || []) s += sp("daff", x, y, w, w * 0.511);
+  if (flag && Array.isArray(c.flag) && ["grundlov", "fodselsdag", "bryllup"].includes(key)) {
+    const [x, y, h] = c.flag;
+    // on a phone the flag also keeps clear of the sunrise's time in the corner
+    s += flagHtml([inside(x, (h * 72) / 276, seen, 0.035), y, h]);
   }
-  return s ? DEFS + s : "";
+  if (fire && Array.isArray(c.fire) && key === "sankthans") {
+    const [x, y, z] = c.fire;
+    s += fireHtml([inside(x, 28 * (z || U), seen), y, z], U);
+  }
+  const [w, h] = c.size || [1195, 465];
+  return s + (ov ? `<svg class="hfp-ov" viewBox="0 0 ${w} ${h}" aria-hidden="true">${ov}</svg>` : "");
 }
+
+const bg = (cls, n) => `.${cls} { background-image: url("${url(n)}"); }`;
+export const css = `
+/* ---------- the occasions on the house (hfp-): a layer as big as the picture, scaled to the house ---------- */
+.hfp-layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+.hfp-ov { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.hfp, .hfp-pool, .hfp-at i, .hfp-at div { position: absolute; display: block; }
+.hfp { background-size: 100% 100%; background-repeat: no-repeat; }
+${bg("starL", "star-lit")} ${bg("starD", "star-day")} ${bg("bridgeL", "bridge-lit")} ${bg("bridgeD", "bridge-day")} ${bg("candleL", "candle-lit")}
+${bg("pumpL", "pumpkin-lit")} ${bg("pumpD", "pumpkin-day")} ${bg("plainN", "pumpkin-plain-night")} ${bg("plainD", "pumpkin-plain-day")}
+${bg("eggs", "eggs")} ${bg("feath", "feathers")} ${bg("daff", "daffodils")} ${bg("heart", "heart")} ${bg("heart2", "heart2")}
+.hfp.starL, .hfp.candleL, .hfp.bridgeL, .hfp.pumpL { animation: hfpflick 2.2s ease-in-out infinite alternate; }
+.hfp-pool { border-radius: 50%; background: radial-gradient(closest-side, rgba(255,170,70,.9), rgba(255,150,50,0)); }
+.hfp-at { position: absolute; width: 0; height: 0; transform-origin: 0 0; }
+/* the flag */
+.hfp-pole { left: -1.2px; top: -276px; width: 2.4px; height: 276px; background: linear-gradient(90deg, #BDBDB6, #FBFBF8 45%, #D4D4CC); }
+.hfp-knob { left: -2.6px; top: -280.5px; width: 5.2px; height: 5.2px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #FFF2B8, #D7A93B 55%, #8C6A1C); }
+.hfp-shadow { left: -6px; top: -2px; width: 12px; height: 4px; border-radius: 50%; background: radial-gradient(closest-side, rgba(0,0,0,.35), rgba(0,0,0,0)); }
+.hfp-at .hfp-flag { left: 1px; top: -273px; width: 70px; height: 52px; }
+.hfp-at .hfp-fs { top: 0; height: 100%; background-image: url("${url("flagstill")}"); background-size: 70px 52px; animation: hfpwave 1.5s ease-in-out infinite; }
+.hfp-fs::after { content: ""; position: absolute; inset: 0; background: #000; opacity: 0; animation: hfpshade 1.5s ease-in-out infinite; animation-delay: inherit; }
+/* the bonfire */
+.hfp-at .hfp-ground { left: -95px; top: -24px; width: 190px; height: 44px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255,150,60,.55), rgba(255,130,40,.18) 60%, rgba(255,120,40,0)); animation: hfpglow 2.1s ease-in-out infinite alternate; }
+.hfp-at .hfp-glow { left: -120px; top: -170px; width: 240px; height: 220px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255,150,60,.22), rgba(255,130,40,0)); animation: hfpglow 1.7s ease-in-out infinite alternate; }
+.hfp-at .hfp-fire { left: -28px; top: -70px; width: 56px; height: 70px; }
+.hfp-at .hfp-logs { left: 5px; bottom: 0; width: 46px; height: 17px; background: url("${url("logs")}") 0 0 / 100% 100%; }
+.hfp-at .hfp-ft { bottom: 9px; background-size: 100% 100%; transform-origin: 50% 100%; animation: hfpflame .45s ease-in-out infinite alternate; }
+.hfp-ft.t0 { background-image: url("${url("tongue0")}"); } .hfp-ft.t1 { background-image: url("${url("tongue1")}"); } .hfp-ft.t2 { background-image: url("${url("tongue2")}"); }
+.hfp-at .hfp-em { bottom: 20px; width: 1.6px; height: 1.6px; border-radius: 50%; background: #FFD27A; box-shadow: 0 0 3px 1px rgba(255,150,40,.8); animation: hfpember 1.6s ease-out infinite; }
+@keyframes hfpflick { 0% { opacity: 1; } 40% { opacity: .82; } 70% { opacity: .95; } 100% { opacity: .86; } }
+@keyframes hfpwave { 0%, 100% { transform: translateY(calc(var(--a) * -1)) scaleY(.985); } 50% { transform: translateY(var(--a)) scaleY(1.01); } }
+@keyframes hfpshade { 0%, 100% { opacity: .16; } 50% { opacity: 0; } }
+@keyframes hfpflame { 0% { transform: scale(.92, .82) skewX(-5deg); opacity: .85; } 35% { transform: scale(1.04, 1.08) skewX(3deg); opacity: 1; } 70% { transform: scale(.96, .94) skewX(-2deg); opacity: .92; } 100% { transform: scale(1.02, 1.14) skewX(6deg); opacity: 1; } }
+@keyframes hfpember { 0% { transform: translate(0, 0); opacity: 0; } 10% { opacity: 1; } 100% { transform: translate(6px, -52px); opacity: 0; } }
+@keyframes hfpglow { 0% { opacity: .88; } 50% { opacity: 1; } 100% { opacity: .92; } }
+@media (prefers-reduced-motion: reduce) { .hfp, .hfp-at i, .hfp-fs::after { animation: none !important; } .hfp-at .hfp-em { display: none; } }
+`;

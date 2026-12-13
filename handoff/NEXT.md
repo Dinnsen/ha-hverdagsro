@@ -1,10 +1,21 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-13 (0.55.0, waiting for the owner's approval of the design). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-13 (0.55.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
-- 0.55.0 (branch, released after the owner approves the board "C · Pynt i himlen" in the Forside canvas):
-  hv-husfront-sky.js `skyDeco(key, { W, t, wide, dark })` → `{ back, front }` (moon behind the house in #hf-skyin,
+- 0.55.0 (boards "C · Pynt i himlen" and "C · Pynt på huset, fotoversion" in the Forside canvas, approved):
+  **house decor** – hv-husfront-deco.js (rewritten) `pyntHtml(key, c, { lit, flag, fire, seen })` → small photo-like
+  pictures (frontend/pynt/*.webp, made offline in the session with numpy/cv2) in a layer as big as the picture
+  (`#hf-deco.hfp-layer` in `.hf-pynt`, a sibling of `.hf-house` without its top fade, scaled with transform) placed
+  by the windows (`box`, `sill: false` = nothing on the sill; narrow = door glass: star + candle only; cobwebs take
+  turns left/right corner; sizes follow the window's height, fixed sizes scale with the median window height / 52)
+  and the garden settings `flag` [x, y, h] (strips waving, drawn for a 276 px pole), `fire` [x, y, size?],
+  `pumpkins` [[x, y, w, carved?]], `flowers` [[x, y, w]] (validation.py `_garden`). Flag on grundlov/fodselsdag/
+  bryllup on the day from 8 to sunset, fire on sankthans day after dark, lit versions at dark ≥ 0.35; on a phone the
+  flag/fire are moved into the visible part (`seen`). Occasions are the 11 shared with EV Planner/Middagsro plus
+  `maj4` (4 May, candles; no day greeting). The window tint at påske/halloween, the eave garlands, confetti, sparks,
+  the birthday banner and `.hf-bon` are gone. The owner's garden positions were set in his settings after install.
+  **Sky** – hv-husfront-sky.js `skyDeco(key, { W, t, wide, dark })` → `{ back, front }` (moon behind the house in #hf-skyin,
   figures over it in #hf-fall) for jul (Santa team, two gallop frames, golden dust, every 75 s), halloween (witch +
   bats + orange moon), sankthans (witch), nytaar (rockets + streak sparks, dark only, 3 bursts on a phone), fodselsdag
   (balloons); silhouettes get moonlight from a light copy under them (`.rim`) and a radial glow (no CSS filters, the

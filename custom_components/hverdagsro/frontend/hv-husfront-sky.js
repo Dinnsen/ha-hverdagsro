@@ -9,6 +9,7 @@
    Small elements and CSS movement only (no filters on big layers); the figures are made once. Nothing here knows a
    household. */
 const f = (n) => +n.toFixed(1);
+const url = (n) => new URL(`./pynt/${n}.webp`, import.meta.url).href;
 function reindeer(x, y, s, frame, nose = false, id = 0) {
   // facing right; (x, y) body centre; frame 0 = legs stretched (flying), 1 = tucked
   const P = (dx, dy) => `${f(x + dx * s)},${f(y + dy * s)}`;
@@ -120,7 +121,7 @@ export function skyDeco(key, { W, t, wide, dark }) {
     if (night) back += moon();
     front += `<div class="hfx-santa" style="top:${Math.round(top + band * 0.12)}px;--w:${W}px"><div class="hfx-bob">${santaSvg()}</div></div>`;
   } else if (key === "halloween") {
-    back += moon("orange");
+    if (night) back += moon("orange");
     front += `<div class="hfx-witch" style="top:${Math.round(top + band * 0.05)}px;--w:${W}px"><div class="hfx-bob2">${witchSvg()}</div></div>`;
     front += [[0.1, 0.18, 0, 1], [0.32, 0.1, -2.6, 0.8], [0.58, 0.22, -5.1, 1.1], [0.78, 0.08, -7.4, 0.75], [0.9, 0.3, -9.9, 0.9]]
       .filter((b, i) => wide || i < 4)
@@ -135,18 +136,15 @@ export function skyDeco(key, { W, t, wide, dark }) {
     const x0 = wide ? 0.45 : 0, xw = wide ? 0.55 : 1;
     front += list.map(([x, y, d, ci], i) => burst(Math.round(W * (x0 + xw * x)), Math.round(top + band * y), d, ci, 3 + i, wide ? 44 : 36)).join("");
   } else if (key === "fodselsdag") {
-    const bc = ["#E63946", "#F4A261", "#2A9D8F", "#E9C46A", "#8E7CFF"];
-    front += [[0.12, 0, 0], [0.3, -4, 1], [0.62, -7, 2], [0.8, -2, 3], [0.46, -10, 4]].map(([x, d, i]) => `<div class="hfx-bal" style="left:${Math.round(W * x)}px;top:${Math.round(t + 40)}px;animation-delay:${d}s"><i style="--c:${bc[i]}"></i></div>`).join("");
+    front += [[0.12, 0, 0], [0.3, -4, 1], [0.62, -7, 2], [0.8, -2, 3], [0.46, -10, 4]].map(([x, d, i]) => `<div class="hfx-bal" style="left:${Math.round(W * x)}px;top:${Math.round(t + 40)}px;animation-delay:${d}s"><i class="b${i}"></i></div>`).join("");
   }
   return { back, front };
 }
 
 export const css = `
-/* the moon: soft maria, a halo */
-.hfx-moon { position: absolute; display: block; pointer-events: none; width: 54px; height: 54px; border-radius: 50%;
-  background: radial-gradient(ellipse 30% 22% at 62% 34%, rgba(140,136,118,.24), transparent 72%), radial-gradient(ellipse 16% 20% at 44% 52%, rgba(140,136,118,.17), transparent 72%), radial-gradient(ellipse 12% 9% at 70% 62%, rgba(140,136,118,.15), transparent 72%), radial-gradient(ellipse 8% 7% at 30% 30%, rgba(140,136,118,.12), transparent 72%), radial-gradient(circle at 34% 78%, rgba(255,255,255,.35) 0 2%, transparent 3%), radial-gradient(circle at 42% 40%, #FFFEF6, #F1EBD6 58%, #D9D1B8 96%);
-  box-shadow: 0 0 18px 4px rgba(255,248,222,.32), 0 0 80px 30px rgba(190,205,255,.10); }
-.hfx-moon.orange { width: 78px; height: 78px; margin: -12px 0 0 -12px; background: radial-gradient(ellipse 30% 22% at 62% 34%, rgba(150,78,18,.24), transparent 72%), radial-gradient(ellipse 16% 20% at 44% 52%, rgba(150,78,18,.17), transparent 72%), radial-gradient(ellipse 12% 9% at 70% 62%, rgba(150,78,18,.15), transparent 72%), radial-gradient(ellipse 8% 7% at 30% 30%, rgba(150,78,18,.12), transparent 72%), radial-gradient(circle at 34% 78%, rgba(255,255,255,.35) 0 2%, transparent 3%), radial-gradient(circle at 42% 40%, #FFEBC2, #F7BE6E 60%, #DD8E40 96%); box-shadow: 0 0 26px 8px rgba(255,170,80,.35), 0 0 100px 34px rgba(255,120,40,.14); }
+/* the moon (0.55: a photo of it, frontend/pynt), white or the orange full moon of halloween */
+.hfx-moon { position: absolute; display: block; pointer-events: none; width: 58px; height: 58px; margin: -2px 0 0 -2px; border-radius: 50%; background: url("${url("moon")}") 0 0 / 100% 100%; box-shadow: 0 0 26px 6px rgba(255,246,220,.22); }
+.hfx-moon.orange { width: 84px; height: 84px; margin: -15px 0 0 -15px; background-image: url("${url("moon-orange")}"); box-shadow: 0 0 34px 10px rgba(255,160,70,.25); }
 .hfx-sil { fill: #070A14; stroke: #070A14; }
 .hfx-santa svg, .hfx-witch svg, .hfx-bat svg { overflow: visible; position: relative; display: block; }
 .hfx-sil .rim { fill: #FFE6B0; stroke: #FFE6B0; stroke-width: 2.2px; opacity: .8; }
@@ -188,8 +186,8 @@ export const css = `
 @keyframes hfxglow { 0%,23% { opacity: 0; transform: scale(.4); } 26% { opacity: .9; transform: scale(1); } 60% { opacity: .2; } 100% { opacity: 0; transform: scale(1.2); } }
 /* balloons */
 .hfx-bal { position: absolute; pointer-events: none; animation: hfxrise 14s linear infinite; }
-.hfx-bal i { display: block; width: 22px; height: 27px; border-radius: 50% 50% 48% 48% / 55% 55% 45% 45%; background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.75) 0 8%, rgba(255,255,255,0) 22%), radial-gradient(circle at 50% 45%, var(--c), color-mix(in srgb, var(--c) 55%, #000) 90%); position: relative; animation: hfxsway 3s ease-in-out infinite alternate; }
-.hfx-bal i::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 30px; background: rgba(255,255,255,.45); }
+.hfx-bal i { display: block; position: relative; width: 26px; height: 58px; background: 0 0 / 100% 100% no-repeat; animation: hfxsway 3s ease-in-out infinite alternate; }
+.hfx-bal .b0 { background-image: url("${url("balloon0")}"); } .hfx-bal .b1 { background-image: url("${url("balloon1")}"); } .hfx-bal .b2 { background-image: url("${url("balloon2")}"); } .hfx-bal .b3 { background-image: url("${url("balloon3")}"); } .hfx-bal .b4 { background-image: url("${url("balloon4")}"); }
 @keyframes hfxrise { 0% { transform: translateY(0); opacity: 0; } 8% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translateY(-420px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .hfx-santa, .hfx-witch, .hfx-bat, .hfx-fw, .hfx-bal, .hfx-dust { display: none; } }
 @keyframes hfxsway { from { transform: translateX(-6px) rotate(-4deg); } to { transform: translateX(6px) rotate(4deg); } }
