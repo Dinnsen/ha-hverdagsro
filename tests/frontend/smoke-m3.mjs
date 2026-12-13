@@ -150,6 +150,26 @@ const SNAP = ev(`
   return 'tv on a wall (front ' + f.map((v) => v.toFixed(2)) + '), worktop ' + top.w + ' m';
 `);
 
+/* Sikkerhed with the whole house in 3D (0.51): 2D | 3D, the rooms drawn, the sensors as markers, Vend */
+const SEC3D = ev(`
+  const m = await doImport();
+  P.ctx.go('sikkerhed'); await wait(1500);
+  const b3 = await until(() => $('[data-act="sec-view"][data-id="3d"]')); must(b3, 'no 2D | 3D in Sikkerhed');
+  b3.click();
+  const cv = await until(() => $('canvas.m3h-cv'), 4000); must(cv, 'no house in 3D');
+  must(await until(() => !$('.m3h-wait') && cv.width > 300, 20000), 'the house was not drawn: ' + ($('.m3h-wait') || {}).textContent);
+  await wait(800);
+  const n = $$('.m3h-m').length;
+  must($$('.m3h-m').every((b) => box(b).height >= 43.5), 'a marker is smaller than 44 px');
+  await click('[data-act="m3h-vend"]'); await wait(800);
+  must($('canvas.m3h-cv') && $('canvas.m3h-cv').width > 300, 'Vend lost the drawing');
+  words(); wide();
+  $('[data-act="sec-view"][data-id="2d"]').click(); await wait(800);
+  must($('.sx-zoomwrap .sec-plan'), 'no way back to the plan');
+  localStorage.removeItem('hv-sec-view');
+  return 'the house in 3D with ' + n + ' markers';
+`);
+
 /* A new file of the same house: no changes; Husbyggeren with 3D: add a chair, move it, Gem lights it again */
 const UPDATE = ev(`
   const m = await doImport();
@@ -256,6 +276,8 @@ export const runs = [
   ["--user", "anna", "--view", "hjem", "--dark", "--width", "1280", "--height", "800", "--eval", UPDATE],
   ["--user", "anna", "--view", "hjem", "--width", "1280", "--height", "800", "--eval", REBUILD],
   ["--user", "anna", "--view", "hjem", "--width", "1280", "--height", "800", "--eval", SNAP],
+  ["--user", "anna", "--view", "hjem", "--width", "1280", "--height", "800", "--eval", SEC3D],
+  ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--dark", "--eval", SEC3D],
   ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--eval", SNAP],
   ["--user", "anna", "--view", "hjem", "--eval", FALLBACK],
   ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--lang", "en", "--eval", BAD],

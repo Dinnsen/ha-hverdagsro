@@ -1,6 +1,7 @@
 /* Hverdagsro – Sikkerhed: the alarm, the live plan of the house, doors, windows and locks, the cameras and
    what happened in the last day. A port of the prototype's pSec, alarmSheet and camSheet. */
 import * as House from "./hv-house.js";
+import { has3dHouse, houseHtml, houseAfter } from "./hv-m3-house.js";
 
 /* Alarm modes: [state, name, icon, colour, description, supported_features bit, service] */
 const AL_MODES = [
@@ -473,15 +474,21 @@ function render(ctx) {
   let plan;
   const hp = H("housePlan");
   if (hp && hasHouse(ctx)) {
+    // 0.51: the whole house in 3D (the same doors, windows and sensors on it) or the plan
+    const can3 = has3dHouse(ctx), in3 = can3 && secView() === "3d";
     let inner = "";
     try {
-      inner = hp(ctx, { layers: [...layers] });
+      inner = in3 ? houseHtml(ctx) : hp(ctx, { layers: [...layers] });
     } catch (err) {
       console.error("Hverdagsro:", err);
       inner = `<p class="t-sub">${esc(t("Planen kunne ikke tegnes"))}</p>`;
     }
     const hasK = houseData(ctx).items.some((i) => i.type === "temp");
-    plan = `<section class="card sx-plan" data-pane="huset"><div class="card-head"><h2>${esc(t("Huset"))}</h2></div>
+    const vseg = can3 ? `<div class="seg sx-vw" role="group" aria-label="${esc(t("Vis huset"))}">${[["2d", "2D"], ["3d", "3D"]].map(([k, l]) => `<button data-act="sec-view" data-id="${k}" aria-pressed="${(in3 ? "3d" : "2d") === k}">${esc(l)}</button>`).join("")}</div>` : "";
+    if (in3) {
+      plan = `<section class="card sx-plan sx-3d" data-pane="huset"><div class="card-head"><h2>${esc(t("Huset"))}</h2>${vseg}</div>${inner}<p class="sx-swipe">${esc(t("Træk til siden for at dreje huset. Tryk på en markør for at se den."))}</p>${ctlRow}</section>`;
+    } else
+    plan = `<section class="card sx-plan" data-pane="huset"><div class="card-head"><h2>${esc(t("Huset"))}</h2>${vseg}</div>
       <div class="sx-layers" role="group" aria-label="${esc(t("Vis på planen"))}">${[...LAYERS, ...(hasK ? [["klima", "Klima", "heat"]] : [])].map(([k, l, ic]) => `<button data-act="sec-layer" data-id="${k}" aria-pressed="${layers.has(k)}" title="${esc(t(l))}"><i>${svg(ic || "sliders")}</i><span>${esc(t(l))}</span></button>`).join("")}</div>
       <div class="sx-zoomwrap">${inner}<div class="sx-zoom"><button class="iconbtn" data-act="sec-zoom" data-id="in" aria-label="${esc(t("Zoom ind"))}">${svg("zin")}</button><button class="iconbtn" data-act="sec-zoom" data-id="out" aria-label="${esc(t("Zoom ud"))}">${svg("zout")}</button><button class="iconbtn" data-act="sec-zoom" data-id="fit" aria-label="${esc(t("Vis hele huset"))}">${svg("fit")}</button></div></div><p class="sx-swipe">${esc(t("Træk med én finger for at flytte, knib med to for at zoome."))}</p>${ctlRow}
       <div class="sec-legend"><span class="t-sub">${esc(t("Tryk på et rum for at åbne det, eller på en dør, et vindue eller en markør."))}</span></div></section>`;
@@ -668,9 +675,34 @@ function planZoom(svgEl) {
   return api;
 }
 /* Fresh camera pictures every 10 seconds, without drawing the page again. */
+/* 2D or 3D on this device (0.51) */
+const VIEW_KEY = "hv-sec-view";
+const secView = () => {
+  try {
+    return localStorage.getItem(VIEW_KEY) || "2d";
+  } catch (err) {
+    return "2d";
+  }
+};
+/* the sensors with a place on the plan, for the markers on the house in 3D */
+const ICON3 = { door: "door", window: "window", port: "garage", lock: "lock", motion: "walk", smoke: "smoke", leak: "drop" };
+function marks3(ctx) {
+  const st = new Map(sensors(ctx).map((x) => [x.ent, { ...x, ...sState(ctx, x) }]));
+  const out = [];
+  for (const it of houseData(ctx).items || []) {
+    if (!it) continue;
+    for (const ent of [it.ent, it.lock]) {
+      const s = ent && st.get(ent);
+      if (!s) continue;
+      out.push({ ent, kind: s.kind, x: +it.x, y: +it.y, bad: !!s.bad, off: !!s.off, live: s.cls === "live", name: s.name, txt: s.txt, icon: ICON3[s.kind] });
+    }
+  }
+  return out;
+}
 function after(ctx) {
   const plan = ctx.root.querySelector(".sx-zoomwrap .sec-plan");
   if (plan) planZoom(plan);
+  if (ctx.root.querySelector("canvas.m3h-cv")) houseAfter(ctx, marks3(ctx));
   clearInterval(camTimer);
   camTimer = setInterval(() => {
     if (ctx.view !== "sikkerhed" || !ctx.host.isConnected) {
@@ -769,6 +801,14 @@ const acts = {
     if (el.dataset.id === "fit") return planZoom(svgEl).fit();
     planZoom(svgEl).zoom(el.dataset.id === "in" ? 1 / 1.3 : 1.3);
   },
+  "sec-view": (el, ev, ctx) => {
+    try {
+      localStorage.setItem(VIEW_KEY, el.dataset.id === "3d" ? "3d" : "2d");
+    } catch (err) {
+      /* this device only */
+    }
+    ctx.render(true);
+  },
   "sec-layer": (el, ev, ctx) => {
     const k = el.dataset.id;
     if (layers.has(k)) layers.delete(k);
@@ -812,6 +852,8 @@ const SXL_ART = {
 };
 
 const css = `
+.sx-vw { flex: none; margin-left: auto; } .sx-vw button { min-width: 52px; min-height: 44px; }
+.sx-3d .m3h { margin-top: 4px; }
 .sxl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin-top: 14px; }
 .sxl { --c: var(--good); position: relative; display: grid; grid-template-columns: 52px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 10px; align-items: center; text-align: left; border: 0; border-radius: 20px; padding: 12px; background: linear-gradient(150deg, color-mix(in srgb, var(--c) 14%, var(--surface)), var(--surface)); box-shadow: var(--shadow), inset 0 0 0 1.5px color-mix(in srgb, var(--c) 30%, transparent); color: var(--ink); cursor: pointer; font: inherit; overflow: hidden; transition: transform .2s; animation: pop .45s both; }
 .sxl:active { transform: scale(.96); }
@@ -923,7 +965,7 @@ const en = {
   "{n} sensor svarer ikke": "{n} sensor isn't responding", "{n} sensorer svarer ikke": "{n} sensors aren't responding",
   "ingen alarm valgt": "no alarm chosen", "Ingen alarm valgt": "No alarm chosen", Tilkobl: "Arm", "Vælg alarm": "Choose alarm",
   "tryk for at låse": "tap to lock", "tryk for at låse op": "tap to unlock", "tryk for at lukke": "tap to close", "tryk for at åbne": "tap to open",
-  "Planen kunne ikke tegnes": "The plan could not be drawn", Huset: "House", "Redigér huset": "Edit the house", "Vis på planen": "Show on the plan", "Zoom ind": "Zoom in", "Zoom ud": "Zoom out", "Vis hele huset": "Show the whole house", "Træk med én finger for at flytte, knib med to for at zoome.": "Drag with one finger to move, pinch with two to zoom.", "Stryg til siden for at se hele huset.": "Swipe sideways to see the whole house.",
+  "Planen kunne ikke tegnes": "The plan could not be drawn", "Vis huset": "Show the house", "Træk til siden for at dreje huset. Tryk på en markør for at se den.": "Drag sideways to turn the house. Tap a marker to see it.", Huset: "House", "Redigér huset": "Edit the house", "Vis på planen": "Show on the plan", "Zoom ind": "Zoom in", "Zoom ud": "Zoom out", "Vis hele huset": "Show the whole house", "Træk med én finger for at flytte, knib med to for at zoome.": "Drag with one finger to move, pinch with two to zoom.", "Stryg til siden for at se hele huset.": "Swipe sideways to see the whole house.",
   "Tryk på et rum for at åbne det, eller på en dør, et vindue eller en markør.": "Tap a room to open it, or a door, a window or a marker.", "Døre, vinduer og følere": "Doors, windows and sensors",
   "Tegn jeres hus": "Draw your house", "Tegn rum, døre og vinduer, og sæt jeres enheder ind. Så kan I se hele huset levende her: hvad der er åbent, låst og tændt.": "Draw rooms, doors and windows, and place your devices. Then you can see the whole house come alive here: what is open, locked and on.",
   "Åbn Husbyggeren": "Open the House builder", "Døre, vinduer og låse": "Doors, windows and locks", "Der er ikke fundet døre, vinduer, låse eller røgalarmer i Home Assistant.": "No doors, windows, locks or smoke alarms were found in Home Assistant.",

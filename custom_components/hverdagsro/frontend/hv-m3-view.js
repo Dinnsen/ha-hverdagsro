@@ -44,6 +44,15 @@ function program(g, v, f) {
 }
 
 export function view3d(cv, R, o = {}) {
+  return make(cv, [R], o);
+}
+/* The whole house (0.51): every room's file in one view, each lit by its own lamps, the walls towards the viewer of
+   each room cut away. viewHouse(canvas, [room…], opts) → the same as view3d, with rooms: [{ R, S: { lamps, item, off } }]
+   (S.lamps etc. per room; yaw, near, light and colours in the shared S). */
+export function viewHouse(cv, Rs, o = {}) {
+  return Rs.length ? make(cv, Rs, o) : null;
+}
+function make(cv, Rs, o) {
   let g = null;
   try {
     g = cv.getContext("webgl", { antialias: true, alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: !!o.keep, powerPreference: "low-power" });
@@ -64,42 +73,46 @@ export function view3d(cv, R, o = {}) {
     g.bufferData(t, data, g.STATIC_DRAW);
     return b;
   };
-  const dsplit = [0, 1, 2, 3].map((k) => {
-    const a = new Uint8Array(R.nv * 4);
-    for (let i = 0; i < R.nv; i++) for (let j = 0; j < 4; j++) a[i * 4 + j] = R.d[i * MAXL + k * 4 + j];
-    return a;
-  });
-  const B = { p: buf(R.pos), n: buf(R.nrm), c: buf(R.col), e: buf(R.emi), d0: buf(dsplit[0]), d1: buf(dsplit[1]), d2: buf(dsplit[2]), d3: buf(dsplit[3]) };
-  // a wall side's window and door frames get a group of their own (kind 3), so the wall towards the viewer and its
-  // openings can be shown apart
-  if (R.own && !R.split) {
-    const ix = R.ix.slice(), gr = [];
-    for (const q of R.gr) {
-      if (q[4] !== 0 || !(q[2] || q[3])) {
-        gr.push(q);
-        continue;
+  const single = Rs.length === 1;
+  const S = { yaw: 0, lamps: Rs[0].lamps.map(() => ({ on: 1, b: 1, c: [1, 0.75, 0.5] })), amb: [0.17, 0.175, 0.215], sky: [0.09, 0.095, 0.12], win: [0.03, 0.05, 0.13], glass: 0.6, gray: 0, tint: [1, 1, 1], item: [], off: {}, near: 0, nearOp: null };
+  const rooms = Rs.map((R) => {
+    const dsplit = [0, 1, 2, 3].map((k) => {
+      const a = new Uint8Array(R.nv * 4);
+      for (let i = 0; i < R.nv; i++) for (let j = 0; j < 4; j++) a[i * 4 + j] = R.d[i * MAXL + k * 4 + j];
+      return a;
+    });
+    const B = { p: buf(R.pos), n: buf(R.nrm), c: buf(R.col), e: buf(R.emi), d0: buf(dsplit[0]), d1: buf(dsplit[1]), d2: buf(dsplit[2]), d3: buf(dsplit[3]) };
+    // a wall side's window and door frames get a group of their own (kind 3), so the wall towards the viewer and its
+    // openings can be shown apart
+    if (R.own && !R.split) {
+      const ix = R.ix.slice(), gr = [];
+      for (const q of R.gr) {
+        if (q[4] !== 0 || !(q[2] || q[3])) {
+          gr.push(q);
+          continue;
+        }
+        const fr = [], rest = [];
+        for (let t = q[0]; t < q[0] + q[1]; t += 3) (R.own[R.ix[t]] === -4 ? fr : rest).push(R.ix[t], R.ix[t + 1], R.ix[t + 2]);
+        if (!fr.length) {
+          gr.push(q);
+          continue;
+        }
+        ix.set(fr, q[0]);
+        ix.set(rest, q[0] + fr.length);
+        gr.push([q[0], fr.length, q[2], q[3], 3, q[5]]);
+        if (rest.length) gr.push([q[0] + fr.length, rest.length, q[2], q[3], 0, q[5]]);
       }
-      const fr = [], rest = [];
-      for (let t = q[0]; t < q[0] + q[1]; t += 3) (R.own[R.ix[t]] === -4 ? fr : rest).push(R.ix[t], R.ix[t + 1], R.ix[t + 2]);
-      if (!fr.length) {
-        gr.push(q);
-        continue;
-      }
-      ix.set(fr, q[0]);
-      ix.set(rest, q[0] + fr.length);
-      gr.push([q[0], fr.length, q[2], q[3], 3, q[5]]);
-      if (rest.length) gr.push([q[0] + fr.length, rest.length, q[2], q[3], 0, q[5]]);
+      R.ix = ix;
+      R.gr = gr;
+      R.split = true;
     }
-    R.ix = ix;
-    R.gr = gr;
-    R.split = true;
-  }
-  const X = buf(R.ix, g.ELEMENT_ARRAY_BUFFER), Q = buf(new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]));
+    return { R, B, X: buf(R.ix, g.ELEMENT_ARRAY_BUFFER), S: single ? S : { lamps: R.lamps.map(() => ({ on: 1, b: 1, c: [1, 0.75, 0.5] })), item: [], off: {} } };
+  });
+  const Q = buf(new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]));
   const ATT = [["p", 3, g.UNSIGNED_SHORT, true, 8], ["n", 4, g.BYTE, true, 0], ["c", 4, g.UNSIGNED_BYTE, true, 0], ["e", 4, g.UNSIGNED_BYTE, true, 0], ["d0", 4, g.UNSIGNED_BYTE, true, 0], ["d1", 4, g.UNSIGNED_BYTE, true, 0], ["d2", 4, g.UNSIGNED_BYTE, true, 0], ["d3", 4, g.UNSIGNED_BYTE, true, 0]];
   const LOC = Object.fromEntries(ATT.map((a) => [a[0], g.getAttribLocation(P, a[0])]));
   const U = {}, un = (p, n) => U[n + (p === P ? "" : "@")] || (U[n + (p === P ? "" : "@")] = g.getUniformLocation(p, n));
-  const S = { yaw: 0, lamps: R.lamps.map(() => ({ on: 1, b: 1, c: [1, 0.75, 0.5] })), amb: [0.17, 0.175, 0.215], sky: [0.09, 0.095, 0.12], win: [0.03, 0.05, 0.13], glass: 0.6, gray: 0, tint: [1, 1, 1], item: [], off: {}, near: 0, nearOp: null };
-  const xs = R.pts.map((a) => a[0]), zs = R.pts.map((a) => a[1]);
+  const allPts = Rs.flatMap((R) => R.pts), xs = allPts.map((a) => a[0]), zs = allPts.map((a) => a[1]);
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2;
   const el = ((o.el || 35) * Math.PI) / 180;
   let M = null;
@@ -107,18 +120,19 @@ export function view3d(cv, R, o = {}) {
     const a = (o.base ?? Math.PI * 0.75) + S.yaw, ca = Math.cos(a), sa = Math.sin(a), ce = Math.cos(el), se = Math.sin(el);
     const Rt = [ca, 0, -sa], T = [sa * ce, se, ca * ce], Up = [-sa * se, ce, -ca * se];
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-    R.pts.forEach((p0, i) => {
-      [R.floor - 0.1, R.floor + R.H + 0.05].forEach((y, j) => {
-        const p = j && R.out ? R.out[i] : p0;
-        const x = Rt[0] * p[0] + Rt[2] * p[1], yy = Up[0] * p[0] + Up[1] * y + Up[2] * p[1];
-        x0 = Math.min(x0, x);
-        x1 = Math.max(x1, x);
-        y0 = Math.min(y0, yy);
-        y1 = Math.max(y1, yy);
+    for (const R of Rs)
+      R.pts.forEach((p0, i) => {
+        [R.floor - 0.1, R.floor + R.H + 0.05].forEach((y, j) => {
+          const p = j && R.out ? R.out[i] : p0;
+          const x = Rt[0] * p[0] + Rt[2] * p[1], yy = Up[0] * p[0] + Up[1] * y + Up[2] * p[1];
+          x0 = Math.min(x0, x);
+          x1 = Math.max(x1, x);
+          y0 = Math.min(y0, yy);
+          y1 = Math.max(y1, yy);
+        });
       });
-    });
     const asp = cv.width / cv.height || 1, pad = o.pad || 1.08, h = (Math.max(y1 - y0, (x1 - x0) / asp) / 2) * pad;
-    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + (o.dy || 0) * h, sx = 1 / (h * asp), sy = 1 / h, sz = -1 / 40, k = T[0] * cx + T[2] * cz;
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + (o.dy || 0) * h, sx = 1 / (h * asp), sy = 1 / h, sz = -1 / (single ? 40 : 120), k = T[0] * cx + T[2] * cz;
     S.h = h;
     S.asp = asp;
     M = [Rt[0] * sx, Up[0] * sy, T[0] * sz, 0, Rt[1] * sx, Up[1] * sy, T[1] * sz, 0, Rt[2] * sx, Up[2] * sy, T[2] * sz, 0, -mx * sx, -my * sy, -k * sz, 1];
@@ -140,21 +154,52 @@ export function view3d(cv, R, o = {}) {
     g.enable(g.DEPTH_TEST);
     g.disable(g.BLEND);
     const m = mat();
+    const ya = (o.base ?? Math.PI * 0.75) + S.yaw, vx = Math.sin(ya), vz = Math.cos(ya);
     g.useProgram(P);
-    for (const [n, s, t, nm, st] of ATT) {
+    g.uniformMatrix4fv(un(P, "m"), false, m);
+    for (const k of ["amb", "sky", "tint", "win"]) g.uniform3fv(un(P, k), S[k]);
+    g.uniform1f(un(P, "gray"), S.gray);
+    for (const r of rooms) drawRoom(r, vx, vz);
+    // the glow round each lamp that is on
+    g.useProgram(Gp);
+    g.enable(g.BLEND);
+    g.blendFunc(g.ONE, g.ONE);
+    g.depthMask(false);
+    g.bindBuffer(g.ARRAY_BUFFER, Q);
+    const ql = g.getAttribLocation(Gp, "q");
+    g.enableVertexAttribArray(ql);
+    g.vertexAttribPointer(ql, 2, g.FLOAT, false, 0, 0);
+    g.uniformMatrix4fv(un(Gp, "m"), false, m);
+    g.uniform1f(un(Gp, "asp"), S.asp);
+    for (const r of rooms)
+      r.S.lamps.forEach((l, i) => {
+        const L = r.R.lamps[i];
+        if (!l || !l.on || !L || hiddenIn(r, i)) return;
+        const big = GLOW[L.kind] || 0.15;
+        g.uniform3fv(un(Gp, "o"), L.p);
+        g.uniform1f(un(Gp, "r"), ((big * 2.1) / S.h) * (0.7 + 0.3 * l.b));
+        // a white lamp's glow a little warm; a coloured one in its own colour
+        const wk = l.col ? [0.5, 0.5, 0.5] : [0.55, 0.5, 0.42];
+        g.uniform3f(un(Gp, "k"), l.c[0] * wk[0] * l.b, l.c[1] * wk[1] * l.b, l.c[2] * wk[2] * l.b);
+        g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
+      });
+    g.depthMask(true);
+    g.disableVertexAttribArray(ql);
+    g.disable(g.BLEND);
+  }
+  function drawRoom(r, vx, vz) {
+    const { R, B, X } = r, RS = r.S, late = [];
+    for (const [n, sz, t, nm, st] of ATT) {
       const l = LOC[n];
       if (l < 0) continue;
       g.bindBuffer(g.ARRAY_BUFFER, B[n]);
       g.enableVertexAttribArray(l);
-      g.vertexAttribPointer(l, s, t, nm, st, 0);
+      g.vertexAttribPointer(l, sz, t, nm, st, 0);
     }
-    g.uniformMatrix4fv(un(P, "m"), false, m);
     g.uniform3fv(un(P, "lo"), R.lo);
     g.uniform1f(un(P, "sc"), R.sc);
-    for (const k of ["amb", "sky", "tint", "win"]) g.uniform3fv(un(P, k), S[k]);
-    g.uniform1f(un(P, "gray"), S.gray);
     const LL = new Float32Array(48), LP = new Float32Array(48);
-    S.lamps.forEach((l, i) => {
+    RS.lamps.forEach((l, i) => {
       if (i >= 16) return;
       if (R.lamps[i]) LP.set(R.lamps[i].p, i * 3);
       if (!l || !l.on) return;
@@ -166,9 +211,8 @@ export function view3d(cv, R, o = {}) {
     lit(true);
     g.uniform3fv(un(P, "LP"), LP);
     g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, X);
-    const ya = (o.base ?? Math.PI * 0.75) + S.yaw, vx = Math.sin(ya), vz = Math.cos(ya), late = [];
     const one = (q) => {
-      const off = q[4] === 2 && S.off[q[5]], it = q[4] === 2 ? R.items[q[5]] : null, c = off && it ? [(it.lo[0] + it.hi[0]) / 2, (it.lo[2] + it.hi[2]) / 2] : [0, 0];
+      const off = q[4] === 2 && RS.off[q[5]], it = q[4] === 2 ? R.items[q[5]] : null, c = off && it ? [(it.lo[0] + it.hi[0]) / 2, (it.lo[2] + it.hi[2]) / 2] : [0, 0];
       g.uniform4f(un(P, "mv"), off ? off[0] : 0, off ? off[1] : 0, off ? Math.cos(off[2] || 0) : 1, off ? Math.sin(off[2] || 0) : 0);
       g.uniform2f(un(P, "mc"), c[0], c[1]);
       g.drawElements(g.TRIANGLES, q[1], g.UNSIGNED_INT, q[0] * 4);
@@ -182,7 +226,7 @@ export function view3d(cv, R, o = {}) {
       // a wall's group faces the viewer; a corner's (two sides) goes when either of its walls does
       const isNear = wl ? wl[0] * vx + wl[1] * vz < 0.04 : ((q[2] || q[3]) && q[2] * vx + q[3] * vz < 0.04) || (q.length > 7 && q[6] * vx + q[7] * vz < 0.04), na = q[4] === 1 || q[4] === 3 ? OP_A : NEAR_A;
       if (isNear && !na) continue;
-      let a = q[4] === 1 ? S.glass : q[4] === 2 && S.item[q[5]] != null ? S.item[q[5]] : 1;
+      let a = q[4] === 1 ? S.glass : q[4] === 2 && RS.item[q[5]] != null ? RS.item[q[5]] : 1;
       if (isNear) a = q[4] === 1 ? Math.min(a, na) : a * na;
       if (a <= 0) continue;
       if (a < 1) late.push([q, a, isNear && !wl]);
@@ -207,45 +251,22 @@ export function view3d(cv, R, o = {}) {
         one(q);
         g.depthFunc(g.LESS);
       }
+      g.uniform1f(un(P, "al"), 1);
       lit(true);
       g.disable(g.BLEND);
     }
     for (const [n] of ATT) if (LOC[n] >= 0) g.disableVertexAttribArray(LOC[n]);
-    // the glow round each lamp that is on
-    g.useProgram(Gp);
-    g.enable(g.BLEND);
-    g.blendFunc(g.ONE, g.ONE);
-    g.depthMask(false);
-    g.bindBuffer(g.ARRAY_BUFFER, Q);
-    const ql = g.getAttribLocation(Gp, "q");
-    g.enableVertexAttribArray(ql);
-    g.vertexAttribPointer(ql, 2, g.FLOAT, false, 0, 0);
-    g.uniformMatrix4fv(un(Gp, "m"), false, m);
-    g.uniform1f(un(Gp, "asp"), S.asp);
-    S.lamps.forEach((l, i) => {
-      const L = R.lamps[i];
-      if (!l || !l.on || !L || hidden(i)) return;
-      const big = GLOW[L.kind] || 0.15;
-      g.uniform3fv(un(Gp, "o"), L.p);
-      g.uniform1f(un(Gp, "r"), ((big * 2.1) / S.h) * (0.7 + 0.3 * l.b));
-      // a white lamp's glow a little warm; a coloured one in its own colour
-      const wk = l.col ? [0.5, 0.5, 0.5] : [0.55, 0.5, 0.42];
-      g.uniform3f(un(Gp, "k"), l.c[0] * wk[0] * l.b, l.c[1] * wk[1] * l.b, l.c[2] * wk[2] * l.b);
-      g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
-    });
-    g.depthMask(true);
-    g.disableVertexAttribArray(ql);
-    g.disable(g.BLEND);
   }
   /* a lamp behind a wall that is cut away, or hidden with its item */
-  function hidden(i) {
-    const ya = (o.base ?? Math.PI * 0.75) + S.yaw, vx = Math.sin(ya), vz = Math.cos(ya), it = R.items.findIndex((x) => x.lamp === i);
-    if (it >= 0 && S.item[it] === 0) return true;
+  function hiddenIn(r, i) {
+    const { R } = r, ya = (o.base ?? Math.PI * 0.75) + S.yaw, vx = Math.sin(ya), vz = Math.cos(ya), it = R.items.findIndex((x) => x.lamp === i);
+    if (it >= 0 && r.S.item[it] === 0) return true;
     const L = R.lamps[i];
     // a lamp that sits outside the room's floor (a niche) shows only when its wall is drawn
-    return !S.near && !S.nearOp && !inside(L.p[0], L.p[2]) && R.gr.some((q) => (q[2] || q[3]) && q[2] * vx + q[3] * vz < 0.04 && near(L.p, q));
+    return !S.near && !S.nearOp && !inside(R, L.p[0], L.p[2]) && R.gr.some((q) => (q[2] || q[3]) && q[2] * vx + q[3] * vz < 0.04 && near(R, L.p, q));
   }
-  const inside = (x, z) => {
+  const hidden = (i) => hiddenIn(rooms[0], i);
+  const inside = (R, x, z) => {
     let c = false;
     for (let i = 0, j = R.pts.length - 1; i < R.pts.length; j = i++) {
       const [xi, zi] = R.pts[i], [xj, zj] = R.pts[j];
@@ -253,7 +274,7 @@ export function view3d(cv, R, o = {}) {
     }
     return c;
   };
-  const near = (p, q) => {
+  const near = (R, p, q) => {
     // the wall side whose inward normal is q's: is the point behind it?
     const nx = q[2], nz = q[3];
     return R.pts.some((a, i) => {
@@ -280,7 +301,7 @@ export function view3d(cv, R, o = {}) {
       /* gone already */
     }
   }
-  return { S, draw, px, affine, hidden, dispose, R };
+  return { S, draw, px, affine, hidden, dispose, R: Rs[0], rooms };
 }
 
 /* Turn the room by dragging sideways on it (any angle); up and down still scroll the page. getView() gives the view
