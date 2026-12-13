@@ -2277,6 +2277,8 @@ function cleanHouse(d) {
   return { name: H.name || "", rooms: H.rooms, walls: H.walls, areas: H.areas, items: H.items };
 }
 
+/* called after Husbyggeren has saved the drawing: (ctx, the house before, the house saved) – the 3D house follows (0.53) */
+export const afterHouseSave = new Set();
 async function hbSave() {
   saveTimer = null;
   if (!HZ || !HZ.dirty) return;
@@ -2297,7 +2299,17 @@ async function hbSave() {
   HZ.save = "busy";
   saveBadge();
   const sent = JSON.stringify(HZ.d);
+  const prev = HZ.base;
   const ok = await C.save("house", clean);
+  if (ok && afterHouseSave.size) {
+    let was = null;
+    try {
+      was = JSON.parse(prev || "{}");
+    } catch (err) {
+      was = null;
+    }
+    for (const fn of afterHouseSave) Promise.resolve().then(() => fn(C, was, clean)).catch((err) => console.error("Hverdagsro:", err));
+  }
   if (!HZ) return;
   if (ok) {
     // Changed again while saving: that is saved next.

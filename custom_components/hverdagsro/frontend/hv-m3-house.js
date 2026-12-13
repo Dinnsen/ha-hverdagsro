@@ -11,7 +11,10 @@
    taken to the file's metres with the map each room was imported with. */
 import { cfg3, roomBin, webglOk, lampStates, applyMap, inPoly, showOf, binUrl } from "./hv-m3.js";
 import { viewHouse, dragTurn } from "./hv-m3-view.js";
-import { houseModel } from "./hv-house.js";
+import { houseModel, afterHouseSave } from "./hv-house.js";
+import { syncFromDrawing } from "./hv-m3-sync.js";
+import { rebuildRooms } from "./hv-m3-edit.js";
+import { onComputer } from "./hv-m3-import.js";
 import { own } from "./hv-text.js";
 
 const H3 = { cv: null, view: null, key: "", loading: null, Rs: null, ids: null, sig: "", err: false };
@@ -278,6 +281,60 @@ export function planFromModel(ctx) {
   return out;
 }
 
+/* every 3D room's map (the drawing → the file), read from the rooms' headers; a room drawn with another has its map */
+export async function roomMaps(ctx) {
+  const c = cfg3(ctx), out = {};
+  for (const [id, r] of Object.entries(c.rooms || {})) {
+    let o = olGet(r.rev);
+    if (o === undefined) {
+      try {
+        o = await olFetch(ctx, r.rev);
+        OL.set(r.rev, o);
+      } catch (err) {
+        o = null;
+      }
+    }
+    if (o?.map) out[id] = o.map;
+  }
+  return out;
+}
+
+/* ---- one house (0.53): a change in Husbyggeren goes into the 3D rooms; they are built again a little later (on a
+   computer that has the 3D file), all changes of a while together */
+const SY = { ids: new Set(), timer: null, busy: false };
+async function onHouseSaved(ctx, before, after) {
+  if (!ctx.isParent || !Object.keys(cfg3(ctx).rooms || {}).length) return;
+  const ids = await syncFromDrawing(ctx, before, after);
+  if (!ids.length) return;
+  const c = cfg3(ctx);
+  if (!(onComputer() && ctx.hass.user?.is_admin && c.file?.kept)) {
+    ctx.toast(ctx.t("Ændringen kommer med i 3D, næste gang Hverdagsro åbnes på en computer."));
+    return;
+  }
+  ids.forEach((id) => SY.ids.add(id));
+  clearTimeout(SY.timer);
+  SY.timer = setTimeout(() => syncBuild(ctx), globalThis.__hvM3SyncMs ?? 12000);
+}
+async function syncBuild(ctx) {
+  if (SY.busy) {
+    SY.timer = setTimeout(() => syncBuild(ctx), 5000);
+    return;
+  }
+  const ids = [...SY.ids].filter((id) => cfg3(ctx).rooms?.[id]);
+  SY.ids.clear();
+  if (!ids.length) return;
+  SY.busy = true;
+  try {
+    const n = await rebuildRooms(ctx, ids);
+    if (n) ctx.toast(ctx.t(n === 1 ? "Rummet er opdateret i 3D." : "{n} rum er opdateret i 3D.", { n }));
+  } catch (err) {
+    console.error("Hverdagsro:", err);
+    ctx.toast(ctx.t("Rummet kunne ikke bygges i 3D. Det prøves igen, næste gang Hverdagsro åbnes på en computer."));
+  } finally {
+    SY.busy = false;
+  }
+}
+
 const acts = {
   "m3h-vend": (el, e, ctx) => {
     if (!H3.view) return;
@@ -313,5 +370,10 @@ const css = `
 @keyframes m3hping { from { transform: scale(.8); opacity: .9 } to { transform: scale(2.4); opacity: 0 } }
 @media (prefers-reduced-motion: reduce) { .m3h-m > i { animation: none; opacity: .5; } }
 `;
-const en = { "Hele huset i 3D": "The whole house in 3D", "Henter huset i 3D …": "Fetching the house in 3D …", "Vend huset": "Turn the house", Vend: "Turn", "Huset kunne ikke tegnes i 3D.": "The house could not be drawn in 3D." };
-export default { id: "m3house", views: {}, acts, inputs: {}, css, en };
+const en = {
+  "Ændringen kommer med i 3D, næste gang Hverdagsro åbnes på en computer.": "The change goes into 3D the next time Hverdagsro is opened on a computer.",
+  "Rummet er opdateret i 3D.": "The room is updated in 3D.",
+  "{n} rum er opdateret i 3D.": "{n} rooms are updated in 3D.",
+  "Rummet kunne ikke bygges i 3D. Det prøves igen, næste gang Hverdagsro åbnes på en computer.": "The room could not be built in 3D. It is tried again the next time Hverdagsro is opened on a computer.",
+  "Hele huset i 3D": "The whole house in 3D", "Henter huset i 3D …": "Fetching the house in 3D …", "Vend huset": "Turn the house", Vend: "Turn", "Huset kunne ikke tegnes i 3D.": "The house could not be drawn in 3D." };
+export default { id: "m3house", views: {}, acts, inputs: {}, css, en, init: () => afterHouseSave.add(onHouseSaved) };

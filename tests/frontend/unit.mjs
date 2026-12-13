@@ -470,6 +470,8 @@ test("3D-hus: a room is built, lit, stored and read back; moved and added things
   const R2 = Bake.unpack(Bake.pack(m2, Bake.bake(m2, { quality: 0.05 })));
   const before = R.items[sofa], after = R2.items[sofa];
   assert.ok(Math.abs(after.lo[0] - before.lo[0] - 0.5) < 0.01);
+  // the file keeps the move made in it (0.53), so the drawing does not count it twice
+  assert.deepEqual(after.mv, [0.5, -0.3, +(Math.PI / 2).toFixed(4)]);
   // a quick preview keeps the light it had for what was there, and lights the new things itself
   const P = Bake.unpack(Bake.pack(Bake.editMesh(Bake.roomMesh(R), { add: [{ id: "x3", fk: "plant", x: 1, z: 1, w: 0.5, d: 0.5 }] }, Lib.libraryMesh), null, R));
   assert.equal(P.emi[2], R.emi[2]);

@@ -321,7 +321,7 @@ export function pack(mesh, light, keep = null) {
   const meta = {
     v: 2, lo, sc, nv, nt: ix.length / 3, nl, dm, pts: mesh.pts, out: mesh.out, ops: mesh.ops || [], floor: mesh.floor, H: mesh.h, gr: mesh.groups, map: mesh.map || null,
     lamps: mesh.lamps.slice(0, MAXL).map((L) => ({ id: L.id, kind: L.kind, p: L.p, n: L.name, ent: L.ent || "", ...(L.off ? { off: 1 } : {}) })),
-    items: mesh.items.map((it) => ({ id: it.id, n: it.n, lo: it.lo, hi: it.hi, lamp: it.lamp, lib: it.lib || 0, show: it.show || 0, ...(it.k ? { k: it.k } : {}), ...(it.fk ? { fk: it.fk } : {}), ...(it.wall ? { wall: it.wall } : {}), ...(it.spin ? { spin: it.spin, ent: it.ent || "" } : {}), ...(it.gone ? { gone: 1 } : {}) })),
+    items: mesh.items.map((it) => ({ id: it.id, n: it.n, lo: it.lo, hi: it.hi, lamp: it.lamp, lib: it.lib || 0, show: it.show || 0, ...(it.k ? { k: it.k } : {}), ...(it.fk ? { fk: it.fk } : {}), ...(it.wall ? { wall: it.wall } : {}), ...(it.spin ? { spin: it.spin, ent: it.ent || "" } : {}), ...(it.gone ? { gone: 1 } : {}), ...(it.mv ? { mv: it.mv } : {}) })),
   };
   const js = new TextEncoder().encode(JSON.stringify(meta)), head = 12 + js.length + ((4 - (js.length % 4)) % 4);
   const ownA = new Int8Array(nv);
@@ -411,6 +411,9 @@ export function editMesh(mesh, edits = {}, libraryMesh = null, libraryLamps = nu
     }
     item.lo = [item.lo[0] + dx, item.lo[1] + dy, item.lo[2] + dz];
     item.hi = [item.hi[0] + dx, item.hi[1] + dy, item.hi[2] + dz];
+    // the move made in this file (0.53): the drawing takes the family's move less what the file already has
+    const was = item.mv || [0, 0, 0];
+    item.mv = [+(was[0] + dx).toFixed(4), +(was[1] + dz).toFixed(4), +(was[2] + turn).toFixed(4)];
     if (item.lamp != null && mesh.lamps[item.lamp]) {
       const L = mesh.lamps[item.lamp], rx = L.p[0] - cx, rz = L.p[2] - cz;
       L.p = [cx + rx * ca - rz * sa + dx, L.p[1] + dy, cz + rx * sa + rz * ca + dz];
