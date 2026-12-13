@@ -2,6 +2,14 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.51.0] - 2026-12-13
+
+### Added
+- **Sikkerhed: the whole house in 3D.** With a 3D house, the plan card has *2D | 3D*. 3D shows every room at once, each lit by its own lamps, the walls towards you cut away, with the doors, windows, ports, locks, motion, smoke and water sensors as markers in the plan's colours (open ones pulse red, movement orange). Drag sideways or tap *Vend* to turn it; tap a marker to see the sensor. The choice is kept on each device.
+
+### Changed
+- The 3D view draws one room or many (`viewHouse`); a single room is drawn as before.
+
 ## [0.50.0] - 2026-12-13
 
 ### Added

@@ -1,8 +1,14 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-13 (0.50.0). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-13 (0.51.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.51.0 (one-house plan step "Sikkerhed 3D", see the plan at the bottom): hv-m3-view.js `make(cv, Rs, o)` draws one or
+  many rooms (`view3d` = one; `viewHouse` = many, `rooms: [{ R, S: { lamps, item, off } }]`, shared `S` for yaw,
+  near, light). New hv-m3-house.js: `has3dHouse`, `houseHtml` (canvas + `.m3h-mk` markers), `houseAfter(ctx, marks)`
+  (loads every 3D room once – rooms inside another's `opts.with` are skipped –, lamps per room, markers placed with
+  `applyMap(R.map, x, y)` of the room the plan point is in). Sikkerhed (hv-security.js): `sec-view` 2D | 3D per device
+  (localStorage `hv-sec-view`), `marks3()` from house items with `ent`/`lock` and `sensors()` states. Smoke `SEC3D`.
 - 0.50.0: `autoRebuild` (hv-m3-import.js `init`): 20 s after start, on `onComputer()` + admin + kept file + visible
   page, `stale3` rooms are rebuilt with `rebuildRooms` and a `.m3-rbpill`; at most every 6 h (localStorage
   `hv-m3-autorebuild`, cleared on success). Editor `Mål` (`E.meas`, `measure()`: nearest gap per compass side, top 3,
@@ -175,6 +181,22 @@ Notes for both house pictures:
   `read_file`). Uploaded images are assets of each canvas.
 - Private household data (house drawing, dashboard mapping, his settings JSON) is never committed. It is kept in the
   canvases' `project/notes/` files (owner-only).
+
+## The one-house plan – where it stands (2026-12-13, the owner: "Lav den store plan nu uden at holde pause")
+Done: editor (0.44–0.50), Sikkerhed 3D (0.51). Next, in this order – each its own release:
+1. **2D plan from the 3D house** (Sikkerhed's plan when a 3D house exists): draw the plan from the rooms' outlines
+   (`R.pts`/`R.out`) and openings (`R.ops`) mapped to plan units (inverse of `applyMap`), instead of the drawing's
+   rooms; keep hv-house.js `housePlan` overlays (items, layers) on top. Idea: hv-m3-house.js `planFromModel(ctx)` →
+   rooms polygons in plan units; hv-house.js `housePlan(ctx, { rooms3d })` uses them for floors/walls.
+2. **A drawn house becomes 3D** (no GLB): build a room mesh from Husbyggeren's room polygon (plan units → metres by
+   the house scale), walls extruded with door/window openings from house items, furniture as library pieces (map
+   Husbyggeren `fk` → library `fk`), lamps from light items; bake with hv-m3-bake.js and store like imported rooms
+   (`model3d.rooms[id] = { rev, yaw, bytes, bv, drawn: 1 }`). Then the room page shows 3D for drawn houses too.
+3. **One model**: moving/adding an item in Husbyggeren (2D) for a 3D room moves it in 3D (write to
+   `model3d.extra`/`things` like the editor's save; today only 3D → 2D via `syncDrawing`). Entities set in 2D on an
+   `m3` item go to `model3d.things[room:id].ent`.
+4. **Clean-up**: remove the unreachable Møbler panel (`mebCard`, `m3-meb*` in hv-m3.js), the old "Tilpas rummet",
+   double storage. Update the Doc "Hverdagsro – hustegninger" (artifact 47979437-…) with what was built.
 
 ## The one-house plan (approved 2026-12-12)
 One model for the house (rooms, walls and openings, things with an entity), one editor (the room's editor = Husbyggeren
