@@ -1,8 +1,14 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-13 (0.53.0). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-13 (0.54.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.54.0: snow on the ground – `snow.py` (`step`: minutes of snowfall counted at ≤ 1.5 °C, sleet half; melts above
+  1 °C at 0.25 min per minute and degree, twice in rain; `lies`: on from 60, off at 0) and `binary_sensor.py`
+  `SnowSensor` (platform added; device "Hverdagsro"/Hjemmet; follows settings.weather or the first weather entity,
+  ticks every 10 min, restores `snow_hours`). hv-husfront.js `snowLies`: the settings' `snow` switch on, else the
+  sensor (found by platform + translation_key "snow"). The owner's switch is `input_boolean.sne_liggende_udenfor`
+  (never turned on by anything).
 - 0.53.0 (one-house plan step 3, "one model"): hv-house.js `afterHouseSave` (Set of hooks called after Husbyggeren's
   save with the house before and after); hv-m3-house.js registers `onHouseSaved` in its `init` → hv-m3-sync.js
   `syncFromDrawing(ctx, before, after)`: file things (`m3-<id>`) → `things[room:id]` dx/dz/turn added (through the

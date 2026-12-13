@@ -1,5 +1,13 @@
 {
   "entity": {
+    "binary_sensor": {
+      "snow": {
+        "default": "mdi:snowflake-off",
+        "state": {
+          "on": "mdi:snowflake"
+        }
+      }
+    },
     "sensor": {
       "points": {
         "default": "mdi:star-circle"

@@ -2,6 +2,12 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.54.0] - 2026-12-13
+
+### Added
+- **Snow on the ground.** A new sensor, *Sne på jorden* (Snow on the ground), works out from the household's weather whether snow lies outside: it counts the snow that falls at or below freezing (sleet half) and melts it above freezing (faster when warmer and in rain). Snow lies after about an hour of snowfall and until it has melted. Usable in any dashboard or automation.
+- The house front puts its snow picture on by itself while snow lies; the household's own switch (`snow` in the settings) still turns it on too.
+
 ## [0.53.0] - 2026-12-13
 
 ### Added

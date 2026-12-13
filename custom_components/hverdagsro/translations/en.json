@@ -26,6 +26,19 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "snow": {
+        "name": "Snow on the ground",
+        "state_attributes": {
+          "snow_hours": {
+            "name": "Snowfall counted (hours)"
+          },
+          "weather": {
+            "name": "Weather"
+          }
+        }
+      }
+    },
     "sensor": {
       "points": {
         "name": "Points",
