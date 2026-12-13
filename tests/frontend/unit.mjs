@@ -789,5 +789,40 @@ await atest("0.48: ventilation is on the loft unless a room is chosen for it", a
   assert.equal(A.applianceRoom(ctx, { id: "w", entity: "sensor.w", kind: "washer", room: A.LOFT }), A.LOFT);
 });
 
+/* ---- a drawn house becomes 3D (0.53): Husbyggeren's drawing → a .glb → the same reading as a family's own file */
+const Drawn = await import(FE("hv-m3-drawn.js"));
+test("0.53: a drawn house is made into 3D: its rooms, doors, windows and lamps are found", () => {
+  const house = {
+    rooms: [
+      { id: "a", name: "A", pts: [[0, 0], [300, 0], [300, 240], [0, 240]] },
+      { id: "b", name: "B", pts: [[300, 0], [540, 0], [540, 240], [300, 240]] },
+      { id: "c", name: "C", pts: [[0, 240], [180, 240], [180, 420], [0, 420]] },
+    ],
+    walls: [{ id: "h", k: "hedge", a: [0, 500], b: [500, 500] }],
+    items: [
+      { type: "door", id: "d1", x: 300, y: 120, w: 54, ang: 90 },
+      { type: "door", id: "d2", x: 90, y: 240, w: 54, ang: 0 },
+      { type: "window", id: "w1", x: 150, y: 0, w: 72, ang: 0 },
+      { type: "light", lk: "pendant", id: "l1", name: "P", x: 150, y: 120 },
+      { type: "light", lk: "spot", id: "l2", name: "S", x: 60, y: 330 },
+      { type: "light", lk: "garden", id: "l3", name: "G", x: 60, y: 600 },
+    ],
+  };
+  // each wall once: the side two rooms share is one thin wall, the rest thick outer walls; the hedge is no wall
+  const W = Drawn._test.wallsOf(house);
+  assert.equal(W.filter((w) => w.t < 0.2).length, 2, JSON.stringify(W.map((w) => [w.a, w.b, w.t])));
+  assert.ok(W.every((w) => w.a[1] < 450 && w.b[1] < 450));
+  assert.equal(Drawn.drawnGlb({ rooms: [] }), null);
+  const G = Glb.parseGlb(Drawn.drawnGlb(house, { pendant: "pendant", spot: "spot", garden: "garden" }));
+  const A = Plan.analyse(G, house);
+  assert.deepEqual(A.rooms.map((r) => [r.id, r.how]).sort(), [["a", "found"], ["b", "found"], ["c", "found"]]);
+  assert.ok(A.rooms.every((r) => r.map && Math.abs(r.map.sx - 1 / 60) < 0.002));
+  assert.deepEqual(A.lamps.map((L) => [L.kind, L.room]).sort(), [["pendant", "a"], ["spot", "c"]]);
+  assert.equal(A.ops.filter((o) => o.kind === "door").length, 2);
+  assert.equal(A.ops.filter((o) => o.kind === "window").length, 1);
+  const mesh = Build.buildRoom(G, A, A.rooms.find((r) => r.id === "a"), { rtype: "living", lamps: A.lamps.filter((L) => L.room === "a") });
+  assert.ok(mesh.F.length > 300 && mesh.ops.length >= 2, `ops ${mesh.ops.length}`);
+});
+
 console.log(failed ? `${failed} of ${failed + passed} failed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);

@@ -822,7 +822,7 @@ def _key3(value: Any) -> str:
 
 
 def _model3d(value: Any) -> dict[str, Any]:
-    """The 3D house: {file: {size, at, kept}, rooms: {room: {rev, yaw, bytes, bv}}, things: {id: {show, dx, dz, turn}},
+    """The 3D house: {file: {size, at, kept, drawn}, rooms: {room: {rev, yaw, bytes, bv}}, things: {id: {show, dx, dz, turn}},
     extra: {room: [library items]}, lamps: {id: {ent}}}. The geometry itself is never in here (model3d.py)."""
     if value in (None, {}):
         return {}
@@ -838,6 +838,9 @@ def _model3d(value: Any) -> dict[str, Any]:
             "at": str(file.get("at", ""))[:40],
             "kept": bool(file.get("kept", False)),
         }
+        # 0.53: the file was made from Husbyggeren's drawing (no file of the family's own)
+        if file.get("drawn"):
+            out["file"]["drawn"] = True
     rooms = value.get("rooms") or {}
     if not isinstance(rooms, dict) or len(rooms) > MAX_MODEL3D_ROOMS:
         raise vol.Invalid(f"at most {MAX_MODEL3D_ROOMS} rooms")

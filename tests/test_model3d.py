@@ -72,6 +72,10 @@ def test_validate_model3d() -> None:
         },
     )
     assert clean["rooms"]["stue"] == {"rev": REV, "yaw": 2, "bytes": 99}
+    assert "drawn" not in clean["file"]
+    # a house built from Husbyggeren's drawing (0.53) says so
+    drawn = validate_section("model3d", {"file": {"size": 10, "drawn": 1}})
+    assert drawn["file"]["drawn"] is True
     # the builder's version (0.47) is kept, as a small number
     rooms = validate_section("model3d", {"rooms": {"stue": {"rev": REV, "bv": 1}, "gang": {"rev": REV, "bv": "x"}}})[
         "rooms"

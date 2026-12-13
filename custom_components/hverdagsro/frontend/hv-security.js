@@ -1,7 +1,7 @@
 /* Hverdagsro – Sikkerhed: the alarm, the live plan of the house, doors, windows and locks, the cameras and
    what happened in the last day. A port of the prototype's pSec, alarmSheet and camSheet. */
 import * as House from "./hv-house.js";
-import { has3dHouse, houseHtml, houseAfter } from "./hv-m3-house.js";
+import { has3dHouse, houseHtml, houseAfter, planFromModel } from "./hv-m3-house.js";
 
 /* Alarm modes: [state, name, icon, colour, description, supported_features bit, service] */
 const AL_MODES = [
@@ -478,7 +478,7 @@ function render(ctx) {
     const can3 = has3dHouse(ctx), in3 = can3 && secView() === "3d";
     let inner = "";
     try {
-      inner = in3 ? houseHtml(ctx) : hp(ctx, { layers: [...layers] });
+      inner = in3 ? houseHtml(ctx) : hp(ctx, { layers: [...layers], rooms3d: planFromModel(ctx) });
     } catch (err) {
       console.error("Hverdagsro:", err);
       inner = `<p class="t-sub">${esc(t("Planen kunne ikke tegnes"))}</p>`;

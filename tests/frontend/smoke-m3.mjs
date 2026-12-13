@@ -170,6 +170,37 @@ const SEC3D = ev(`
   return 'the house in 3D with ' + n + ' markers';
 `);
 
+/* Sikkerhed's plan from the 3D house (0.52): the 3D rooms' outlines, walls and openings on the 2D plan */
+const SEC2D = ev(`
+  await doImport();
+  localStorage.removeItem('hv-sec-view');
+  P.ctx.go('sikkerhed'); await wait(1500);
+  must(await until(() => $('.sx-zoomwrap .sec-plan')), 'no plan in Sikkerhed');
+  must(await until(() => $$('.sec-plan .hx-wall3 path').length === 2, 10000), 'the 3D rooms have no walls on the plan: ' + $$('.sec-plan .hx-wall3 path').length);
+  const gaps = $$('.sec-plan .hx-op3').length; must(gaps >= 1, 'no doors or windows from the 3D house');
+  must($$('.sec-plan .sec-room[data-go]').length >= 2, 'the rooms cannot be opened from the plan');
+  words(); wide();
+  return 'the plan from the 3D house: 2 rooms, ' + gaps + ' openings';
+`);
+
+/* A drawn house becomes 3D (0.53): Byg 3D fra tegningen makes a file of Husbyggeren's drawing and imports it */
+const DRAWN = ev(`
+  P.ctx.go('indstillinger:hjemmet'); await wait(1200);
+  const b = await until(() => $('[data-act="m3-drawn"]')); must(b, 'no Byg 3D fra tegningen');
+  b.click();
+  must(await until(() => $('.m3i-f [data-a="next"]:not([disabled])'), 30000), 'the drawing was not read: ' + (($('.m3i-why') || $('.m3i-b') || {}).textContent || ''));
+  const rooms = parseInt((($('.m3i-facts') || {}).textContent || '').trim(), 10);
+  must(rooms >= 3, 'too few rooms: ' + ($('.m3i-facts') || {}).textContent);
+  for (const step of [2, 3, 4, 5]) { await click('.m3i-f [data-a="next"]'); await wait(step >= 4 ? 1500 : 200); must($('.m3i-b.s' + step), 'not step ' + step); words(); wide(); }
+  await click('.m3i-f [data-a="finish"]');
+  must(await until(() => !$('.m3i'), 240000), 'the import did not finish: ' + ($('.m3i-f p') || {}).textContent);
+  const m = P.ctx.data.model3d; must(m.file && m.file.drawn, 'not marked as drawn');
+  const n = Object.keys(m.rooms || {}).length; must(n >= 3, 'rooms in 3D: ' + n);
+  await wait(600);
+  must(await until(() => $('[data-act="m3-drawn"]')), 'no Byg igen fra tegningen');
+  return 'the drawing in 3D: ' + n + ' rooms';
+`);
+
 /* A new file of the same house: no changes; Husbyggeren with 3D: add a chair, move it, Gem lights it again */
 const UPDATE = ev(`
   const m = await doImport();
@@ -278,6 +309,8 @@ export const runs = [
   ["--user", "anna", "--view", "hjem", "--width", "1280", "--height", "800", "--eval", SNAP],
   ["--user", "anna", "--view", "hjem", "--width", "1280", "--height", "800", "--eval", SEC3D],
   ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--dark", "--eval", SEC3D],
+  ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--eval", SEC2D],
+  ["--user", "anna", "--view", "hjem", "--width", "1280", "--height", "800", "--eval", DRAWN],
   ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--eval", SNAP],
   ["--user", "anna", "--view", "hjem", "--eval", FALLBACK],
   ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--lang", "en", "--eval", BAD],
