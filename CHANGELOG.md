@@ -7,9 +7,6 @@ All notable changes to Hverdagsro. The version is the one in `custom_components/
 ### Added
 - **Decorations in the sky over the house front.** On the home page with the house front, the occasions now fly in the free sky over the roof, as silhouettes lit by the moon: Santa and his reindeer with a golden trail (jul, after dark before a moon), fireworks with rockets and falling sparks (nytår, after dark), the witch on her broom and bats before an orange full moon (halloween), the witch on her way to Bloksbjerg (sankt hans) and balloons rising (birthdays). They pass now and then, not all the time, and are left out when the device asks for less motion.
 
-### Fixed
-- A missing brace in the house front's styles let the styles after it apply only with reduced motion.
-
 ## [0.54.0] - 2026-12-13
 
 ### Added
