@@ -194,11 +194,36 @@ const DRAWN = ev(`
   for (const step of [2, 3, 4, 5]) { await click('.m3i-f [data-a="next"]'); await wait(step >= 4 ? 1500 : 200); must($('.m3i-b.s' + step), 'not step ' + step); words(); wide(); }
   await click('.m3i-f [data-a="finish"]');
   must(await until(() => !$('.m3i'), 240000), 'the import did not finish: ' + ($('.m3i-f p') || {}).textContent);
-  const m = P.ctx.data.model3d; must(m.file && m.file.drawn, 'not marked as drawn');
+  const m = await until(() => P.ctx.data.model3d?.file?.drawn && P.ctx.data.model3d, 8000); must(m, 'not marked as drawn: ' + JSON.stringify(P.ctx.data.model3d?.file));
   const n = Object.keys(m.rooms || {}).length; must(n >= 3, 'rooms in 3D: ' + n);
   await wait(600);
   must(await until(() => $('[data-act="m3-drawn"]')), 'no Byg igen fra tegningen');
   return 'the drawing in 3D: ' + n + ' rooms';
+`);
+
+/* One house (0.53): the sofa of the 3D file moved in Husbyggeren (2D) is moved in 3D, and the room is built again */
+const SYNC = ev(`
+  globalThis.__hvM3SyncMs = 300;
+  const m = await doImport();
+  const sofa = P.ctx.data.house.items.find((i) => i.m3 && i.type === 'furn' && /sofa/i.test(i.name || ''));
+  must(sofa, 'no sofa from the file in Husbyggeren: ' + JSON.stringify(P.ctx.data.house.items.filter((i) => i.m3).map((i) => i.name)));
+  const room = sofa.m3r || Object.keys(m.rooms).find((id) => P.ctx.data.house.rooms.find((r) => r.id === id)?.pts);
+  const rev0 = m.rooms[room].rev;
+  P.ctx.go('husbygger'); await wait(1500);
+  const el = await until(() => $('[data-he="item:' + sofa.id + '"]')); must(el, 'the sofa is not on the drawing');
+  const r = box(el), o = { bubbles: true, composed: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, pointerId: 3, isPrimary: true, button: 0, pointerType: 'mouse' };
+  el.dispatchEvent(new PointerEvent('pointerdown', o)); el.dispatchEvent(new PointerEvent('pointerup', o)); await wait(300);
+  for (let i = 0; i < 2; i++) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true })); await wait(120); }
+  const key = room + ':' + sofa.id.slice(3);
+  must(await until(() => (P.ctx.data.model3d.things?.[key]?.dx || 0) > 0.3, 8000), 'the move did not go into 3D: ' + JSON.stringify(P.ctx.data.model3d.things?.[key]));
+  must(await until(() => P.ctx.data.model3d.rooms[room].rev !== rev0 && P.ctx.data.model3d.rooms[room].bv >= 2, 90000), 'the room was not built again');
+  const now = P.ctx.data.house.items.find((i) => i.id === sofa.id);
+  must(now && Math.abs(now.x - sofa.x - 60) < 12, 'the sofa is not where it was moved to on the drawing: ' + (now && now.x) + ' vs ' + sofa.x);
+  // the room page brings the drawing in line with the room built again: the sofa stays (the move is not counted twice)
+  P.ctx.go('rum:' + room); await wait(3500);
+  const after = P.ctx.data.house.items.find((i) => i.id === sofa.id);
+  must(after && Math.abs(after.x - sofa.x - 60) < 12, 'the room page moved the sofa on the drawing: ' + (after && after.x) + ' vs ' + sofa.x);
+  return 'moved 1 m in 2D: dx ' + P.ctx.data.model3d.things[key].dx + ' m in 3D, room built again';
 `);
 
 /* A new file of the same house: no changes; Husbyggeren with 3D: add a chair, move it, Gem lights it again */
@@ -311,6 +336,7 @@ export const runs = [
   ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--dark", "--eval", SEC3D],
   ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--eval", SEC2D],
   ["--user", "anna", "--view", "hjem", "--width", "1280", "--height", "800", "--eval", DRAWN],
+  ["--user", "anna", "--view", "hjem", "--width", "1280", "--height", "800", "--eval", SYNC],
   ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--eval", SNAP],
   ["--user", "anna", "--view", "hjem", "--eval", FALLBACK],
   ["--user", "anna", "--view", "hjem", "--narrow", "--width", "390", "--height", "844", "--lang", "en", "--eval", BAD],

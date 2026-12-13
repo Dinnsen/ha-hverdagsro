@@ -1,8 +1,18 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-13 (0.52.0). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-13 (0.53.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.53.0 (one-house plan step 3, "one model"): hv-house.js `afterHouseSave` (Set of hooks called after Husbyggeren's
+  save with the house before and after); hv-m3-house.js registers `onHouseSaved` in its `init` → hv-m3-sync.js
+  `syncFromDrawing(ctx, before, after)`: file things (`m3-<id>`) → `things[room:id]` dx/dz/turn added (through the
+  room's map, `roomMaps` reads it from the room file header) and `ent`; library pieces (`m3-<room>-<piece>`) and
+  Husbyggeren's own kept pieces (`hb-<item>`) → `extra[room]` x/z/turn/ent; new furniture in a 3D room → a new `hb-`
+  piece; removed → piece gone / thing hidden; an m3 lamp's entity → `lamps[id].ent`. Changed rooms get `bv: 0` and are
+  rebuilt by `rebuildRooms` 12 s after the last save (`__hvM3SyncMs` in tests) on a computer with the kept file, else
+  by autoRebuild later. `BUILD_V` 2: editMesh records `it.mv` (the move made in the file) and pack keeps it;
+  `drawingOf` places a file thing at lo/hi + dx − mv (before this, a move made in the editor was counted twice in 2D).
+  Smoke `SYNC`.
 - 0.52.0 (one-house plan steps 1 and 2): **Sikkerhed's 2D plan from the 3D house** – hv-m3-house.js `planFromModel(ctx)`
   reads only the header of each room file (`olFetch`, outlines kept in localStorage `hv-m3-ol:<rev>`, unused ones
   pruned), maps the rooms back with one map for the whole house (`houseMap`: least squares over every room's own map, so
@@ -199,7 +209,11 @@ Notes for both house pictures:
 
 ## The one-house plan – where it stands (2026-12-13, the owner: "Lav den store plan nu uden at holde pause")
 Done: editor (0.44–0.50), Sikkerhed 3D (0.51), 2D plan from the 3D house and a drawn house in 3D (0.52). Next:
-3 (one model) is being built in hv-m3-sync.js, then 4 (clean-up). The earlier wording:
+step 3 (one model, 0.53). Left: step 4 (clean-up). The old Møbler panel (`mebCard`, `mebHtml`, `mebPortal`,
+`mebItems`, `entSel`, the `m3-meb`/`m3-cat`/`m3-sel`/`m3-show`/`m3-only`/`m3-move`/`m3-add` acts and `.m3-meb*` CSS in
+hv-m3.js; `mebCard` is still called from hv-room5.js but draws nothing unless `V.edit` is set) – check what of `V.edit`
+the 3D stage still uses (pickAt, outline) before removing. Drawing walls/openings changed after *Byg 3D fra tegningen*
+only reach 3D through *Byg igen fra tegningen*. The earlier wording:
 1. **2D plan from the 3D house** (Sikkerhed's plan when a 3D house exists): draw the plan from the rooms' outlines
    (`R.pts`/`R.out`) and openings (`R.ops`) mapped to plan units (inverse of `applyMap`), instead of the drawing's
    rooms; keep hv-house.js `housePlan` overlays (items, layers) on top. Idea: hv-m3-house.js `planFromModel(ctx)` →

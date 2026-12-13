@@ -2,6 +2,14 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## [0.53.0] - 2026-12-13
+
+### Added
+- **One house in 2D and 3D.** What is moved, turned, added, removed or coupled to an entity in Husbyggeren in a room that is in 3D now goes into the 3D room too: furniture of the 3D file keeps the move, library pieces and Husbyggeren's own furniture move with it, new furniture comes in as a library piece, and a lamp coupled to another light follows it. The room is built again by itself a few seconds later on a computer that has the 3D file; on a phone it waits for the next time Hverdagsro is opened on a computer.
+
+### Fixed
+- A thing of the 3D file moved in the room's editor was drawn twice as far away in Husbyggeren. Room files now keep the moves made in them; rooms are built again once by themselves to get this.
+
 ## [0.52.0] - 2026-12-13
 
 ### Added

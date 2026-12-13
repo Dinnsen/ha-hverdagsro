@@ -26,8 +26,8 @@ import { tvShow, tvLike, isScreen } from "./hv-rooms.js";
 
 /* ------------------------------------------------------------------ the settings and the room files */
 /* the version of the room builder (hv-m3-build.js): a room made by an older one is offered Byg rummene igen.
-   1 = 0.47 (walls and corners cut away towards the viewer) */
-export const BUILD_V = 1;
+   1 = 0.47 (walls and corners cut away towards the viewer), 2 = 0.53 (the file keeps each thing's move: it.mv) */
+export const BUILD_V = 2;
 export const stale3 = (ctx) => Object.entries(cfg3(ctx).rooms || {}).filter(([, r]) => (r.bv || 0) < BUILD_V).map(([id]) => id);
 export const cfg3 = (ctx) => (ctx?.data?.model3d && typeof ctx.data.model3d === "object" ? ctx.data.model3d : {});
 export const room3 = (ctx, roomId) => cfg3(ctx).rooms?.[roomId] || null;
@@ -1078,8 +1078,10 @@ export function drawingOf(roomId, R, cfg) {
     if (LAMPISH.test(it.n || "") || (it.hi[0] - it.lo[0]) * (it.hi[2] - it.lo[2]) < 0.03) continue;
     const fk = FILE2D[it.k] || (it.k ? null : NAME2D.find(([re]) => re.test(it.n || ""))?.[1] || "sideboard");
     if (!fk) continue;
-    const cx = (it.lo[0] + it.hi[0]) / 2 + (s.dx || 0), cz = (it.lo[2] + it.hi[2]) / 2 + (s.dz || 0);
-    piece("m3-" + it.id, it.n, fk, cx, cz, it.hi[0] - it.lo[0], it.hi[2] - it.lo[2], s.turn || 0);
+    // the file's place, plus the family's move not yet in the file (a file made since has it: it.mv, 0.53)
+    const mv = it.mv || [0, 0, 0];
+    const cx = (it.lo[0] + it.hi[0]) / 2 + (s.dx || 0) - mv[0], cz = (it.lo[2] + it.hi[2]) / 2 + (s.dz || 0) - mv[1];
+    piece("m3-" + it.id, it.n, fk, cx, cz, it.hi[0] - it.lo[0], it.hi[2] - it.lo[2], (s.turn || 0) - mv[2]);
   }
   return { furn, off, on };
 }
