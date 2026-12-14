@@ -13,7 +13,7 @@
 import { esc } from "./hv-core.js";
 import { addTexts } from "./hv-text.js";
 import { houseModel } from "./hv-house.js";
-import { BUILD_V, cfg3, room3, roomBin, put3, Pool, lampStates, forgetBin, yawOf, syncDrawing, loadMine, mineOf, libUrl, sha } from "./hv-m3.js";
+import { BUILD_V, cfg3, room3, roomBin, put3, Pool, lampStates, forgetBin, yawOf, syncDrawing, loadMine, mineOf, libUrl, sha, keptGlb } from "./hv-m3.js";
 import { funcOf, pieceEnt, entChoices, groupOf, GROUPS, nameOf, srcOf, samePlace, applyMap, inPoly, nearOf } from "./hv-m3.js";
 import { ownOf, setOwn, encodeOwn } from "./hv-m3-ownreg.js";
 import { view3d, dragTurn } from "./hv-m3-view.js";
@@ -1191,11 +1191,7 @@ async function remake(m) {
   E.saving = { pct: 0 };
   return makeRoom(C, E.pool, m, E.room, progress);
 }
-async function keptFile() {
-  const res = await C.hass.fetchWithAuth("/api/hverdagsro/model3d/glb");
-  if (!res.ok) throw Object.assign(new Error("glb " + res.status), { code: "nofile" });
-  return res.arrayBuffer();
-}
+const keptFile = () => keptGlb(C.hass);
 /* one room built and lit from the file already read in the worker, with the corrections kept in m (model3d) */
 async function makeRoom(ctx, pool, m, roomId, onPct = null) {
   const H = houseModel(ctx), o = m.opts?.[roomId] || {}, ents = {}, skip = [], things = {}, move = {};
@@ -1220,9 +1216,7 @@ export async function rebuildRooms(ctx, ids, step = () => {}) {
   const pool = new Pool(1);
   try {
     step({ txt: t("Henter 3D-filen …") });
-    const res = await ctx.hass.fetchWithAuth("/api/hverdagsro/model3d/glb");
-    if (!res.ok) throw Object.assign(new Error("glb " + res.status), { code: "nofile" });
-    const glb = await res.arrayBuffer();
+    const glb = await keptGlb(ctx.hass, (p) => step({ txt: `${t("Henter 3D-filen …")} ${Math.round(p * 100)} %` }));
     step({ txt: t("Læser 3D-filen …") });
     await pool.run({ op: "read", buf: glb, house: houseModel(ctx) }, { on: 0, transfer: [glb] });
     let done = 0;
