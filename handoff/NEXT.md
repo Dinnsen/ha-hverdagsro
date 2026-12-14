@@ -1,8 +1,10 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-14 (0.56.1). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-14 (0.56.2). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.56.2: rebuildRooms is single-flight (REBUILD) and lays the rooms built in the run over each fresh cfg3 copy before
+  saving (the owner's elmer/elvin had gone back to bv 0 after a full rebuild).
 - 0.56.1: `keptGlb(hass, onPct)` in hv-m3.js fetches the kept GLB with Range requests (8 MB, 4 tries each); used by
   openKept, rebuildRooms and the editor. The owner's 253 MB file failed in one piece over Nabu Casa.
 - 0.56.0: Musik. Højttalere: `mu-link` per speaker (join/unjoin with the open zone, groupable() = same platform).
