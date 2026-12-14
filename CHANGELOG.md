@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.60.0
+
+### Added
+- **A room card on Hjem.** The rooms as a row of small cards you swipe between, the room you are most likely in first (Her nu). Each card shows the room as a small doll's house, how many lamps are on, the temperature and an open door; the power button turns the room's lights off (and on again), and the slider dims the lamps that are on. Tap the name for the room's page. ••• opens the room in a popup built like the room's page: the room's layers (Lights, Sound, Safety, Air, Appliances) as round buttons on top, and under them the same panels as on the room's page. "Whole page" opens the room's page on the same layer. It replaces the small "Here now" card.
+
 ## 0.59.0
 
 ### Changed

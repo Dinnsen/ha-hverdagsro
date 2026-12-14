@@ -7,7 +7,7 @@ import * as Rooms from "./hv-rooms.js";
 import * as Kids from "./hv-kids.js";
 import * as House from "./hv-house.js";
 import { evInstalled } from "./hv-evhouse.js";
-import { hereCard } from "./hv-hjemrum.js";
+import { roomCards } from "./hv-rumkort.js";
 
 const SKINS = [
   ["standard", "Hverdagsro", "#6E4AFF", "#F2F4F6"],
@@ -620,6 +620,9 @@ function pHome(ctx) {
     return rows.sort((a, b) => a.s.localeCompare(b.s)).map((r) => r.html).join("");
   };
   const cards = [];
+  // 0.60.0: the rooms as a carousel, the one you are most likely in first (hv-rumkort.js; replaces 0.32.0's Her nu card)
+  const rooms = roomCards(ctx);
+  if (rooms) cards.push(rooms);
   const pend = pending(ctx);
   if (pend.length) cards.push(`<section class="card s12"><div class="tasks">${pend.map((r) => approveRow(ctx, r)).join("")}</div></section>`);
   const span = `${cap(shortDay(ctx, t0))} ${t0.getDate()}. – ${shortDay(ctx, t1)} ${ctx.fmt.date(t1, { day: "numeric", month: "short" })}`;
@@ -630,9 +633,6 @@ function pHome(ctx) {
         <div class="day-split">${esc(ctx.t("I morgen, {day}", { day: ctx.fmt.day(t1) }))}</div>${dayRows(t1) || `<div class="t-sub">${esc(ctx.t("Ingen aftaler i morgen"))}</div>`}
       </div>${pickupLine(ctx)}
     </section>`);
-  // 0.32.0: the room you are most likely in right now, linking to its page (the Rum tab has the others).
-  const here = hereCard(ctx);
-  if (here) cards.push(here);
   const pins = typeof Rooms.pinnedRooms === "function" ? Rooms.pinnedRooms(ctx) : "";
   if (pins) cards.push(pins);
   const goals = ctx.on("points") && ctx.on("shop") && kids.some((k) => ctx.feature(k, "shop"));

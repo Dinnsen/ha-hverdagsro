@@ -1,8 +1,18 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-14 (0.59.0). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-14 (0.60.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.60.0 (canvas "Hverdagsro – runde 6: Rumkort på Hjem", board 18, approved with "Byg det"): `hv-rumkort.js`
+  `roomCards(ctx)` on Hjem (first card in the main grid; replaces `hereCard`, which is still exported). Slides from
+  `cardRooms(ctx)` (hv-hjemrum.js: Her nu first, then the frozen list order); the doll's house (`isoRoom`, still, only
+  near the shown slide), power = `roomToggle` (Sluk alt / Tænd igen), slider = `lightCall` on the lit lamps (all when
+  none is lit; 0 = Sluk alt), swipe (pointer on `[data-rk-view]`) and dots; S.id keeps the room shown. Wide: 340 px
+  slides, the shift clamped by the measured width. ••• = `ctx.sheet(…, {cls: "rk-sheet"})` (bottom on a phone, centred
+  from 700 px) with the room page's own panels via `roomLayers`/`layerPart` (hv-room5.js) under `data-room`; the
+  popup is morphed again after each Hjem render; layer keys from a panel's `open`/`r5-open` switch the popup's layer.
+  "Hele siden" sets the room page's layer (`openKey`) and opens it with hj-open's animation. Smoke: HOME_CARD in
+  smoke-hjem.mjs (phone + 1280).
 - 0.59.0 (approved by the owner from before/after screenshots): `geometry()` wide = full width (`full: true`, class
   `hf-full`): Hjem HF = max(530, min(0.96·h, 0.7·innerHeight)), t = HF − h if the picture is lower, else 0.75·(HF − h)
   (crop mostly from the top, the cars stay); a page's top HF = min(300, h), t = 0.45·(HF − h). The sun arc is kept.

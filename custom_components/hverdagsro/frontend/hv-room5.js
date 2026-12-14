@@ -460,6 +460,32 @@ export function openKey(ctx, room, key) {
   return null;
 }
 
+/* 0.60.0: the room's layers outside the room page (Hjem's room card, hv-rumkort.js): the same panels in the same
+   narrow layout, with the shell's names, icons and status line. open() switches the popup's layer for a layer key and
+   opens everything else as the room page does. */
+export function roomLayers(ctx, roomId) {
+  const room = roomOf(ctx, roomId);
+  if (!room) return null;
+  const list = layersOf(ctx, room);
+  return {
+    room,
+    list,
+    name: (k) => ctx.t(NAMES[k] || k),
+    icon: (k, size = 26, on = false) => ico(ICON[k] || "", size, on ? "r5-go" : ""),
+    status: (k) => statusLine(ctx, room, k, roomLights(ctx, room)),
+  };
+}
+export function layerPart(ctx, room, key, open) {
+  if (!MODS[key]) return { html: "" };
+  try {
+    const r = MODS[key].layer(ctx, room, { layout: "narrow", open }) || { html: "" };
+    return { html: r.html || "", after: typeof r.after === "function" ? own(MODS[key].default.id, r.after) : null };
+  } catch (err) {
+    console.error("Hverdagsro:", err);
+    return { html: "" };
+  }
+}
+
 /* ------------------------------------------------------------------ Sluk alt and Tænd igen */
 function say(ctx, room, text, undo = false, ms = 4000) {
   UI.flash = { room: room.id, text, undo, until: Date.now() + ms };
