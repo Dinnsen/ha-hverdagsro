@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.57.0
+
+### Added
+- **Zoom in the house in 3D (Sikkerhed).** Pinch with two fingers to zoom in and out and move the house; double tap (or double click) to zoom in on a spot and again to see the whole house. Zoomed in, one finger moves the house about instead of turning it, and the page does not scroll under it. On a computer a touchpad pinch zooms too.
+
 ## 0.56.2
 
 ### Fixed

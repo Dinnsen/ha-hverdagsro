@@ -10,7 +10,7 @@
    drawn together with another (opts.with) is drawn as part of that one. Positions on the plan (Husbyggeren units) are
    taken to the file's metres with the map each room was imported with. */
 import { cfg3, roomBin, webglOk, lampStates, applyMap, inPoly, showOf, binUrl } from "./hv-m3.js";
-import { viewHouse, dragTurn } from "./hv-m3-view.js";
+import { viewHouse, dragTurn, zoomPan } from "./hv-m3-view.js";
 import { houseModel, afterHouseSave } from "./hv-house.js";
 import { syncFromDrawing } from "./hv-m3-sync.js";
 import { rebuildRooms } from "./hv-m3-edit.js";
@@ -103,7 +103,7 @@ export async function houseAfter(ctx, marks = []) {
       return;
     }
     H3.view.S.yaw = +(localStorage.getItem(YAW_KEY) || 0) || 0;
-    dragTurn(cv, () => H3.view, {
+    const moves = {
       onStart: () => box.classList.add("turning"),
       onEnd: (yaw) => {
         box.classList.remove("turning");
@@ -112,11 +112,14 @@ export async function houseAfter(ctx, marks = []) {
         } catch (err) {
           /* fine */
         }
-        marksDraw(ctx, box, marks);
+        marksDraw(ctx, box, H3.marks || marks);
       },
-    });
+    };
+    dragTurn(cv, () => H3.view, moves);
+    zoomPan(cv, () => H3.view, moves);
   }
   box.querySelector(".m3h-wait")?.remove();
+  H3.marks = marks;
   const v = H3.view, S = v.S, day = dayOf(ctx);
   S.amb = [0.2 + 0.5 * day, 0.2 + 0.52 * day, 0.24 + 0.5 * day];
   S.sky = [0.08 + 0.4 * day, 0.085 + 0.42 * day, 0.11 + 0.45 * day];
