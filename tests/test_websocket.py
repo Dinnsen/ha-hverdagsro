@@ -552,3 +552,36 @@ async def test_plans_for_appliances(
     assert msg["error"]["code"] == "invalid_plan"
     msg = await _ws(admin, 6, type="hverdagsro/appliance/plan", mode="later", **plan)
     assert msg["error"]["code"] == "invalid_format"
+
+
+async def test_build_progress(
+    hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    """0.58: a computer building the 3D rooms tells how far it is, and every open Hverdagsro follows it."""
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "hverdagsro/build_subscribe"})
+    assert (await client.receive_json())["success"]
+    assert (await client.receive_json())["event"] == {"progress": None}
+
+    async def send(msg_id: int, progress: Any, expect: int = 1) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        await client.send_json({"id": msg_id, "type": "hverdagsro/build_progress", "progress": progress})
+        events: list[dict[str, Any]] = []
+        result: dict[str, Any] = {}
+        while not result or len(events) < expect:
+            got = await client.receive_json()
+            if got.get("id") == msg_id:
+                result = got
+            else:
+                events.append(got["event"])
+        return result, events
+
+    result, events = await send(
+        2, {"ids": ["stue", "kokken"], "done": ["stue"], "now": "kokken", "phase": "room", "pct": 0.5}
+    )
+    assert result["success"]
+    progress = events[0]["progress"]
+    assert progress["now"] == "kokken" and progress["done"] == ["stue"] and progress["at"] > 0 and "by" in progress
+    result, events = await send(3, {"ids": ["x"], "phase": "melting"}, expect=0)
+    assert not result["success"] and not events
+    result, events = await send(4, None)
+    assert result["success"] and events == [{"progress": None}]

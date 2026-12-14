@@ -1039,6 +1039,8 @@ const L = { el: null, ctx: null, M: null, g: null, cam: null, hover: null, stick
 /* Kamera is on when the household has a picture with rooms on it (and it has loaded once, so its size is known). */
 function kameraOn(ctx) {
   if (!ctx?.data || !HB.cfgOf(ctx)) return false;
+  // 0.58: the family can choose the drawing for the room picker (Husbygger › Oversigt)
+  if (ctx.data.settings?.show?.picker === "plan") return false;
   try {
     const M = HB.model(ctx);
     return !!M && M.ready && M.mapped.length > 0;

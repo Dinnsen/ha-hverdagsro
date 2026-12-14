@@ -121,6 +121,6 @@ export const runs = [
   ["--user", "ida", ...K, ...phone, "--eval", KID],
   ["--user", "ida", ...K, ...tablet, "--eval", KID],
   ["--view", "hjem", ...K, ...phone, "--eval", BROKEN],
-  ["--view", "indstillinger:hjemmet", ...K, ...tablet, "--eval", CARD],
-  ["--view", "indstillinger:hjemmet", ...K, ...phone, "--dark", "--lang", "en", "--eval", CARD],
+  ["--view", "hus:forfra", ...K, ...tablet, "--eval", CARD],
+  ["--view", "hus:forfra", ...K, ...phone, "--dark", "--lang", "en", "--eval", CARD],
 ];

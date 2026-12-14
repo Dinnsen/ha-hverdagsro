@@ -1,8 +1,15 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-14 (0.57.0). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-14 (0.58.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.58.0: one Husbygger (`hv-husbyg.js`, view `hus[:3d|forfra|oppefra|tegnet|billeder]`, parentOnly). Oversigt with
+  the parts and "Hvad vises hvor" (settings.show = {top: front|ev|sky, picker: photo|plan, rooms: 3d|plan, sec: 3d|2d};
+  a missing key keeps the old automatic choice). The editor (`husbygger`) shows the same tabs via `setTabs` (hv-house),
+  `sceneSection` comes in via `setScene` (hv-settings) – both inverted so node unit tests never import hv-home.
+  Build progress: `BUILD` + "hv-build" event in hv-m3-edit.js, sent with ws `build_progress` (throttled 3 s) and held in
+  memory (`hass.data["hverdagsro_build"]`), pushed with `build_subscribe`; the plate `#bpill` in the top. Canvas
+  "Hverdagsro – runde 5: Samlet Husbygger" boards A–L. Smoke: `smoke-husbyg.mjs`.
 - 0.57.0: zoom in the whole house (Sikkerhed 3D): view S.zoom/panX/panY in mat(), view.zoomAt/panBy, `zoomPan()` in
   hv-m3-view.js (pinch, double tap, dblclick, ctrl-wheel; touch-action none while zoomed); dragTurn pans when zoomed and
   stops when two fingers take over. Next: the owner asked for one Husbygger page for 2D and 3D (proposal on the canvas).
@@ -210,6 +217,11 @@ Notes for both house pictures:
 - Room pages and Apparater keep their own tops (`bleed`); the day's timeline is not in the house top (as in the design).
 
 ## Next
+- 0.59.0 (designed on boards J–L, not built): skel (plot boundary with edge lengths), a plan underlay from an image or
+  PDF (pdf.js loaded lazily, page choice, calibrate by a known length, opacity) kept privately behind HA auth like the
+  GLB, the garden tools grouped in the palette, gates/ports with sensors in Sikkerhed, pynt spots dragged on the
+  Forfra picture instead of JSON. Also a Stop button for a 3D build.
+- The owner's Elmer/Elvin rooms: press "Byg rummene igen" once more (Husbygger › 3D).
 - The owner's furnishing is prepared in his model3d (extra/opts/things/lamps, written over the websocket save, never
   in the repo); it is built when he imports his kept 3D file (Indstillinger › Hjemmet › 3D-hus, on a PC). Then check
   each room with him (alcove in the kitchen, office in the garage, the guest bathroom's walls).

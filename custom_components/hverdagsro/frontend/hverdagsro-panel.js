@@ -48,8 +48,10 @@ import m3 from "./hv-m3.js";
 import m3import from "./hv-m3-import.js";
 import m3edit from "./hv-m3-edit.js";
 import m3house from "./hv-m3-house.js";
+// 0.58: Husbygger – everything about the house in one place
+import husbyg, * as Husbyg from "./hv-husbyg.js";
 
-const MODULES = [home, lists, deck, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse, m3, m3import, m3edit, m3house];
+const MODULES = [home, lists, deck, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse, m3, m3import, m3edit, m3house, husbyg];
 
 /* The tabs, in order. [view, label, icon, module flag (or null), who] */
 const PARENT_TABS = [
@@ -219,6 +221,7 @@ class HverdagsroPanel extends HTMLElement {
               <button class="brand" id="brand" aria-label="${esc(this.ctx.t("Til forsiden"))}">${ICON_APP}<span class="nm">Hverdagsro</span></button>
               <span class="mini-title" id="mini-title"></span>
               <span class="grow"></span>
+              <button class="glass bpill" id="bpill" data-go="hus:3d" hidden></button>
               <span class="clock num" id="clock"></span>
               <button class="glass wx-btn" id="wx-btn" hidden aria-expanded="false"></button>
               <button class="glass hbtn" id="alarm-btn" hidden aria-label="Alarm"></button>
@@ -313,7 +316,9 @@ class HverdagsroPanel extends HTMLElement {
   /* EV Planner's house in the header, when EV Planner is installed and the family has chosen a house:
      { view, house, cars, decor }, or null for Hverdagsro's own house. */
   _scene() {
-    const ctx = this.ctx, sc = ctx.data?.settings?.scene;
+    const ctx = this.ctx, sc = ctx.data?.settings?.scene, top = ctx.data?.settings?.show?.top;
+    // 0.58: "Kun himmel" (or the photo) chosen in Husbygger › Oversigt leaves the drawn house out
+    if (top === "sky" || (top === "front" && Front.on(ctx))) return null;
     if (!sc?.house || !loadEv(ctx.hass, () => { this._clayTop(); this._sky?.redraw(); })) return null;
     return { view: ctx.me?.top === "3d" ? "3d" : "2d", house: sc.house, cars: sc.cars || [], decor: this._decor()[0]?.key || null };
   }
@@ -505,7 +510,7 @@ class HverdagsroPanel extends HTMLElement {
     const v = ctx.view;
     if (!ctx.views[v]) return this._homeView();
     if (v === "person") return ctx.isKid ? "dag" : v;
-    if (["indstillinger", "rutiner", "husbygger", "guide"].includes(v)) return ctx.isKid || !ctx.isParent ? this._homeView() : v;
+    if (["indstillinger", "rutiner", "husbygger", "hus", "guide"].includes(v)) return ctx.isKid || !ctx.isParent ? this._homeView() : v;
     if (v === "mig") return v;
     // A room (rum:<id>) opens for everyone who may see it; the room picker (rum without a room) is the "Rum" tab.
     if (v === "rum") return ctx.arg || (!ctx.isKid && ctx.on("house")) ? v : this._homeView();
@@ -672,6 +677,12 @@ class HverdagsroPanel extends HTMLElement {
     }
     hero.classList.toggle("open", big && this._wxOpen && !this._front);
     ctx.$("mini-title").textContent = this._miniTitle();
+    // 0.58: while the 3D rooms are built (here or on another computer), a plate at the top of every page
+    const bp = ctx.$("bpill"), bt = ctx.isParent ? Husbyg.pillText(ctx) : "";
+    if (bp) {
+      bp.hidden = !bt;
+      if (bp.textContent !== bt) bp.textContent = bt;
+    }
     // Electricity and cars under the sky, on the parents' home page.
     const sec = ctx.$("status-sec");
     const showStatus = !ctx.isKid && ctx.view === "hjem" && hasStatus(ctx) && !this._front;
@@ -1089,7 +1100,7 @@ class HverdagsroPanel extends HTMLElement {
       ${me ? `<button class="pm-i" data-pm="mig">${svg("gear")}<span><b>${esc(ctx.t("Mine indstillinger"))}</b><small>${esc(me.role === "child" ? ctx.t("Min +-menu, beskeder og PIN") : ctx.t("Min +-menu, beskeder"))}</small></span></button>` : ""}
       ${ctx.isParent ? `${me ? `<button class="pm-i" data-pm="person:${esc(me.id)}">${svg("user")}<span><b>${esc(ctx.t("Min side"))}</b><small>${esc(ctx.t("Opgaver og ugen"))}</small></span></button>` : ""}
       ${ctx.views.rutiner ? `<button class="pm-i" data-pm="rutiner">${svg("repeat")}<span><b>${esc(ctx.t("Faste rutiner"))}</b><small>${esc(ctx.t("Opgaver, hent og bring, rutinetavler"))}</small></span></button>` : ""}
-      ${ctx.on("house") && ctx.views.husbygger ? `<button class="pm-i" data-pm="husbygger">${svg("house")}<span><b>${esc(ctx.t("Husbygger"))}</b><small>${esc(ctx.t("Vægge, rum, døre, vinduer og enheder"))}</small></span></button>` : ""}
+      ${ctx.views.hus ? `<button class="pm-i" data-pm="hus">${svg("house")}<span><b>${esc(ctx.t("Husbygger"))}</b><small>${esc(ctx.t("Tegning, 3D og billeder af huset"))}</small></span></button>` : ""}
       <button class="pm-i fam" data-pm="indstillinger">${svg("shield")}<span><b>${esc(ctx.t("Familieindstillinger"))}</b><small>${esc(ctx.t("Funktioner, quick actions og alarm"))}</small></span></button>` : ""}
       ${others.length ? `<button class="pm-i" data-pm="who">${svg("users")}<span><b>${esc(ctx.t("Skift bruger"))}</b><small>${esc(others.map((x) => x.name).join(", "))}</small></span></button>` : ""}</div>`;
     ctx.root.appendChild(bg);
@@ -1261,7 +1272,7 @@ class HverdagsroPanel extends HTMLElement {
     bg.className = "more-bg";
     const links = ctx.isKid
       ? ""
-      : `<div class="more-links" style="animation-delay:${80 + this._more.length * 45}ms">${ctx.on("house") && ctx.views.husbygger ? `<button data-mt="husbygger">${svg("house")}${esc(ctx.t("Husbygger"))}</button>` : ""}${ctx.isParent ? `<button data-mt="indstillinger">${svg("shield")}${esc(ctx.t("Familieindstillinger"))}</button>` : ""}<button data-mt="mig">${svg("gear")}${esc(ctx.t("Mine indstillinger"))}</button></div>`;
+      : `<div class="more-links" style="animation-delay:${80 + this._more.length * 45}ms">${ctx.views.hus ? `<button data-mt="hus">${svg("house")}${esc(ctx.t("Husbygger"))}</button>` : ""}${ctx.isParent ? `<button data-mt="indstillinger">${svg("shield")}${esc(ctx.t("Familieindstillinger"))}</button>` : ""}<button data-mt="mig">${svg("gear")}${esc(ctx.t("Mine indstillinger"))}</button></div>`;
     bg.innerHTML = `<div class="more-pop" role="dialog" aria-modal="true" aria-label="${esc(ctx.t("Mere"))}"><span class="more-grab" aria-hidden="true"></span><div class="more-h"><h2>${esc(ctx.t("Mere"))}</h2><button class="iconbtn" data-mclose aria-label="${esc(ctx.t("Luk"))}">${svg("x")}</button></div>
       <div class="more-tiles">${this._more
         .map(([id, name, ic], i) => `<button class="more-t" data-mt="${id}" aria-current="${id === ctx.view}" style="--mc:${COL[id] || "var(--violet)"};animation-delay:${50 + i * 45}ms"><span class="more-ic">${svg(ic)}</span><span class="more-tx"><b>${esc(name)}</b><small>${esc(this._moreStat(id))}</small></span>${svg("go", "ic more-ch")}</button>`)

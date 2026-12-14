@@ -1209,10 +1209,41 @@ async function makeRoom(ctx, pool, m, roomId, onPct = null) {
 }
 /* Byg rummene igen (0.47): every 3D room made again from the kept file by today's builder (walls cut away towards the
    viewer, corners), with everything the family set up; one room at a time, each saved as it is done */
-/* One rebuild at a time (0.56.2): the button and the automatic rebuild must not run side by side. */
+/* One rebuild at a time (0.56.2): the button and the automatic rebuild must not run side by side.
+   0.58: how far it is, for this page (BUILD, and a "hv-build" event on window) and for every other open Hverdagsro
+   (hverdagsro/build_progress → build_subscribe): the rooms, the ones done, the one being built, the phase and its
+   share (fetch: of the file; room: of the rooms). */
 let REBUILD = null;
+export const BUILD = { on: false, ids: [], done: [], now: null, phase: "", pct: 0 };
+let sentAt = 0, sentKey = "";
+function tell(ctx, patch, force = false) {
+  Object.assign(BUILD, patch);
+  window.dispatchEvent(new CustomEvent("hv-build", { detail: { ...BUILD } }));
+  // to the others: each change of phase or room, and the fetch every few seconds
+  const key = `${BUILD.phase}|${BUILD.now}|${BUILD.done.length}`, now = Date.now();
+  if (!force && key === sentKey && now - sentAt < 3000) return;
+  sentKey = key;
+  sentAt = now;
+  const progress = BUILD.on || ["done", "failed", "stopped"].includes(BUILD.phase) ? { ids: BUILD.ids, done: BUILD.done, now: BUILD.now, phase: BUILD.phase, pct: Math.max(0, Math.min(1, BUILD.pct || 0)) } : null;
+  ctx.ws?.("build_progress", { progress })?.catch?.(() => null);
+}
 export function rebuildRooms(ctx, ids, step = () => {}) {
-  if (!REBUILD) REBUILD = rebuildAll(ctx, ids, step).finally(() => (REBUILD = null));
+  if (!REBUILD) {
+    tell(ctx, { on: true, ids: [...ids], done: [], now: null, phase: "fetch", pct: 0 }, true);
+    REBUILD = rebuildAll(ctx, ids, (s) => {
+      if (s.phase) tell(ctx, { phase: s.phase, now: s.now ?? BUILD.now, done: s.done ?? BUILD.done, pct: s.pct ?? BUILD.pct });
+      step(s);
+    })
+      .then((n) => {
+        tell(ctx, { on: false, phase: "done", now: null, pct: 1 }, true);
+        return n;
+      })
+      .catch((err) => {
+        tell(ctx, { on: false, phase: "failed", now: null }, true);
+        throw err;
+      })
+      .finally(() => (REBUILD = null));
+  }
   return REBUILD;
 }
 async function rebuildAll(ctx, ids, step) {
@@ -1221,16 +1252,17 @@ async function rebuildAll(ctx, ids, step) {
   await loadMine(ctx);
   const pool = new Pool(1);
   try {
-    step({ txt: t("Henter 3D-filen …") });
-    const glb = await keptGlb(ctx.hass, (p) => step({ txt: `${t("Henter 3D-filen …")} ${Math.round(p * 100)} %` }));
-    step({ txt: t("Læser 3D-filen …") });
+    step({ txt: t("Henter 3D-filen …"), phase: "fetch", pct: 0 });
+    const glb = await keptGlb(ctx.hass, (p) => step({ txt: `${t("Henter 3D-filen …")} ${Math.round(p * 100)} %`, phase: "fetch", pct: p }));
+    step({ txt: t("Læser 3D-filen …"), phase: "read", pct: 0 });
     await pool.run({ op: "read", buf: glb, house: houseModel(ctx) }, { on: 0, transfer: [glb] });
     let done = 0;
     // the rooms built in this run: the page's copy of the settings can lag behind the last save, so they are laid
     // over it each time (0.56.2: two rooms went back to their old build)
     const made = {};
+    const built = [];
     for (const id of ids) {
-      step({ txt: t("Bygger rum {n} af {m} …", { n: done + 1, m: ids.length }) });
+      step({ txt: t("Bygger rum {n} af {m} …", { n: done + 1, m: ids.length }), phase: "room", now: id, done: [...built], pct: done / ids.length });
       const m = JSON.parse(JSON.stringify(cfg3(ctx)));
       if (!m.rooms?.[id]) continue;
       for (const [k, r] of Object.entries(made)) if (m.rooms[k]) m.rooms[k] = r;
@@ -1241,6 +1273,7 @@ async function rebuildAll(ctx, ids, step) {
       await ctx.save("model3d", m);
       forgetBin(old);
       done++;
+      built.push(id);
     }
     return done;
   } finally {

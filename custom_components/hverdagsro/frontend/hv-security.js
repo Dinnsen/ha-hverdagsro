@@ -475,7 +475,7 @@ function render(ctx) {
   const hp = H("housePlan");
   if (hp && hasHouse(ctx)) {
     // 0.51: the whole house in 3D (the same doors, windows and sensors on it) or the plan
-    const can3 = has3dHouse(ctx), in3 = can3 && secView() === "3d";
+    const can3 = has3dHouse(ctx), in3 = can3 && secView(ctx) === "3d";
     let inner = "";
     try {
       inner = in3 ? houseHtml(ctx) : hp(ctx, { layers: [...layers], rooms3d: planFromModel(ctx) });
@@ -677,11 +677,13 @@ function planZoom(svgEl) {
 /* Fresh camera pictures every 10 seconds, without drawing the page again. */
 /* 2D or 3D on this device (0.51) */
 const VIEW_KEY = "hv-sec-view";
-const secView = () => {
+// 0.58: a person's own choice on this device, else the family's (Husbygger › Oversigt), else the plan
+const secView = (ctx) => {
+  const fam = ctx?.data?.settings?.show?.sec === "3d" ? "3d" : "2d";
   try {
-    return localStorage.getItem(VIEW_KEY) || "2d";
+    return localStorage.getItem(VIEW_KEY) || fam;
   } catch (err) {
-    return "2d";
+    return fam;
   }
 };
 /* the sensors with a place on the plan, for the markers on the house in 3D */

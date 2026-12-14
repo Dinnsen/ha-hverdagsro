@@ -7,9 +7,7 @@ import { occasions, activeDecor, dayNumber, wedName, WED, BIG } from "./hv-decor
 import { carPreview, evBodies, evHouses, evInstalled, houseName, housePreview, loadEv, paintHouses } from "./hv-evhouse.js";
 import * as House from "./hv-house.js";
 import { sourceKey, sourceShown } from "./hv-music.js";
-import { card as husbilledeCard } from "./hv-husbillede.js";
-import { card as m3Card } from "./hv-m3-import.js";
-import { card as husfrontCard } from "./hv-husfront.js";
+import { linkCard as houseLink, setScene } from "./hv-husbyg.js";
 
 /* ------------------------------------------------------------------ constants */
 const PALETTE = ["#EE5E52", "#3B6BF5", "#8B5CF6", "#1FA36A", "#E39A1C", "#E4568C", "#11A39A", "#6E4AFF", "#0EA5E9", "#C2703D"];
@@ -478,7 +476,7 @@ function nextBig(iso) {
   return null;
 }
 /* Huset i toppen: EV Planner's houses and cars, when EV Planner is installed (its module draws the pictures). */
-function sceneSection(ctx) {
+export function sceneSection(ctx) {
   if (!evInstalled(ctx.hass)) return "";
   if (!loadEv(ctx.hass, () => ctx.render())) return `<section class="card"><div class="card-head"><h2>${esc(ctx.t("Huset i toppen"))}</h2></div><p class="t-sub">${esc(ctx.t("Henter husene fra EV Planner …"))}</p></section>`;
   const sc = ctx.data.settings.scene || {}, cars = sc.cars || [];
@@ -492,6 +490,7 @@ function sceneSection(ctx) {
     ${sc.house ? `<div class="sc-cars">${cars.map(car).join("")}${cars.length < 2 ? `<button class="btn soft sm" data-act="set-scene-car" data-k="add">${svg("plus")}${esc(ctx.t("Tilføj bil"))}</button>` : ""}</div>
     <p class="t-sub">${esc(ctx.t("2D eller 3D vælger hver person under Mine indstillinger."))}</p>` : ""}</section>`;
 }
+setScene(sceneSection);
 const BODY_NAMES = { mini: "Lille", sedan: "Sedan", suv: "SUV", estate: "Stationcar", van: "Varebil" };
 
 let DEC_OPEN = null;
@@ -1259,7 +1258,7 @@ function renderSettings(ctx) {
     const g = suggestions(ctx);
     const missing = ["weather", "alarm", "price", "meals_calendar"].filter((k) => !st[k] && g[k]).length + ["calendars", "todo", "media", "cameras"].filter((k) => !st[k]?.length && g[k].length).length + (!st.waste?.length && g.waste.length ? 1 : 0);
     body = `<section class="card" data-st="hjemmet"><div class="card-head"><h2>${esc(ctx.t("Hjemmet"))}</h2>${missing ? `<button class="btn sm" data-act="set-suggest">${svg("sparkle")}${esc(ctx.t("Udfyld automatisk"))}</button>` : `<span class="meta">${esc(ctx.t("Gemmes med det samme"))}</span>`}</div>
-      ${sub(ctx.t("Det, Hverdagsro bruger fra Home Assistant: vejret, kalendere, lister, alarm, kameraer, elpris og affald."))}${homeEditor(ctx, true)}</section>${sceneSection(ctx)}${husfrontCard(ctx)}${husbilledeCard(ctx)}${m3Card(ctx)}${basicsSection(ctx)}`;
+      ${sub(ctx.t("Det, Hverdagsro bruger fra Home Assistant: vejret, kalendere, lister, alarm, kameraer, elpris og affald."))}${homeEditor(ctx, true)}</section>${houseLink(ctx)}${basicsSection(ctx)}`;
   }
   return `<div class="set-tabs" role="tablist">${tabs.map(([k, n]) => `<button role="tab" data-act="set-tab" data-id="${k}" aria-pressed="${TAB === k}" aria-selected="${TAB === k}">${esc(ctx.t(n))}${k === "familie" && Fdirty ? `<i class="set-dirty"></i>` : ""}</button>`).join("")}</div>
   <div class="set-wrap${animClass(`set:${TAB}`)}" data-t="${TAB}">${body}</div><p class="foot">${esc(ctx.t("Indstillingerne gemmes i Hverdagsro i Home Assistant og gælder for hele familien."))}</p>`;

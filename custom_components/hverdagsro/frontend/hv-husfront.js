@@ -602,7 +602,9 @@ const put = (el, key, html, patch = false) => {
 function header(panel, { big }) {
   const ctx = panel.ctx, app = ctx.$("app"), box = ctx.$("hf");
   if (!app || !box) return "";
-  const c = on(ctx), size = c && sizeOf(c);
+  // 0.58: the family can choose the drawn house or the sky alone at the top (Husbygger › Oversigt)
+  const top = ctx.data?.settings?.show?.top;
+  const c = top && top !== "front" ? null : on(ctx), size = c && sizeOf(c);
   const mode = !c || !size || !ctx.data.setup_done || app.classList.contains("bleed") ? "" : big ? "home" : OWN.has(ctx.view) ? "" : "sub";
   app.classList.toggle("hf", !!mode);
   app.classList.toggle("hf-home", mode === "home");
