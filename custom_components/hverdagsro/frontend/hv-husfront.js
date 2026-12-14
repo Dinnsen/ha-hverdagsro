@@ -345,17 +345,23 @@ async function paintHouse(size, list) {
 /* The house and the top of the page for a width: as the prototype's 390 (phone) and 1280 (tablet, PC). */
 function geometry(W, mode, size, wide) {
   const ratio = size[1] / size[0], ar = Math.min(ratio, 0.46);
-  if (mode === "sub") {
-    if (wide) {
-      const w = Math.min(600, W * 0.5), h = w * ar;
-      return { HF: 216, w, h, l: W - w - 36, t: Math.max(0, 246 - h), side: true };
+  // 0.59: on a big screen the picture fills the top's whole width, as on a phone. The page's top shows a band of the
+  // house's front (a little more from above than below); Hjem shows the whole picture, cropped from the top first
+  // when the screen is low, so the cars stay.
+  if (wide) {
+    const w = W, h = W * ar;
+    if (mode === "sub") {
+      const HF = Math.round(Math.min(300, h));
+      return { HF, w, h, l: 0, t: (HF - h) * 0.45, side: false, full: true };
     }
+    // at least the old height (the greeting, the weather and the family have their places in it); a low picture
+    // stands on the top's bottom edge with the sky above it
+    const HF = Math.round(Math.max(530, Math.min(h * 0.96, innerHeight * 0.7)));
+    return { HF, w, h, l: 0, t: h < HF ? HF - h : (HF - h) * 0.75, side: false, full: true, arc: { base: 236, peak: 96 } };
+  }
+  if (mode === "sub") {
     const w = Math.min((W * 440) / 390, 620);
     return { HF: 224, w, h: w * ar, l: w > W ? (-W * 25) / 390 : (W - w) / 2, t: 70, side: w <= W };
-  }
-  if (wide) {
-    const w = clamp(W * 0.6, 440, 770), h = w * ar;
-    return { HF: 530, w, h, l: W - w - 10, t: 530 - h, side: true, arc: { base: 236, peak: 96 } };
   }
   const w = Math.min((W * 450) / 390, 660), h = w * ar;
   return { HF: Math.round(322 + h + 21), w, h, l: w > W ? (-W * 50) / 390 : (W - w) / 2, t: 322, side: w <= W, arc: { base: 372, peak: 262 } };
@@ -615,7 +621,7 @@ function header(panel, { big }) {
   FRONT.mode = mode;
   // 0.58.1: a page without the house (a page with its own top) must not keep the big-screen look of the last one
   if (!mode) {
-    app.classList.remove("hf-wide", "hf-menu", "hf-scrolled");
+    app.classList.remove("hf-wide", "hf-menu", "hf-scrolled", "hf-full");
     return "";
   }
   if (FRONT.box !== box) {
@@ -640,6 +646,7 @@ function header(panel, { big }) {
   FRONT.cars = cars;
   const page = PAGE[ctx.view] || (ctx.view === "person" && ctx.member(ctx.arg)?.color) || "#8B7CFF";
   app.style.setProperty("--hf-h", `${G.HF}px`);
+  app.classList.toggle("hf-full", !!G.full);
   if (!box.firstElementChild)
     box.innerHTML = `<div class="hf-sky" id="hf-sky"><div id="hf-skyin"></div></div><div class="hf-in"><div class="hf-house" id="hf-house"><div class="hf-frame" id="hf-frame"><canvas class="hf-cv" data-hf-cv width="2" height="2"></canvas><canvas class="hf-cv" data-hf-old width="2" height="2" style="opacity:0"></canvas><span class="hf-blend"></span><svg class="hf-svg" viewBox="0 0 ${size[0]} ${size[1]}" preserveAspectRatio="none" aria-hidden="true" id="hf-cable"></svg><div id="hf-hot"></div></div></div><div class="hf-pynt" aria-hidden="true"><div class="hf-frame"><div class="hfp-layer" id="hf-deco"></div></div></div><span class="hf-tint"></span><div class="hf-fall" id="hf-fall" aria-hidden="true"></div><div id="hf-arc"></div><span class="hf-scrim"></span><span class="hf-fade"></span></div>`;
   const st = box.style;
@@ -888,6 +895,9 @@ const css = `
   .hv-app.hf-wide .hf-head { left: 40px; right: auto; top: auto; bottom: 34px; max-width: calc(100% - 80px); } .hv-app.hf-wide .hf-head h1 { font-size: 40px; }
   .hv-app.hf-wide.hf-home .hf-first:not([hidden]) { grid-template-columns: 1.25fr 1fr 1fr; gap: 14px; width: 100%; max-width: 1400px; box-sizing: border-box; margin: 0 auto; padding: 16px 28px 0; } .hv-app.hf-wide .hf-card.el { grid-column: auto; } .hv-app.hf-wide .hf-card { border-radius: 26px; align-items: flex-start; } .hv-app.hf-wide .hf-bars { height: 54px; }
   .hv-app.hf-wide > main.wrap { max-width: 1400px; padding-left: 28px; padding-right: 28px; }
+  /* 0.59: the picture under the whole top: the words on its left side over a shade, the cars' buttons to the right */
+  .hv-app.hf-full.hf-home .greet { width: min(540px, 40vw); } .hv-app.hf-full .hf-cars { left: auto; right: 28px; width: min(660px, 46vw); }
+  .hv-app.hf-full .hf-top .hf-scrim { height: 100%; background: linear-gradient(180deg, rgba(6,8,24,calc(var(--hf-sc) + .1)), rgba(6,8,24,0) 150px), linear-gradient(90deg, rgba(6,8,24,.5), rgba(6,8,24,0) 42%); }
 }
 /* the weather sheet */
 .hf-ws h2 { margin: 0 0 12px; } .hf-wh { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 0 -6px 14px; } .hf-wh > div { flex: 0 0 48px; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 0; border-radius: 14px; background: var(--surface-2); } .hf-wh small, .hf-wd small { font-size: 12px; font-weight: 700; color: var(--muted); } .hf-wh svg, .hf-wd svg { width: 22px; height: 22px; } .hf-wh em, .hf-wd em { font-style: normal; font-size: 11px; font-weight: 700; color: #3B82F6; min-height: 14px; }

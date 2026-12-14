@@ -1,8 +1,11 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-14 (0.58.1). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-14 (0.59.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.59.0 (approved by the owner from before/after screenshots): `geometry()` wide = full width (`full: true`, class
+  `hf-full`): Hjem HF = max(530, min(0.96·h, 0.7·innerHeight)), t = HF − h if the picture is lower, else 0.75·(HF − h)
+  (crop mostly from the top, the cars stay); a page's top HF = min(300, h), t = 0.45·(HF − h). The sun arc is kept.
 - 0.58.1: `hf-wide`/`hf-menu`/`hf-scrolled` are cleared when the house top is not used (they stayed after Hjem and broke
   the bleed pages on a PC). Wide bleed pages (hv-style2.js, min-width 861): the tabs in the logo row (grid row 2, 82 px),
   `bl-scrolled` (panel scroll > 60) makes them a bar; not in a room (`.r5.wide`): there the hero is sticky, the right
@@ -223,9 +226,6 @@ Notes for both house pictures:
 - Room pages and Apparater keep their own tops (`bleed`); the day's timeline is not in the house top (as in the design).
 
 ## Next
-- The owner asked (2026-12-14) that the house photo fills the top on a PC as on the phone (Hjem and the other pages).
-  Needs a design and his approval first: on a wide screen the photo is ~0.39 × width tall, so a sub page's top must
-  crop it (which band?) or grow.
 - 0.59.0 (designed on boards J–L, not built): skel (plot boundary with edge lengths), a plan underlay from an image or
   PDF (pdf.js loaded lazily, page choice, calibrate by a known length, opacity) kept privately behind HA auth like the
   GLB, the garden tools grouped in the palette, gates/ports with sensors in Sikkerhed, pynt spots dragged on the
