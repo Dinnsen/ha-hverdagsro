@@ -546,6 +546,21 @@ export function hereCard(ctx) {
     <span class="hj-card-go">${svg("go")}</span></button>`;
 }
 
+/* 0.60.0: the rooms for Hjem's room card (hv-rumkort.js): Her nu first, then the list's order (the frozen order
+   above), each with what the card shows. null when there are no rooms. */
+export function cardRooms(ctx) {
+  if (!ctx?.hass || ctx.isKid || !ctx.on("house")) return null;
+  const m = model(ctx);
+  if (!m) return null;
+  const here = m.here?.room ? m.here : null;
+  const list = m.order.map((id) => m.by.get(id)).filter(Boolean).map((x) => {
+    const lit = x.L.filter((l) => l.s === 1);
+    const bri = lit.length ? Math.round((lit.reduce((a, l) => a + (l.b == null ? 1 : l.b), 0) / lit.length) * 100) : 0;
+    return { id: x.r.id, room: x.r, name: fullName(ctx, x.r), x, bri, here: !!here && here.room.id === x.r.id, aria: aria(ctx, x) };
+  });
+  return { here, why: here ? whyShort(ctx, here) : "", whyCol: here ? SRC_COL[here.why] || "#B8B1D9" : "", list };
+}
+
 /* ------------------------------------------------------------------ the "Sådan ved den det" sheet */
 function chainItems(ctx, here) {
   const c = here.chain, nm = (r) => fullName(ctx, r);

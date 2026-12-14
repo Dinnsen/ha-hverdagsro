@@ -127,11 +127,41 @@ const AREAS = ev(`
   root.querySelector('[data-hj-room="area:bad"] .hj-main').click(); await wait(600);
   must(P.ctx.view === 'rum' && P.ctx.arg === 'area:bad', 'did not open the area: ' + P.ctx.arg);
   return 'areas: ' + ids.length + ' rooms';`);
-/* Hjem's compact "Her nu" card links to the room. */
+/* Hjem's room card (0.60.0): the rooms as a carousel, Her nu first; power, brightness, swipe and dots; ••• opens the
+   room in a popup with the room page's layers, and Hele siden opens the room page on the chosen layer. */
 const HOME_CARD = ev(`
-  const c = await until(() => root.querySelector('.hj-card')); must(c, 'no Her nu card on Hjem'); must(c.dataset.id === 'stue', 'the card is not the living room');
-  must(c.querySelector('.hj-strip .hj-seg'), 'no light strip on the card');
-  c.click(); await wait(600); must(P.ctx.view === 'rum' && P.ctx.arg === 'stue', 'the card did not open the room'); return 'Her nu card ok';`);
+  const card = await until(() => root.querySelector('.rk')); must(card, 'no room card on Hjem');
+  const slides = () => [...root.querySelectorAll('.rk-slide')];
+  must(slides().length >= 5, 'slides: ' + slides().length); must(slides()[0].dataset.id === 'stue' && slides()[0].classList.contains('cur'), 'the first slide is not the living room');
+  must(/her nu/i.test(slides()[0].querySelector('.rk-eye').textContent), 'no Her nu on the first slide');
+  must(slides()[0].querySelector('.rk-art svg'), 'no room picture');
+  // the brightness slider dims the lamps that are on
+  const inp = slides()[0].querySelector('[data-in=rk-lvl]'); must(inp, 'no brightness slider');
+  const n0 = calls().length; inp.value = '30'; inp.dispatchEvent(new Event('change', { bubbles: true, composed: true })); await wait(300);
+  must(calls().slice(n0).some((c) => c.domain === 'light' && c.service === 'turn_on' && (c.service_data || c.data || {}).brightness_pct === 30), 'the slider did not dim the lamps');
+  // swipe to the next room, and the dots
+  const v = root.querySelector('[data-rk-view]'), r = v.getBoundingClientRect(); const po = (x) => ({ bubbles: true, composed: true, clientX: x, clientY: r.y + 60, pointerId: 3, isPrimary: true, button: 0, pointerType: 'touch' });
+  v.querySelector('.rk-art').parentElement.dispatchEvent(new PointerEvent('pointerdown', po(r.x + 250))); v.dispatchEvent(new PointerEvent('pointerup', po(r.x + 120))); await wait(500);
+  must(root.querySelector('.rk-slide.cur') === slides()[1], 'the swipe did not change room');
+  root.querySelector('.rk-dots [data-act=rk-pick]').click(); await wait(400); must(root.querySelector('.rk-slide.cur') === slides()[0], 'the dot did not pick the room');
+  // the power button: Sluk alt
+  const n1 = calls().length; slides()[0].querySelector('[data-act=rk-power]').click(); await wait(400);
+  must(calls().slice(n1).some((c) => c.domain === 'light' && c.service === 'turn_off'), 'the power button did not turn the room off');
+  // ••• : the popup with the layers
+  slides()[0].querySelector('[data-act=rk-more]').click(); await wait(500);
+  const sh = await until(() => root.querySelector('.rk-sheet')); must(sh, 'no popup');
+  const keys = [...sh.querySelectorAll('.rk-rail [data-act=rk-layer]')].map((b) => b.dataset.k); must(keys.length >= 4 && keys[0] === 'lys', 'layers: ' + keys);
+  must(sh.querySelector('.rk-panel .v5l, .rk-panel [class^=v5l]'), 'no Lys panel in the popup');
+  sh.querySelector('[data-act=rk-layer][data-k=tryg]').click(); await wait(400);
+  must(root.querySelector('.rk-sheet .rk-panel .v5t'), 'no Tryghed panel after the tap');
+  must(root.querySelector('.rk-sheet [data-act=rk-layer][data-k=tryg]').getAttribute('aria-selected') === 'true', 'the layer is not marked');
+  // the popup is drawn again with the page
+  P.ctx.render(true); await wait(300); must(root.querySelector('.rk-sheet .rk-panel .v5t'), 'the popup lost its layer on a redraw');
+  root.querySelector('.rk-sheet [data-act=rk-full]').click(); await wait(700);
+  must(!root.querySelector('.rk-sheet'), 'the popup stayed open');
+  must(P.ctx.view === 'rum' && P.ctx.arg === 'stue', 'Hele siden did not open the room: ' + P.ctx.view + ':' + P.ctx.arg);
+  must(root.querySelector('.r5-ly.on[data-k=tryg]'), 'the room page is not on the layer from the popup');
+  return 'room card ok: ' + keys.length + ' layers: ' + keys.join(',');`);
 /* The Tryghed layer: the door first (most recent after motion), a row opens today, Ret pins and hides, Tjek nu. */
 const TRYG = ev(`
   (await until(() => root.querySelector('[data-act=r5-layer][data-k=tryg]'))).click(); await wait(400);
@@ -223,6 +253,7 @@ export const runs = [
   ["--user", "admin", "--view", "rum", "--narrow", "--width", "390", "--eval", TABLET],
   ["--view", "rum", "--narrow", "--width", "390", "--wait", "1200", "--eval", AREAS],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", HOME_CARD],
+  ["--view", "hjem", "--width", "1280", "--eval", HOME_CARD],
   // the room's Tryghed layer and its sheets
   ["--view", "rum:stue", "--narrow", "--width", "390", "--eval", TRYG],
   ["--view", "rum:stue", "--width", "1280", "--dark", "--lang", "en", "--eval", TRYG],
