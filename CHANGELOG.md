@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.56.2
+
+### Fixed
+- **"The rooms can be built better" stayed after building them again.** Two rooms could go back to their old build while the others were rebuilt (the page's copy of the settings lagged behind a save, or the button and the automatic rebuild ran at the same time). The rooms built in a run are now kept through it, and only one rebuild runs at a time.
+
 ## 0.56.1
 
 ### Fixed

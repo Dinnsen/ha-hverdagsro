@@ -1209,7 +1209,13 @@ async function makeRoom(ctx, pool, m, roomId, onPct = null) {
 }
 /* Byg rummene igen (0.47): every 3D room made again from the kept file by today's builder (walls cut away towards the
    viewer, corners), with everything the family set up; one room at a time, each saved as it is done */
-export async function rebuildRooms(ctx, ids, step = () => {}) {
+/* One rebuild at a time (0.56.2): the button and the automatic rebuild must not run side by side. */
+let REBUILD = null;
+export function rebuildRooms(ctx, ids, step = () => {}) {
+  if (!REBUILD) REBUILD = rebuildAll(ctx, ids, step).finally(() => (REBUILD = null));
+  return REBUILD;
+}
+async function rebuildAll(ctx, ids, step) {
   // the editor's words (and houseModel) through this page's ctx, also when the editor has not been opened
   C = ctx;
   await loadMine(ctx);
@@ -1220,14 +1226,18 @@ export async function rebuildRooms(ctx, ids, step = () => {}) {
     step({ txt: t("Læser 3D-filen …") });
     await pool.run({ op: "read", buf: glb, house: houseModel(ctx) }, { on: 0, transfer: [glb] });
     let done = 0;
+    // the rooms built in this run: the page's copy of the settings can lag behind the last save, so they are laid
+    // over it each time (0.56.2: two rooms went back to their old build)
+    const made = {};
     for (const id of ids) {
       step({ txt: t("Bygger rum {n} af {m} …", { n: done + 1, m: ids.length }) });
       const m = JSON.parse(JSON.stringify(cfg3(ctx)));
       if (!m.rooms?.[id]) continue;
+      for (const [k, r] of Object.entries(made)) if (m.rooms[k]) m.rooms[k] = r;
       const buf = await makeRoom(ctx, pool, m, id);
       const { rev, bytes } = await put3(ctx, buf);
       const old = m.rooms[id].rev;
-      m.rooms[id] = { ...m.rooms[id], rev, bytes, bv: BUILD_V };
+      m.rooms[id] = made[id] = { ...m.rooms[id], rev, bytes, bv: BUILD_V };
       await ctx.save("model3d", m);
       forgetBin(old);
       done++;
