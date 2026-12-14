@@ -133,6 +133,7 @@ export default {
   "Min +-menu, beskeder": "My + menu, messages",
   "Opgaver, hent og bring, rutinetavler": "Tasks, drop-offs and pick-ups, routine boards",
   "Vægge, rum, døre, vinduer og enheder": "Walls, rooms, doors, windows and devices",
+  "Tegning, 3D og billeder af huset": "Drawing, 3D and pictures of the house",
   "Funktioner, quick actions og alarm": "Features, quick actions and alarm",
   "Barn · PIN": "Child · PIN",
   "Du er nu {name}": "You are now {name}",

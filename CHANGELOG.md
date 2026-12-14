@@ -2,6 +2,13 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.58.0
+
+### Added
+- **One Husbygger for the whole house.** Everything about the house is now in one place (profile menu › Husbygger, or Mere): Oversigt, Tegning, 3D and Billeder, with the same tabs on every part. The drawing, the 3D house, the pictures from the front and from above and the drawn house from EV Planner are all there, with all their buttons; Familieindstillinger › Hjemmet keeps a card that opens it.
+- **What is shown where.** On Oversigt the family chooses what is used for the top of the pages (photo from the front, drawn house, only sky), the room picker (photo from above or the drawing), the rooms (3D or drawing) and Sikkerhed (3D or plan, each person can still change it on their own screen). Nothing that is not chosen is deleted.
+- **How far the 3D house is.** While the rooms are built, the 3D part shows the steps (fetching the file, reading it, building the rooms) and each room as built, being built or waiting, and every page has a small plate at the top with how many rooms are done. Another computer building the house shows the same, with who is building it.
+
 ## 0.57.0
 
 ### Added

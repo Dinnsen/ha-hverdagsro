@@ -113,6 +113,8 @@ export function retry3() {
 }
 /* the room is drawn in 3D: it has a file, the device can, and it was not too slow here */
 export function has3d(ctx, roomId) {
+  // 0.58: the family can choose the drawing for the rooms (Husbygger › Oversigt)
+  if (ctx?.data?.settings?.show?.rooms === "plan") return false;
   const r = room3(ctx, roomId);
   if (!r || FAILED.has(r.rev)) return false;
   return webglOk() && !slow();

@@ -150,6 +150,11 @@ button { cursor: pointer; }
 .hero-top .grow { flex: 1; }
 .glass { background: rgba(255,255,255,.17); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 0; color: #fff; border-radius: 999px; }
 .wx-btn { display: flex; align-items: center; gap: 7px; padding: 6px 10px 6px 12px; font-weight: 700; font-size: 15px; flex: none; }
+/* 0.58: the 3D house being built (hv-husbyg.js pillText) */
+.bpill { display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 12px; font-weight: 700; font-size: 13px; flex: none; cursor: pointer; white-space: nowrap; }
+.bpill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #FBBF24; flex: none; }
+.bpill[hidden] { display: none; }
+@media (max-width: 520px) { .bpill { font-size: 12px; padding: 0 10px; } }
 .wx-btn .ic { width: 20px; height: 20px; }
 .wx-btn .chev { width: 16px; height: 16px; transition: transform .35s; }
 .hero.open .wx-btn .chev { transform: rotate(180deg); }

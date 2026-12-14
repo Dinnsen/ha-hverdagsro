@@ -12,7 +12,7 @@ const G = `
   const wide = () => { must(document.documentElement.scrollWidth <= innerWidth, 'the page is too wide'); };
   const fixture = async () => (await import('/tests/frontend/m3-fixture.js')).boxHouseGlb();
   const give = async (buf) => { const inp = $('.m3i-file'); must(inp, 'no file input'); const dt = new DataTransfer(); dt.items.add(new File([buf], 'hus.glb', { type: 'model/gltf-binary' })); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true })); };
-  const openImport = async () => { P.ctx.go('indstillinger:hjemmet'); await wait(1200); const b = await until(() => $('[data-act="m3-import"]')); must(b, 'no 3D-hus card'); b.click(); await until(() => $('.m3i')); };
+  const openImport = async () => { P.ctx.go('hus:3d'); await wait(1200); const b = await until(() => $('[data-act="m3-import"]')); must(b, 'no 3D-hus card'); b.click(); await until(() => $('.m3i')); };
   const doImport = async () => {
     await openImport(); words(); small(); wide();
     await give(await fixture());
@@ -89,7 +89,7 @@ const REBUILD = ev(`
   const old = JSON.parse(JSON.stringify(m));
   for (const r of Object.values(old.rooms)) delete r.bv;
   await P.ctx.save('model3d', old);
-  P.ctx.go('indstillinger:hjemmet'); await wait(1200);
+  P.ctx.go('hus:3d'); await wait(1200);
   const b = await until(() => $('[data-act="m3-rebuild"]')); must(b, 'no Byg rummene igen'); must($('.m3-redo'), 'no note why');
   const r = box(b); must(r.height >= 43.5, 'a small target: Byg rummene igen');
   b.click();
@@ -200,7 +200,7 @@ const SEC2D = ev(`
 
 /* A drawn house becomes 3D (0.53): Byg 3D fra tegningen makes a file of Husbyggeren's drawing and imports it */
 const DRAWN = ev(`
-  P.ctx.go('indstillinger:hjemmet'); await wait(1200);
+  P.ctx.go('hus:3d'); await wait(1200);
   const b = await until(() => $('[data-act="m3-drawn"]')); must(b, 'no Byg 3D fra tegningen');
   b.click();
   must(await until(() => $('.m3i-f [data-a="next"]:not([disabled])'), 30000), 'the drawing was not read: ' + (($('.m3i-why') || $('.m3i-b') || {}).textContent || ''));
@@ -245,7 +245,7 @@ const SYNC = ev(`
 const UPDATE = ev(`
   const m = await doImport();
   const id = Object.keys(m.rooms)[0], rev = m.rooms[id].rev;
-  P.ctx.go('indstillinger:hjemmet'); await wait(1200);
+  P.ctx.go('hus:3d'); await wait(1200);
   const up = await until(() => $('[data-act="m3-import"][data-k="update"]')); must(up, 'no Hent ny fil'); up.click(); await until(() => $('.m3i'));
   await give(await fixture());
   must(await until(() => $('.m3i-two.u'), 30000), 'no changes page');

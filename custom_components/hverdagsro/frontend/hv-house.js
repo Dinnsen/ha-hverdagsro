@@ -16,6 +16,9 @@ const EVP_PLATFORMS = new Set(["ev_household_planner", "ev_planner"]);
 
 let C = null;
 const t = (s, v) => (C ? C.t(s, v) : s);
+// 0.58: the Husbygger's tabs (hv-husbyg.js hands them over, so this file does not import the pages behind them)
+let houseTabs = () => "";
+export const setTabs = (fn) => (houseTabs = fn);
 
 /* ------------------------------------------------------------------ constants */
 // type: [Danish name, icon, colour, entity domains (comma separated, "" = any), layer]
@@ -1509,9 +1512,10 @@ const hintHtml = () =>
 function pHouse() {
   const D = HZ.d;
   return `<div class="hz">
-  <section class="hz-top"><div><span class="eyebrow">${esc(t("Husbygger"))}${D.name ? ` · ${esc(D.name)}` : ""}</span><h2 class="h2">${esc(t("Byg huset"))}</h2><span class="hz-sync">${svg("users")}${esc(t("Gemmes af sig selv i Home Assistant, så hele familien ser den samme tegning"))}</span></div>
+  <section class="hz-top"><div><span class="eyebrow">${esc(t("Husbygger"))}${D.name ? ` · ${esc(D.name)}` : ""}</span><h2 class="h2">${esc(t("Huset"))}</h2><span class="hz-sync">${svg("users")}${esc(t("Gemmes af sig selv i Home Assistant, så hele familien ser den samme tegning"))}</span></div>
     <div class="hz-acts"><span class="hz-savebox">${saveHtml()}</span><button class="iconbtn" data-hz="undo" aria-label="${esc(t("Fortryd"))}" title="${esc(t("Fortryd"))} (Ctrl/⌘ Z)" ${HZ.hist.length ? "" : "disabled"}>${svg("undo")}</button><button class="iconbtn" data-hz="redo" aria-label="${esc(t("Gentag"))}" title="${esc(t("Gentag"))} (Ctrl/⌘ ⇧ Z)" ${HZ.fut.length ? "" : "disabled"}>${svg("redo")}</button>
-      <button class="btn soft" data-act="m3-import" data-k="${Object.keys(C.data.model3d?.rooms || {}).length ? "update" : "new"}" title="${esc(t("Importér 3D-hus (.glb)"))}">${esc(t("3D-hus"))}</button><button class="btn" data-hz="leave">${svg("check")}${esc(t("Gem og luk"))}</button></div></section>
+      <button class="btn" data-hz="leave">${svg("check")}${esc(t("Gem og luk"))}</button></div></section>
+  ${houseTabs(C, "tegning", true)}
   <div class="hz-body">
     ${hzPalette()}
     <div class="hz-canvas"><svg id="hz-svg" viewBox="${HZ.view.join(" ")}" aria-label="${esc(t("Tegning af huset"))}"></svg>
@@ -2464,6 +2468,11 @@ function hzClick(e) {
   if (a === "leave") {
     flushSave();
     return leave(false);
+  }
+  // 0.58: the Husbygger's other parts (hv-husbyg.js tabs): saved first
+  if (a === "go") {
+    flushSave();
+    return C.go(b.dataset.id);
   }
   if (a === "openroom" && o) return C.go("rum:" + o.id);
   if (a === "haimport") {

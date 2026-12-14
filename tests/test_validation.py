@@ -67,6 +67,12 @@ def test_settings() -> None:
         validate_section("settings", {"language": "fr"})
     assert validate_section("settings", {"skema_hide": "Pædagog i skolen"})["skema_hide"] == ["Pædagog i skolen"]
     assert validate_section("settings", {})["skema_hide"] == []
+    # 0.58: what the house shows where (Husbygger > Oversigt)
+    assert validate_section("settings", {})["show"] == {}
+    show = {"top": "sky", "picker": "plan", "rooms": "3d", "sec": "2d"}
+    assert validate_section("settings", {"show": show})["show"] == show
+    with pytest.raises(vol.Invalid):
+        validate_section("settings", {"show": {"top": "moon"}})
 
 
 def test_routine_weeks() -> None:

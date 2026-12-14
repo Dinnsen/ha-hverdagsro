@@ -150,8 +150,8 @@ export const runs = [
   ["--view", "rum", ...K, ...phone, "--eval", LIVE],
   ["--user", "ida", ...K, "--view", "dag", "--eval", NO_KID],
   ["--view", "rum", ...phone, "--eval", NONE],
-  ["--view", "indstillinger:hjemmet", ...K, ...tablet, "--eval", CARD],
-  ["--view", "indstillinger:hjemmet", ...K, ...phone, "--lang", "en", "--dark", "--eval", CARD],
-  ["--view", "indstillinger:hjemmet", ...K, ...phone, "--eval", CAL],
-  ["--view", "indstillinger:hjemmet", ...K, ...tablet, "--dark", "--eval", CAL],
+  ["--view", "hus:oppefra", ...K, ...tablet, "--eval", CARD],
+  ["--view", "hus:oppefra", ...K, ...phone, "--lang", "en", "--dark", "--eval", CARD],
+  ["--view", "hus:oppefra", ...K, ...phone, "--eval", CAL],
+  ["--view", "hus:oppefra", ...K, ...tablet, "--dark", "--eval", CAL],
 ];

@@ -390,6 +390,60 @@ def _look(value: Any) -> dict[str, str | int]:
     }
 
 
+# ------------------------------------------------------------------ the 3D house being built (0.58)
+BUILD_SIGNAL = "hverdagsro_build"
+BUILD_KEY = "hverdagsro_build"
+_ROOM = vol.All(cv.string, vol.Length(max=40))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/build_progress",
+        vol.Required("progress"): vol.Any(
+            None,
+            {
+                vol.Required("ids"): vol.All([_ROOM], vol.Length(max=80)),
+                vol.Optional("done", default=list): vol.All([_ROOM], vol.Length(max=80)),
+                vol.Optional("now", default=None): vol.Any(None, _ROOM),
+                vol.Required("phase"): vol.In(("fetch", "read", "room", "done", "failed", "stopped")),
+                vol.Optional("pct", default=0): vol.All(vol.Coerce(float), vol.Range(min=0, max=1)),
+            },
+        ),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_build_progress(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """A computer building the rooms tells how far it is; every open Hverdagsro can follow it. Kept in memory only."""
+    _require_manager(connection, family)
+    progress = msg["progress"]
+    if progress is not None:
+        who = connection.user.name if connection.user else ""
+        progress = {**progress, "by": who or "", "at": time.time()}
+    hass.data[BUILD_KEY] = progress
+    async_dispatcher_send(hass, BUILD_SIGNAL, progress)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "hverdagsro/build_subscribe"})
+@websocket_api.async_response
+@_with_family
+async def ws_build_subscribe(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """How far the rooms are built, now and whenever it changes (None: nothing is being built)."""
+
+    @callback
+    def forward(progress: dict[str, Any] | None) -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], {"progress": progress}))
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, BUILD_SIGNAL, forward)
+    connection.send_result(msg["id"])
+    connection.send_message(websocket_api.event_message(msg["id"], {"progress": hass.data.get(BUILD_KEY)}))
+
+
 @websocket_api.websocket_command({vol.Required("type"): "hverdagsro/play_subscribe"})
 @websocket_api.async_response
 @_with_family
@@ -796,6 +850,8 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_game_admin,
         ws_play,
         ws_play_subscribe,
+        ws_build_progress,
+        ws_build_subscribe,
         ws_fun,
         ws_osky_login,
         ws_osky_logout,

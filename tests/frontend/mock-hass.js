@@ -355,6 +355,8 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
   const calls = [];
   const listeners = new Set();
   const playListeners = new Set();
+  const buildListeners = new Set();
+  let buildNow = null;
   const users = seed?.users || USERS;
   const u = users[user] || Object.values(users)[0];
   const todoItems = seed?.todoItems || {
@@ -429,6 +431,11 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
       store.model3d_undo = false;
       setTimeout(push, 10);
       return { done };
+    }
+    if (t === "hverdagsro/build_progress") {
+      buildNow = msg.progress ? { ...msg.progress, by: "Anna", at: Date.now() / 1000 } : null;
+      setTimeout(() => buildListeners.forEach((cb) => cb({ progress: buildNow })), 5);
+      return null;
     }
     if (t === "hverdagsro/model3d_file") return { kept: m3files.has("glb"), size: m3files.get("glb") || 0 };
     if (t === "hverdagsro/setup_done") {
@@ -818,6 +825,12 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
           playListeners.add(cb);
           setTimeout(() => cb({ players: [oskar] }), 30);
           return () => playListeners.delete(cb);
+        }
+        if (msg.type === "hverdagsro/build_subscribe") {
+          // 0.58: the 3D rooms being built, here or on another computer
+          buildListeners.add(cb);
+          setTimeout(() => cb({ progress: buildNow }), 20);
+          return () => buildListeners.delete(cb);
         }
         if (msg.type === "middagsro/subscribe") return () => {};
         if (msg.type === "ev_household_planner/subscribe") {

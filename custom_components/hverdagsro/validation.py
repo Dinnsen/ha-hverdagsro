@@ -323,6 +323,13 @@ SETTINGS = vol.Schema(
                 vol.Length(max=2),
             ),
         },
+        # Husbygger > Oversigt (0.58): what is shown where. Left out: the old automatic choice (a picture when there is one).
+        vol.Optional("show", default={}): {
+            vol.Optional("top"): vol.In(("front", "ev", "sky")),
+            vol.Optional("picker"): vol.In(("photo", "plan")),
+            vol.Optional("rooms"): vol.In(("3d", "plan")),
+            vol.Optional("sec"): vol.In(("3d", "2d")),
+        },
         vol.Optional("anniversaries", default={}): {vol.In(("together", "wedding")): iso_date},
         vol.Optional("mission_reset", default="00:00"): hhmm,
         # Kør billigst: the appliances started at the cheapest time are done by then (Elpriser, StartBilligst).
