@@ -15,10 +15,11 @@ const ev = (body) => `(async () => { ${H} ${G} ${body} })()`;
 
 /* The home page: the house drawn, the words over the sky, everything inside the screen, nothing heavy. */
 const HOME = ev(`
+  if (innerWidth > 860) { const h = box($('#hf-house')), hero = box($('#hero')); must(Math.abs(h.left) < 1 && Math.abs(h.right - hero.right) < 2, 'the house does not fill the top: ' + [h.left, h.right]); }
   must(await drawn(), 'the house was not drawn'); must(app().contains('hf-home') && !app().contains('hf-sub'), 'not the home top');
   must(getComputedStyle($('#sky')).display === 'none', 'the old sky is there too'); must($('#tl-wrap').hidden, 'the old timeline is there');
   for (const s of ['.greet h1', '.hf-wx', '.hf-fam', '.hf-arc', '.hf-cars .hf-car', '.hf-card.el', '.hf-chips']) must($(s) && box($(s)).width > 0, 'missing ' + s);
-  const hero = box($('#hero')); must(hero.height > 480 && hero.height < 700, 'top ' + hero.height); must(box($('#hf-first')).top >= hero.bottom - 1, 'the cards are over the house');
+  const hero = box($('#hero')); must(hero.height > 480 && hero.height <= Math.max(700, innerHeight * 0.72), 'top ' + hero.height); must(box($('#hf-first')).top >= hero.bottom - 1, 'the cards are over the house');
   must(box($('.hf-cars')).bottom <= hero.bottom + 1 && box($('.hf-cars')).right <= innerWidth, 'the cars are outside');
   const over = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1; const parts = ['.greet h1', '.hf-chips', '.hf-wx', '.hf-fam', '.hf-cars', '.hero-top'].map((s) => [s, box($(s))]);
   for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) must(!over(parts[i][1], parts[j][1]), parts[i][0] + ' over ' + parts[j][0]);
@@ -56,7 +57,7 @@ const TAP = ev(`
 /* A page: the house behind its top (D), the title and the state, the back button, the page right under it. */
 const SUB = (title) => ev(`
   must(await drawn(), 'the house was not drawn'); must(app().contains('hf-sub'), 'not the page top'); const h = $('.hf-head h1'); must(h && h.textContent.trim().length > 2${title ? ` && h.textContent.includes('${title}')` : ""}, 'title: ' + (h && h.textContent));
-  const hero = box($('#hero')); must(hero.height >= 200 && hero.height <= 260, 'top ' + hero.height); must(Math.abs(box($('#main')).top - hero.bottom) < 2, 'a gap under the top'); must(getComputedStyle($('.mini-title')).display === 'none', 'the title twice');
+  const hero = box($('#hero')); must(hero.height >= 200 && hero.height <= (innerWidth > 860 ? 310 : 260), 'top ' + hero.height); must(Math.abs(box($('#main')).top - hero.bottom) < 2, 'a gap under the top'); must(getComputedStyle($('.mini-title')).display === 'none', 'the title twice');
   must(!$('.hf-badge') && !$('.hf-b') && !$('.hf-cars') && !$('.hf-drop') && $('#hf-first').hidden, 'the home page things are on a page'); must(box(h).right <= innerWidth && box(h).top >= box($('.hero-top')).bottom - 2, 'the title lies over the top row');
   must(document.documentElement.scrollWidth <= innerWidth && P.scrollWidth <= P.clientWidth, 'too wide'); must(!/undefined|NaN|\\{[a-z]+\\}/.test($('#hf-info').textContent), 'broken words: ' + $('#hf-info').textContent);
   const phone = innerWidth < 860; must((box($('#hf-back')).width > 0) === phone, 'the back button'); must(!phone || box($('#menu-btn')).width === 0, 'both menu and back');

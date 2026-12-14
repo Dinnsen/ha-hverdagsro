@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.59.0
+
+### Changed
+- **The house fills the top on a PC and a tablet, as on the phone.** On Hjem the picture of the house now runs the whole width of the top, with the greeting, the weather, the family and the cars' buttons over it (on a low screen the picture stands on the bottom edge with the sky above it). The other pages show a band of the house's front across the whole width behind their title, instead of a small picture to the right.
+
 ## 0.58.1
 
 ### Fixed

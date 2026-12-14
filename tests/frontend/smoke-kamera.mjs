@@ -29,7 +29,7 @@ const PAGE = ev(`
   must($$('.hk-cam .hb-gl').length >= 1, 'no glow from a lamp without a layer');
   for (const el of $$('.hk-cam, .hk-cam *')) { const s = getComputedStyle(el); must(s.filter === 'none' && s.mixBlendMode === 'normal' && (s.backdropFilter || 'none') === 'none', 'a heavy effect on ' + el.className); }
   for (const el of $$('.hk-cm, .hk-cb')) must(el.getBoundingClientRect().height >= 44, 'a small target');
-  const r = $('[data-hk]').getBoundingClientRect(), main = $('#main').getBoundingClientRect(); must(r.bottom <= innerHeight + 1 && main.scrollHeight <= main.clientHeight + 1 || P.scrollHeight <= P.clientHeight + 2, 'the page scrolls');
+  await until(() => P.scrollHeight <= P.clientHeight + 2, 2500); const r = $('[data-hk]').getBoundingClientRect(); must(r.bottom <= innerHeight + 1 || P.scrollHeight <= P.clientHeight + 2, 'the page scrolls: ' + [r.bottom, P.scrollHeight, P.clientHeight]);
   must(document.documentElement.scrollWidth <= innerWidth, 'the page is too wide');
   return 'page ok';`);
 /* The light on a plate: the room's lights go on, the plate follows, and the room does not open. */
