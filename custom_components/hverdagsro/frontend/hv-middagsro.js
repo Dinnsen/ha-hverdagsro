@@ -46,6 +46,9 @@ export function mrAttach(ctx) {
     if (found && el.panel !== found.panel) el.panel = found.panel;
     el.narrow = innerWidth < 870;
     el.hass = ctx.hass;
+    // 0.58.1: the page's padding can change without a change of size (a page with its own top): measure again
+    el._hvBleed?.();
+    requestAnimationFrame(() => el._hvBleed?.());
   }
 }
 
@@ -65,7 +68,7 @@ function openMiddagsro(path) {
 // What Hverdagsro changes in Middagsro's look: no toolbar, tabs, profile or "+" button; the street runs the full width
 // of the page, right under Hverdagsro's tabs; the meal plan is only shown (it is changed in Middagsro).
 const EXTRA = `
-:host { min-height: 0 !important; background: none !important; display: block; overflow: visible !important; }
+:host { min-height: 0 !important; background: none !important; display: flow-root; overflow: visible !important; }
 :host main { overflow-x: clip; }
 :host .toolbar, :host .tabs, :host .more-scrim, :host .more-sheet, :host .credit, :host .prof-host, :host #top { display: none !important; }
 :host(:not([head])) .hdr-host { display: none !important; }
@@ -122,6 +125,9 @@ function define(mod) {
         this._hvRO = new ResizeObserver(() => this._hvBleed());
         this._hvRO.observe(host);
         this._hvRO.observe(this);
+        // 0.58.1: the page's padding changes when it becomes a page with its own top (its content box changes)
+        const main = this.closest("main");
+        if (main) this._hvRO.observe(main);
       }
     }
 
@@ -130,7 +136,9 @@ function define(mod) {
       if (!host || !this.hasAttribute("head")) return;
       const hr = host.getBoundingClientRect(), r = this.getBoundingClientRect();
       const left = Math.max(0, r.left - hr.left), right = Math.max(0, hr.left + host.clientWidth - r.right);
-      const top = parseFloat(getComputedStyle(this.closest("main") || this).paddingTop) || 0;
+      // 0.58.1: up to the top of the page's main area, whatever lies between (padding, a page change's wrapper)
+      const main = this.closest("main");
+      const top = main ? Math.max(0, Math.round(r.top - main.getBoundingClientRect().top)) : 0;
       this.style.setProperty("--hv-bleed-l", `${-left}px`);
       this.style.setProperty("--hv-bleed-r", `${-right}px`);
       this.style.setProperty("--hv-bleed-t", `${-top}px`);
