@@ -28,6 +28,39 @@ import { tvShow, tvLike, isScreen } from "./hv-rooms.js";
 /* the version of the room builder (hv-m3-build.js): a room made by an older one is offered Byg rummene igen.
    1 = 0.47 (walls and corners cut away towards the viewer), 2 = 0.53 (the file keeps each thing's move: it.mv) */
 export const BUILD_V = 2;
+/* The kept original 3D file (0.56.1), fetched in pieces of 8 MB: a file of 250 MB in one answer did not get through
+   Home Assistant Cloud's remote connection. Each piece is tried four times; a server that ignores ranges sends it
+   whole. Fails with code "nofile" when the file is not there or will not come. */
+export async function keptGlb(hass, onPct = null) {
+  const STEP = 8 << 20;
+  const piece = async (a, b) => {
+    for (let i = 0; ; i++) {
+      try {
+        const res = await hass.fetchWithAuth("/api/hverdagsro/model3d/glb", { headers: { Range: `bytes=${a}-${b}` }, cache: "no-store" });
+        if (res.status === 403 || res.status === 404) throw Object.assign(new Error("glb " + res.status), { final: true });
+        if (!res.ok) throw new Error("glb " + res.status);
+        const buf = await res.arrayBuffer();
+        if (res.status === 200) return { buf, whole: true };
+        const total = +((res.headers.get("Content-Range") || "").split("/")[1] || 0);
+        if (!total || buf.byteLength !== Math.min(b, total - 1) - a + 1) throw new Error("glb piece " + buf.byteLength);
+        return { buf, total };
+      } catch (err) {
+        if (err.final || i >= 3) throw Object.assign(err, { code: "nofile" });
+        await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+      }
+    }
+  };
+  const first = await piece(0, STEP - 1);
+  if (first.whole) return first.buf;
+  const out = new Uint8Array(first.total);
+  out.set(new Uint8Array(first.buf), 0);
+  for (let a = STEP; a < first.total; a += STEP) {
+    onPct?.(a / first.total);
+    out.set(new Uint8Array((await piece(a, Math.min(first.total, a + STEP) - 1)).buf), a);
+  }
+  onPct?.(1);
+  return out.buffer;
+}
 export const stale3 = (ctx) => Object.entries(cfg3(ctx).rooms || {}).filter(([, r]) => (r.bv || 0) < BUILD_V).map(([id]) => id);
 export const cfg3 = (ctx) => (ctx?.data?.model3d && typeof ctx.data.model3d === "object" ? ctx.data.model3d : {});
 export const room3 = (ctx, roomId) => cfg3(ctx).rooms?.[roomId] || null;

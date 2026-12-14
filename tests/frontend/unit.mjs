@@ -857,5 +857,36 @@ test("0.55: the occasions on the house: windows, a sill that is hidden, a door's
   assert.deepEqual(may.map((d) => d.key), ["maj4"]);
 });
 
+/* ---- the kept 3D file in pieces (0.56.1) */
+const M3K = await import(FE("hv-m3.js"));
+await (async () => {
+  const name = "0.56.1: the kept 3D file comes in pieces, a piece that fails is asked again";
+  try {
+  const all = new Uint8Array(20 << 20).map((_, i) => i % 251);
+  let calls = 0, broke = 0;
+  const hass = {
+    fetchWithAuth: async (url, init) => {
+      calls++;
+      const [, a, z] = /bytes=(\d+)-(\d+)/.exec(init.headers.Range).map(Number);
+      if (a === 8 << 20 && !broke++) throw new TypeError("network");
+      const e = Math.min(z, all.length - 1);
+      return new Response(all.slice(a, e + 1), { status: 206, headers: { "Content-Range": `bytes ${a}-${e}/${all.length}` } });
+    },
+  };
+  const seen = [];
+  const buf = new Uint8Array(await M3K.keptGlb(hass, (p) => seen.push(p)));
+  assert.equal(buf.length, all.length);
+  assert.ok(buf.every((v, i) => v === all[i]), "the same bytes");
+  assert.equal(calls, 4, "three pieces and one again");
+  assert.equal(seen.at(-1), 1);
+  await assert.rejects(M3K.keptGlb({ fetchWithAuth: async () => new Response("{}", { status: 404 }) }), (e) => e.code === "nofile");
+    passed++;
+    console.log(`ok   ${name}`);
+  } catch (err) {
+    failed++;
+    console.log(`FAIL ${name}\n     ${String(err?.stack || err).split("\n").slice(0, 4).join("\n     ")}`);
+  }
+})();
+
 console.log(failed ? `${failed} of ${failed + passed} failed` : `all ${passed} passed`);
 process.exit(failed ? 1 : 0);

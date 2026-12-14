@@ -15,7 +15,7 @@
 import { esc } from "./hv-core.js";
 import { addTexts, own } from "./hv-text.js";
 import { houseModel, guessType, LIGHTK } from "./hv-house.js";
-import { Pool, cfg3, put3, webglOk, forgetBin, drawingOf, loadMine, BUILD_V, stale3 } from "./hv-m3.js";
+import { Pool, cfg3, put3, webglOk, forgetBin, drawingOf, loadMine, BUILD_V, stale3, keptGlb } from "./hv-m3.js";
 import { rebuildRooms } from "./hv-m3-edit.js";
 import { view3d, dragTurn } from "./hv-m3-view.js";
 import { pack, unpack, editMesh } from "./hv-m3-bake.js";
@@ -100,10 +100,11 @@ async function openKept() {
   Object.assign(I, { busy: true, doing: t("Henter 3D-filen …"), pct: 0.01 });
   draw();
   try {
-    const res = await C.hass.fetchWithAuth("/api/hverdagsro/model3d/glb");
-    if (!res.ok) throw new Error("nofile");
-    const blob = await res.blob();
-    await pick(new File([blob], "3d.glb", { type: "model/gltf-binary" }), { kept: true });
+    const buf = await keptGlb(C.hass, (p) => {
+      I.pct = Math.max(0.01, p * 0.9);
+      draw();
+    });
+    await pick(new File([buf], "3d.glb", { type: "model/gltf-binary" }), { kept: true });
   } catch (err) {
     Object.assign(I, { busy: false });
     fail("nofile");

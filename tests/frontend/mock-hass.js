@@ -712,7 +712,12 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
           m3files.delete("glb");
           return json({ kept: false });
         }
-        return m3files.has("glb") ? new Response(m3glb ? m3glb.slice(0) : new ArrayBuffer(16)) : json({ error: "not_found" }, 404);
+        if (!m3files.has("glb")) return json({ error: "not_found" }, 404);
+        const all = m3glb || new ArrayBuffer(16), rg = /^bytes=(\d+)-(\d+)$/.exec(init.headers?.Range || "");
+        if (!rg) return new Response(all.slice(0));
+        // a range, as Home Assistant's file answers give it (0.56.1)
+        const a = +rg[1], z = Math.min(+rg[2], all.byteLength - 1);
+        return new Response(all.slice(a, z + 1), { status: 206, headers: { "Content-Range": `bytes ${a}-${z}/${all.byteLength}` } });
       }
       if (m[3]) {
         // the library's own models (0.42)

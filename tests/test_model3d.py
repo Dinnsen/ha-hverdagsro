@@ -194,6 +194,11 @@ async def test_glb_upload_fetch_delete(
     resp = await client.get(model3d.URL_GLB)
     assert resp.status == 200
     assert await resp.read() == glb
+    # 0.56.1: the panel fetches it in pieces
+    resp = await client.get(model3d.URL_GLB, headers={"Range": "bytes=4-11"})
+    assert resp.status == 206
+    assert await resp.read() == glb[4:12]
+    assert resp.headers["Content-Range"] == f"bytes 4-11/{len(glb)}"
     assert (await hass.async_add_executor_job(model3d.glb_info, hass)) == {"kept": True, "size": len(glb)}
     resp = await client.delete(model3d.URL_GLB)
     assert resp.status == 200

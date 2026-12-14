@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.56.1
+
+### Fixed
+- **"The kept 3D file could not be fetched" over Home Assistant Cloud.** Building the rooms again or editing the 3D house fetched the whole original (often 200+ MB) in one answer, which did not get through the remote connection. It now comes in pieces of 8 MB, each tried again if it fails, with the progress shown.
+
 ## 0.56.0
 
 ### Added
