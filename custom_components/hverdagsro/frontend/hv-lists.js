@@ -312,6 +312,11 @@ function budget(ctx) {
 const isMiddagsro = (ctx, id) => !!id && (ctx.hass.entities?.[id]?.platform === "middagsro" || /middagsro/i.test(id));
 const panelUrl = (ctx, re) => Object.keys(ctx.hass.panels || {}).find((p) => re.test(p));
 
+/* Madplan with Middagsro: its street replaces the page's top (no house picture over it). */
+function mealsBleed(ctx) {
+  const id = ctx.data?.settings?.meals_calendar;
+  return !!(id && ctx.hass.states[id] && isMiddagsro(ctx, id) && mrStatus(ctx) === "ready");
+}
 function pMeals(ctx) {
   const id = ctx.data.settings.meals_calendar;
   if (!id || !ctx.hass.states[id])
@@ -319,7 +324,12 @@ function pMeals(ctx) {
   const mid = isMiddagsro(ctx, id);
   // Middagsro's own page: the street with the week's budget and the quick field, and the meal plan's day cards.
   const mr = mid ? mrStatus(ctx) : "none";
-  if (mr === "ready") return `${mrPage("plan", true)}${kidsVotes(ctx)}`;
+  if (mr === "ready") {
+    // 0.58.1: Middagsro's street is the page's own top (views.madplan.bleed), with the date and "Madplan" on it
+    const now = new Date(), day = ctx.fmt.day(now);
+    const kicker = `${day.charAt(0).toUpperCase() + day.slice(1)} ${ctx.fmt.date(now, { day: "numeric", month: "long" })}`;
+    return `<div class="mr-bleed">${mrPage("plan", true, { title: ctx.t("Madplan"), kicker })}${kidsVotes(ctx)}</div>`;
+  }
   if (mr === "loading") return `<div class="mr-wait"><div class="ls-skel"><i></i><i></i><i></i></div></div>`;
   const meals = loadEvents(ctx, [id], startOfDay(new Date()), addDays(startOfDay(new Date()), 7));
   const b = budget(ctx);
@@ -808,6 +818,8 @@ const css = `
 hv-middagsro { display: block; }
 .hv-app:has(hv-middagsro[qk]) #fab { display: none !important; }
 .mr-wait { min-height: 60vh; }
+.hv-app.bleed .mr-bleed { padding: 0 16px; }
+@media (min-width: 861px) { .hv-app.bleed .mr-bleed { max-width: 1400px; margin: 0 auto; padding: 0 28px; box-sizing: border-box; } }
 
 .lx-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; }
 .lx-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 16px; padding: 8px 12px 8px 8px; font: 800 17px var(--font-display); cursor: pointer; box-shadow: var(--shadow); text-align: left; }
@@ -980,7 +992,7 @@ export default {
   id: "lists",
   views: {
     kalender: { module: "calendar", parentOnly: true, title: (ctx) => ctx.t("Kalender"), render: pCal },
-    madplan: { module: "meals", parentOnly: true, title: (ctx) => ctx.t("Madplan"), render: pMeals, after: mrAttach },
+    madplan: { module: "meals", parentOnly: true, title: (ctx) => ctx.t("Madplan"), render: pMeals, after: mrAttach, bleed: mealsBleed },
     lister: { module: "lists", title: (ctx) => ctx.t("Lister"), render: pLists, after },
   },
   acts,

@@ -2,6 +2,16 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.58.1
+
+### Fixed
+- **The tabs disappeared on a PC after Hjem.** On Rum, Apparater and a room's page the tabs kept the white look from the house on Hjem and lay over the logo on a light background, so they could not be seen. On a big screen these pages now have the logo, the tabs and the profile in one row on their own dark top, like the pages with the house; scrolled down, the tabs become a bar of their own.
+- **A room's page on a PC.** The room stays on the left and the top row stays on its dark band while the lamps and settings on the right scroll; the room no longer slides under the top row at the end of the page.
+- On a tablet or a small PC the tabs in the top row are shown without their icons, so all of them fit.
+
+### Changed
+- **Madplan with Middagsro: the street is the page's top.** Middagsro's street with the week's budget now replaces the page's top (no picture of the house above it), with the date, "Madplan" and tonight's dinner on it, on the phone and on a PC.
+
 ## 0.58.0
 
 ### Added
