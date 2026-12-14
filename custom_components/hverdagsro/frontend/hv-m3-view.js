@@ -131,10 +131,12 @@ function make(cv, Rs, o) {
           y1 = Math.max(y1, yy);
         });
       });
-    const asp = cv.width / cv.height || 1, pad = o.pad || 1.08, h = (Math.max(y1 - y0, (x1 - x0) / asp) / 2) * pad;
-    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + (o.dy || 0) * h, sx = 1 / (h * asp), sy = 1 / h, sz = -1 / (single ? 40 : 120), k = T[0] * cx + T[2] * cz;
-    S.h = h;
-    S.asp = asp;
+    const asp = cv.width / cv.height || 1, pad = o.pad || 1.08, h0 = (Math.max(y1 - y0, (x1 - x0) / asp) / 2) * pad;
+    const mx0 = (x0 + x1) / 2, my0 = (y0 + y1) / 2 + (o.dy || 0) * h0;
+    // 0.57: zoomed in (S.zoom ≥ 1) and moved (S.panX/panY, in the whole view's half-heights)
+    const z = Math.max(1, S.zoom || 1), h = h0 / z, mx = mx0 + (z > 1 ? S.panX || 0 : 0) * h0, my = my0 + (z > 1 ? S.panY || 0 : 0) * h0;
+    const sx = 1 / (h * asp), sy = 1 / h, sz = -1 / (single ? 40 : 120), k = T[0] * cx + T[2] * cz;
+    Object.assign(S, { h, asp, h0, mx0, my0, mx, my });
     M = [Rt[0] * sx, Up[0] * sy, T[0] * sz, 0, Rt[1] * sx, Up[1] * sy, T[1] * sz, 0, Rt[2] * sx, Up[2] * sy, T[2] * sz, 0, -mx * sx, -my * sy, -k * sz, 1];
     return M;
   };
@@ -301,8 +303,33 @@ function make(cv, Rs, o) {
       /* gone already */
     }
   }
-  return { S, draw, px, affine, hidden, dispose, R: Rs[0], rooms };
+  /* zoom to z with the point at (nx, ny) on the screen (−1…1, up is +) staying where it is; pan by screen pixels */
+  function zoomAt(nx, ny, z) {
+    mat();
+    const vx = nx * S.h * S.asp + S.mx, vy = ny * S.h + S.my;
+    S.zoom = Math.min(ZMAX, Math.max(1, z));
+    const h = S.h0 / S.zoom;
+    S.panX = (vx - nx * h * S.asp - S.mx0) / S.h0;
+    S.panY = (vy - ny * h - S.my0) / S.h0;
+    keepIn();
+  }
+  function panBy(dx, dy) {
+    if ((S.zoom || 1) <= 1) return;
+    mat();
+    S.panX -= ((dx / (cv.clientWidth / 2 || 1)) * S.h * S.asp) / S.h0;
+    S.panY += ((dy / (cv.clientHeight / 2 || 1)) * S.h) / S.h0;
+    keepIn();
+  }
+  // the house stays on the screen: the view moves at most to its edges
+  function keepIn() {
+    const r = 1 - 1 / (S.zoom || 1);
+    S.panX = Math.max(-r * (S.asp || 1), Math.min(r * (S.asp || 1), S.panX || 0));
+    S.panY = Math.max(-r, Math.min(r, S.panY || 0));
+    if (S.zoom <= 1.001) Object.assign(S, { zoom: 1, panX: 0, panY: 0 });
+  }
+  return { S, draw, px, affine, hidden, dispose, zoomAt, panBy, R: Rs[0], rooms };
 }
+const ZMAX = 6;
 
 /* Turn the room by dragging sideways on it (any angle); up and down still scroll the page. getView() gives the view
    to turn (it can change between drags); onStart/onEnd(yaw) tell the page (hide what is drawn over it, keep the way
@@ -320,9 +347,20 @@ export function dragTurn(cv, getView, { onStart = null, onEnd = null } = {}) {
   cv.addEventListener("pointermove", (e) => {
     if (!st || e.pointerId !== st.id) return;
     const dx = e.clientX - st.x, dy = e.clientY - st.y;
+    if (cv._m3pinch) {
+      // two fingers took over: this finger does nothing more until it is lifted
+      if (st.on) onEnd?.(getView()?.S.yaw ?? 0);
+      st = null;
+      return;
+    }
+    const zoomed = (getView()?.S.zoom || 1) > 1;
     if (!st.on) {
-      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+      // zoomed in, a finger moves the house about; otherwise a sideways drag turns it
+      if (zoomed ? Math.hypot(dx, dy) < 6 : Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
       st.on = true;
+      st.pan = zoomed;
+      st.lx = e.clientX;
+      st.ly = e.clientY;
       try {
         cv.setPointerCapture(e.pointerId);
       } catch (err) {
@@ -333,7 +371,11 @@ export function dragTurn(cv, getView, { onStart = null, onEnd = null } = {}) {
     e.preventDefault();
     const v = getView();
     if (!v) return;
-    v.S.yaw = st.yaw - (dx / Math.max(200, cv.clientWidth)) * Math.PI * 1.4;
+    if (st.pan) {
+      v.panBy(e.clientX - st.lx, e.clientY - st.ly);
+      st.lx = e.clientX;
+      st.ly = e.clientY;
+    } else v.S.yaw = st.yaw - (dx / Math.max(200, cv.clientWidth)) * Math.PI * 1.4;
     v.draw();
   });
   const end = (e) => {
@@ -344,4 +386,119 @@ export function dragTurn(cv, getView, { onStart = null, onEnd = null } = {}) {
   };
   cv.addEventListener("pointerup", end);
   cv.addEventListener("pointercancel", end);
+}
+
+/* Zoom (0.57, the whole house in Sikkerhed): two fingers pinch in and out round the point between them and move the
+   house; a double tap zooms in on the spot and, when close in, shows the whole house again; on a computer a double
+   click does the same and pinching on the touchpad (the wheel with ctrl) zooms. Zoomed in, the page does not scroll
+   under the house (a finger moves it). Once per canvas; onStart/onEnd as dragTurn's. */
+export function zoomPan(cv, getView, { onStart = null, onEnd = null } = {}) {
+  if (!cv || cv._m3zoom) return;
+  cv._m3zoom = true;
+  const pts = new Map();
+  let pinch = null, tap = null, anim = 0, quiet = 0;
+  const ndc = (x, y) => {
+    const b = cv.getBoundingClientRect();
+    return [((x - b.left) / (b.width || 1)) * 2 - 1, 1 - ((y - b.top) / (b.height || 1)) * 2];
+  };
+  const touch = () => (cv.style.touchAction = (getView()?.S.zoom || 1) > 1 ? "none" : "");
+  const settle = () => {
+    clearTimeout(quiet);
+    quiet = setTimeout(() => {
+      touch();
+      onEnd?.(getView()?.S.yaw ?? 0);
+    }, 120);
+  };
+  const animTo = (nx, ny, z) => {
+    const v = getView();
+    if (!v) return;
+    cancelAnimationFrame(anim);
+    onStart?.();
+    const z0 = v.S.zoom || 1, t0 = performance.now(), D = 260;
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / D), e = 1 - (1 - k) ** 3;
+      v.zoomAt(nx, ny, z0 + (z - z0) * e);
+      v.draw();
+      if (k < 1) anim = requestAnimationFrame(step);
+      else settle();
+    };
+    anim = requestAnimationFrame(step);
+  };
+  const toggle = (x, y) => {
+    const v = getView();
+    if (!v) return;
+    const [nx, ny] = ndc(x, y);
+    animTo(nx, ny, (v.S.zoom || 1) > 1.2 ? 1 : 2.2);
+  };
+  cv.addEventListener("pointerdown", (e) => {
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: getView()?.S.zoom || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+      cv._m3pinch = true;
+      tap = null;
+      onStart?.();
+      for (const id of pts.keys())
+        try {
+          cv.setPointerCapture(id);
+        } catch (err) {
+          /* fine */
+        }
+    }
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!pinch || pts.size < 2) return;
+    e.preventDefault();
+    const v = getView();
+    if (!v) return;
+    const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    v.panBy(mx - pinch.mx, my - pinch.my);
+    const [nx, ny] = ndc(mx, my);
+    v.zoomAt(nx, ny, pinch.z * (d / pinch.d));
+    pinch.mx = mx;
+    pinch.my = my;
+    v.draw();
+  });
+  const up = (e) => {
+    const p = pts.get(e.pointerId);
+    pts.delete(e.pointerId);
+    if (pinch) {
+      if (pts.size < 2) {
+        pinch = null;
+        setTimeout(() => (cv._m3pinch = false), 0);
+        settle();
+      }
+      return;
+    }
+    // a double tap with a finger (a mouse has dblclick)
+    if (e.type !== "pointerup" || e.pointerType === "mouse" || !p) return;
+    const now = performance.now();
+    if (tap && now - tap.t < 320 && Math.hypot(p.x - tap.x, p.y - tap.y) < 30) {
+      tap = null;
+      toggle(p.x, p.y);
+    } else tap = { t: now, x: p.x, y: p.y };
+  };
+  cv.addEventListener("pointerup", up);
+  cv.addEventListener("pointercancel", up);
+  cv.addEventListener("dblclick", (e) => {
+    e.preventDefault();
+    toggle(e.clientX, e.clientY);
+  });
+  cv.addEventListener(
+    "wheel",
+    (e) => {
+      if (!e.ctrlKey) return; // the page scrolls with the wheel; a touchpad pinch comes with ctrl
+      e.preventDefault();
+      const v = getView();
+      if (!v) return;
+      onStart?.();
+      const [nx, ny] = ndc(e.clientX, e.clientY);
+      v.zoomAt(nx, ny, (v.S.zoom || 1) * Math.exp(-e.deltaY * 0.01));
+      v.draw();
+      settle();
+    },
+    { passive: false },
+  );
 }

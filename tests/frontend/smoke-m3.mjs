@@ -161,6 +161,21 @@ const SEC3D = ev(`
   await wait(800);
   const n = $$('.m3h-m').length;
   must($$('.m3h-m').every((b) => box(b).height >= 43.5), 'a marker is smaller than 44 px');
+  // 0.57: a double click (a double tap) zooms in on the spot and out again; two fingers pinch
+  const pos = () => $$('.m3h-m').map((b) => b.style.left + ',' + b.style.top).join(';');
+  const r = cv.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, p0 = pos();
+  cv.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: cx, clientY: cy })); await wait(900);
+  must(n === 0 || pos() !== p0, 'a double click did not zoom in');
+  must(cv.style.touchAction === 'none', 'zoomed in, the page still scrolls under the house');
+  cv.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: cx, clientY: cy })); await wait(900);
+  must(pos() === p0 && cv.style.touchAction === '', 'a second double click did not show the whole house');
+  const pe = (type, id, x, y) => cv.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: id, pointerType: 'touch', clientX: x, clientY: y, isPrimary: id === 1 }));
+  pe('pointerdown', 1, cx - 20, cy); pe('pointerdown', 2, cx + 20, cy);
+  for (let i = 1; i <= 6; i++) { pe('pointermove', 1, cx - 20 - i * 15, cy); pe('pointermove', 2, cx + 20 + i * 15, cy); await wait(20); }
+  pe('pointerup', 1, cx - 110, cy); pe('pointerup', 2, cx + 110, cy); await wait(500);
+  must(n === 0 || pos() !== p0, 'two fingers did not zoom in');
+  must(cv.style.touchAction === 'none', 'pinched in, the page still scrolls');
+  cv.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: cx, clientY: cy })); await wait(900);
   await click('[data-act="m3h-vend"]'); await wait(800);
   must($('canvas.m3h-cv') && $('canvas.m3h-cv').width > 300, 'Vend lost the drawing');
   words(); wide();

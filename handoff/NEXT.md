@@ -1,8 +1,11 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-14 (0.56.2). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-14 (0.57.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.57.0: zoom in the whole house (Sikkerhed 3D): view S.zoom/panX/panY in mat(), view.zoomAt/panBy, `zoomPan()` in
+  hv-m3-view.js (pinch, double tap, dblclick, ctrl-wheel; touch-action none while zoomed); dragTurn pans when zoomed and
+  stops when two fingers take over. Next: the owner asked for one Husbygger page for 2D and 3D (proposal on the canvas).
 - 0.56.2: rebuildRooms is single-flight (REBUILD) and lays the rooms built in the run over each fresh cfg3 copy before
   saving (the owner's elmer/elvin had gone back to bv 0 after a full rebuild).
 - 0.56.1: `keptGlb(hass, onPct)` in hv-m3.js fetches the kept GLB with Range requests (8 MB, 4 tries each); used by
