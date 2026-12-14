@@ -58,7 +58,14 @@ class Rema1000Panel extends HTMLElement {
     const hdr = this.shadowRoot.querySelector("#hdr");
     if (!hdr || this._embed) return;
     hdr.classList.toggle("big", this._tab === "home");
-    this.shadowRoot.querySelector("#hdr-body").innerHTML = this._tab === "home" ? `<div class="glass budget-glass">${this._v3HeroBudget()}</div>` : `<h1>${esc(this._tab)}</h1>`;
+    this.shadowRoot.querySelector("#hdr-body").innerHTML = this._v3HeaderBody();
+  }
+  // as the real one: the street's text and the budget on the front page, the page's title elsewhere
+  _v3HeaderBody() {
+    return this._tab === "home" ? `<div class="glass budget-glass">${this._v3HeroBudget()}</div>` : `<h1>${esc(this._tab)}</h1>`;
+  }
+  _v3Tonight() {
+    return "Ingen ret i aften.";
   }
   _v3HeroBudget() {
     const w = this._state?.budget?.week || {};

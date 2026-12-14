@@ -50,8 +50,10 @@ export function mrAttach(ctx) {
 }
 
 /* The page's element: view is Middagsro's page ("plan", "shopping"); head adds the street with the budget. */
-export function mrPage(view, head = false) {
-  return `<${TAG} id="mr-${view}" view="${view}"${head ? " head" : ""}></${TAG}>`;
+export function mrPage(view, head = false, top = null) {
+  // 0.58.1: top = { title, kicker } – the street is the page's own top, with Hverdagsro's title on it
+  const at = (k, v) => (v ? ` ${k}="${String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}"` : "");
+  return `<${TAG} id="mr-${view}" view="${view}"${head ? " head" : ""}${top ? at("hv-title", top.title) + at("hv-kicker", top.kicker) : ""}></${TAG}>`;
 }
 
 function openMiddagsro(path) {
@@ -69,7 +71,13 @@ const EXTRA = `
 :host(:not([head])) .hdr-host { display: none !important; }
 :host .hdr-host { border-radius: 0; overflow: hidden; margin: var(--hv-bleed-t, 0px) var(--hv-bleed-r, 0px) 10px var(--hv-bleed-l, 0px); }
 :host .v3 .hdr.big { min-height: clamp(280px, 28vw, 360px); }
-:host .v3 .hero-copy { display: none !important; }
+:host .v3 .hero-copy:not(.hv-copy) { display: none !important; }
+/* 0.58.1: the street as the page's top: room for Hverdagsro's logo, tabs and profile row over its sky */
+:host([hv-title]) .v3 .hdr.big { min-height: clamp(400px, 34vw, 480px); }
+:host([hv-title]) .v3 .hdr.big::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: calc(var(--hv-top, 82px) + 40px); background: linear-gradient(180deg, rgba(8,12,32,.34), rgba(8,12,32,0)); pointer-events: none; z-index: 1; }
+:host .v3 .hero-copy.hv-copy { position: relative; z-index: 2; max-width: none; margin: 0; padding: calc(var(--hv-top, 82px) + 6px) 28px 0; }
+:host .v3 .hv-copy .hello { font-size: clamp(34px, 4vw, 48px); }
+@media (max-width: 700px) { :host .v3 .hero-copy.hv-copy { padding: calc(var(--hv-top, 82px) - 4px) 20px 0; } :host .v3 .hv-copy .hello { font-size: 34px; } :host([hv-title]) .v3 .hdr.big .budget-glass { margin-top: calc(100vw - 150px) !important; } }
 :host #v3-fab:not(.open) { display: none !important; }
 :host main { padding-left: 0; padding-right: 0; max-width: none; }
 :host .plan-head .pill, :host .plan-head .help-q, :host .plan-head .help-text, :host .ph-grid > div:first-child, :host .plan-head > .banner,
@@ -235,7 +243,17 @@ function define(mod) {
     // The street without the date, the greeting and tonight's dinner: only the week's budget.
     _v3HeaderBody() {
       if (this._tab !== "home" || !this._state) return super._v3HeaderBody();
-      return `<div class="glass budget-glass">${this._v3HeroBudget()}</div>`;
+      const title = this.getAttribute("hv-title");
+      if (!title) return `<div class="glass budget-glass">${this._v3HeroBudget()}</div>`;
+      // the page's top: the date, "Madplan", tonight's dinner (as on Middagsro's front page) and the budget
+      const esc = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      let tonight = "";
+      try {
+        tonight = typeof this._v3Tonight === "function" ? this._v3Tonight() : "";
+      } catch (err) {
+        tonight = "";
+      }
+      return `<div class="hero-copy hv-copy"><div class="kicker light">${esc(this.getAttribute("hv-kicker") || "")}</div><h1 class="hello">${esc(title)}</h1>${tonight ? `<p class="hero-sub">${tonight}</p>` : ""}</div><div class="glass budget-glass">${this._v3HeroBudget()}</div>`;
     }
 
     // The meal plan as it is: no new plan, no freezer plan, no drag handles, no day menu.

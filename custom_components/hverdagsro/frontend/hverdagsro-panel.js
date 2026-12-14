@@ -245,6 +245,11 @@ class HverdagsroPanel extends HTMLElement {
       </div>`;
     this.scroller = this;
     const ctx = this.ctx;
+    // 0.58.1: a page with its own top, scrolled past it on a big screen: the tabs become a bar of their own
+    if (!this._blScroll) {
+      this._blScroll = true;
+      this.addEventListener("scroll", () => this.ctx.$("app")?.classList.toggle("bl-scrolled", this.scrollTop > 60 && !this.shadowRoot?.querySelector(".r5.wide")), { passive: true });
+    }
     this._sky = createSky(ctx.$("sky"), {
       decor: () => this._decor(),
       off: () => !!this._front,

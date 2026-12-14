@@ -42,5 +42,26 @@ export default `
 .hv-app.bleed > main { padding: 0 0 40px; max-width: none; min-width: 0; margin: 0; width: 100%; }
 .hv-app.bleed > main > .view { min-width: 0; }
 @media (max-width: 640px) { .hv-app.bleed > main { padding: 0 0 calc(96px + env(safe-area-inset-bottom, 0px)); } }
+/* 0.58.1: on a big screen the tabs lie in the logo row on the page's own top too (as over the house), and become a
+   bar of their own once the page is scrolled past its top */
+@media (min-width: 861px) {
+  .hv-app.bleed > .tabs { grid-row: 2; align-self: start; z-index: 30; margin: 0 300px 0 84px; height: 82px; background: none; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
+  .hv-app.bleed:has(#menu-btn:not([hidden])):not(.bl-scrolled) > .tabs { margin-left: 136px; }
+  .hv-app.bleed > .tabs .wrap { max-width: none; height: 82px; padding: 0; margin: 0; align-items: center; gap: 2px; }
+  .hv-app.bleed > .tabs .tab { pointer-events: auto; height: 44px; padding: 0 11px; gap: 7px; border-radius: 14px; font-size: 14px; font-weight: 700; color: rgba(255,255,255,.8); flex: none; }
+  .hv-app.bleed > .tabs .tab[aria-selected="true"] { color: #fff; background: rgba(255,255,255,.16); box-shadow: none; }
+  .hv-app.bleed.bl-scrolled > .tabs { margin: 0; height: 60px; pointer-events: auto; background: color-mix(in srgb, var(--bg) 92%, transparent); border-bottom: 1px solid var(--line); }
+  .hv-app.bleed.bl-scrolled > .tabs .wrap { height: 60px; padding: 0 28px; }
+  .hv-app.bleed.bl-scrolled > .tabs .tab { color: var(--muted); } .hv-app.bleed.bl-scrolled > .tabs .tab[aria-selected="true"] { color: var(--ink); background: var(--surface); box-shadow: var(--shadow); }
+  .hv-app.bleed > .hero > .wrap { max-width: none; padding: 19px 28px; box-sizing: border-box; }
+  .hv-app.bleed .brand .nm, .hv-app.bleed .me .nm { display: none; } .hv-app.bleed .me { padding: 3px; }
+  /* a room: the room stays on the left and the top row stays on its dark band while the right column scrolls */
+  .hv-app.bleed:has(.r5.wide) > .hero { position: sticky; top: 0; } .hv-app.bleed > main:has(.r5.wide) { padding-bottom: 0; }
+}
+/* a tablet or a small PC: the tabs without their icons, so all of them fit in the top row */
+@media (min-width: 861px) and (max-width: 1399px) {
+  .hv-app.bleed:not(.bl-scrolled) > .tabs .tab > svg, .hv-app.hf-wide:not(.hf-scrolled) > .tabs .tab > svg { display: none; }
+  .hv-app.bleed:not(.bl-scrolled) > .tabs .tab, .hv-app.hf-wide:not(.hf-scrolled) > .tabs .tab { padding: 0 9px; }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
 `;

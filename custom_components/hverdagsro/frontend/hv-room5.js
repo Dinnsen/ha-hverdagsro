@@ -340,7 +340,9 @@ export function afterShell(ctx) {
   if (!root) return;
   // Wide: the left column sticks under the tabs when they stick at the top.
   const tabs = ctx.root.querySelector(".tabs");
-  const th = tabs && getComputedStyle(tabs).position === "sticky" ? tabs.offsetHeight : 0;
+  // 0.58.1: on a big screen the tabs lie in the top row over the page (hv-style2.js), so the column runs from the top
+  const inRow = ctx.$?.("app")?.classList.contains("bleed") && matchMedia("(min-width: 861px)").matches;
+  const th = tabs && !inRow && getComputedStyle(tabs).position === "sticky" ? tabs.offsetHeight : 0;
   ctx.host.style.setProperty("--r5-tabs", th + "px");
   // A new layer: the scan line runs down the room again and the panel comes in (the page is patched, not replaced).
   const key = root.dataset.room + ":" + UI.n;
@@ -868,7 +870,7 @@ const css = `
 .r5.wide .r5-flash { top: auto; bottom: 60px; left: 24px; }
 .r5.wide .r5-nu { flex: none; padding-bottom: 8px; }
 .r5.wide .r5-col { flex: 0 0 clamp(420px, 42%, 620px); margin: 0; box-sizing: border-box; padding: calc(var(--hv-top, 82px) + 6px) 14px 28px; position: relative; }
-.r5.wide .r5-col::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: var(--hv-top, 82px); background: #1C1730; border-radius: 0 0 0 28px; }
+.r5.wide .r5-col::before { content: ""; position: sticky; z-index: 20; display: block; top: var(--r5-tabs, 0px); margin: calc(-6px - var(--hv-top, 82px)) -14px 6px; height: var(--hv-top, 82px); background: #1C1730; border-radius: 0 0 0 28px; }
 @media (min-width: 1180px) { .r5.wide .r5-panel { zoom: 1.12; } }
 /* popups (the stand-ins while a popup's own module isn't built) */
 .r5-sheet { background: var(--r5-page); }

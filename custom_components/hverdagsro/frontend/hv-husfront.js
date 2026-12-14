@@ -613,7 +613,11 @@ function header(panel, { big }) {
   ctx.$("hf-info").hidden = !mode;
   ctx.$("hf-back").hidden = mode !== "sub";
   FRONT.mode = mode;
-  if (!mode) return "";
+  // 0.58.1: a page without the house (a page with its own top) must not keep the big-screen look of the last one
+  if (!mode) {
+    app.classList.remove("hf-wide", "hf-menu", "hf-scrolled");
+    return "";
+  }
   if (FRONT.box !== box) {
     // a new panel element (Home Assistant left the panel and came back): nothing is drawn in it yet
     FRONT.ro?.disconnect();
@@ -627,7 +631,7 @@ function header(panel, { big }) {
   if (!FRONT.ro && typeof ResizeObserver === "function") {
     FRONT.ro = new ResizeObserver(() => FRONT.mode && Math.abs((hero.clientWidth || 0) - FRONT.W) > 1 && FRONT.panel._header());
     FRONT.ro.observe(hero);
-    panel.addEventListener("scroll", () => app.classList.toggle("hf-scrolled", panel.scrollTop > (hero.offsetHeight || 0) - 76), { passive: true });
+    panel.addEventListener("scroll", () => app.classList.toggle("hf-scrolled", !!FRONT.mode && panel.scrollTop > (hero.offsetHeight || 0) - 76), { passive: true });
   }
   FRONT.W = W;
   const G = geometry(W, mode, size, wide), S = scene(ctx, c);
