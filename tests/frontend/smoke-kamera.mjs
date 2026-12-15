@@ -78,7 +78,7 @@ const CANCEL = ev(`
   must(await until(() => tab()), 'no Rum tab'); await wait(300); const from = P.ctx.view; let p = await hold();
   p = lens(800, 300); win('pointermove', p); await until(() => $('[data-bn] .hj-bn-n')); const out = [innerWidth / 2, $('.hk-lens').getBoundingClientRect().top + 24]; win('pointermove', out); await wait(150); win('pointerup', out);
   await wait(500); must(!$('.hk-lens') && P.ctx.view === from, 'release on nothing did not cancel'); must(!P.ctx._busy, 'left busy');
-  await wait(400); p = await hold(); win('pointerup', p); await wait(700); must($('.hk-lens.sticky'), 'a hold without moving did not stay'); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await wait(200); must(!$('.hk-lens'), 'Escape did not close');
+  await wait(400); p = await hold(); win('pointerup', p); await wait(700); must($('.hk-lens.sticky'), 'a hold without moving did not stay'); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await wait(200); must(!$('.hk-lens'), 'Escape did not close'); await wait(400); p = await hold(); win('pointerup', p); await wait(700); must($('.hk-lens.sticky'), 'not sticky again'); $('#tabs [data-tab=kalender]').click(); await wait(500); must(!$('.hk-lens') && P.ctx.view === 'kalender', 'the room picker stayed over another page');
   await wait(500); p = await hold(); win('pointerup', p); await wait(800); p = lens(250, 620); $('.hk-ldim').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, clientX: p[0], clientY: p[1] }));
   must(await until(() => P.ctx.arg === 'ida'), 'the tap did not pick'); must(!P.ctx._busy, 'left busy'); return 'cancel ok';`);
 /* Press the picture itself: the lens too. And a tap on the tab is still a tap. */

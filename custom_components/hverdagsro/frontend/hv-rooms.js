@@ -887,6 +887,9 @@ function lightModel(ctx, id, extra = {}) {
   if (o && o.until > Date.now()) L = { ...L, ...o };
   return L;
 }
+/* 0.61.1: a light that is a device's own status light (a network access point's LED, a switch's indicator) is a
+   setting of that device in Home Assistant (entity_category config or diagnostic), never a lamp in a room. */
+export const statusLight = (ctx, id) => !!ctx.hass?.entities?.[id]?.entity_category;
 /* A light source drawn in Husbyggeren without an entity: shown, but it can't be switched. */
 const noEntity = (it) => ({ id: "i-" + it.id, ent: "", name: it.name || "", type: it.rgb ? "color" : "ct", on: false, bri: 80, col: WARM, lk: it.lk || "", off: true, noent: true });
 /* Like the prototype's genRoom: the light sources placed in the room in Husbyggeren. Without any, the room's own
@@ -898,14 +901,15 @@ export function roomLights(ctx, r, all = false) {
   let lights = [];
   // The light sources drawn in Husbyggeren first (they have a place in the picture) ...
   for (const it of placed) {
-    if (!it.ent || !ctx.hass.states[it.ent] || seen.has(it.ent)) continue;
+    if (!it.ent || !ctx.hass.states[it.ent] || seen.has(it.ent) || statusLight(ctx, it.ent)) continue;
     seen.add(it.ent);
     lights.push(lightModel(ctx, it.ent, { name: it.name, lk: it.lk }));
   }
   r._placed = lights.length > 0;
   // ... then every other light in the room's area, but not a group of them as well.
   if (r.area) {
-    const inArea = ctx.entities("light").filter((id) => ctx.area(id) === r.area);
+    // not a device's status light, and not a light the family has hidden in Home Assistant
+    const inArea = ctx.entities("light").filter((id) => ctx.area(id) === r.area && !statusLight(ctx, id) && !ctx.hass.entities?.[id]?.hidden);
     const single = inArea.filter((id) => !isGroup(id));
     for (const id of single.length ? single : inArea)
       if (!seen.has(id)) {
@@ -922,7 +926,7 @@ export function roomLights(ctx, r, all = false) {
       }
   if (!lights.length && r.light && ctx.hass.states[r.light]) lights.push(lightModel(ctx, r.light, { name: ctx.t("Loftlampe") }));
   // Drawn lamps without a light in Home Assistant are shown in the picture, but last and switched off.
-  for (const it of placed) if (!it.ent || !ctx.hass.states[it.ent]) lights.push(noEntity(it));
+  for (const it of placed) if ((!it.ent || !ctx.hass.states[it.ent]) && !(it.ent && statusLight(ctx, it.ent))) lights.push(noEntity(it));
   lights.sort((a, b) => (a.lk === "strip") - (b.lk === "strip") || !!a.noent - !!b.noent);
   // The names and hidden lamps chosen in "Tilpas rummet".
   const cfg = roomCfg(ctx, r);

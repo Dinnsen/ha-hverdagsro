@@ -49,6 +49,8 @@ const MICI = `<path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11
 const BATI = `<path d="M3 8h15v8H3zM21 11v2M6 11v2M9 11v2"/>`;
 const PAUSEI = `<rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/>`;
 const PLAYI = `<path d="M8 5l11 7-11 7z"/>`;
+/* play and pause in one: for a TV that only says "on" (it does not tell whether its app plays or pauses) */
+const PPI = `<path d="M3.5 6.5v11l8-5.5z"/><rect x="13.5" y="6.5" width="2.8" height="11" rx="1"/><rect x="18.2" y="6.5" width="2.8" height="11" rx="1"/>`;
 const PREVI = `<path d="M18 6l-8 6 8 6zM6 6v12"/>`;
 const NEXTI = `<path d="M6 6l8 6-8 6zM18 6v12"/>`;
 const BACKI = `<path d="M9 14l-4-4 4-4"/><path d="M5 10h9a5 5 0 0 1 0 10h-3"/>`;
@@ -274,9 +276,10 @@ function remote(ctx, P, volId) {
   const dpad = pad
     ? `<div class="v5y-pad" role="group" aria-label="${esc(t("Piletaster"))}">${pb("up", "v5y-pu", ic(ARR.up, 20, 2.6), t("Op"))}${pb("left", "v5y-pl", ic(ARR.left, 20, 2.6), t("Venstre"))}${pb("ok", "v5y-po", `<span>OK</span>`, t("Vælg"))}${pb("right", "v5y-pr", ic(ARR.right, 20, 2.6), t("Højre"))}${pb("down", "v5y-pd", ic(ARR.down, 20, 2.6), t("Ned"))}</div>`
     : "";
-  const playing = cS.state === "playing";
+  // 0.61.1: a TV reports "on" while an app plays or pauses (LG, Samsung): then the button shows both, not "play"
+  const playing = cS.state === "playing", known = playing || cS.state === "paused";
   const tr = has(cS, F.PAUSE) || has(cS, F.PLAY)
-    ? `<div class="v5y-tr">${has(cS, F.PREV) ? `<button class="v5y-rb" data-act="v5y-cmd" data-id="${esc(P.ctl)}" data-k="media_previous_track" aria-label="${esc(t("Tilbage på {name}", { name }))}">${ic(PREVI, 17, 2.2)}</button>` : ""}<button class="v5y-pp" data-act="v5y-cmd" data-id="${esc(P.ctl)}" data-k="media_play_pause" aria-label="${esc(playing ? t("Pause på {name}", { name }) : t("Afspil på {name}", { name }))}">${playing ? ic(PAUSEI, 20, 0, "currentColor") : ic(PLAYI, 20, 0, "currentColor")}</button>${has(cS, F.NEXT) ? `<button class="v5y-rb" data-act="v5y-cmd" data-id="${esc(P.ctl)}" data-k="media_next_track" aria-label="${esc(t("Frem på {name}", { name }))}">${ic(NEXTI, 17, 2.2)}</button>` : ""}</div>`
+    ? `<div class="v5y-tr">${has(cS, F.PREV) ? `<button class="v5y-rb" data-act="v5y-cmd" data-id="${esc(P.ctl)}" data-k="media_previous_track" aria-label="${esc(t("Tilbage på {name}", { name }))}">${ic(PREVI, 17, 2.2)}</button>` : ""}<button class="v5y-pp" data-act="v5y-cmd" data-id="${esc(P.ctl)}" data-k="media_play_pause" aria-label="${esc(playing ? t("Pause på {name}", { name }) : known ? t("Afspil på {name}", { name }) : t("Afspil eller pause på {name}", { name }))}">${playing ? ic(PAUSEI, 20, 0, "currentColor") : known ? ic(PLAYI, 20, 0, "currentColor") : ic(PPI, 22, 0, "currentColor")}</button>${has(cS, F.NEXT) ? `<button class="v5y-rb" data-act="v5y-cmd" data-id="${esc(P.ctl)}" data-k="media_next_track" aria-label="${esc(t("Frem på {name}", { name }))}">${ic(NEXTI, 17, 2.2)}</button>` : ""}</div>`
     : "";
   // volume steps for a player the knob doesn't turn (a TV with only up/down), mute for the one it does
   const stepId = [P.ctl, P.screen].find((id) => id && id !== volId && has(ctx.hass.states[id], F.VOLUME_STEP) && !(P.spk && tvSource(ctx.hass.states[P.spk])) && !has(ctx.hass.states[id], F.VOLUME_SET));
@@ -1092,7 +1095,7 @@ const en = {
   Klang: "Sound", Diskant: "Treble", Neutral: "Neutral", Varm: "Warm", Klar: "Clear", Aften: "Evening", "Rundt om jer": "Around you", "Dyb bas": "Deep bass", "Bag jer, tv": "Behind you, TV", "Bag jer, musik": "Behind you, music",
   "Når I ser tv": "When you watch TV", "Tydelig tale": "Clear speech", "Lyd følger billedet": "Sound in step with the picture", "Skift selv til tv-lyd": "Switch to TV sound by itself", "Forlad gruppen, når tv tændes": "Leave the group when the TV comes on",
   Musik: "Music", "Fyldig lyd ved lav styrke": "Full sound at low volume", "Glidende overgang": "Crossfade", "Fuld lyd bag jer til musik": "Full sound behind you for music", "Flere indstillinger": "More settings", "Mikrofon tændt": "Microphone on", "Mikrofon slukket": "Microphone off",
-  "Visning af lyden": "How to show the sound", "Nu spiller": "Now playing", Lydrummet: "The sound room", Tv: "TV", "Lyd via {name}": "Sound via {name}", "siden {time}": "since {time}", "på pause": "paused",
+  "Afspil eller pause på {name}": "Play or pause on {name}", "Visning af lyden": "How to show the sound", "Nu spiller": "Now playing", Lydrummet: "The sound room", Tv: "TV", "Lyd via {name}": "Sound via {name}", "siden {time}": "since {time}", "på pause": "paused",
   Slukket: "Off", Stille: "Quiet", Tændt: "On", "Lydstyrke på {name}": "Volume on {name}", "{n} procent": "{n} percent", Pause: "Pause", Afspil: "Play",
   Til: "On", Fra: "Off",
   "{name} er tændt. Tryk for at slukke": "{name} is on. Tap to turn it off", "{name} er slukket. Tryk for at tænde": "{name} is off. Tap to turn it on",

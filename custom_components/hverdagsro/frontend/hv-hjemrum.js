@@ -862,6 +862,11 @@ function onKey(e) {
     closeWheel();
   }
 }
+/* 0.61.1: another page was opened (a tab, a link) while the wheel or the house stayed open: they go. */
+export function closePickers() {
+  if (L.el) closeLens();
+  if (W.el) closeWheel();
+}
 function closeWheel() {
   const ctx = W.ctx;
   stopDemo(false);

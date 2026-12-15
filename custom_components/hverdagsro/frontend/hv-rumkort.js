@@ -18,6 +18,7 @@ import { roomLayers, layerPart, roomToggle, openKey } from "./hv-room5.js";
 import { roomLights, lightCall, roomAir, roomClimate } from "./hv-roomkit.js";
 import { setLight } from "./hv-rooms.js";
 import { isoRoom, isoHas } from "./hv-iso.js";
+import { has3d, print3, room3, yawOf as yawOf3 } from "./hv-m3.js";
 import { esc, morph } from "./hv-core.js";
 import { own } from "./hv-text.js";
 
@@ -47,19 +48,77 @@ const lampsOf = (ctx, room) => {
 };
 
 /* ------------------------------------------------------------------ the room's picture */
+/* 0.61.1: the room as the room page shows it, filling the whole card: a room in 3D is printed off the page with the
+   lamps as they are now (hv-m3.js print3, the prints Stemninger uses), one at a time, the room shown first; until
+   its print is ready the room keeps its last print. Any other room is the doll's house (hv-iso.js), filling the card. */
+const PW = 340, PH = 200; // one size for every print: the 3D canvas off the page is made once
+const PR = new Map(); // room id → { sig, url } (the newest print; an object URL)
+const WANT = new Map(); // room id → sig still to print
+const Q = { busy: false, order: [] };
+const hexRgb = (h) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(h || ""));
+  return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : [255, 194, 122];
+};
+/* the lamps as they are now, in steps (a little dimming does not print the room again) */
+function lampSig(ctx, room) {
+  return lampsOf(ctx, room)
+    .map((l) => `${l.ent}:${l.on ? `${Math.round((l.bri ?? 100) / 10)}${l.col || ""}` : "-"}`)
+    .join(",");
+}
+function pump(ctx) {
+  if (Q.busy) return;
+  const id = Q.order.find((x) => WANT.has(x)) || WANT.keys().next().value;
+  if (!id) return;
+  const sig = WANT.get(id);
+  WANT.delete(id);
+  const room = cardRooms(ctx)?.list.find((c) => c.id === id)?.room;
+  if (!room) return pump(ctx);
+  const now = new Map(lampsOf(ctx, room).map((l) => [l.ent, l]));
+  const lightOf = (ent) => {
+    const l = ent && now.get(ent);
+    return l?.on ? { on: 1, b: Math.max(0.08, (l.bri ?? 100) / 100), c: hexRgb(l.col).map((x) => Math.max(0.04, x / 255)) } : null;
+  };
+  Q.busy = true;
+  print3(ctx, id, lightOf, PW, PH)
+    .then(async (data) => {
+      if (!data) return;
+      const blob = await (await fetch(data)).blob();
+      const url = URL.createObjectURL(blob);
+      const old = PR.get(id);
+      PR.set(id, { sig, url });
+      // the card shows it at once (the page is not drawn again for a picture)
+      for (const el of ctx.root.querySelectorAll(`.rk-slide[data-id="${CSS.escape(id)}"] .rk-art`)) el.innerHTML = `<img src="${url}" alt="">`;
+      if (old?.url) setTimeout(() => URL.revokeObjectURL(old.url), 2000);
+    })
+    .catch((err) => console.error("Hverdagsro:", err))
+    .finally(() => {
+      Q.busy = false;
+      pump(ctx);
+    });
+}
+const ISO = new Map(); // room id → { sig, svg }: a doll's house far from the room shown is drawn again when it comes near
 function art(ctx, c, i, near) {
   const lit = c.x.lit;
-  if (near && isoHas(ctx, c.room)) {
+  if (has3d(ctx, c.id)) {
+    const sig = `${room3(ctx, c.id)?.rev}|${yawOf3(ctx, c.id)}|${lampSig(ctx, c.room)}`;
+    const got = PR.get(c.id);
+    if (got?.sig !== sig) WANT.set(c.id, sig);
+    return `<span class="rk-art d3${lit ? " lit" : ""}" aria-hidden="true">${got?.url ? `<img src="${got.url}" alt="">` : ""}</span>`;
+  }
+  if (isoHas(ctx, c.room)) {
+    const sig = `${i}|${lampSig(ctx, c.room)}`, got = ISO.get(c.id);
+    if (got && (got.sig === sig || !near)) return `<span class="rk-art${lit ? " lit" : ""}" aria-hidden="true">${got.svg}</span>`;
     try {
-      const s = isoRoom(ctx, c.room, { layer: "lys", w: 240, h: 150, prefix: `rk${i}`, interactive: false, still: true })?.svg || "";
-      if (s) return `<span class="rk-art${lit ? " lit" : ""}" aria-hidden="true">${s.replace(/\srole="img"(\saria-label="[^"]*")?/, "")}</span>`;
+      const s = (isoRoom(ctx, c.room, { layer: "lys", w: PW, h: PH, prefix: `rk${i}`, interactive: false, still: true, fit: "cover" })?.svg || "").replace(/\srole="img"(\saria-label="[^"]*")?/, "");
+      if (s) {
+        ISO.set(c.id, { sig, svg: s });
+        return `<span class="rk-art${lit ? " lit" : ""}" aria-hidden="true">${s}</span>`;
+      }
     } catch (err) {
       console.error("Hverdagsro:", err);
     }
   }
-  // a plain box (a room with its own picture, or one far from the one shown)
-  const g = lit ? 20 + c.bri * 0.3 : 0;
-  return `<span class="rk-art${lit ? " lit" : ""}" aria-hidden="true"><svg viewBox="0 0 326 200"><path d="M20 70 L163 4 L163 54 L20 120 Z" fill="${lit ? "#E7E1F4" : "#6E6790"}"/><path d="M163 4 L306 70 L306 120 L163 54 Z" fill="${lit ? "#D3CBEA" : "#5D567D"}"/><path d="M20 120 L163 54 L306 120 L163 192 Z" fill="${lit ? "#B98A5E" : "#5E4A3A"}"/>${g ? `<circle cx="163" cy="92" r="${g.toFixed(0)}" fill="#FFD36E" opacity=".4"/>` : ""}</svg></span>`;
+  return `<span class="rk-art${lit ? " lit" : ""}" aria-hidden="true"></span>`;
 }
 
 /* ------------------------------------------------------------------ the card */
@@ -72,7 +131,7 @@ function card(ctx) {
   if (!list.some((c) => c.id === S.id)) S.id = list[0].id;
   const idx = Math.max(0, list.findIndex((c) => c.id === S.id));
   const slides = list.map((c, i) => {
-    const x = c.x, cur = i === idx, near = i >= idx - 1 && i <= idx + 3;
+    const x = c.x, cur = i === idx, near = i >= idx - 2 && i <= idx + 3;
     const col = x.col || "110,74,255";
     const eye = c.here ? `${t("Her nu")} · ${m.why}` : x.total ? (x.on ? t("{n} tændt", { n: x.on }) : t("Slukket")) : t("Ingen lys");
     const dot = c.here ? m.whyCol : x.lit ? `rgb(${col})` : "#8D84B5";
@@ -99,6 +158,9 @@ function card(ctx) {
       : `<div class="rk-dots rk-n num" aria-hidden="true">${idx + 1}/${n}</div>`
     : "";
   if (S.sheet) queueRefresh(ctx);
+  // the prints: the room shown first, then the ones beside it, then the rest
+  Q.order = list.map((c, i) => [c.id, Math.abs(i - idx) + (i < idx ? 0.5 : 0)]).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
+  if (WANT.size) setTimeout(() => pump(ctx), 0);
   if (!S.measuring) {
     S.measuring = true;
     requestAnimationFrame(() => {
@@ -363,9 +425,10 @@ const css = `
   background: radial-gradient(180px 120px at 0% 0%, rgba(var(--c), .12), rgba(var(--c), 0) 72%), radial-gradient(130% 120% at 20% 40%, #2E2558 0%, #16122B 72%); }
 .rk-slide.lit { background: radial-gradient(180px 120px at 0% 0%, rgba(var(--c), .45), rgba(var(--c), 0) 72%), radial-gradient(130% 120% at 20% 40%, #2E2558 0%, #16122B 72%); }
 .rk-slide.cur { opacity: 1; }
-.rk-art { position: absolute; right: -24px; bottom: -14px; width: 74%; aspect-ratio: 326 / 200; opacity: .55; pointer-events: none; }
-.rk-art.lit { opacity: 1; }
-.rk-art > svg { width: 100%; height: 100%; display: block; }
+.rk-art { position: absolute; inset: 0; pointer-events: none; opacity: .7; }
+.rk-art.lit, .rk-art.d3 { opacity: 1; }
+.rk-art > svg, .rk-art > img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.rk-art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(22,18,43,.78) 0%, rgba(22,18,43,.2) 42%, rgba(22,18,43,0) 58%, rgba(22,18,43,.55) 100%); }
 .rk-row { position: relative; display: flex; align-items: flex-start; gap: 8px; }
 .rk-name { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; border: 0; background: none; color: #fff; text-align: left; font: inherit; cursor: pointer; }
 .rk-eye { font-size: 11.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #CFCBE6; display: flex; align-items: center; gap: 6px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
@@ -405,7 +468,7 @@ const css = `
 .rk-rail { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; margin-top: 10px; }
 .rk-rail:has(> :nth-child(4):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .rk-full:focus-visible, .rk-x:focus-visible, .rk-rail .r5-ly:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
-.rk-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 0 calc(24px + env(safe-area-inset-bottom, 0px)); background: var(--r5-page); }
+.rk-body { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 16px 0 calc(24px + env(safe-area-inset-bottom, 0px)); background: var(--r5-page); }
 .rk-panel { animation: r5panel .5s cubic-bezier(.2,.9,.3,1) both; }
 .rk-panel .v5f { margin: 0 16px; }
 .rk-panel .v5a { padding: 0 16px; box-sizing: border-box; }
