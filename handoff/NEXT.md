@@ -1,8 +1,12 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-15 (0.62.0). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-15 (0.62.1). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.62.1: "Gem som ny" from a scene (kind ha: Hue, YAML) hides the original: the family's list `page.hideMoods` on the
+  room in Husbyggeren (same house save as the new mood) when the mood is the family's, else the member's prefs
+  hideMoods. `hiddenOf` = own ∪ family; the eye on a family-hidden mood shows it for the family (parents only). Toast
+  "Gemt som ny · … er gemt væk" with Fortryd (k unhide, S.unhide).
 - 0.62.0 (canvas round 8, approved): Ret en stemning in hv-r5-lys.js. "Ret" in the long-press preview → `editHtml`
   (morphed into the preview sheet by `pvRender`), S.ed = { room, id, draft per lamp, open, sendT, saved }. Controls by
   the Lys lamp kind: color (Hvid/Farve, hue 0–359, saturation 20–100, ct in its own min–max), white (ct), dim (bri),

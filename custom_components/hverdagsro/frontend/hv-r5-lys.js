@@ -741,7 +741,22 @@ const sameL = (a, b) => {
 };
 /* The moods hidden from Mest brugt (under Ret): the member's own choice, kept in their prefs (this panel only when
    no one is chosen). */
-const hiddenOf = (ctx, room) => new Set(ctx.me ? ctx.me.room_prefs?.[room.id]?.hideMoods || [] : S.hideLocal[room.id] || []);
+const ownHidden = (ctx, room) => new Set(ctx.me ? ctx.me.room_prefs?.[room.id]?.hideMoods || [] : S.hideLocal[room.id] || []);
+/* 0.62.1: the family's hidden moods (a Hue scene replaced by a mood "… (egen)"), kept in the room in Husbyggeren */
+const famHidden = (ctx, room) => new Set((ctx.data?.house?.rooms || []).find((r) => r.id === room.id)?.page?.hideMoods || []);
+const hiddenOf = (ctx, room) => new Set([...ownHidden(ctx, room), ...famHidden(ctx, room)]);
+/* hide or show a mood for the whole family (a parent; the room must be in Husbyggeren) */
+async function famHide(ctx, room, id, on, extra = null) {
+  const house = JSON.parse(JSON.stringify(ctx.data?.house || {}));
+  const r = (house.rooms || []).find((x) => x.id === room.id);
+  if (!r) return false;
+  const set = new Set(r.page?.hideMoods || []);
+  if (on) set.add(id);
+  else set.delete(id);
+  r.page = { ...(r.page || {}), hideMoods: [...set].slice(-120) };
+  if (extra) extra(r);
+  return !!(await ctx.save("house", house));
+}
 /* What a mood does to the room: the lamps it changes (from → to), the ones it leaves. A Home Assistant scene sets only
    its own lamps; Hverdagsro's and the saved moods turn the others off. */
 function changesOf(ctx, lamps, m) {
@@ -943,8 +958,18 @@ async function edSave(ctx, room) {
       if (!(await storeMood(ctx, room, mood, m.scope))) return;
     } else {
       const mood = { id: "m" + Date.now().toString(36), name: t("{name} (egen)", { name: m.name }).slice(0, 24), at: new Date().toISOString(), by: ctx.me?.id || null, L };
-      if (!(await storeMood(ctx, room, mood, null))) return;
+      // 0.62.1: a scene from Home Assistant (a Hue scene) it replaces is put away: for the whole family when the
+      // mood is the family's, else for the member; Fortryd in the message shows it again
+      const hideIt = m.kind === "ha";
+      const fam = ctx.isParent && !room.pseudo && (S.scope[room.id] || "family") === "family" && (ctx.data?.house?.rooms || []).some((r) => r.id === room.id);
+      if (fam && hideIt) {
+        if (!(await famHide(ctx, room, m.id, true, (r) => (r.page = { ...(r.page || {}), moods: [mood, ...(r.page?.moods || []).filter((x) => x.id !== mood.id)].slice(0, 24) })))) return;
+      } else {
+        if (!(await storeMood(ctx, room, mood, fam ? "family" : "me"))) return;
+        if (hideIt) await meHide(ctx, room, m.id, true);
+      }
       S.picked[room.id] = { id: mood.id, until: Date.now() + 10 * 60e3 };
+      if (hideIt) S.unhide = { room: room.id, id: m.id, fam, name: m.name };
     }
   } catch (err) {
     return ctx.toast(String(err?.body?.message || err?.message || err));
@@ -952,8 +977,24 @@ async function edSave(ctx, room) {
   ed.saved = true;
   S.ed = null;
   closePreview();
-  toast(ctx, room, how === "new" ? t("Gemt som ny stemning") : t("{name} er gemt", { name: m.name }));
+  if (how === "new" && S.unhide?.id === m.id) toast(ctx, room, t("Gemt som ny · {name} er gemt væk", { name: m.name }), "unhide");
+  else toast(ctx, room, how === "new" ? t("Gemt som ny stemning") : t("{name} er gemt", { name: m.name }));
   ctx.render(true);
+}
+/* hide or show a mood for the member (or this panel when no one is chosen) */
+async function meHide(ctx, room, id, on) {
+  const set = ownHidden(ctx, room);
+  if (on) set.add(id);
+  else set.delete(id);
+  const list = [...set].slice(-120);
+  if (!ctx.me) {
+    S.hideLocal[room.id] = list;
+    return;
+  }
+  const all = { ...(ctx.me.room_prefs || {}) };
+  all[room.id] = { ...(all[room.id] || {}), hideMoods: list };
+  ctx.me.room_prefs = all;
+  await ctx.ws("prefs", { member: ctx.me.id, prefs: { room_prefs: all } }).catch((err) => ctx.toast(String(err?.message || err)));
 }
 /* a lamp's light as Home Assistant's scene editor stores it */
 function sceneState(ctx, ent, v) {
@@ -1190,6 +1231,13 @@ const acts = {
     const k = el.dataset.k;
     S.toast = null;
     delete S.picked[room.id];
+    if (k === "unhide" && S.unhide && S.unhide.room === room.id) {
+      const u = S.unhide;
+      S.unhide = null;
+      if (u.fam) await famHide(ctx, room, u.id, false);
+      else await meHide(ctx, room, u.id, false);
+      return ctx.render(true);
+    }
     if (k === "restore" && S.removed && S.removed.room === room.id) {
       const { scope, mood } = S.removed;
       S.removed = null;
@@ -1370,7 +1418,13 @@ const acts = {
   "v5l-hidemood": async (el, ev, ctx) => {
     const room = roomFrom(ctx, el);
     if (!room) return;
-    const set = hiddenOf(ctx, room), id = el.dataset.id;
+    const id = el.dataset.id;
+    if (famHidden(ctx, room).has(id)) {
+      if (!ctx.isParent) return ctx.toast(ctx.t("Den er gemt væk for hele familien. En forælder kan vise den igen."));
+      await famHide(ctx, room, id, false);
+      return ctx.render(true);
+    }
+    const set = ownHidden(ctx, room);
     if (set.has(id)) set.delete(id);
     else set.add(id);
     const list = [...set].slice(-120);
@@ -1957,7 +2011,7 @@ const en = {
   Lamperne: "The lamps", "Hverdagsro: mest brugt om aftenen først": "Hverdagsro: most used in the evening first", "Hverdagsro: mest brugt først": "Hverdagsro: most used first",
   "svarer ikke": "not responding", "Sluk {name}, nu {bri} procent, {val}": "Turn off {name}, now {bri} percent, {val}", "Tænd {name}": "Turn on {name}", "Hold for at justere den på hjulet": "Hold to adjust it on the wheel",
   "Lyset kendes ikke endnu – Hverdagsro husker det": "The light isn't known yet – Hverdagsro will remember it", "Ændrer 1 lampe": "Changes 1 lamp", "Ændrer {n} lamper": "Changes {n} lamps",
-  "Ret {name}": "Edit {name}", "Tryk på en lampe for at rette den": "Tap a lamp to adjust it", "Lamperne viser det med det samme": "The lamps show it at once", "Farve og hvid": "Colour and white", "Hvid, varm til kold": "White, warm to cold", "Kun lysstyrke": "Brightness only", "Kun tænd og sluk": "On and off only", farve: "colour", Lys: "Light", "Lysstyrke {name}": "Brightness {name}", "Hvid eller farve": "White or colour", Hvid: "White", Farve: "Colour", "Farve {name}": "Colour {name}", Mætning: "Saturation", "Mætning {name}": "Saturation {name}", "Hvid · {k} K": "White · {k} K", "Hvid {name}": "White {name}", "Sluk {name}": "Turn off {name}", "Tænd {name}": "Turn on {name}", "Der er ingen lamper i stemningen.": "There are no lamps in the mood.", "Gemmes i Home Assistant-scenen \"{name}\". Den ændres alle steder, scenen bruges: automationer, kontrolpaneler og stemmestyring.": "Saved in the Home Assistant scene \"{name}\". It changes wherever the scene is used: automations, dashboards and voice.", "Gemmes i familiens stemning.": "Saved in the family's mood.", "Gemmes i din stemning.": "Saved in your mood.", "Hverdagsros egne stemninger ændres ikke. Den gemmes som en ny stemning.": "Hverdagsro's own moods are not changed. It is saved as a new mood.", "Den kan ikke ændres herfra. Den gemmes som en ny stemning i Hverdagsro.": "It cannot be changed from here. It is saved as a new mood in Hverdagsro.", "Gem som ny": "Save as new", "Gem {name}": "Save {name}", Fortryd: "Undo", "Kun en administrator i Home Assistant kan ændre scener": "Only a Home Assistant administrator can change scenes", "{name} (egen)": "{name} (own)", "Gemt som ny stemning": "Saved as a new mood", "{name} er gemt": "{name} is saved", Ret: "Edit",
+  "Gemt som ny · {name} er gemt væk": "Saved as new · {name} is put away", "Den er gemt væk for hele familien. En forælder kan vise den igen.": "It is put away for the whole family. A parent can show it again.", "Ret {name}": "Edit {name}", "Tryk på en lampe for at rette den": "Tap a lamp to adjust it", "Lamperne viser det med det samme": "The lamps show it at once", "Farve og hvid": "Colour and white", "Hvid, varm til kold": "White, warm to cold", "Kun lysstyrke": "Brightness only", "Kun tænd og sluk": "On and off only", farve: "colour", Lys: "Light", "Lysstyrke {name}": "Brightness {name}", "Hvid eller farve": "White or colour", Hvid: "White", Farve: "Colour", "Farve {name}": "Colour {name}", Mætning: "Saturation", "Mætning {name}": "Saturation {name}", "Hvid · {k} K": "White · {k} K", "Hvid {name}": "White {name}", "Sluk {name}": "Turn off {name}", "Tænd {name}": "Turn on {name}", "Der er ingen lamper i stemningen.": "There are no lamps in the mood.", "Gemmes i Home Assistant-scenen \"{name}\". Den ændres alle steder, scenen bruges: automationer, kontrolpaneler og stemmestyring.": "Saved in the Home Assistant scene \"{name}\". It changes wherever the scene is used: automations, dashboards and voice.", "Gemmes i familiens stemning.": "Saved in the family's mood.", "Gemmes i din stemning.": "Saved in your mood.", "Hverdagsros egne stemninger ændres ikke. Den gemmes som en ny stemning.": "Hverdagsro's own moods are not changed. It is saved as a new mood.", "Den kan ikke ændres herfra. Den gemmes som en ny stemning i Hverdagsro.": "It cannot be changed from here. It is saved as a new mood in Hverdagsro.", "Gem som ny": "Save as new", "Gem {name}": "Save {name}", Fortryd: "Undo", "Kun en administrator i Home Assistant kan ændre scener": "Only a Home Assistant administrator can change scenes", "{name} (egen)": "{name} (own)", "Gemt som ny stemning": "Saved as a new mood", "{name} er gemt": "{name} is saved", Ret: "Edit",
   "Ingen ændring – sådan er lyset allerede": "No change – the light is like this already", "Hvad {name} ændrer": "What {name} changes", "Uændret: {names}": "Unchanged: {names}", "Sæt {name}": "Set {name}", "Sæt og husk": "Set and remember", Luk: "Close",
   "{room} lige nu": "{room} right now", "{n} lamper svarer ikke": "{n} lamps not responding", "Hele familien": "The whole family", "Gem {name}": "Save {name}", "Giv den et navn": "Name it",
   "lyset er ukendt indtil første brug": "the light is unknown until first use", "Tryk for at sætte den, hold for at se hvad den ændrer": "Tap to set it, hold to see what it changes",
