@@ -13,7 +13,7 @@
 import { esc } from "./hv-core.js";
 import { addTexts } from "./hv-text.js";
 import { houseModel } from "./hv-house.js";
-import { BUILD_V, cfg3, room3, roomBin, put3, Pool, lampStates, forgetBin, yawOf, syncDrawing, loadMine, mineOf, libUrl, sha, keptGlb } from "./hv-m3.js";
+import { BUILD_V, cfg3, room3, roomBin, put3, Pool, lampStates, forgetBin, fixedYaw, syncDrawing, loadMine, mineOf, libUrl, sha, keptGlb } from "./hv-m3.js";
 import { funcOf, pieceEnt, entChoices, groupOf, GROUPS, nameOf, srcOf, samePlace, applyMap, inPoly, nearOf } from "./hv-m3.js";
 import { ownOf, setOwn, encodeOwn } from "./hv-m3-ownreg.js";
 import { view3d, dragTurn } from "./hv-m3-view.js";
@@ -182,7 +182,12 @@ function onKey(e) {
     close();
   }
 }
-const dirty = () => Object.keys(E.move).length || Object.keys(E.show).length || E.add.length || Object.keys(E.edits).length || E.del.size || !!E.opts || Object.keys(E.ents).length || !!E.nearv;
+/* 0.62.2: the angle the room is turned to here (Vend, dragging) is the room's fixed angle: it opens so on its page
+   and on Hjem's room card. In quarter turns, 0–4. */
+const QT = Math.PI / 2;
+const quarter = (y) => (Math.round(((((y || 0) / QT) % 4) + 4) % 4 * 1000) / 1000) % 4;
+const yawMoved = () => E.yaw != null && quarter(E.yaw) !== quarter(E.yaw0);
+const dirty = () => yawMoved() || Object.keys(E.move).length || Object.keys(E.show).length || E.add.length || Object.keys(E.edits).length || E.del.size || !!E.opts || Object.keys(E.ents).length || !!E.nearv;
 const items = () => E.P.items.map((it, i) => ({ ...it, i })).filter((it) => !it.gone && !E.del.has(it.i));
 const showOf = (it) => (E.show[it.id] != null ? E.show[it.id] : cfg3(C).things?.[`${E.room}:${it.id}`]?.show || 0);
 const T = (s) => (C.lang === "en" ? CAT_EN[s] || s : s);
@@ -265,6 +270,10 @@ function draw() {
   setTimeout(view, 0);
   requestAnimationFrame(fitHits);
   requestAnimationFrame(() => snapSay(""));
+}
+/* Gem and Fortryd alt follow a turn without drawing the editor again */
+function gemOn() {
+  for (const b of E.el?.querySelectorAll(".m3e-h [data-a=save], .m3e-h [data-a=reset]") || []) b.disabled = !dirty() || !!E.saving;
 }
 /* every thing on the plan can be hit with a finger: at least 44 px across, whatever its size */
 function fitHits() {
@@ -960,9 +969,14 @@ async function view() {
   }
   if (!E.view) return;
   const S = E.view.S;
-  if (E.yaw == null) E.yaw = (yawOf(C, E.room) * Math.PI) / 2;
+  if (E.yaw == null) E.yaw = E.yaw0 = fixedYaw(C, E.room) * QT;
   S.yaw = E.yaw;
-  dragTurn(cv, () => (E.drag3 ? null : E.view), { onEnd: (y) => (E.yaw = y) });
+  dragTurn(cv, () => (E.drag3 ? null : E.view), {
+    onEnd: (y) => {
+      E.yaw = y;
+      gemOn();
+    },
+  });
   S.lamps = lampStates(C, E.P).map((s) => ({ on: 1, b: Math.max(0.7, s.b), c: s.c, col: s.col }));
   S.amb = [0.24, 0.24, 0.28];
   S.item = E.P.items.map((it, i) => (E.del.has(i) ? 0 : showOf(it) === 2 ? 0.12 : showOf(it) === 1 ? 0.32 : 1));
@@ -1160,6 +1174,8 @@ async function save() {
       m.rooms[E.room] = { ...(m.rooms[E.room] || {}), rev, bytes, ...(E.opts ? { bv: BUILD_V } : {}) };
       forgetBin(E.rev);
     }
+    // the room's fixed angle
+    if (yawMoved()) m.rooms[E.room] = { ...(m.rooms[E.room] || room3(C, E.room) || {}), yaw: quarter(E.yaw) };
     await C.save("model3d", m);
     // Husbyggeren's drawing follows the room
     try {
@@ -1359,7 +1375,7 @@ function onClick(e) {
     return close();
   }
   if (a === "reset") {
-    Object.assign(E, { move: {}, show: {}, add: [], edits: {}, del: new Set(), opts: null, ents: {}, nearv: null, pick: null, P: E.R, sel: null, selId: null, mode: "plan" });
+    Object.assign(E, { move: {}, show: {}, add: [], edits: {}, del: new Set(), opts: null, ents: {}, nearv: null, pick: null, P: E.R, sel: null, selId: null, mode: "plan", yaw: E.yaw0 });
     return draw();
   }
   if (a === "save") return save();
@@ -1368,12 +1384,12 @@ function onClick(e) {
     return draw();
   }
   if (a === "vend") {
-    E.yaw = ((Math.round((E.yaw || 0) / (Math.PI / 2)) + 1) * Math.PI) / 2;
+    E.yaw = ((Math.round((E.yaw || 0) / QT) + 1) % 4) * QT;
     if (E.view) {
       E.view.S.yaw = E.yaw;
       E.view.draw();
     }
-    return;
+    return gemOn();
   }
   // the things in the room (a list), a choice where several stand, Væg mod dig
   if (a === "list") return ((E.mode = "list"), draw());

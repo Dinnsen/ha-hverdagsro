@@ -533,7 +533,7 @@ async function finish(apply = null) {
       I.drawn[r.id] = { items: mesh.items.map(({ id, n, k, lib, lamp, lo, hi }) => ({ id, n, k, lib, lamp, lo, hi })), map: mesh.map || null };
       // the way round the family left it in the preview, else the best guess
       const mine = I.yaw?.[r.id];
-      const yaw = mine != null ? ((Math.round(mine / (Math.PI / 2)) % 4) + 4) % 4 : bestYaw(mesh);
+      const yaw = mine != null ? (Math.round(((((mine / (Math.PI / 2)) % 4) + 4) % 4) * 1000) / 1000) % 4 : bestYaw(mesh);
       const baked = await I.pool.run({ op: "bake", mesh, quality: globalThis.__hvM3Quality || QUALITY }, { off: 0 });
       const { rev, bytes } = await put3(C, baked.buf);
       out[r.id] = { rev, yaw, bytes, bv: BUILD_V };

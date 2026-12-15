@@ -1,8 +1,18 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-15 (0.62.1). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-15 (0.62.2). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.62.2: fixed room angle. hv-m3.js: `TURN` (in memory) holds Vend/drag turns; `yawOf` = TURN ?? `fixedYaw`
+  (model3d.rooms[id].yaw, quarter turns, fractional allowed — validation.py `% 4`); `resetTurns()` from the panel's
+  onNavigate. The fixed angle is set only in the import (dragged angle kept, not rounded) and in Husbyggeren's 3D
+  editor (hv-m3-edit.js: E.yaw0/E.yaw, `yawMoved` counts as a change, Vend/drag → `gemOn`, Gem saves
+  rooms[id].yaw, Fortryd alt resets). The owner did NOT want a "Gem vinkel" button on the room page.
+  The old per-device localStorage `hv-m3-yaw:<id>` is no longer read. `print3(..., yaw)`: rumkort cards use
+  `fixedYaw`. rumkort: a tap on the slide (not buttons/inputs, not after a drag) or the name opens the popup.
+  Stemninger: `S.pressId` keeps `.v5l-press` through morph; the press captures room+mood; images
+  pointer-events none / no callout; `steady()` freezes the known moods' order 60 s after a touch (S.touched,
+  reset on the Stemninger tab). Smoke: STEADY in smoke-stem, card tap in smoke-hjem.
 - 0.62.1: "Gem som ny" from a scene (kind ha: Hue, YAML) hides the original: the family's list `page.hideMoods` on the
   room in Husbyggeren (same house save as the new mood) when the mood is the family's, else the member's prefs
   hideMoods. `hiddenOf` = own ∪ family; the eye on a family-hidden mood shows it for the family (parents only). Toast

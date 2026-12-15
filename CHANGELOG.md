@@ -2,6 +2,16 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.62.2
+
+### Changed
+- **Each room has a fixed angle.** It is set when the house is imported and in Husbyggeren's 3D editor (turn the room there, then Save). The room always opens at that angle, and the room card on Home shows it; turning the room on its page ("Turn" or dragging) is only for the moment.
+- **A tap on a room card on Home opens its popup**, the same as •••.
+
+### Fixed
+- Moods: the fill while you hold a mood no longer disappears when the page updates, and holding a picture on iPhone no longer starts the system's image menu.
+- Moods: the pictures no longer change places after you tap one; the order is kept while you use the moods and taken again the next time you open them.
+
 ## 0.62.1
 
 ### Changed

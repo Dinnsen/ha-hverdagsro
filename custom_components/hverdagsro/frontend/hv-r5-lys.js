@@ -21,6 +21,8 @@ const S = { tab: {}, sel: {}, harm: {}, hid: {}, edit: {}, shot: {}, scope: {}, 
   // Stemninger: looks this panel saw itself, scenes just photographed (the print develops), the timers of those
   // pictures, hidden moods without a member, the long-press preview, the "?" text, the house the pictures are of
   seen: {}, dev: {}, capT: {}, hideLocal: {}, pvSheet: null, help: false, picHouse: null,
+  // 0.62.2: the prints' order while they are used, when they were touched last, the print under a finger
+  order: {}, touched: 0, pressId: null,
   // Ret en stemning (0.62.0): the mood being edited in the preview ({ room, id, draft, open, sendT, saved })
   ed: null };
 const COLOR_MODES = ["hs", "xy", "rgb", "rgbw", "rgbww"];
@@ -1048,6 +1050,20 @@ const closePreview = () => {
 const CAMQ = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#E6E1F5" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="2.6 2.6" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7z"/></svg>`;
 const HOUSE = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4zM10 20v-5h4v5"/></svg>`;
 const EYE = `<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6a3 3 0 1 0 0 6z"/>`;
+function steady(room, list) {
+  const k = room.id, f = S.order[k], now = Date.now();
+  if (f && now - S.touched < 60000) {
+    const at = (m) => {
+      const i = f.indexOf(m.id);
+      return i < 0 ? 1e6 + list.indexOf(m) : i;
+    };
+    const out = list.slice().sort((a, b) => at(a) - at(b));
+    S.order[k] = out.map((m) => m.id);
+    return out;
+  }
+  S.order[k] = list.map((m) => m.id);
+  return list;
+}
 function stemView(ctx, room, lamps, moods, cur, opts) {
   const { t, esc } = ctx;
   const now = lampSnap(lamps);
@@ -1091,13 +1107,15 @@ function stemView(ctx, room, lamps, moods, cur, opts) {
     const by = m.kind === "mood" && m.scope !== "me" && m.mood?.by ? ctx.member(m.mood.by) : null;
     const metaTxt = usedTxt(ctx, m);
     const aria = [m.name, m.kind === "preset" ? t("Hverdagsros") : "", isCur ? t("tændt nu") : "", unknown ? t("lyset er ukendt indtil første brug") : "", metaTxt && m.kind !== "preset" ? metaTxt : ""].filter(Boolean).join(", ") + ". " + t("Tryk for at sætte den, hold for at se hvad den ændrer");
-    return `<div class="v5l-cw${edit && hid ? " hid" : ""}"><button class="v5l-pol${isCur ? " cur" : ""}${m.kind === "preset" ? " hv" : ""}" data-act="v5l-mood" data-v5l-pv="1" data-id="${esc(m.id)}" aria-pressed="${isCur}" aria-label="${esc(aria)}">
+    return `<div class="v5l-cw${edit && hid ? " hid" : ""}"><button class="v5l-pol${isCur ? " cur" : ""}${m.kind === "preset" ? " hv" : ""}${S.pressId === m.id ? " v5l-press" : ""}" data-act="v5l-mood" data-v5l-pv="1" data-id="${esc(m.id)}" aria-pressed="${isCur}" aria-label="${esc(aria)}">
       <span class="v5l-ph${unknown ? " unk" : ""}${dev ? " dev" : ""}">${pic(ctx, room, lamps, m.L, { w: 170, h: 124, key: "s" + i, unknown })}${unknown ? `<span class="v5l-q">${CAMQ}</span>` : ""}${isCur ? `<span class="v5l-now">${esc(t("Nu"))}</span>` : ""}${m.kind === "preset" ? `<span class="v5l-hvb">${HOUSE}</span>` : ""}</span>
       <span class="v5l-pn">${esc(m.name)}</span><span class="v5l-pm">${by ? `<i style="background:${esc(by.color || "#6E4AFF")}">${esc(ctx.initials(by))}</i>` : ""}${esc(metaTxt)}</span></button>
       ${edit ? `<button class="v5l-eye" data-act="v5l-hidemood" data-id="${esc(m.id)}" aria-pressed="${hid}" aria-label="${esc((hid ? t("Vis {name} i Mest brugt", { name: m.name }) : t("Skjul {name} i Mest brugt", { name: m.name })))}"><span>${ic(hid ? EYE_OFF : EYE, 18, 2)}</span></button>` : ""}
       ${edit && mine ? `<button class="v5l-del" data-act="v5l-del" data-id="${esc(m.id)}" aria-label="${esc(t("Slet {name}", { name: m.name }))}">${ic(`<path d="M6 6l12 12M18 6L6 18"/>`, 14, 2.6)}</button>` : ""}</div>`;
   };
-  const known = moods.filter((m) => m.known);
+  // 0.62.2: the prints keep their places while they are used (a mood just set moves first only when the page has
+  // been left alone for a minute, or the room or the layer is opened again)
+  const known = steady(room, moods.filter((m) => m.known));
   let i = 0;
   const grid = (list) => `<div class="v5l-grid">${list.map((m) => card(m, i++)).join("")}</div>`;
   let groups = "";
@@ -1206,6 +1224,7 @@ const acts = {
     const room = roomFrom(ctx, el);
     if (!room) return;
     S.tab[room.id] = el.dataset.k;
+    S.touched = 0; // the moods opened again: in their order now
     ctx.render(true);
   },
   "v5l-mood": (el, ev, ctx) => {
@@ -1666,8 +1685,9 @@ function bindWheel(ctx) {
   let press = null, swallow = 0;
   const unpress = () => {
     clearTimeout(press?.t);
-    press?.el.classList.remove("v5l-press");
+    if (press) for (const el of root.querySelectorAll(".v5l-pol.v5l-press")) el.classList.remove("v5l-press");
     press = null;
+    S.pressId = null;
   };
   // 0.61.1: the preview stays when the finger lifts: the click it makes (on the dimmed page) does not close it
   const lifted = () => {
@@ -1685,21 +1705,26 @@ function bindWheel(ctx) {
     true
   );
   root.addEventListener("pointerdown", (e) => {
+    if (e.target.closest?.(".v5l-stem, .v5l-pv")) S.touched = Date.now();
     const card = e.target.closest?.("[data-v5l-pv]");
     unpress();
     if (!card || (e.pointerType === "mouse" && e.button !== 0)) return;
     card.classList.add("v5l-press");
+    // 0.62.2: the room and the mood are taken now (the page may be drawn again under the finger, and in the room
+    // popup on Hjem it is), and the fill is part of the page's own drawing so a redraw does not take it away
+    const roomId = card.closest("[data-room]")?.dataset.room, moodId = card.dataset.id;
+    S.pressId = moodId;
     press = {
       el: card,
       x: e.clientX,
       y: e.clientY,
       t: setTimeout(() => {
-        const room = roomOf(ctx, card.closest("[data-room]")?.dataset.room);
+        const room = roomOf(ctx, roomId);
         unpress();
         if (!room) return;
         S.held = Date.now();
         swallow = Infinity;
-        openPreview(ctx, room, card.dataset.id);
+        openPreview(ctx, room, moodId);
         try {
           navigator.vibrate?.(12);
         } catch (err) {
@@ -1918,6 +1943,7 @@ const css = `
 .v5l-pol:active { transform: scale(.97); }
 .v5l-pol.cur { box-shadow: inset 0 0 0 2.5px #FFB547, 0 10px 26px -12px rgba(255,181,71,.6); }
 .v5l-pol:focus-visible, .v5l-eye:focus-visible, .v5l-ret:focus-visible { outline: 2.5px solid #FFD58A; outline-offset: 2px; }
+.v5l-pol img, .v5l-pol svg { -webkit-touch-callout: none; -webkit-user-drag: none; user-select: none; -webkit-user-select: none; pointer-events: none; }
 .v5l-pol.v5l-press .v5l-ph::after { content: ""; position: absolute; inset: 0; background: rgba(255,255,255,.18); transform-origin: left; animation: v5lfill .48s linear both; }
 @keyframes v5lfill { from { transform: scaleX(0) } to { transform: scaleX(1) } }
 .v5l-ph { position: relative; display: block; height: 124px; border-radius: 15px; overflow: hidden; background: var(--v5l-pic); }

@@ -46,7 +46,7 @@ import r5app from "./hv-r5-app.js";
 import appboard from "./hv-appboard.js";
 import apphouse from "./hv-apphouse.js";
 // 0.38.0: 3D-hus (the family's own 3D file of the house)
-import m3 from "./hv-m3.js";
+import m3, { resetTurns } from "./hv-m3.js";
 import m3import from "./hv-m3-import.js";
 import m3edit from "./hv-m3-edit.js";
 import m3house from "./hv-m3-house.js";
@@ -1371,6 +1371,8 @@ class HverdagsroPanel extends HTMLElement {
     this._tlKey = this._tlKey && null;
     // the room picker (the wheel, the house) does not stay over another page
     closePickers();
+    // a room turned on its page opens at its fixed angle the next time (hv-m3.js)
+    resetTurns();
   }
 }
 

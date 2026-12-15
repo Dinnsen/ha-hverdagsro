@@ -296,11 +296,16 @@ export function lampStates(ctx, R) {
 
 /* ------------------------------------------------------------------ the room page */
 const V = { room: null, rev: null, canvas: null, view: null, R: null, sig: "", aff: {}, times: [], edit: null };
-const yawKey = (roomId) => "yaw:" + roomId;
-export const yawOf = (ctx, roomId) => {
-  const mine = store.get(yawKey(roomId), null);
-  return mine != null ? mine : room3(ctx, roomId)?.yaw || 0;
-};
+/* 0.62.2: the room's angle. Each room has a fixed one, the same for the family (model3d.rooms[id].yaw, in quarter
+   turns, also between them); Vend and dragging turn the room for now only, and it opens at its fixed angle again
+   (resetTurns, when another page opens). The fixed angle is set when the room is imported and in Husbyggeren's 3D
+   editor (Vend or dragging there, then Gem; hv-m3-edit.js). Hjem's room card always shows the fixed angle. */
+const TURN = {};
+export const fixedYaw = (ctx, roomId) => +(room3(ctx, roomId)?.yaw || 0);
+export const yawOf = (ctx, roomId) => (TURN[roomId] != null ? TURN[roomId] : fixedYaw(ctx, roomId));
+export function resetTurns() {
+  for (const k of Object.keys(TURN)) delete TURN[k];
+}
 const SHOW_A = [1, 0.32, 0];
 export const showOf = (ctx, roomId, itemId) => cfg3(ctx).things?.[`${roomId}:${itemId}`]?.show || 0;
 
@@ -460,7 +465,7 @@ async function after3(ctx, room, layer, key) {
     onEnd: (yaw) => {
       V.turning = false;
       const q = (((yaw / (Math.PI / 2)) % 4) + 4) % 4;
-      store.set(yawKey(room.id), Math.round(q * 1000) / 1000);
+      TURN[room.id] = Math.round(q * 1000) / 1000;
       cv.closest(".r5-room")?.classList.remove("m3-turning");
       V.sig = "";
       ctx.render(true);
@@ -833,7 +838,7 @@ export const UIroom = { box: null };
 /* The room as it is in 3D, lit as a mood would light it: lightOf(ent) → { on, b, c } | null (a lamp the mood doesn't
    name is off). One canvas off the page draws them all, one after another; each print is a picture (PNG data URL). */
 const P3 = { cv: null, view: null, rev: null, q: Promise.resolve() };
-export function print3(ctx, roomId, lightOf, w, h) {
+export function print3(ctx, roomId, lightOf, w, h, yaw = null) {
   const r3 = room3(ctx, roomId);
   if (!r3 || !has3d(ctx, roomId)) return Promise.resolve("");
   const job = P3.q.then(async () => {
@@ -850,7 +855,7 @@ export function print3(ctx, roomId, lightOf, w, h) {
       if (!P3.view) return "";
     }
     const S = P3.view.S;
-    S.yaw = (yawOf(ctx, roomId) * Math.PI) / 2;
+    S.yaw = ((yaw != null ? yaw : yawOf(ctx, roomId)) * Math.PI) / 2;
     S.lamps = R.lamps.map((L) => {
       const v = lightOf(lampEnt(ctx, L));
       return v ? { on: v.on ? 1 : 0, b: v.b ?? 1, c: v.c || kelvinRgb(2700) } : { on: 0, b: 0, c: kelvinRgb(2700) };
@@ -1164,7 +1169,7 @@ const acts = {
   // Vend: the room turned a quarter round; remembered on this device
   "m3-turn": (el, ev, ctx) => {
     const id = el.dataset.id;
-    store.set(yawKey(id), (Math.round(yawOf(ctx, id)) + 1) % 4);
+    TURN[id] = (Math.round(yawOf(ctx, id)) + 1) % 4;
     V.sig = "";
     ctx.render(true);
   },
@@ -1342,6 +1347,7 @@ const css = `
 `;
 
 const en = {
+  
   "Lyset følger": "The light follows", Ingen: "None",
   "{name} i 3D, set skråt ovenfra": "{name} in 3D, seen at a slant from above",
   "{name}: tændt. Sluk": "{name}: on. Turn off",
