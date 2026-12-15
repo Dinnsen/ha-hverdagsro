@@ -2,6 +2,14 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.62.0
+
+### Added
+- **Edit a mood.** Hold a mood in Lights › Moods and tap "Edit": every lamp of the mood with what it can do – colour lamps white or any colour (hue and saturation), white lamps warm to cold, dimmable lamps brightness, plugs on and off. The lamps show each change at once; "Undo" (or closing the popup) brings back the light from before. Save:
+  - a scene made in Home Assistant's scene editor is saved in the scene itself, so it changes wherever the scene is used (automations, dashboards, voice) – this needs a Home Assistant administrator;
+  - the family's and your own moods are saved in place;
+  - a Hue scene, a scene from YAML or Hverdagsro's own moods cannot be changed there and are saved as a new mood "… (own)".
+
 ## 0.61.1
 
 ### Fixed

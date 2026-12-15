@@ -21,11 +21,40 @@ const SAVE = `(async () => { ${H} await stem(); root.querySelector('[data-act=v5
 const EN = `(async () => { ${H} await stem(); const t = root.querySelector('.v5l-live').textContent.trim(); if (t !== 'Right now') throw new Error('live: ' + t); if (!/Most used/i.test(root.querySelector('.v5l-bh').textContent)) throw new Error('board title'); return 'english ok'; })()`;
 const WIDE = `(async () => { ${H} await stem(); const r = root.querySelector('.v5l-cam').getBoundingClientRect(); if (r.height > 381 || r.width < 200) throw new Error('camera ' + r.width + 'x' + r.height); const tiles = root.querySelectorAll('.v5l-board .v5l-pol'); for (const t of tiles) if (t.getBoundingClientRect().height < 44) throw new Error('a print smaller than 44 px'); return 'wide ok ' + Math.round(r.width) + 'x' + Math.round(r.height); })()`;
 
+/* Ret en stemning (0.62.0): Ret in the preview; a colour lamp turned to a colour is sent at once; Gem saves in the
+   scene made in Home Assistant's scene editor (config/scene/config/<id>) and turns it on; Hverdagsro's own mood is
+   saved as a new one; Fortryd brings the light back from the snapshot. */
+const EDIT = `(async () => { ${H} await stem();
+  const open = async (id) => { const el = root.querySelector('.v5l-pol[data-id="' + id + '"]') || (root.querySelector('[data-act=v5l-edit]').click(), await wait(400), root.querySelector('.v5l-pol[data-id="' + id + '"]')); if (!el) throw new Error('no print ' + id); await press(el); if (!root.querySelector('.v5l-pv')) throw new Error('no preview of ' + id); root.querySelector('[data-act=v5l-edit-start]').click(); await wait(400); if (!root.querySelector('.v5l-ed')) throw new Error('Ret did not open the editor'); };
+  await open('scene.stue_laesning');
+  const rows = [...root.querySelectorAll('.v5l-edr b')].map((b) => b.textContent); if (rows.length !== 2) throw new Error('not the scene lamps: ' + rows);
+  if (!root.querySelector('.v5l-edr.open [data-act=v5l-ed-mode][data-v=hs]')) throw new Error('no colour for a colour lamp');
+  const n0 = calls().length; root.querySelector('.v5l-edr.open [data-act=v5l-ed-mode][data-v=hs]').click(); await wait(200);
+  const hue = root.querySelector('[data-in=v5l-ed-hue]'); hue.value = '210'; hue.dispatchEvent(new Event('change', { bubbles: true, composed: true })); await wait(300);
+  if (!calls().slice(n0).some((c) => c.type === 'call_service' && c.domain === 'light' && JSON.stringify(c.data || c.service_data).includes('"hs_color":[210'))) throw new Error('the colour was not sent at once');
+  root.querySelector('[data-act=v5l-ed-save]').click(); await wait(1500);
+  const post = calls().filter((c) => c.type === 'api' && c.method === 'POST' && c.path === 'config/scene/config/1700000000001').pop();
+  if (!post || post.body.entities['light.stue_kogle']?.hs_color?.[0] !== 210 || post.body.name !== 'Læsning') throw new Error('not saved in the scene: ' + JSON.stringify(post && post.body));
+  if (!svc('scene', 'turn_on').some((c) => JSON.stringify(c.data).includes('scene.stue_laesning'))) throw new Error('the scene was not turned on again');
+  if (root.querySelector('.v5l-pv')) throw new Error('the editor stayed');
+  // Hverdagsro's own mood: saved as a new one; and Fortryd
+  await open('klar');
+  if (!/Gem som ny/.test(root.querySelector('[data-act=v5l-ed-save]').textContent)) throw new Error('Klar is not saved as new');
+  root.querySelector('[data-act=v5l-ed-undo]').click(); await wait(400);
+  if (!svc('scene', 'turn_on').some((c) => JSON.stringify(c.data).includes('hv_undo_'))) throw new Error('Fortryd did not bring the light back');
+  if (root.querySelector('.v5l-ed') || !root.querySelector('.v5l-pv')) throw new Error('Fortryd did not go back to the preview');
+  root.querySelector('[data-act=v5l-edit-start]').click(); await wait(300);
+  root.querySelector('[data-act=v5l-ed-save]').click(); await wait(900);
+  const fam = (window.__panel.ctx.data.house.rooms.find((r) => r.id === 'stue')?.page?.moods || []).find((m) => m.name.endsWith(')'));
+  if (!fam || !Object.keys(fam.L || {}).length) throw new Error('no new mood: ' + JSON.stringify(window.__panel.ctx.data.house.rooms.find((r) => r.id === 'stue')?.page?.moods));
+  return 'edit ok: scene saved, new mood ' + fam.name; })()`;
 export const runs = [
   ["--view", "rum:stue", "--narrow", "--width", "390", "--eval", PAGE],
   ["--view", "rum:stue", "--narrow", "--width", "390", "--dark", "--eval", PAGE],
   ["--view", "rum:stue", "--narrow", "--width", "390", "--eval", TAP],
   ["--view", "rum:stue", "--narrow", "--width", "390", "--eval", PREVIEW],
+  ["--view", "rum:stue", "--narrow", "--width", "390", "--eval", EDIT],
+  ["--view", "rum:stue", "--width", "1280", "--dark", "--lang", "en", "--eval", EDIT.replace("Gem som ny", "Save as new")],
   ["--view", "rum:stue", "--narrow", "--width", "390", "--dark", "--eval", RET],
   ["--view", "rum:stue", "--narrow", "--width", "390", "--eval", CAPTURE],
   ["--view", "rum:stue", "--narrow", "--width", "390", "--eval", SAVE],

@@ -44,6 +44,8 @@ export function states(S, h) {
   const ago = (min) => h.iso(new Date(Date.now() - min * 60000));
   for (const [id, name, on, a] of LAMPS) S[id] = { ...h.st(id, on ? "on" : "off", { friendly_name: name, ...(on ? a : { supported_color_modes: a.supported_color_modes, min_color_temp_kelvin: a.min_color_temp_kelvin, max_color_temp_kelvin: a.max_color_temp_kelvin }) }), last_changed: ago(on ? 160 : 600) };
   for (const [id, name] of SCENES) S[id] = { ...h.st(id, id === "scene.stue_hygge" ? h.iso(h.day(0, 17, 0)) : h.iso(h.day(-1, 20, 2)), { friendly_name: name }) };
+  // a scene made in Home Assistant's scene editor (it has an id, and lists its lamps): Ret en stemning saves in it
+  S["scene.stue_laesning"] = h.st("scene.stue_laesning", h.iso(h.day(-2, 21, 0)), { friendly_name: "Læsning", id: "1700000000001", entity_id: ["light.stue_kogle", "light.stue_vl_studio"] });
   S["climate.stue_gulvvarme"] = h.st("climate.stue_gulvvarme", "heat", { friendly_name: "Gulvvarme stue", hvac_modes: ["off", "heat"], current_temperature: 21.4, temperature: 22, min_temp: 5, max_temp: 35, target_temp_step: 0.5 });
   S["sensor.stue_luft_pm25"] = h.st("sensor.stue_luft_pm25", "4", { friendly_name: "Luft stue PM2,5", device_class: "pm25", unit_of_measurement: "µg/m³" });
   S["sensor.stue_luft_voc"] = h.st("sensor.stue_luft_voc", "98", { friendly_name: "Luft stue VOC-indeks", device_class: "volatile_organic_compounds_parts" });
@@ -75,6 +77,7 @@ export function registry(reg) {
   const put = (id, patch) => reg.entities[id] && Object.assign(reg.entities[id], patch);
   for (const [id] of LAMPS) put(id, { area_id: "stue", platform: "hue" });
   for (const [id] of SCENES) put(id, { area_id: "stue", platform: "hue" });
+  put("scene.stue_laesning", { area_id: "stue", platform: "homeassistant" });
   put("climate.stue_gulvvarme", { area_id: "stue", platform: "wavin" });
   put("binary_sensor.stue_sofa_bevaegelse", { area_id: "stue", platform: "zha" });
   for (const id of ["sensor.stue_luft_pm25", "sensor.stue_luft_voc", "sensor.stue_luft_fugt"]) put(id, { device_id: AIR, area_id: null, platform: "zha" });

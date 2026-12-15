@@ -1,8 +1,19 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-15 (0.61.1). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-15 (0.62.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.62.0 (canvas round 8, approved): Ret en stemning in hv-r5-lys.js. "Ret" in the long-press preview → `editHtml`
+  (morphed into the preview sheet by `pvRender`), S.ed = { room, id, draft per lamp, open, sendT, saved }. Controls by
+  the Lys lamp kind: color (Hvid/Farve, hue 0–359, saturation 20–100, ct in its own min–max), white (ct), dim (bri),
+  plug (on/off). `edSend` sends via sendAll (at once on change, ≤ every 300 ms while a slider moves). Start: the room's
+  undo snapshot (`snapshot`) and the mood in the room; Fortryd / closing the sheet (onClose) → the snapshot back.
+  `editable(ctx, m)`: "scene" = scene.* with attributes.id and platform homeassistant → GET/POST
+  config/scene/config/<id> (other entities kept, lamps as state/brightness/color_mode/hs_color|color_temp_kelvin),
+  then scene.turn_on after 800 ms (looks.py takes the look again); needs hass.user.is_admin. "mood" → `storeMood`
+  in place (family: house room page.moods; me: prefs). Else (Hue, script, YAML scene, preset) → a new mood
+  "<name> (egen)". Fake HA: scene.stue_laesning (platform homeassistant, id 1700000000001) and callApi
+  config/scene/config. Smoke: EDIT in smoke-stem.mjs (phone + 1280 dark en).
 - 0.61.1: rumkort pictures = the room page's: `print3` (hv-m3.js, one fixed size 340×200, own queue in hv-rumkort.js,
   the room shown first, object URLs, stale print kept until the new one) for 3D rooms; `isoRoom(fit: "cover")` for
   the rest, cached per room and drawn again only near the room shown; the picture fills the card under a scrim.
@@ -11,9 +22,6 @@ Last updated: 2026-12-15 (0.61.1). Read `CLAUDE.md` first. Write to the owner in
   qsheet, play). Lyd TV transport: a TV in state "on" gets the combined play/pause icon. Stemninger: the click after a
   long press is swallowed (preview stays); no-change preview lists the mood's lamps; plugs compared on/off only.
   `closePickers()` (hv-hjemrum.js) from the panel's onNavigate. rk popup body overflow-x hidden.
-- Waiting for the owner: canvas round 8 "Ret en stemning fra popuppen" (RetStemning): Ret in the long-press preview,
-  live editing of the lamps, save to the HA scene (UI scenes via config/scene/config) / new mood for Hue scenes and
-  presets / the family's own mood. Not built.
 - 0.61.0 (canvas round 7, approved; "Skal gælde alle"): hv-forside.js `homeLayout(ctx, cards, familyHtml)`. hv-home.js
   draws its cards by key (fam rum godk dag fast mad maal opg; mad/maal hold `__SPAN__`, s6 only when next to each
   other) and every card gets `data-home`. settings.home_order / home_hidden (validation.py, max 30 keys of ≤ 20
