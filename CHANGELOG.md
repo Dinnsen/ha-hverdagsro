@@ -2,6 +2,12 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.60.1
+
+### Fixed
+- **Swiping between the rooms on Hjem works on the iPhone.** The row of room cards is now scrolled by the phone itself, so a swipe anywhere on a card (also on its name) moves to the next room; a mouse can drag it on a PC.
+- **Every popup closes when you pull it down**, as in iOS: from its top, or from anywhere in it when it is scrolled to the top. A short pull springs back.
+
 ## 0.60.0
 
 ### Added

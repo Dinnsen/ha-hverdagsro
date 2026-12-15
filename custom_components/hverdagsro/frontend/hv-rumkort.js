@@ -3,7 +3,9 @@
    A carousel of the house's rooms, Her nu first, then the room list's order (hv-hjemrum.js cardRooms). Each slide:
    the room as a small doll's house (hv-iso.js) in its corner, why it is first (Her nu · Bevægelse nu) or how many lamps
    are on, the name (opens the room page), a status line, the power button (Sluk alt / Tænd igen, as the pull cord),
-   ••• and a brightness slider for the room's lamps. Swipe or the dots change room.
+   ••• and a brightness slider for the room's lamps. Swipe or the dots change room. 0.60.1: the row is the browser's
+   own sideways scroll with snap points (a finger on any part of a slide swipes, as in iOS's own apps); the room
+   shown follows the scroll, and a mouse can drag it.
 
    ••• opens the room in a popup built like the room page: the dark top with the name, the layer's status line,
    "Hele siden", × and the room's layers as the round buttons, and under it the chosen layer's own panel
@@ -20,8 +22,8 @@ import { esc, morph } from "./hv-core.js";
 import { own } from "./hv-text.js";
 
 const LAYER_KEYS = ["lys", "lyd", "tryg", "luft", "app"];
-/* what the card remembers: the room shown, the popup, the last measured width, the swipe */
-const S = { id: null, sheet: null, cw: 0, down: null, bound: null, queued: false, measuring: false };
+/* what the card remembers: the room shown, the popup, a mouse drag, when the row was last scrolled */
+const S = { id: null, sheet: null, down: null, bound: null, queued: false, measuring: false, scrolled: 0 };
 
 const P = (d, size = 20, sw = 2.2) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const POWER = `<path d="M12 3v8"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/>`;
@@ -67,13 +69,10 @@ function card(ctx) {
   if (!m || !m.list.length) return "";
   bind(ctx);
   const list = m.list, n = list.length;
-  let idx = Math.max(0, list.findIndex((c) => c.id === S.id));
   if (!list.some((c) => c.id === S.id)) S.id = list[0].id;
-  // wide: the slides are 340 px; the last ones are not pulled past the right edge
-  const per = S.cw > 700 ? Math.max(1, Math.floor((S.cw + 12) / 352)) : 1;
-  const shift = Math.min(idx, Math.max(0, n - per));
+  const idx = Math.max(0, list.findIndex((c) => c.id === S.id));
   const slides = list.map((c, i) => {
-    const x = c.x, cur = i === idx, near = Math.abs(i - idx) <= 1 || (i >= shift && i < shift + per + 1);
+    const x = c.x, cur = i === idx, near = i >= idx - 1 && i <= idx + 3;
     const col = x.col || "110,74,255";
     const eye = c.here ? `${t("Her nu")} · ${m.why}` : x.total ? (x.on ? t("{n} tændt", { n: x.on }) : t("Slukket")) : t("Ingen lys");
     const dot = c.here ? m.whyCol : x.lit ? `rgb(${col})` : "#8D84B5";
@@ -104,11 +103,11 @@ function card(ctx) {
     S.measuring = true;
     requestAnimationFrame(() => {
       S.measuring = false;
-      measure(ctx);
+      keepShown(ctx);
     });
   }
   return `<section class="card s12 rk" aria-label="${esc(t("Rummene, swipe mellem dem"))}">
-    <div class="rk-view" data-rk-view><div class="rk-track" style="--i:${shift}">${slides.join("")}</div></div>${dots}
+    <div class="rk-view" data-rk-view><div class="rk-track">${slides.join("")}</div></div>${dots}
   </section>`;
 }
 export const roomCards = own("rumkort", card);
@@ -201,32 +200,85 @@ function pickLayer(ctx, k) {
   if (body) body.scrollTop = 0;
 }
 
-/* ------------------------------------------------------------------ swipe, and the width on a big screen */
-function step(ctx, d) {
-  const m = cardRooms(ctx);
-  if (!m?.list.length) return;
-  const i = Math.max(0, m.list.findIndex((c) => c.id === S.id));
-  const j = Math.max(0, Math.min(m.list.length - 1, i + d));
-  if (j === i) return;
-  S.id = m.list[j].id;
-  ctx.render();
+/* ------------------------------------------------------------------ the row: scroll, dots, a mouse's drag */
+const slidesIn = (view) => [...view.querySelectorAll(":scope > .rk-track > .rk-slide")];
+/* the slide nearest the row's left edge (the last one when the row is scrolled to its end) */
+function shownIn(view) {
+  const sl = slidesIn(view);
+  if (!sl.length) return null;
+  if (view.scrollLeft + view.clientWidth >= view.scrollWidth - 4 && sl.length > 1) {
+    const per = Math.max(1, Math.round(view.clientWidth / (sl[0].offsetWidth || 1)));
+    if (per === 1) return sl[sl.length - 1];
+  }
+  const x = view.scrollLeft;
+  return sl.reduce((a, b) => (Math.abs(b.offsetLeft - sl[0].offsetLeft - x) < Math.abs(a.offsetLeft - sl[0].offsetLeft - x) ? b : a));
+}
+/* mark the room shown (the slide's .cur and the dots), without drawing the page again */
+function mark(root, id) {
+  for (const el of root.querySelectorAll(".rk-slide")) el.classList.toggle("cur", el.dataset.id === id);
+  for (const el of root.querySelectorAll(".rk-dots [data-act=rk-pick]")) el.setAttribute("aria-current", String(el.dataset.id === id));
+}
+function scrollTo(view, id, smooth) {
+  const sl = slidesIn(view), el = sl.find((x) => x.dataset.id === id);
+  if (!el) return;
+  view.scrollTo({ left: el.offsetLeft - sl[0].offsetLeft, behavior: smooth ? "smooth" : "auto" });
+}
+/* after a draw: the row shows S.id (a new page starts at 0; a slide may have come or gone) */
+function keepShown(ctx) {
+  const view = ctx.root?.querySelector("[data-rk-view]");
+  if (!view || Date.now() - S.scrolled < 600 || S.down) return;
+  const cur = shownIn(view);
+  if (cur && cur.dataset.id !== S.id) scrollTo(view, S.id, false);
 }
 function bind(ctx) {
   const root = ctx.root;
   if (!root || S.bound === root) return;
   S.bound = root;
+  // the row was scrolled (a finger, a trackpad, a drag, a dot): the room shown follows, once it rests
+  let t = 0;
+  root.addEventListener(
+    "scroll",
+    (e) => {
+      const view = e.target;
+      if (!view?.matches?.("[data-rk-view]")) return;
+      S.scrolled = Date.now();
+      clearTimeout(t);
+      t = setTimeout(() => {
+        const el = shownIn(view);
+        if (!el || el.dataset.id === S.id) return;
+        S.id = el.dataset.id;
+        mark(root, S.id);
+        // the doll's houses are drawn near the room shown: draw them for the new place
+        ctx.render();
+      }, 120);
+    },
+    true
+  );
+  // a mouse drags the row (a finger and a trackpad scroll it themselves)
   root.addEventListener("pointerdown", (e) => {
-    const v = e.target.closest?.("[data-rk-view]");
-    S.down = v && !e.target.closest("input, button, a") ? { x: e.clientX, y: e.clientY } : null;
+    const v = e.pointerType === "mouse" && e.button === 0 ? e.target.closest?.("[data-rk-view]") : null;
+    S.down = v && !e.target.closest("input, button, a") ? { v, x: e.clientX, left: v.scrollLeft, moved: false } : null;
+    if (S.down) v.classList.add("drag");
   });
-  root.addEventListener("pointerup", (e) => {
+  root.addEventListener("pointermove", (e) => {
+    const d = S.down;
+    if (!d) return;
+    if (Math.abs(e.clientX - d.x) > 4) d.moved = true;
+    d.v.scrollLeft = d.left - (e.clientX - d.x);
+  });
+  const up = (e) => {
     const d = S.down;
     S.down = null;
     if (!d) return;
-    const dx = e.clientX - d.x, dy = e.clientY - d.y;
-    if (Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy)) step(ctx, dx < 0 ? 1 : -1);
-  });
-  root.addEventListener("pointercancel", () => (S.down = null));
+    d.v.classList.remove("drag");
+    // snap to the nearest slide in the direction of the drag
+    const sl = slidesIn(d.v), w = (sl[1]?.offsetLeft ?? sl[0]?.offsetWidth ?? 1) - (sl[0]?.offsetLeft ?? 0);
+    const i = Math.round((d.v.scrollLeft + (e.clientX < d.x ? w * 0.3 : e.clientX > d.x ? -w * 0.3 : 0)) / w);
+    const el = sl[Math.max(0, Math.min(sl.length - 1, i))];
+    if (el) d.v.scrollTo({ left: el.offsetLeft - sl[0].offsetLeft, behavior: "smooth" });
+  };
+  root.addEventListener("pointerup", up);
+  root.addEventListener("pointercancel", up);
   // a layer key in a panel's own "open" button switches the popup's layer (not the room page's)
   root.addEventListener(
     "click",
@@ -240,16 +292,6 @@ function bind(ctx) {
     },
     true
   );
-}
-function measure(ctx) {
-  const v = ctx.root?.querySelector("[data-rk-view]");
-  if (!v) return;
-  const w = Math.round(v.clientWidth);
-  if (w && Math.abs(w - S.cw) > 8) {
-    const was = S.cw;
-    S.cw = w;
-    if ((was > 700) !== (w > 700) || w > 700) ctx.render();
-  }
 }
 
 /* ------------------------------------------------------------------ the lamps */
@@ -280,7 +322,9 @@ function openRoom(ctx, id, slide, ev) {
 const acts = {
   "rk-pick": (el, ev, ctx) => {
     S.id = el.dataset.id;
-    ctx.render();
+    mark(ctx.root, S.id);
+    const view = ctx.root.querySelector("[data-rk-view]");
+    if (view) scrollTo(view, S.id, true);
   },
   "rk-open": (el, ev, ctx) => {
     openRoom(ctx, el.dataset.id, el.closest(".rk-slide"), ev);
@@ -311,9 +355,11 @@ const inputs = {
 
 const css = `
 .rk { padding: 0; background: transparent; box-shadow: none; border: 0; display: flex; flex-direction: column; gap: 8px; font-family: var(--font-body); }
-.rk-view { overflow: hidden; touch-action: pan-y; border-radius: 26px; }
-.rk-track { display: flex; gap: 3%; transition: transform .35s cubic-bezier(.2,.8,.25,1); transform: translateX(calc(var(--i, 0) * -89%)); }
-.rk-slide { position: relative; flex: none; width: 86%; height: 200px; box-sizing: border-box; padding: 14px; border-radius: 26px; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; color: #fff; opacity: .72; transition: opacity .3s ease;
+.rk-view { overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; border-radius: 26px; }
+.rk-view::-webkit-scrollbar { display: none; }
+.rk-view.drag { scroll-snap-type: none; cursor: grabbing; user-select: none; }
+.rk-track { display: flex; gap: 3%; }
+.rk-slide { position: relative; flex: none; width: 86%; scroll-snap-align: start; scroll-snap-stop: always; height: 200px; box-sizing: border-box; padding: 14px; border-radius: 26px; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; color: #fff; opacity: .72; transition: opacity .3s ease;
   background: radial-gradient(180px 120px at 0% 0%, rgba(var(--c), .12), rgba(var(--c), 0) 72%), radial-gradient(130% 120% at 20% 40%, #2E2558 0%, #16122B 72%); }
 .rk-slide.lit { background: radial-gradient(180px 120px at 0% 0%, rgba(var(--c), .45), rgba(var(--c), 0) 72%), radial-gradient(130% 120% at 20% 40%, #2E2558 0%, #16122B 72%); }
 .rk-slide.cur { opacity: 1; }
@@ -340,7 +386,7 @@ const css = `
 .rk-n { font-size: 13px; font-weight: 700; color: var(--muted); }
 .rk-pow:focus-visible, .rk-more:focus-visible, .rk-name:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 @media (min-width: 700px) {
-  .rk-track { gap: 12px; transform: translateX(calc(var(--i, 0) * -352px)); }
+  .rk-track { gap: 12px; }
   .rk-slide { width: 340px; }
 }
 /* the popup */
@@ -364,7 +410,7 @@ const css = `
 .rk-panel .v5f { margin: 0 16px; }
 .rk-panel .v5a { padding: 0 16px; box-sizing: border-box; }
 .rk-none { margin: 8px 16px; color: var(--muted); font-size: 14px; }
-@media (prefers-reduced-motion: reduce) { .rk-track { transition: none; } .rk-panel { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .rk-panel { animation: none; } }
 `;
 
 const en = {

@@ -754,7 +754,7 @@ function whichSheet(ctx, k) {
       : r.kind === "lock" ? `<button class="btn soft sm" data-act="sec-ctl" data-kind="lock" data-id="${esc(r.ent)}" data-name="${esc(r.name)}" data-close>${esc(r.bad ? t("Lås") : t("Lås op"))}</button>` : "";
     return `<div class="sxw-row ${esc(r.cls || "")}" style="--d:${i * 40}ms"><button class="sxw-main" data-act="sec-ev" data-id="${esc(r.ent)}" data-close><span class="sxw-ic">${svg(r.kind === "port" ? "garage" : r.kind === "smoke" ? "smoke" : r.kind === "leak" ? "drop" : r.kind === "lock" ? (r.bad ? "unlock" : "lock") : r.kind)}</span><span class="sxw-t"><b>${esc(r.name)}</b><small>${esc(r.txt)}${since(ctx, r.ent) ? ` · ${esc(since(ctx, r.ent))}` : ""}</small></span>${svg("go", "ic sxw-go")}</button>${ctl}</div>`;
   }).join("");
-  const s = ctx.sheet(`<div class="sxw"><div class="cp-dragzone"><span class="cp-grab" aria-hidden="true"></span></div>
+  const s = ctx.sheet(`<div class="sxw"><div class="cp-dragzone" data-own-pull><span class="cp-grab" aria-hidden="true"></span></div>
     <div class="sxw-head${nBad ? " bad" : ""}"><span class="sxw-big">${svg(icon)}</span><div><span class="eyebrow">${esc(title)}</span><h2>${esc(nBad ? t("{n} af {total} kræver opmærksomhed", { n: nBad, total: rows.length }) : rows.length ? t("Alt i orden") : t("Ingen at vise"))}</h2></div></div>
     <div class="sxw-list">${list || `<p class="t-sub">${esc(t("Der er ingen her endnu."))}</p>`}</div>
     <div class="sheet-actions"><button class="btn" data-close>${esc(t("Luk"))}</button></div></div>`);
