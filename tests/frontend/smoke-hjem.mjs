@@ -163,6 +163,36 @@ const HOME_CARD = ev(`
   must(P.ctx.view === 'rum' && P.ctx.arg === 'stue', 'Hele siden did not open the room: ' + P.ctx.view + ':' + P.ctx.arg);
   must(root.querySelector('.r5-ly.on[data-k=tryg]'), 'the room page is not on the layer from the popup');
   return 'room card ok: ' + keys.length + ' layers: ' + keys.join(',');`);
+/* Ret forsiden (0.61.0): the family's order of Hjem's cards, saved in settings; ≡ moves (here with the keys), the eye
+   hides, Som fra start resets; below 1024 px the family band is one of the cards; a long press opens the list. */
+const FRONT = ev(`
+  await until(() => root.querySelector('[data-home]')); await wait(300);
+  const keys = () => [...root.querySelectorAll('[data-home]')].map((e) => e.dataset.home).join(',');
+  const saved = () => calls().filter((c) => c.type === 'hverdagsro/save' && c.section === 'settings').pop()?.value || {};
+  must(keys().startsWith('rum,') && keys().includes('dag'), 'cards: ' + keys());
+  // a long press on a card opens the list with that card marked
+  const card = root.querySelector('[data-home=dag]'); const r = card.getBoundingClientRect();
+  const po = { bubbles: true, composed: true, clientX: r.x + 40, clientY: r.y + 30, pointerId: 5, isPrimary: true, button: 0, pointerType: 'touch' };
+  card.querySelector('h2').dispatchEvent(new PointerEvent('pointerdown', po)); await wait(750); card.querySelector('h2').dispatchEvent(new PointerEvent('pointerup', po));
+  must(root.querySelector('.fe-sheet'), 'a long press did not open Ret forsiden'); must(root.querySelector('.fe-row.flash[data-k=dag]'), 'the pressed card is not marked');
+  must(root.querySelector('[data-home=dag][data-fe-flash]'), 'the card is not marked on the page');
+  const rows = () => [...root.querySelectorAll('.fe-row')].map((e) => e.dataset.k).join(',');
+  must(rows().startsWith('fam,rum'), 'rows: ' + rows());
+  // the family band three places down (the keys on ≡)
+  for (let i = 0; i < 3; i++) { const g = root.querySelectorAll('.fe-grip')[rows().split(',').indexOf('fam')]; g.focus(); g.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, composed: true })); await wait(150); }
+  must(rows().split(',').indexOf('fam') === 3, 'the family did not move: ' + rows());
+  const kids = [...root.querySelector('.homegrid').children].map((c) => c.className);
+  if (innerWidth < 1024) must(kids[0].includes('fe-a') && kids[1].includes('home-fam'), 'the family band is not between the cards: ' + kids);
+  else must(root.querySelector('.homegrid > .home-fam') && getComputedStyle(root.querySelector('.homegrid > .home-fam')).gridArea.startsWith('fam'), 'the family band left its column');
+  root.querySelector('.fe-row[data-k=godk] [data-act=fe-hide]').click(); await wait(200);
+  must(!keys().includes('godk'), 'hidden card still shown: ' + keys());
+  await wait(900); const s1 = saved(); must(s1.home_order && s1.home_order.indexOf('fam') === 3 && (s1.home_hidden || []).includes('godk'), 'not saved: ' + JSON.stringify(s1));
+  root.querySelector('[data-act=fe-reset]').click(); await wait(900);
+  must(rows().startsWith('fam,rum,godk,dag') && keys().includes('godk'), 'not reset: ' + rows());
+  must(!(saved().home_order || []).length && !(saved().home_hidden || []).length, 'the reset was not saved');
+  root.querySelector('.fe-done').click(); await wait(300); must(!root.querySelector('.fe-sheet') && !root.querySelector('[data-fe-flash]'), 'Færdig did not close the list');
+  must(root.querySelector('[data-act=fe-open]'), 'no Ret forsiden under the cards');
+  return 'Ret forsiden ok';`);
 /* The Tryghed layer: the door first (most recent after motion), a row opens today, Ret pins and hides, Tjek nu. */
 const TRYG = ev(`
   (await until(() => root.querySelector('[data-act=r5-layer][data-k=tryg]'))).click(); await wait(400);
@@ -255,6 +285,8 @@ export const runs = [
   ["--view", "rum", "--narrow", "--width", "390", "--wait", "1200", "--eval", AREAS],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", HOME_CARD],
   ["--view", "hjem", "--width", "1280", "--eval", HOME_CARD],
+  ["--view", "hjem", "--narrow", "--width", "390", "--eval", FRONT],
+  ["--view", "hjem", "--width", "1280", "--eval", FRONT],
   // the room's Tryghed layer and its sheets
   ["--view", "rum:stue", "--narrow", "--width", "390", "--eval", TRYG],
   ["--view", "rum:stue", "--width", "1280", "--dark", "--lang", "en", "--eval", TRYG],

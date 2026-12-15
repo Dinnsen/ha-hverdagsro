@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.61.0
+
+### Added
+- **Edit the front page.** "Edit the front page" under the cards on Hjem (or hold a finger on a card) opens a list of Hjem's cards: drag ≡ to move a card, the eye hides it, and "As at the start" brings back the original order. The front page changes at once behind the list, and the order is the same for the whole family. On a phone the family can be put anywhere among the cards; on a big screen it stays in the left column.
+
 ## 0.60.1
 
 ### Fixed

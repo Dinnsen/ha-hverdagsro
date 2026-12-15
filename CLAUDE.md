@@ -20,7 +20,7 @@ and data-driven: no family-specific names, entity ids, pictures or house data in
 - `custom_components/hverdagsro/frontend/` — vanilla JS ES modules, no build step. `hverdagsro-panel.js` is the panel
   element; modules register in its MODULES list; `hv-core.js` holds the module contract and ctx API; texts are Danish
   in code with English tables per module (`hv-text.js`, `withModule`). Key modules: `hv-home.js` (Hjem),
-  `hv-hjemrum.js` (room picker), `hv-rumkort.js` (the room card on Hjem and its popup with the room's layers), `hv-husfront.js` (the house from the front at the top of the pages), `hv-room5.js` + `hv-r5-*.js` (room page and its layers), `hv-iso.js` (isometric room
+  `hv-hjemrum.js` (room picker), `hv-rumkort.js` (the room card on Hjem and its popup with the room's layers), `hv-forside.js` (Hjem's card order, Ret forsiden), `hv-husfront.js` (the house from the front at the top of the pages), `hv-room5.js` + `hv-r5-*.js` (room page and its layers), `hv-iso.js` (isometric room
   renderer), `hv-rooms.js`, `hv-house.js` (Husbyggeren), `hv-appboard.js` / `hv-appliances.js` (appliances),
   `hv-music.js` (Musik, and the player card rooms share) + `hv-deck.js` (record player, volume knob),
   `hv-flow.js` (page changes), `hv-m3.js` + `hv-m3-*.js` (3D-hus: import, workers, 3D room view, Husbyggeren with 3D), `hv-elpris.js`, `hv-quick.js` (+ menu, routines), `hv-decor.js` (holidays/occasions), `hv-style*.js`.

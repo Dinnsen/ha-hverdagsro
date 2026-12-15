@@ -18,7 +18,7 @@
      ctx.call(domain, service, data)          Home Assistant action
      ctx.ws(type, payload)                    hverdagsro/<type> websocket command
      ctx.save(section, value)                 save a section (parents only)
-     ctx.go(view), ctx.render(), ctx.toast(text), ctx.sheet(html, opts) → { el, close }
+     ctx.go(view), ctx.render(), ctx.toast(text), ctx.sheet(html, { wide, cls, onClose }) → { el, bg, close }
      ctx.me, ctx.member(id), ctx.children(), ctx.parents(), ctx.isParent, ctx.isKid, ctx.on(module)
      ctx.load(key, fn, ttlMs) async data with cache; re-renders when it arrives (calendar events, todo items …)
      ctx.fmt.time(date), ctx.fmt.date(date), ctx.fmt.day(date), ctx.now()
@@ -293,13 +293,21 @@ export function createCtx(host) {
     setTimeout(() => t.remove(), 3200);
   };
 
-  ctx.sheet = (html, { wide = false, cls = "" } = {}) => {
+  ctx.sheet = (html, { wide = false, cls = "", onClose = null } = {}) => {
     const bg = document.createElement("div");
     bg.className = "sheet-bg";
     bg.innerHTML = `<div class="sheet ${wide ? "wide" : ""} ${cls}" role="dialog" aria-modal="true" tabindex="-1">${html}</div>`;
+    let closed = false;
     const close = () => {
       bg.remove();
       ctx.root.removeEventListener("keydown", onKey, true);
+      if (closed) return;
+      closed = true;
+      try {
+        onClose?.();
+      } catch (err) {
+        console.error("Hverdagsro:", err);
+      }
     };
     function onKey(e) {
       if (e.key === "Escape") close();

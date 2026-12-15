@@ -8,6 +8,7 @@ import * as Kids from "./hv-kids.js";
 import * as House from "./hv-house.js";
 import { evInstalled } from "./hv-evhouse.js";
 import { roomCards } from "./hv-rumkort.js";
+import { homeLayout } from "./hv-forside.js";
 
 const SKINS = [
   ["standard", "Hverdagsro", "#6E4AFF", "#F2F4F6"],
@@ -619,39 +620,40 @@ function pHome(ctx) {
     if (dn) rows.push({ s: hhmm(dn.at), html: ag(ctx, ctx.fmt.time(dn.at), d.getTime() === t0.getTime() ? ctx.t("Aftensmad") : dn.title, d.getTime() === t0.getTime() ? dn.title : ctx.hass.states[dn.calendar]?.attributes?.friendly_name || ctx.t("Madplan"), ["fam"], "#6E4AFF") });
     return rows.sort((a, b) => a.s.localeCompare(b.s)).map((r) => r.html).join("");
   };
-  const cards = [];
+  // 0.61.0: the cards by key; hv-forside.js puts them in the family's order (Ret forsiden)
+  const cards = {};
   // 0.60.0: the rooms as a carousel, the one you are most likely in first (hv-rumkort.js; replaces 0.32.0's Her nu card)
   const rooms = roomCards(ctx);
-  if (rooms) cards.push(rooms);
+  if (rooms) cards.rum = rooms;
   const pend = pending(ctx);
-  if (pend.length) cards.push(`<section class="card s12"><div class="tasks">${pend.map((r) => approveRow(ctx, r)).join("")}</div></section>`);
+  if (pend.length) cards.godk = `<section class="card s12"><div class="tasks">${pend.map((r) => approveRow(ctx, r)).join("")}</div></section>`;
   const span = `${cap(shortDay(ctx, t0))} ${t0.getDate()}. – ${shortDay(ctx, t1)} ${ctx.fmt.date(t1, { day: "numeric", month: "short" })}`;
-  cards.push(`<section class="card s12">
+  cards.dag = `<section class="card s12">
       <div class="card-head"><h2>${esc(ctx.t("I dag og i morgen"))}</h2><span class="meta">${esc(span)}</span></div>
       <div class="agenda">
         <div class="day-split">${esc(ctx.t("I dag"))}</div>${dayRows(t0) || `<div class="t-sub">${esc(ctx.t("Ingen aftaler i dag"))}</div>`}
         <div class="day-split">${esc(ctx.t("I morgen, {day}", { day: ctx.fmt.day(t1) }))}</div>${dayRows(t1) || `<div class="t-sub">${esc(ctx.t("Ingen aftaler i morgen"))}</div>`}
       </div>${pickupLine(ctx)}
-    </section>`);
+    </section>`;
   const pins = typeof Rooms.pinnedRooms === "function" ? Rooms.pinnedRooms(ctx) : "";
-  if (pins) cards.push(pins);
+  if (pins) cards.fast = pins;
   const goals = ctx.on("points") && ctx.on("shop") && kids.some((k) => ctx.feature(k, "shop"));
   if (ctx.on("meals") && ctx.data.settings.meals_calendar) {
     const dn = dinnerOn(ctx, t0);
     const later = [1, 2].map((i) => [addDays(t0, i), dinnerOn(ctx, addDays(t0, i))]).filter(([, x]) => x);
     const from = dn ? ctx.hass.states[dn.calendar]?.attributes?.friendly_name || "" : "";
     const mins = dn?.desc.match(/(\d+)\s*min/i)?.[1];
-    cards.push(`<section class="card ${goals ? "s6" : "s12"}">
+    cards.mad = `<section class="card __SPAN__">
       <div class="card-head"><h2>${esc(ctx.t("Aftensmad"))}</h2><button class="btn soft sm" data-go="madplan">${esc(ctx.t("Madplan"))}</button></div>
       <div class="dinner"><div class="plate">${svg("food")}</div><div style="min-width:0"><div class="eyebrow">${esc(ctx.t("I aften"))}${mins ? ` · ${esc(mins)} min` : ""}</div><h3>${esc(dn?.title || ctx.t("Ikke planlagt endnu"))}</h3>${from ? `<div class="t-sub">${esc(ctx.t("Fra {name}", { name: from }))}</div>` : ""}</div></div>
       ${later.length ? `<div class="minis">${later.map(([d, x], i) => `<div class="mini"><span>${esc(i === 0 ? ctx.t("I morgen") : cap(ctx.fmt.day(d)))}</span><span>${esc(x.title)}</span></div>`).join("")}</div>` : ""}
-    </section>`);
+    </section>`;
   }
   if (goals) {
     const lid = (ctx.data.settings.todo || [])[0];
     const items = lid && ctx.on("lists") ? ctx.load("todo:" + lid, () => ctx.hass.callWS({ type: "todo/item/list", entity_id: lid }).then((r) => r.items || []), 30000) : null;
     const lname = lid ? ctx.name(lid) : "";
-    cards.push(`<section class="card ${ctx.on("meals") && ctx.data.settings.meals_calendar ? "s6" : "s12"}">
+    cards.maal = `<section class="card __SPAN__">
       <div class="card-head"><h2>${esc(ctx.t("Børnenes mål"))}</h2><button class="btn soft sm" data-act="home-quick">${svg("plus")}${esc(ctx.t("Hurtig opret"))}</button></div>
       <div class="tasks">${kids
         .filter((k) => ctx.feature(k, "shop"))
@@ -661,7 +663,7 @@ function pHome(ctx) {
         })
         .join("")}</div>
       ${lid && ctx.on("lists") ? `<div class="mini" style="margin-top:14px"><span>${esc(ctx.t("Liste"))}</span><span>${items ? `${esc(lname)}: ${esc(ctx.t("{d} af {t} klaret", { d: items.filter((i) => i.status === "completed").length, t: items.length }))} · ` : `${esc(lname)} · `}<a href="#" data-go="lister" style="color:var(--violet);font-weight:700">${esc(ctx.t("åbn"))}</a></span></div>` : ""}
-    </section>`);
+    </section>`;
   }
   const todo = ctx
     .members()
@@ -669,13 +671,11 @@ function pHome(ctx) {
     .filter((t) => !t.done)
     .slice(0, 4);
   if (ctx.on("missions"))
-    cards.push(`<section class="card s12">
+    cards.opg = `<section class="card s12">
       <div class="card-head"><h2>${esc(ctx.t("Opgaver i dag"))}</h2><button class="btn soft sm" data-go="opgaver">${esc(ctx.t("Alle opgaver"))}</button></div>
       <div class="tasks">${todo.map((t) => taskRow(ctx, t)).join("") || `<div class="t-sub">${esc(ctx.t("Alt er klaret i dag"))}</div>`}</div>
-    </section>`);
-  return `<div class="homegrid">
-  <aside class="home-fam" aria-label="${esc(ctx.t("Familien"))}">${familyBand(ctx)}</aside>
-  <div class="grid home-main">${cards.join("")}</div></div>`;
+    </section>`;
+  return homeLayout(ctx, cards, familyBand(ctx));
 }
 
 // ---------------------------------------------------------------- Opgaver (pTasks)
