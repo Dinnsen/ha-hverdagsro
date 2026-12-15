@@ -1,8 +1,18 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-15 (0.62.2). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-15 (0.63.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.63.0: the living sky (design canvas round 9, approved). `hv-cielo.js` = Cielo Weather Card's src 20-util,
+  30-astro, 40-sky-model, 50-shader, 55-cinema, 60-renderer (MIT, notice in the file head) + our driver `mount()`
+  (scenery 0, `horizon` = fraction of the canvas, quality cinema/high/medium/low/still, auto step-down, still on
+  software WebGL, pause when hidden/not intersecting, at night the view squeezes in the moon). `hv-himmel.js`
+  (module "himmel"): `headerSky` on Hjem's top (#hf-live canvas in .hf-sky; `.hero .hf-live` z-index 0 beats
+  `.hero canvas` z -1), `skyline()` cuts the house picture's own sky (column walk on the day picture, mask item "m"
+  in paintHouse; horizon = the lowest sky row), weather sheet `sunMoonHtml`, Mine indstillinger card `skyCard`
+  (localStorage "hv-sky" {q, auto}, per device). The arc (arcHtml/G.arc) is gone; painted stars/clouds/rain and the
+  occasion moon only when there is no WebGL. Only the husfront top uses it; the old painted sky (createSky in
+  hv-sky.js, tops "sky"/"ev") is unchanged. Smoke: SKYQ + live/cut checks in smoke-husfront; unit: skylineOf, almanac.
 - 0.62.2: fixed room angle. hv-m3.js: `TURN` (in memory) holds Vend/drag turns; `yawOf` = TURN ?? `fixedYaw`
   (model3d.rooms[id].yaw, quarter turns, fractional allowed — validation.py `% 4`); `resetTurns()` from the panel's
   onNavigate. The fixed angle is set only in the import (dragged angle kept, not rounded) and in Husbyggeren's 3D

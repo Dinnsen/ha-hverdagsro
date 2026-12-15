@@ -9,6 +9,7 @@ import * as House from "./hv-house.js";
 import { evInstalled } from "./hv-evhouse.js";
 import { roomCards } from "./hv-rumkort.js";
 import { homeLayout } from "./hv-forside.js";
+import { skyCard } from "./hv-himmel.js";
 
 const SKINS = [
   ["standard", "Hverdagsro", "#6E4AFF", "#F2F4F6"],
@@ -950,7 +951,7 @@ function pMe(ctx) {
     <div class="qal">${alarmRow ? meRow(ctx, p, { id: "alarm", label: ctx.t("Alarm"), icon: "shieldf", color: "#D9473B", entity: ctx.data.settings.alarm, cond: { kind: "always" } }, -1, 0) : ""}${ctx.on("quick") ? mine.map((q, i) => meRow(ctx, p, q, i, mine.length)).join("") : ""}</div>
     ${!mine.length ? `<p class="t-sub">${esc(ctx.t("Der er ingen knapper til dig endnu."))}${kid ? ` ${esc(ctx.t("Bed far eller mor om at give dig nogle."))}` : ""}</p>` : ""}
     ${kid ? "" : `<button class="btn soft sm" data-go="indstillinger:qa" style="margin-top:12px">${svg("shield")}${esc(ctx.t("Familieindstillinger"))}</button>`}</section>
-  ${navCard(ctx, p)}
+  ${navCard(ctx, p)}${skyCard(ctx)}
   <section class="card s12"><div class="card-head"><h2>${esc(ctx.t("Beskeder til mig"))}</h2>${kid ? `<span class="meta">${svg("lock")}${esc(ctx.t("Far eller mor bestemmer"))}</span>` : ""}</div><div${kid && !ctx.data.can_manage ? ' inert class="kid-lock"' : ""}>
     ${p.notify ? "" : `<p class="t-sub" style="margin:-4px 0 10px">${esc(ctx.t("Vælg din telefon under Familieindstillinger › Familien for at få beskeder."))}</p>`}
     ${msgCentre(ctx, p, kid)}

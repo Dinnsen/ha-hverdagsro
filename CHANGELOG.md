@@ -2,6 +2,17 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.63.0
+
+### Added
+- **A living sky behind the house on Home.** The sky over your house front now moves with the weather: clouds drift with the wind, and rain, snow, fog and thunder follow your weather entity. The sun and the moon stand where they really are seen from your home, and the moon shows its real phase (and is only there when it is up). The sky in your house picture is cut away, so the living sky shows right above the roof. The sky is [Cielo Weather Card](https://github.com/fabioscarparo/cielo-weather-card) by Fabio Scarparo (MIT).
+- **The sky's quality per screen**: My settings › The sky on Home: Cinema (default), High, Medium, Low or Still (one picture that changes every minute), and "Turn down by itself" when a screen can't keep up. A phone and a tablet on the wall can each have their own.
+- The weather sheet shows the sun (up and down) and the moon (phase, how much is lit, whether it is in the sky now).
+
+### Changed
+- The sun's arc and its times are gone from the top of Home; they are in the weather sheet. The Christmas moon is now the real moon.
+- Without WebGL the top of Home keeps the painted sky as before.
+
 ## 0.62.2
 
 ### Changed

@@ -858,6 +858,42 @@ test("0.55: the occasions on the house: windows, a sill that is hidden, a door's
 });
 
 /* ---- the kept 3D file in pieces (0.56.1) */
+const Sky = await import(FE("hv-himmel.js"));
+const Cielo = await import(FE("hv-cielo.js"));
+test("0.63: the house picture's own sky: found per column above the roof, none in a picture without sky", () => {
+  // 40 × 30: blue sky, a white cloud at the top left, a dark roof rising to row 8 in the middle, a lamp post at x=5
+  const w = 40, h = 30, px = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const roof = 8 + Math.abs(x - 20) * 0.5, i = (y * w + x) * 4;
+      let c = [110, 160, 225];
+      if (y < 4 && x < 10) c = [235, 238, 240];
+      if (y >= roof || (x === 5 && y > 3)) c = [70, 62, 60];
+      px.set([...c, 255], i);
+    }
+  const rows = Sky.skylineOf(px, w, h);
+  assert.ok(rows && rows.length === w);
+  assert.ok(rows[20] >= 8 && rows[20] <= 9, "the roof top " + rows[20]);
+  assert.equal(rows[0], 18);
+  assert.ok(rows[5] >= 15, "a single lamp post column is smoothed away: " + rows[5]);
+  // a picture of only a house (no sky): nothing to cut
+  const dark = new Uint8ClampedArray(w * h * 4).map((v, i) => (i % 4 === 3 ? 255 : 60));
+  assert.equal(Sky.skylineOf(dark, w, h), null);
+  // all sky (not a house front): nothing to cut either
+  const blue = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) blue.set([110, 160, 225, 255], i * 4);
+  assert.equal(Sky.skylineOf(blue, w, h), null);
+});
+test("0.63: the sun and the moon from Cielo's almanac for a Danish December day", () => {
+  const t = new Date(2026, 11, 15, 12).getTime(), a = Cielo.almanac(t, 55.68, 12.57);
+  const rise = a.sun.find((e) => e.type === "rise"), set = a.sun.find((e) => e.type === "set");
+  assert.ok(rise && set, "the sun rises and sets");
+  const hr = (ms) => new Date(ms).getHours() + new Date(ms).getMinutes() / 60;
+  assert.ok(hr(rise.t) > 8.3 && hr(rise.t) < 8.9, "sunrise " + hr(rise.t));
+  assert.ok(hr(set.t) > 15.3 && hr(set.t) < 15.9, "sunset " + hr(set.t));
+  assert.ok(a.moon.fraction >= 0 && a.moon.fraction <= 1 && a.moon.phase >= 0 && a.moon.phase < 1);
+  assert.ok(Cielo.sunPosition(t, 55.68, 12.57).alt > 0, "the sun is up at noon");
+});
 const M3K = await import(FE("hv-m3.js"));
 await (async () => {
   const name = "0.56.1: the kept 3D file comes in pieces, a piece that fails is asked again";

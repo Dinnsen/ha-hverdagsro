@@ -21,6 +21,9 @@
    Sådan bygges det (performance on a phone): the house is ONE canvas (pictures, lights and windows drawn once per
    change, one at a time) with the old picture fading out over it; the sky, rain and snow are a few elements moved by
    CSS. No filters or blend modes.
+   0.63.0: on Hjem the sky is the living one (hv-himmel.js, Cielo's WebGL sky with the real sun and moon): the house
+   picture's own sky is cut away so it shows above the roof, and the painted stars, clouds, rain, snow, the occasion's
+   moon and the sun's arc are gone. Without WebGL the painted sky stays as it was.
 
    Exports
      on(ctx) → the settings, when there is a picture            header(panel, { big }) → "home" | "sub" | "" (mode)
@@ -41,6 +44,7 @@ import { openCount } from "./hv-security.js";
 import { occasions } from "./hv-decor.js";
 import { pyntHtml, PYNT, css as pyntCss } from "./hv-husfront-deco.js";
 import { skyDeco, css as skyCss } from "./hv-husfront-sky.js";
+import { headerSky, skyline, sunMoonHtml } from "./hv-himmel.js";
 
 const BAD = new Set(["unknown", "unavailable", "", undefined, null]);
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -49,11 +53,6 @@ const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
 const rgb = (c, a = 1) => `rgba(${c.map((v) => Math.round(v)).join(",")},${+(+a).toFixed(3)})`;
 const pad = (n) => String(n).padStart(2, "0");
-const hm = (ctx, h) => {
-  let m = Math.round(h * 60);
-  m = ((m % 1440) + 1440) % 1440;
-  return `${pad(Math.floor(m / 60))}${ctx.lang() === "da" ? "." : ":"}${pad(m % 60)}`;
-};
 const rnd = (seed) => {
   let s = seed >>> 0;
   return () => {
@@ -309,6 +308,14 @@ async function paintHouse(size, list) {
           g.fillStyle = f;
           g.fillRect(0, 0, w, h);
         } else if (it[0] === "w") paintWindow(g, it);
+        else if (it[0] === "m") {
+          // 0.63.0: the picture's own sky away (the living sky shows through)
+          const k = skyline(it[1]);
+          if (k) {
+            g.globalCompositeOperation = "destination-in";
+            g.drawImage(k.mask, 0, 0, w, h);
+          }
+        }
       }
       if (PIC.want.sig !== job.sig) continue;
       PIC.sig = job.sig;
@@ -357,19 +364,20 @@ function geometry(W, mode, size, wide) {
     // at least the old height (the greeting, the weather and the family have their places in it); a low picture
     // stands on the top's bottom edge with the sky above it
     const HF = Math.round(Math.max(530, Math.min(h * 0.96, innerHeight * 0.7)));
-    return { HF, w, h, l: 0, t: h < HF ? HF - h : (HF - h) * 0.75, side: false, full: true, arc: { base: 236, peak: 96 } };
+    return { HF, w, h, l: 0, t: h < HF ? HF - h : (HF - h) * 0.75, side: false, full: true };
   }
   if (mode === "sub") {
     const w = Math.min((W * 440) / 390, 620);
     return { HF: 224, w, h: w * ar, l: w > W ? (-W * 25) / 390 : (W - w) / 2, t: 70, side: w <= W };
   }
   const w = Math.min((W * 450) / 390, 660), h = w * ar;
-  return { HF: Math.round(322 + h + 21), w, h, l: w > W ? (-W * 50) / 390 : (W - w) / 2, t: 322, side: w <= W, arc: { base: 372, peak: 262 } };
+  return { HF: Math.round(322 + h + 21), w, h, l: w > W ? (-W * 50) / 390 : (W - w) / 2, t: 322, side: w <= W };
 }
 
-/* ------------------------------------------------------------------ the sky, the weather, the arc */
-function skyHtml(S, W, G, mode, wide, occ) {
+/* ------------------------------------------------------------------ the sky, the weather */
+function skyHtml(S, W, G, mode, wide, occ, live) {
   let h = "";
+  if (live) return h; // the living sky draws the stars, the clouds and the real moon
   const maxY = mode === "sub" ? 60 : wide ? 160 : 260;
   if (S.night && S.clear) {
     const r = rnd(11), n = mode === "sub" ? 14 : wide ? 70 : 34;
@@ -389,9 +397,10 @@ function skyHtml(S, W, G, mode, wide, occ) {
   }
   return h;
 }
-function fallHtml(S, wide, occ, G, W) {
+function fallHtml(S, wide, occ, G, W, live) {
   // the occasion's figures over the house (Santa, the witch, bats, fireworks, balloons)
   let h = occ ? skyDeco(occ.key, { W, t: G.t, wide, dark: S.dark }).front : "";
+  if (live) return h; // rain and snow fall in the living sky
   if (S.kind === "rain") {
     const r = rnd(7), n = wide ? 91 : 53;
     for (let i = 0; i < n; i++) h += `<i class="hf-drop" style="left:${(r() * 100).toFixed(1)}%;height:${Math.round(12 + r() * 10)}px;opacity:${(0.25 + r() * 0.35).toFixed(2)};animation-duration:${(0.75 + r() * 0.45).toFixed(2)}s;animation-delay:-${(r() * 2).toFixed(2)}s"></i>`;
@@ -404,24 +413,6 @@ function fallHtml(S, wide, occ, G, W) {
   }
   return h;
 }
-/* The sun's way over the house from edge to edge: the part of the day that has been, the part to come, the sun now. */
-function arcHtml(ctx, S, G, W) {
-  const { base, peak } = G.arc, N = 48, f = (S.hour - S.rise) / Math.max(0.5, S.set - S.rise), up = f >= 0 && f <= 1;
-  const at = (x) => [x * W, base - (base - peak) * Math.sin(Math.PI * x)];
-  const path = (a, b) => {
-    let d = "";
-    for (let i = a; i <= b; i++) {
-      const [x, y] = at(i / N);
-      d += `${i === a ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)} `;
-    }
-    return d;
-  };
-  const k = up ? Math.round(f * N) : N, [sx, sy] = at(clamp(f));
-  const word = `${ctx.t("Solen står op {a} og går ned {b}", { a: hm(ctx, S.rise), b: hm(ctx, S.set) })}`;
-  return `<svg class="hf-arc" width="${W}" height="${G.HF}" viewBox="0 0 ${W} ${G.HF}" role="img" aria-label="${esc(word)}"><path d="${path(0, k)}" fill="none" stroke="${up ? "rgba(255,226,150,.95)" : "rgba(255,255,255,.55)"}" stroke-width="1.6" stroke-linecap="round"/>${up ? `<path d="${path(k, N)}" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.6" stroke-dasharray="2 5" stroke-linecap="round"/>` : ""}</svg>
-    <span class="hf-sunt l num" style="top:${base - 22}px" aria-hidden="true">${hm(ctx, S.rise)}</span><span class="hf-sunt r num" style="top:${base - 22}px" aria-hidden="true">${hm(ctx, S.set)}</span>${up ? `<span class="hf-sun" style="left:${(sx - 13).toFixed(1)}px;top:${(sy - 13).toFixed(1)}px"></span>` : ""}`;
-}
-
 /* ------------------------------------------------------------------ over the house: cables, occasions, what can be tapped */
 const CAR_COL = { plugged: "#4FC3F7", charging: "#4ADE80", done: "#34D399" };
 function cableSvg(c, cars) {
@@ -648,7 +639,7 @@ function header(panel, { big }) {
   app.style.setProperty("--hf-h", `${G.HF}px`);
   app.classList.toggle("hf-full", !!G.full);
   if (!box.firstElementChild)
-    box.innerHTML = `<div class="hf-sky" id="hf-sky"><div id="hf-skyin"></div></div><div class="hf-in"><div class="hf-house" id="hf-house"><div class="hf-frame" id="hf-frame"><canvas class="hf-cv" data-hf-cv width="2" height="2"></canvas><canvas class="hf-cv" data-hf-old width="2" height="2" style="opacity:0"></canvas><span class="hf-blend"></span><svg class="hf-svg" viewBox="0 0 ${size[0]} ${size[1]}" preserveAspectRatio="none" aria-hidden="true" id="hf-cable"></svg><div id="hf-hot"></div></div></div><div class="hf-pynt" aria-hidden="true"><div class="hf-frame"><div class="hfp-layer" id="hf-deco"></div></div></div><span class="hf-tint"></span><div class="hf-fall" id="hf-fall" aria-hidden="true"></div><div id="hf-arc"></div><span class="hf-scrim"></span><span class="hf-fade"></span></div>`;
+    box.innerHTML = `<div class="hf-sky" id="hf-sky"><canvas class="hf-live" id="hf-live" aria-hidden="true"></canvas><div id="hf-skyin"></div></div><div class="hf-in"><div class="hf-house" id="hf-house"><div class="hf-frame" id="hf-frame"><canvas class="hf-cv" data-hf-cv width="2" height="2"></canvas><canvas class="hf-cv" data-hf-old width="2" height="2" style="opacity:0"></canvas><span class="hf-blend"></span><svg class="hf-svg" viewBox="0 0 ${size[0]} ${size[1]}" preserveAspectRatio="none" aria-hidden="true" id="hf-cable"></svg><div id="hf-hot"></div></div></div><div class="hf-pynt" aria-hidden="true"><div class="hf-frame"><div class="hfp-layer" id="hf-deco"></div></div></div><span class="hf-tint"></span><div class="hf-fall" id="hf-fall" aria-hidden="true"></div><span class="hf-scrim"></span><span class="hf-fade"></span></div>`;
   const st = box.style;
   for (const [k, v] of [["--hf-l", `${G.l.toFixed(1)}px`], ["--hf-t", `${G.t.toFixed(1)}px`], ["--hf-w", `${G.w.toFixed(1)}px`], ["--hf-hh", `${G.h.toFixed(1)}px`], ["--hf-ar", `${size[0]} / ${size[1]}`], ["--hf-top", rgb(S.top)], ["--hf-mid", rgb(mix(S.top, S.bot, 0.55))], ["--hf-bot", rgb(S.bot)], ["--hf-bot0", rgb(S.bot, 0)], ["--hf-sc", S.day > 0.5 ? ".42" : ".28"], ["--hf-page", page]]) if (st.getPropertyValue(k) !== v) st.setProperty(k, v);
   app.style.setProperty("--hf-page", page);
@@ -656,9 +647,19 @@ function header(panel, { big }) {
   app.style.setProperty("--hf-w", `${G.w.toFixed(1)}px`);
   box.classList.toggle("side", !!G.side);
   box.classList.toggle("sub", mode === "sub");
-  put(ctx.$("hf-skyin"), "sky", skyHtml(S, W, G, mode, wide, occ));
-  put(ctx.$("hf-fall"), "fall", mode === "home" ? fallHtml(S, wide, occ, G, W) : "");
-  put(ctx.$("hf-arc"), "arc", mode === "home" ? arcHtml(ctx, S, G, W) : "");
+  // 0.63.0: the living sky on Hjem, the picture's own sky cut away (its lowest sky row is the sky's horizon)
+  const cutUrl = okUrl(c.day) || okUrl(c.night);
+  let live = false, cut = null;
+  if (mode === "home") {
+    cut = skyline(cutUrl, () => FRONT.mode && FRONT.panel?._header?.());
+    const cv = ctx.$("hf-live"), H = cv?.clientHeight || 0;
+    const hz = H ? clamp((H - G.HF + G.t + (cut ? cut.low : 0) * G.h) / H, 0.25, 0.97) : 0.6;
+    live = headerSky(cv, ctx, hz);
+  }
+  box.classList.toggle("live", live);
+  box.classList.toggle("cut", live && !!cut);
+  put(ctx.$("hf-skyin"), "sky", skyHtml(S, W, G, mode, wide, occ, live));
+  put(ctx.$("hf-fall"), "fall", mode === "home" ? fallHtml(S, wide, occ, G, W, live) : "");
   put(ctx.$("hf-cable"), "cable", cableSvg(c, cars));
   // 0.55: the occasion on the house and in the garden, in the picture's own pixels, scaled to the house. The flag flies
   // on the day from 8 to sunset, the bonfire burns on the evening.
@@ -669,7 +670,9 @@ function header(panel, { big }) {
   if (deco.style.cssText !== dk) deco.style.cssText = dk;
   const parent = !ctx.isKid;
   put(ctx.$("hf-hot"), "hot", mode === "home" && parent ? hotHtml(ctx, c, cars, size) : "", true);
-  paintHouse(size, drawing(ctx, c, S, cars, occ));
+  const list = drawing(ctx, c, S, cars, occ);
+  if (live && cut) list.push(["m", cutUrl]);
+  paintHouse(size, list);
   // the words
   const info = ctx.$("hf-info");
   if (mode === "home") put(info, "info", `${weatherHtml(ctx, panel, S)}${familyHtml(ctx)}${parent && cars.length ? `<div class="hf-cars">${carsHtml(ctx, cars)}</div>` : ""}`, true);
@@ -707,7 +710,10 @@ function weatherSheet(ctx, panel) {
       return `<div class="hf-wd"><b>${esc(nm.charAt(0).toUpperCase() + nm.slice(1))}</b>${svg(WXI[weatherKind(d.condition)])}<em class="num">${d.precipitation ? `${ctx.fmt.num(d.precipitation, 1)} mm` : ""}</em><small class="num">${Math.round(mn)}°</small><span><i style="left:${((mn - lo) / span) * 100}%;right:${100 - ((mx - lo) / span) * 100}%"></i></span><small class="num">${Math.round(mx)}°</small></div>`;
     })
     .join("");
-  ctx.sheet(`<div class="hf-ws"><h2>${esc(t("Vejret"))}</h2>${hr ? `<div class="hf-wh">${hr}</div>` : ""}${dr ? `<div class="hf-wds">${dr}</div>` : ""}${hr || dr ? "" : `<p class="t-sub">${esc(t("Vejrudsigten er ikke hentet endnu."))}</p>`}</div>`);
+  // 0.63.0: the weather now, the sun and the moon (the sun's arc left the top)
+  const id = ctx.data.settings.weather || ctx.entities("weather")[0], st = id ? ctx.st(id) : null, ok = st && !BAD.has(st.state), temp = ok ? st.attributes?.temperature : null;
+  const head = ok ? `<h2 class="hf-wsh">${temp == null ? "" : `<b class="num">${Math.round(temp)}°</b>`}<span>${esc(t(WXT[st.state] || "Vejret"))}</span></h2>` : `<h2>${esc(t("Vejret"))}</h2>`;
+  ctx.sheet(`<div class="hf-ws">${head}${sunMoonHtml(ctx)}${hr ? `<div class="hf-wh">${hr}</div>` : ""}${dr ? `<div class="hf-wds">${dr}</div>` : ""}${hr || dr ? "" : `<p class="t-sub">${esc(t("Vejrudsigten er ikke hentet endnu."))}</p>`}</div>`);
 }
 
 /* ------------------------------------------------------------------ the card in Indstillinger › Hjemmet */
@@ -816,6 +822,7 @@ const css = `
 .hf-top.sub.side .hf-house { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14%, #000 90%, transparent 100%), linear-gradient(180deg, transparent 0, #000 14%, #000 62%, transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 14%, #000 90%, transparent 100%), linear-gradient(180deg, transparent 0, #000 14%, #000 62%, transparent 100%); -webkit-mask-composite: source-in; mask-composite: intersect; }
 .hf-frame { position: absolute; left: 0; right: 0; bottom: 0; aspect-ratio: var(--hf-ar); }
 .hf-top .hf-house canvas.hf-cv, .hf-svg { position: absolute; z-index: 0; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; } .hf-svg { overflow: visible; }
+.hero .hf-live { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 0; } .hf-top.sub .hf-live { display: none; } .hf-top.cut .hf-blend { display: none; }
 .hf-blend { position: absolute; left: 0; right: 0; top: 0; height: 18%; background: linear-gradient(180deg, var(--hf-bot), var(--hf-bot0)); }
 /* the occasions (0.55): over the house as big as it, without its fade at the top (a flag stands up into the sky) */
 .hf-pynt { position: absolute; left: var(--hf-l); top: var(--hf-t); width: var(--hf-w); height: var(--hf-hh); overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .7s ease; } .hf-top.drawn .hf-pynt { opacity: 1; }
@@ -831,9 +838,6 @@ const css = `
 .hf-flake { top: -10px; border-radius: 50%; background: #fff; animation: hfsnow 10s linear infinite; }
 .hf-flow { stroke-dasharray: 5 15; animation: hfflow 1.1s linear infinite; } .hf-pulse { animation: hfpulse 1.6s ease-in-out infinite; }
 /* the sun */
-.hf-arc { position: absolute; left: 0; top: 0; overflow: visible; }
-.hf-sunt { position: absolute; font-size: 12px; font-weight: 700; color: rgba(255,255,255,.9); text-shadow: 0 1px 6px rgba(0,0,0,.5); } .hf-sunt.l { left: 8px; } .hf-sunt.r { right: 8px; }
-.hf-sun { position: absolute; width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle at 40% 38%, #FFF4C8, #FFD25E 55%, #F7B23B); box-shadow: 0 0 24px 8px rgba(255,205,90,.5); }
 /* what can be tapped on the house */
 .hf-b { position: absolute; transform: translate(-50%, -50%); min-width: 44px; min-height: 44px; border: 0; padding: 0; border-radius: 12px; background: none; pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: rgba(255,255,255,.12); } .hf-b:focus-visible { outline: 2.5px solid #fff; }
 .hf-badge { position: absolute; transform: translate(-50%, -100%); display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px 0 3px; border-radius: 12px; font-size: 12px; color: #fff; white-space: nowrap; background: rgba(10,12,22,.78); box-shadow: inset 0 0 0 1.5px var(--c), 0 0 12px color-mix(in srgb, var(--c) 55%, transparent); pointer-events: none; } .hf-badge b { font-weight: 800; } .hf-badge > svg + svg { color: var(--c); }
