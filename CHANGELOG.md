@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.62.1
+
+### Changed
+- **A Hue scene you edit is put away.** When a Hue scene (or another scene that cannot be changed) is saved as a new mood "… (own)", the original is hidden from the moods for the whole family (or only for you, when the new mood is only yours). "Undo" in the message shows it again; a parent can also show it again under Edit with the eye.
+
 ## 0.62.0
 
 ### Added
