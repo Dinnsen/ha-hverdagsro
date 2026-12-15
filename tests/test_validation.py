@@ -73,6 +73,13 @@ def test_settings() -> None:
     assert validate_section("settings", {"show": show})["show"] == show
     with pytest.raises(vol.Invalid):
         validate_section("settings", {"show": {"top": "moon"}})
+    # 0.61: Ret forsiden (the order of Hjem's cards and the hidden ones, for the whole family)
+    assert validate_section("settings", {})["home_order"] == []
+    home = validate_section("settings", {"home_order": ["dag", "rum", "fam"], "home_hidden": "maal"})
+    assert home["home_order"] == ["dag", "rum", "fam"]
+    assert home["home_hidden"] == ["maal"]
+    with pytest.raises(vol.Invalid):
+        validate_section("settings", {"home_order": ["x" * 21]})
 
 
 def test_routine_weeks() -> None:

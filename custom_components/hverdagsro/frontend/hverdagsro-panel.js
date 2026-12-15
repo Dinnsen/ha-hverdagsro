@@ -36,6 +36,7 @@ import r5rest from "./hv-r5-rest.js";
 import r5dag from "./hv-r5-dag.js";
 import hjemrum, { rumTab, tabHold, holdSwallow } from "./hv-hjemrum.js";
 import rumkort from "./hv-rumkort.js";
+import forside from "./hv-forside.js";
 import husbillede from "./hv-husbillede.js";
 import husfront, * as Front from "./hv-husfront.js";
 import r5luft from "./hv-r5-luft.js";
@@ -52,7 +53,7 @@ import m3house from "./hv-m3-house.js";
 // 0.58: Husbygger – everything about the house in one place
 import husbyg, * as Husbyg from "./hv-husbyg.js";
 
-const MODULES = [home, lists, deck, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse, m3, m3import, m3edit, m3house, husbyg, rumkort];
+const MODULES = [home, lists, deck, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse, m3, m3import, m3edit, m3house, husbyg, rumkort, forside];
 
 /* The tabs, in order. [view, label, icon, module flag (or null), who] */
 const PARENT_TABS = [

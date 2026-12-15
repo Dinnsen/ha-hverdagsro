@@ -351,6 +351,9 @@ SETTINGS = vol.Schema(
         },
         vol.Optional("osky_to", default={}): {vol.Coerce(str): text(40)},
         vol.Optional("pickup_reminder", default=True): cv.boolean,
+        # Ret forsiden (0.61.0): the order of Hjem's cards for the whole family, and the ones hidden (card keys).
+        vol.Optional("home_order", default=list): vol.All(cv.ensure_list, [text(20, 1)], vol.Length(max=30)),
+        vol.Optional("home_hidden", default=list): vol.All(cv.ensure_list, [text(20, 1)], vol.Length(max=30)),
         vol.Optional("skema_hide", default=list): vol.All(cv.ensure_list, [text(60, 1)], vol.Length(max=20)),
         # How each to-do list looks under Lister: a shopping list or a fixed list, its colour, icon and note.
         vol.Optional("lists", default={}): {

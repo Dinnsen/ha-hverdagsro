@@ -1,8 +1,17 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-15 (0.60.1). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-15 (0.61.0). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.61.0 (canvas round 7, approved; "Skal gælde alle"): hv-forside.js `homeLayout(ctx, cards, familyHtml)`. hv-home.js
+  draws its cards by key (fam rum godk dag fast mad maal opg; mad/maal hold `__SPAN__`, s6 only when next to each
+  other) and every card gets `data-home`. settings.home_order / home_hidden (validation.py, max 30 keys of ≤ 20
+  chars) for the whole family; `orderOf` keeps a new key at its DEFAULT place. Below 1024 px the grid is split around
+  the family band (`.fe-a`, aside, `.fe-b`); from 1024 px grid areas keep it left. The list: ctx.sheet with class
+  fe-sheet (bottom on a phone, a right panel from 700 px), patched with morph (a finger keeps its element), ≡ drag by
+  pointer with the rows moved in place, arrow keys on ≡, eye, Som fra start; each change re-renders at once and is
+  saved after 500 ms. Long press 600 ms on `[data-home]` (parents) opens it with the card marked; the click when the
+  finger lifts is swallowed. ctx.sheet got `onClose`. Smoke: FRONT in smoke-hjem.mjs (phone + 1280).
 - 0.60.1: the room row (hv-rumkort.js) is a native sideways scroll with snap points (the owner's iPhone could not
   swipe the pointer version); the room shown follows the scroll (captured scroll on the root, 120 ms), dots scroll to
   the slide, `keepShown` puts S.id back in view after a draw, a mouse drags it. `swipeToClose` in hv-core.js on every
@@ -10,9 +19,6 @@ Last updated: 2026-12-15 (0.60.1). Read `CLAUDE.md` first. Write to the owner in
   [data-own-pull] = energy/security's own zones, [data-qs-drag]); mouse from a grab bar or the top 56 px; > 110 px or a
   flick closes. run.mjs: `--touch` gives evals `window.__swipe(x1, y1, x2, y2, ms)` (CDP touch), and every run has
   `window.__drag` (mouse).
-- Next (waiting for the owner): "Ret forsiden" – canvas round 7 (RetForside, RetForsideRet, RetForsidePc): a list in a
-  sheet (phone) / right panel (PC) with ≡ to drag and an eye to hide; long press on a card opens it; per person;
-  "Som fra start". Not built.
 - 0.60.0 (canvas "Hverdagsro – runde 6: Rumkort på Hjem", board 18, approved with "Byg det"): `hv-rumkort.js`
   `roomCards(ctx)` on Hjem (first card in the main grid; replaces `hereCard`, which is still exported). Slides from
   `cardRooms(ctx)` (hv-hjemrum.js: Her nu first, then the frozen list order); the doll's house (`isoRoom`, still, only
