@@ -1,8 +1,19 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-15 (0.61.0). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-15 (0.61.1). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.61.1: rumkort pictures = the room page's: `print3` (hv-m3.js, one fixed size 340×200, own queue in hv-rumkort.js,
+  the room shown first, object URLs, stale print kept until the new one) for 3D rooms; `isoRoom(fit: "cover")` for
+  the rest, cached per room and drawn again only near the room shown; the picture fills the card under a scrim.
+  `statusLight` (hv-rooms.js): entity_category config/diagnostic lights are never lamps (the owner's UniFi AP LEDs
+  "Depot/Børneafdeling/Voksenafdeling LED"); area lights hidden in HA are skipped too (also in m3-import areaLights,
+  qsheet, play). Lyd TV transport: a TV in state "on" gets the combined play/pause icon. Stemninger: the click after a
+  long press is swallowed (preview stays); no-change preview lists the mood's lamps; plugs compared on/off only.
+  `closePickers()` (hv-hjemrum.js) from the panel's onNavigate. rk popup body overflow-x hidden.
+- Waiting for the owner: canvas round 8 "Ret en stemning fra popuppen" (RetStemning): Ret in the long-press preview,
+  live editing of the lamps, save to the HA scene (UI scenes via config/scene/config) / new mood for Hue scenes and
+  presets / the family's own mood. Not built.
 - 0.61.0 (canvas round 7, approved; "Skal gælde alle"): hv-forside.js `homeLayout(ctx, cards, familyHtml)`. hv-home.js
   draws its cards by key (fam rum godk dag fast mad maal opg; mad/maal hold `__SPAN__`, s6 only when next to each
   other) and every card gets `data-home`. settings.home_order / home_hidden (validation.py, max 30 keys of ≤ 20

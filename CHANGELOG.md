@@ -2,6 +2,16 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.61.1
+
+### Fixed
+- **The room cards on Hjem show the room as its page does**: a room in 3D is a picture of the 3D room with the lamps as they are now, and every room fills the whole card. All rooms are drawn, not only the ones near the room shown.
+- **The room popup on Hjem no longer slides sideways.**
+- **A device's status light is not a lamp.** Lights that Home Assistant marks as a setting of a device (such as the LED on a network access point) are left out of the rooms' lamps, and lights you have hidden in Home Assistant are no longer picked up from the area.
+- **Sound: the play button on a TV** shows play and pause together when the TV does not say whether its app is playing (LG and Samsung only say "on").
+- **Moods: holding a mood keeps its preview open** when you lift your finger. A mood that is on already now lists its lamps and their light instead of only "no change", and a plug no longer shows "On → On".
+- **The room picker closes** when you open another tab while it is open.
+
 ## 0.61.0
 
 ### Added

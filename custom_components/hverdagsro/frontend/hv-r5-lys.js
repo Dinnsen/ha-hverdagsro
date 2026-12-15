@@ -756,7 +756,9 @@ function changesOf(ctx, lamps, m) {
       continue;
     }
     const to = m.L ? m.L[l.ent] || (m.kind === "ha" ? null : { on: false }) : null;
-    if (m.L && to && sameL({ x: lampSnap([l])[l.ent] }, { x: to })) {
+    // a lamp that is only on or off (a plug): the same when it is on or off in both (0.61.1: "Til → Til")
+    const onoff = l.kind === "plug" || l.type === "onoff";
+    if (m.L && to && (onoff ? !!to.on === !!l.on : sameL({ x: lampSnap([l])[l.ent] }, { x: to }))) {
       rest.push(l.name);
       continue;
     }
@@ -788,10 +790,22 @@ function preview(ctx, room, lamps, moods, id) {
       return `<div class="v5l-pvr">${orb(r.l, lampSnap([r.l])[r.l.ent])}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>${r.na ? orb(r.l, lampSnap([r.l])[r.l.ent]) : orb(r.l, r.to, r.unknown)}<b>${esc(r.l.name)}</b><span>${esc(v)}</span></div>`;
     })
     .join("");
+  // 0.61.1: nothing would change (the mood is on now): show what the mood sets, lamp by lamp
+  let same = "";
+  if (m.L && !live) {
+    const members = m.kind === "ha" ? new Set(Object.keys(m.L)) : null;
+    same = lamps
+      .filter((l) => !l.off && (!members || members.has(l.ent)))
+      .map((l) => {
+        const to = m.L[l.ent] || { on: false };
+        return `<div class="v5l-pvr same">${orb(l, to)}<b>${esc(l.name)}</b><span>${esc(valTxt(ctx, l, to))}</span></div>`;
+      })
+      .join("");
+  }
   return `<div class="v5l-pvin" data-room="${esc(room.id)}" aria-label="${esc(t("Hvad {name} ændrer", { name: m.name }))}">
     <div class="v5l-pvh"><b>${esc(m.name)}</b><span>${esc(sub)}</span></div>
     ${list ? `<div class="v5l-pvl">${list}</div>` : ""}
-    ${rest.length ? `<p class="v5l-pvrest">${esc(t("Uændret: {names}", { names: rest.join(", ") }))}</p>` : ""}
+    ${same ? `<div class="v5l-pvl">${same}</div>` : rest.length ? `<p class="v5l-pvrest">${esc(t("Uændret: {names}", { names: rest.join(", ") }))}</p>` : ""}
     <div class="v5l-pva"><button class="v5l-pvset" data-act="v5l-mood" data-id="${esc(m.id)}">${esc(m.L ? t("Sæt {name}", { name: m.name }) : t("Sæt og husk"))}</button><button class="v5l-pvno" data-act="v5l-pvclose">${esc(t("Luk"))}</button></div></div>`;
 }
 /* Hold a print: what it would change, in the panel's own sheet. */
@@ -1361,12 +1375,27 @@ function bindWheel(ctx) {
     S.held = 0;
   });
   // Hold a print in Stemninger (or right-click it): what the mood would change, before it is set.
-  let press = null;
+  let press = null, swallow = 0;
   const unpress = () => {
     clearTimeout(press?.t);
     press?.el.classList.remove("v5l-press");
     press = null;
   };
+  // 0.61.1: the preview stays when the finger lifts: the click it makes (on the dimmed page) does not close it
+  const lifted = () => {
+    if (swallow === Infinity) swallow = Date.now() + 450;
+  };
+  root.addEventListener(
+    "click",
+    (e) => {
+      if (Date.now() < swallow) {
+        e.stopPropagation();
+        e.preventDefault();
+        swallow = 0;
+      }
+    },
+    true
+  );
   root.addEventListener("pointerdown", (e) => {
     const card = e.target.closest?.("[data-v5l-pv]");
     unpress();
@@ -1381,6 +1410,7 @@ function bindWheel(ctx) {
         unpress();
         if (!room) return;
         S.held = Date.now();
+        swallow = Infinity;
         openPreview(ctx, room, card.dataset.id);
         try {
           navigator.vibrate?.(12);
@@ -1393,8 +1423,8 @@ function bindWheel(ctx) {
   root.addEventListener("pointermove", (e) => {
     if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) unpress();
   });
-  root.addEventListener("pointerup", unpress);
-  root.addEventListener("pointercancel", unpress);
+  root.addEventListener("pointerup", () => (lifted(), unpress()));
+  root.addEventListener("pointercancel", () => (lifted(), unpress()));
   root.addEventListener("contextmenu", (e) => {
     const card = e.target.closest?.("[data-v5l-pv]");
     if (!card) return;

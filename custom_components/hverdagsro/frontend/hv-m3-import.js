@@ -287,7 +287,7 @@ function setup(sum) {
   }
   // then by name and area: a light in the room's area whose name shares a word with the lamp's (PH, Ripls …),
   // or the only light left in the area for the only lamp left in the room
-  const areaLights = (room) => (room?.area ? C.entities("light").filter((id) => C.area(id) === room.area && !Array.isArray(C.hass.states[id]?.attributes?.entity_id)) : []);
+  const areaLights = (room) => (room?.area ? C.entities("light").filter((id) => C.area(id) === room.area && !Array.isArray(C.hass.states[id]?.attributes?.entity_id) && !C.hass.entities?.[id]?.entity_category && !C.hass.entities?.[id]?.hidden) : []);
   for (const pass of [0, 1])
     for (const r of rows) {
       if (r.ent) continue;

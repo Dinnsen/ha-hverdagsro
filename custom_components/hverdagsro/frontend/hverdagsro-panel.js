@@ -34,7 +34,7 @@ import r5tryg from "./hv-r5-tryg.js";
 import r5ting from "./hv-r5-ting.js";
 import r5rest from "./hv-r5-rest.js";
 import r5dag from "./hv-r5-dag.js";
-import hjemrum, { rumTab, tabHold, holdSwallow } from "./hv-hjemrum.js";
+import hjemrum, { rumTab, tabHold, holdSwallow, closePickers } from "./hv-hjemrum.js";
 import rumkort from "./hv-rumkort.js";
 import forside from "./hv-forside.js";
 import husbillede from "./hv-husbillede.js";
@@ -1369,6 +1369,8 @@ class HverdagsroPanel extends HTMLElement {
 
   onNavigate() {
     this._tlKey = this._tlKey && null;
+    // the room picker (the wheel, the house) does not stay over another page
+    closePickers();
   }
 }
 

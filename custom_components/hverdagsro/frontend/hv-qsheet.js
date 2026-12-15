@@ -117,7 +117,7 @@ export const qsMiddagsro = (ctx) => !!(ctx.isParent && mrPanel(ctx.hass));
 /* The rooms: the house drawing's rooms with their lights (placed in the room, or of its area), and the areas of Home
    Assistant with lights that the drawing does not cover. */
 function rooms(ctx) {
-  const lightsOf = (area) => (area ? ctx.entities("light").filter((id) => ctx.area(id) === area && !isGroup(ctx, id)) : []);
+  const lightsOf = (area) => (area ? ctx.entities("light").filter((id) => ctx.area(id) === area && !isGroup(ctx, id) && !ctx.hass.entities?.[id]?.entity_category) : []);
   let H = null;
   try {
     H = houseModel(ctx);

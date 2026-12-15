@@ -131,6 +131,10 @@ const AREAS = ev(`
    room in a popup with the room page's layers, and Hele siden opens the room page on the chosen layer. */
 const HOME_CARD = ev(`
   const card = await until(() => root.querySelector('.rk')); must(card, 'no room card on Hjem');
+  // a network access point's status light in the kitchen (entity_category config) is not one of its lamps (0.61.1)
+  const K = await import('/custom_components/hverdagsro/frontend/hv-roomkit.js'); const kit = K.allRooms(P.ctx).find((r) => r.id === 'kokken');
+  must(!K.roomLights(P.ctx, kit).some((l) => l.ent === 'light.adgangspunkt_led'), 'the access point LED is a lamp');
+  must(root.querySelector('.rk-slide .rk-art svg, .rk-slide .rk-art img'), 'no room picture on the cards');
   const slides = () => [...root.querySelectorAll('.rk-slide')];
   must(slides().length >= 5, 'slides: ' + slides().length); must(slides()[0].dataset.id === 'stue' && slides()[0].classList.contains('cur'), 'the first slide is not the living room');
   must(/her nu/i.test(slides()[0].querySelector('.rk-eye').textContent), 'no Her nu on the first slide');

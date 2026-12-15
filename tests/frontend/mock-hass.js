@@ -95,6 +95,8 @@ export function demoStates() {
   add(st("sensor.lader_status", "charging", { friendly_name: "Lader status" }));
   add(st("sensor.stue_temperatur", "21.4", { friendly_name: "Stue temperatur", unit_of_measurement: "°C", device_class: "temperature" }));
   add(st("script.godnat", "off", { friendly_name: "Godnat" }));
+  // a network access point's status light in the kitchen (UniFi: entity_category config) – not a lamp
+  add(st("light.adgangspunkt_led", "on", { friendly_name: "Adgangspunkt LED", color_mode: "onoff", supported_color_modes: ["onoff"] }));
   add(st("scene.film", "2026-01-01T00:00:00", { friendly_name: "Filmaften" }));
   for (const f of FIXTURES) f.states?.(S, H);
   return S;
@@ -112,7 +114,7 @@ export function demoRegistry(states) {
     kontor: { area_id: "kontor", name: "Kontor", floor_id: null },
     have: { area_id: "have", name: "Have", floor_id: null },
   };
-  const areaOf = { "cover.stue_gardin": "stue", "light.stue": "stue", "light.kokken": "kokken", "light.ida": "ida", "light.oskar": "oskar", "light.sovevaerelse": "sovevaerelse", "light.bad": "bad", "light.have": "have", "media_player.stue": "stue", "media_player.kokken": "kokken", "media_player.ida": "ida", "media_player.tv_stue": "stue", "binary_sensor.vindue_ida": "ida", "binary_sensor.terrassedor": "stue", "binary_sensor.bevaegelse_stue": "stue", "sensor.vaskemaskine_status": "bryggers", "sensor.stue_temperatur": "stue" };
+  const areaOf = { "cover.stue_gardin": "stue", "light.stue": "stue", "light.kokken": "kokken", "light.adgangspunkt_led": "kokken", "light.ida": "ida", "light.oskar": "oskar", "light.sovevaerelse": "sovevaerelse", "light.bad": "bad", "light.have": "have", "media_player.stue": "stue", "media_player.kokken": "kokken", "media_player.ida": "ida", "media_player.tv_stue": "stue", "binary_sensor.vindue_ida": "ida", "binary_sensor.terrassedor": "stue", "binary_sensor.bevaegelse_stue": "stue", "sensor.vaskemaskine_status": "bryggers", "sensor.stue_temperatur": "stue" };
   const entities = {};
   for (const id of Object.keys(states)) entities[id] = { entity_id: id, area_id: areaOf[id] || null, device_id: null, platform: id.split(".")[0] === "media_player" ? "sonos" : "demo" };
   const devices = {
@@ -123,6 +125,7 @@ export function demoRegistry(states) {
     dev_tumbler: { id: "dev_tumbler", name: "Tørretumbler" },
   };
   const put = (id, device_id, platform) => entities[id] && Object.assign(entities[id], { device_id, platform });
+  if (entities["light.adgangspunkt_led"]) Object.assign(entities["light.adgangspunkt_led"], { platform: "unifi", entity_category: "config" });
   put("sensor.tesla_model_3_status", "dev_tesla", "ev_household_planner");
   put("sensor.tesla_model_3_summary", "dev_tesla", "ev_household_planner");
   put("sensor.mercedes_eqb_status", "dev_eqb", "ev_household_planner");

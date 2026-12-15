@@ -317,7 +317,7 @@ function sky(ctx) {
 function roomLights(ctx, r) {
   if (!r) return [];
   const isGroup = (id) => Array.isArray(ctx.hass.states[id]?.attributes?.entity_id);
-  const inArea = r.area ? ctx.entities("light").filter((id) => ctx.area(id) === r.area) : [];
+  const inArea = r.area ? ctx.entities("light").filter((id) => ctx.area(id) === r.area && !ctx.hass.entities?.[id]?.entity_category) : [];
   const single = inArea.filter((id) => !isGroup(id));
   const list = single.length ? single : inArea;
   return list.length ? list : r.light && ctx.hass.states[r.light] ? [r.light] : [];
