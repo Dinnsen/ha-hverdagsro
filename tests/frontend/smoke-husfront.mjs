@@ -7,6 +7,7 @@ const G = `
   const drawn = () => until(() => $('#hf.drawn'));
   const px = (x, y) => { const cv = $('[data-hf-cv]'); const k = document.createElement('canvas'); k.width = k.height = 1; const q = k.getContext('2d', { willReadFrequently: true }); q.drawImage(cv, x * cv.width / 800, y * cv.height / 320, 1, 1, 0, 0, 1, 1); return [...q.getImageData(0, 0, 1, 1).data].slice(0, 3); };
   const lum = (x, y) => px(x, y).reduce((a, b) => a + b, 0);
+  const alpha = (x, y) => { const cv = $('[data-hf-cv]'); const k = document.createElement('canvas'); k.width = k.height = 1; const q = k.getContext('2d', { willReadFrequently: true }); q.drawImage(cv, x * cv.width / 800, y * cv.height / 320, 1, 1, 0, 0, 1, 1); return q.getImageData(0, 0, 1, 1).data[3]; };
   const set = async (o) => { const s = { ...P.hass.states }; for (const [id, v] of Object.entries(o)) s[id] = { ...(s[id] || { entity_id: id, attributes: {} }), ...(typeof v === 'string' ? { state: v } : v) }; P.hass = { ...P.hass, states: s }; P._header(); await wait(1500); };
   const sun = (e) => set({ 'sun.sun': { attributes: { ...P.hass.states['sun.sun'].attributes, elevation: e } } });
   const box = (el) => el.getBoundingClientRect();
@@ -18,7 +19,11 @@ const HOME = ev(`
   if (innerWidth > 860) { const h = box($('#hf-house')), hero = box($('#hero')); must(Math.abs(h.left) < 1 && Math.abs(h.right - hero.right) < 2, 'the house does not fill the top: ' + [h.left, h.right]); }
   must(await drawn(), 'the house was not drawn'); must(app().contains('hf-home') && !app().contains('hf-sub'), 'not the home top');
   must(getComputedStyle($('#sky')).display === 'none', 'the old sky is there too'); must($('#tl-wrap').hidden, 'the old timeline is there');
-  for (const s of ['.greet h1', '.hf-wx', '.hf-fam', '.hf-arc', '.hf-cars .hf-car', '.hf-card.el', '.hf-chips']) must($(s) && box($(s)).width > 0, 'missing ' + s);
+  for (const s of ['.greet h1', '.hf-wx', '.hf-fam', '.hf-cars .hf-car', '.hf-card.el', '.hf-chips']) must($(s) && box($(s)).width > 0, 'missing ' + s);
+  /* 0.63.0: the living sky behind the house, the picture's own sky cut away, no arc, no painted stars or rain */
+  must(await until(() => $('#hf.live.cut')), 'no living sky: ' + $('#hf').className); must(!$('.hf-arc') && !$('.hf-sun') && !$('.hf-star') && !$('.hf-drop') && !$('.hfx-moon'), 'the painted sky is there too');
+  const cv = $('#hf-live'); must(box(cv).height > 300 && box(cv).width >= innerWidth - 2, 'the sky does not fill the top');
+  must(await until(() => alpha(400, 12) < 20), 'the picture keeps its sky'); must(alpha(400, 200) > 240, 'the house was cut away');
   const hero = box($('#hero')); must(hero.height > 480 && hero.height <= Math.max(700, innerHeight * 0.72), 'top ' + hero.height); must(box($('#hf-first')).top >= hero.bottom - 1, 'the cards are over the house');
   must(box($('.hf-cars')).bottom <= hero.bottom + 1 && box($('.hf-cars')).right <= innerWidth, 'the cars are outside');
   const over = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1; const parts = ['.greet h1', '.hf-chips', '.hf-wx', '.hf-fam', '.hf-cars', '.hero-top'].map((s) => [s, box($(s))]);
@@ -32,7 +37,7 @@ const HOME = ev(`
   return 'home ok ' + Math.round(hero.height);`);
 /* The light follows the sun, the lamps and the doors. */
 const LIVE = ev(`
-  must(await drawn(), 'not drawn'); await sun(30); const day = lum(400, 20); await sun(-20); const night = lum(400, 20); must(day > night + 150, 'day and night look the same: ' + day + ' / ' + night);
+  must(await drawn(), 'not drawn'); await sun(30); const day = lum(720, 290); await sun(-20); const night = lum(720, 290); must(day > night + 150, 'day and night look the same: ' + day + ' / ' + night);
   await set({ 'light.stue': 'on', 'light.stue_ph32': 'on' }); const lit = lum(165, 175); const other = { }; for (const id of P.hass.entities ? Object.keys(P.hass.states) : []) if (id.startsWith('light.stue')) other[id] = 'off';
   await set(other); const off = lum(165, 175); must(lit > off + 100, 'the window did not follow the room: ' + lit + ' / ' + off);
   const a = lum(440, 180); await set({ 'light.front_lampe': 'off' }); const b = lum(440, 180); must(a > b + 40, 'the lamp layer did not go out: ' + a + ' / ' + b);
@@ -51,7 +56,8 @@ const TAP = ev(`
   hook(); $('.hf-cg').click(); await wait(400); must(!calls.some((c) => /open_cover/.test(c)), 'the garage opened without asking'); const y2 = await until(() => $('.sheet [data-yes], .sheet .btn.danger, .sheet .sheet-actions .btn:last-child')); y2.click(); must(await until(() => calls.includes('cover.open_cover:cover.garageport')), 'the garage was not opened: ' + calls); await wait(500);
   hook(); $('.hf-b[data-act=hf-spot]').click(); must(await until(() => calls.some((c) => /turn_off:light.front_lampe/.test(c))), 'the lamp was not switched: ' + calls); await wait(300);
   let info = null; P.addEventListener('hass-more-info', (e) => (info = e.detail.entityId), { once: true }); $('.hf-cm').click(); await wait(200); must(info === 'sensor.front_batteri', 'the car opened ' + info);
-  $('.hf-wx').click(); must(await until(() => $('.hf-ws')), 'no forecast'); must(await until(() => $$('.hf-wd').length >= 5), 'no days'); P.ctx.closeSheet?.(); $('.scrim, .sheet-back, [data-close]')?.click(); await wait(500);
+  $('.hf-wx').click(); must(await until(() => $('.hf-ws')), 'no forecast');
+  must($('.hf-ws .hv-sm-sun b') && /\d/.test($('.hf-ws .hv-sm-sun b').textContent) && $('.hf-ws .hv-sm-moon small'), 'no sun and moon in the weather'); must(await until(() => $$('.hf-wd').length >= 5), 'no days'); P.ctx.closeSheet?.(); $('.scrim, .sheet-back, [data-close]')?.click(); await wait(500);
   $('.hf-card[data-go=opgaver]').click(); must(await until(() => P.ctx.view === 'opgaver'), 'the card did not open the tasks'); await wait(300); must(app().contains('hf-sub'), 'no house on the page');
   return 'taps ok';`);
 /* A page: the house behind its top (D), the title and the state, the back button, the page right under it. */
@@ -100,6 +106,18 @@ const CARD = ev(`
 
 const K = ["--mock", "husfront"];
 const phone = ["--narrow", "--width", "390", "--height", "844"], tablet = ["--width", "1280", "--height", "800"];
+/* 0.63.0: Mine indstillinger › Himlen på Hjem: the quality for this screen, its little sky, Skru ned af sig selv. */
+const SKYQ = ev(`
+  localStorage.removeItem('hv-sky'); P.ctx.go('mig'); const c = await until(() => $('.hv-skyc')); must(c, 'no sky card');
+  must($('.hv-skyq.on') && $('.hv-skyq.on').dataset.q === 'cinema' && $('.hv-skyq.on em'), 'Cinema is not the default');
+  const m = await import('/custom_components/hverdagsro/frontend/hv-himmel.js'); must(await until(() => m.skyInfo().preview), 'no little sky');
+  $('.hv-skyq[data-q=low]').click(); must(await until(() => $('.hv-skyq.on') && $('.hv-skyq.on').dataset.q === 'low'), 'Lav was not chosen');
+  must(JSON.parse(localStorage.getItem('hv-sky')).q === 'low' && m.skyInfo().preview.quality === 'low', 'Lav is not kept');
+  $('.hv-skysw').click(); must(await until(() => $('.hv-skysw').getAttribute('aria-checked') === 'false'), 'the switch did nothing');
+  $('.hv-skyh').click(); must(await until(() => $('.hv-skyhelp')), 'no help');
+  for (const el of $$('.hv-skyq, .hv-skysw, .hv-skyh')) must(box(el).height >= 31.5, 'a small target');
+  P.ctx.go('hjem'); must(await until(() => $('#hf.live')), 'no sky on Hjem'); must(m.skyInfo().quality === 'low', 'Hjem did not take Lav');
+  localStorage.removeItem('hv-sky'); return 'sky quality ok';`);
 export const runs = [
   ["--view", "hjem", ...K, ...phone, "--dark", "--motion", "--eval", HOME],
   ["--view", "hjem", ...K, ...phone, "--lang", "en", "--eval", HOME],
@@ -110,6 +128,8 @@ export const runs = [
   ["--view", "hjem", ...K, "--narrow", "--width", "1024", "--height", "768", "--eval", HOME],
   ["--view", "hjem", ...K, "--narrow", "--width", "360", "--height", "740", "--lang", "en", "--eval", HOME],
   ["--view", "hjem", ...K, ...phone, "--eval", LIVE],
+  ["--view", "hjem", ...K, ...phone, "--eval", SKYQ],
+  ["--view", "hjem", ...K, ...tablet, "--dark", "--lang", "en", "--eval", SKYQ],
   ["--view", "hjem", ...K, ...tablet, "--eval", TAP],
   ["--view", "hjem", ...K, ...phone, "--dark", "--eval", TAP],
   ["--view", "kalender", ...K, ...phone, "--eval", SUB("Kalender")],

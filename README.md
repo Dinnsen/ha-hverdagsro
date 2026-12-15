@@ -140,4 +140,4 @@ Settings → Devices & services → Hverdagsro → ⋮ → **Delete**. The famil
 
 Found a bug or have an idea? [Open an issue](https://github.com/Dinnsen/ha-hverdagsro/issues). If Hverdagsro brings calm to your everyday life, you can [buy me a coffee](https://buymeacoffee.com/dinnsen) ☕.
 
-Licence: [MIT](LICENSE).
+Licence: [MIT](LICENSE). The living sky on Home is [Cielo Weather Card](https://github.com/fabioscarparo/cielo-weather-card) by Fabio Scarparo (MIT); its licence is in `frontend/hv-cielo.js`.
