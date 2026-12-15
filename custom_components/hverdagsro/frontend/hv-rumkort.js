@@ -3,7 +3,8 @@
    A carousel of the house's rooms, Her nu first, then the room list's order (hv-hjemrum.js cardRooms). Each slide:
    the room as a small doll's house (hv-iso.js) in its corner, why it is first (Her nu · Bevægelse nu) or how many lamps
    are on, the name (opens the room page), a status line, the power button (Sluk alt / Tænd igen, as the pull cord),
-   ••• and a brightness slider for the room's lamps. Swipe or the dots change room. 0.60.1: the row is the browser's
+   ••• and a brightness slider for the room's lamps. 0.62.2: a tap on the card opens the popup (as •••); the room's
+   picture is at its fixed angle (hv-m3.js fixedYaw), not the one it was last turned to on its page. Swipe or the dots change room. 0.60.1: the row is the browser's
    own sideways scroll with snap points (a finger on any part of a slide swipes, as in iOS's own apps); the room
    shown follows the scroll, and a mouse can drag it.
 
@@ -18,7 +19,7 @@ import { roomLayers, layerPart, roomToggle, openKey } from "./hv-room5.js";
 import { roomLights, lightCall, roomAir, roomClimate } from "./hv-roomkit.js";
 import { setLight } from "./hv-rooms.js";
 import { isoRoom, isoHas } from "./hv-iso.js";
-import { has3d, print3, room3, yawOf as yawOf3 } from "./hv-m3.js";
+import { has3d, print3, room3, fixedYaw } from "./hv-m3.js";
 import { esc, morph } from "./hv-core.js";
 import { own } from "./hv-text.js";
 
@@ -79,7 +80,7 @@ function pump(ctx) {
     return l?.on ? { on: 1, b: Math.max(0.08, (l.bri ?? 100) / 100), c: hexRgb(l.col).map((x) => Math.max(0.04, x / 255)) } : null;
   };
   Q.busy = true;
-  print3(ctx, id, lightOf, PW, PH)
+  print3(ctx, id, lightOf, PW, PH, fixedYaw(ctx, id))
     .then(async (data) => {
       if (!data) return;
       const blob = await (await fetch(data)).blob();
@@ -100,7 +101,7 @@ const ISO = new Map(); // room id → { sig, svg }: a doll's house far from the 
 function art(ctx, c, i, near) {
   const lit = c.x.lit;
   if (has3d(ctx, c.id)) {
-    const sig = `${room3(ctx, c.id)?.rev}|${yawOf3(ctx, c.id)}|${lampSig(ctx, c.room)}`;
+    const sig = `${room3(ctx, c.id)?.rev}|${fixedYaw(ctx, c.id)}|${lampSig(ctx, c.room)}`;
     const got = PR.get(c.id);
     if (got?.sig !== sig) WANT.set(c.id, sig);
     return `<span class="rk-art d3${lit ? " lit" : ""}" aria-hidden="true">${got?.url ? `<img src="${got.url}" alt="">` : ""}</span>`;
@@ -147,7 +148,7 @@ function card(ctx) {
     return `<article class="rk-slide${cur ? " cur" : ""}${x.lit ? " lit" : ""}" data-id="${esc(c.id)}" aria-label="${esc(c.name)}" style="--c:${col}">
       ${art(ctx, c, i, near)}
       <div class="rk-row">
-        <button class="rk-name" data-act="rk-open" data-id="${esc(c.id)}" aria-label="${esc(`${t("Åbn")} ${c.aria}`)}"><span class="rk-eye"><i style="background:${esc(dot)}"></i>${esc(eye)}</span><b>${esc(c.name)}</b><span class="rk-st">${esc(status)}</span></button>
+        <button class="rk-name" data-act="rk-more" data-id="${esc(c.id)}" aria-label="${esc(`${t("Åbn")} ${c.aria}`)}"><span class="rk-eye"><i style="background:${esc(dot)}"></i>${esc(eye)}</span><b>${esc(c.name)}</b><span class="rk-st">${esc(status)}</span></button>
         ${power}<button class="rk-more" data-act="rk-more" data-id="${esc(c.id)}" aria-label="${esc(t("Alt i {room}", { room: c.name }))}">•••</button>
       </div>${slider}
     </article>`;
@@ -326,12 +327,14 @@ function bind(ctx) {
     const d = S.down;
     if (!d) return;
     if (Math.abs(e.clientX - d.x) > 4) d.moved = true;
+    S.dragged = d.moved;
     d.v.scrollLeft = d.left - (e.clientX - d.x);
   });
   const up = (e) => {
     const d = S.down;
     S.down = null;
     if (!d) return;
+    if (d.moved) setTimeout(() => (S.dragged = false), 50);
     d.v.classList.remove("drag");
     // snap to the nearest slide in the direction of the drag
     const sl = slidesIn(d.v), w = (sl[1]?.offsetLeft ?? sl[0]?.offsetWidth ?? 1) - (sl[0]?.offsetLeft ?? 0);
@@ -341,6 +344,13 @@ function bind(ctx) {
   };
   root.addEventListener("pointerup", up);
   root.addEventListener("pointercancel", up);
+  // 0.62.2: a tap anywhere on a card (not on its buttons or the slider) opens the room's popup, as ••• does
+  root.addEventListener("click", (e) => {
+    const slide = e.target.closest?.(".rk-slide");
+    if (!slide || e.target.closest("button, input, label, a") || S.dragged) return;
+    S.id = slide.dataset.id;
+    openSheet(ctx, slide.dataset.id);
+  });
   // a layer key in a panel's own "open" button switches the popup's layer (not the room page's)
   root.addEventListener(
     "click",
@@ -421,7 +431,7 @@ const css = `
 .rk-view::-webkit-scrollbar { display: none; }
 .rk-view.drag { scroll-snap-type: none; cursor: grabbing; user-select: none; }
 .rk-track { display: flex; gap: 3%; }
-.rk-slide { position: relative; flex: none; width: 86%; scroll-snap-align: start; scroll-snap-stop: always; height: 200px; box-sizing: border-box; padding: 14px; border-radius: 26px; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; color: #fff; opacity: .72; transition: opacity .3s ease;
+.rk-slide { position: relative; flex: none; width: 86%; scroll-snap-align: start; scroll-snap-stop: always; cursor: pointer; height: 200px; box-sizing: border-box; padding: 14px; border-radius: 26px; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; color: #fff; opacity: .72; transition: opacity .3s ease;
   background: radial-gradient(180px 120px at 0% 0%, rgba(var(--c), .12), rgba(var(--c), 0) 72%), radial-gradient(130% 120% at 20% 40%, #2E2558 0%, #16122B 72%); }
 .rk-slide.lit { background: radial-gradient(180px 120px at 0% 0%, rgba(var(--c), .45), rgba(var(--c), 0) 72%), radial-gradient(130% 120% at 20% 40%, #2E2558 0%, #16122B 72%); }
 .rk-slide.cur { opacity: 1; }

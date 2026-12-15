@@ -152,6 +152,9 @@ const HOME_CARD = ev(`
   // the power button: Sluk alt
   const n1 = calls().length; slides()[0].querySelector('[data-act=rk-power]').click(); await wait(400);
   must(calls().slice(n1).some((c) => c.domain === 'light' && c.service === 'turn_off'), 'the power button did not turn the room off');
+  // a tap on the card itself opens the popup too (0.62.2), then × closes it
+  slides()[0].dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true })); await wait(500);
+  must(root.querySelector('.rk-sheet'), 'a tap on the card did not open the popup'); root.querySelector('.rk-sheet [data-close]').click(); await wait(300);
   // ••• : the popup with the layers
   slides()[0].querySelector('[data-act=rk-more]').click(); await wait(500);
   const sh = await until(() => root.querySelector('.rk-sheet')); must(sh, 'no popup');

@@ -41,7 +41,11 @@ const IMPORT = ev(`
   must(cv, 'the room is not drawn in 3D');
   await wait(1200); must(cv.width > 300, 'the 3D room was not drawn');
   must($('.m3-turn') && box($('.m3-turn')).height >= 43.5, 'no Vend');
-  const y0 = P.ctx.data.model3d.rooms[id].yaw; await click('.m3-turn'); await wait(800); must(localStorage.getItem('hv-m3-yaw:' + id) === String((y0 + 1) % 4), 'Vend is not remembered');
+  /* 0.62.2: Vend on the room page turns for now: the room opens at its fixed angle again */
+  const M3 = await import('/custom_components/hverdagsro/frontend/hv-m3.js');
+  const y0 = +(P.ctx.data.model3d.rooms[id].yaw || 0); await click('.m3-turn'); await wait(800);
+  must(M3.yawOf(P.ctx, id) === (Math.round(y0) + 1) % 4, 'Vend did not turn'); must(P.ctx.data.model3d.rooms[id].yaw === y0 || (!P.ctx.data.model3d.rooms[id].yaw && !y0), 'Vend on the room page changed the fixed angle');
+  M3.resetTurns(); must(M3.yawOf(P.ctx, id) === y0, 'the room does not open at its fixed angle'); P.ctx.render(true); await wait(600);
   // the pencil: the room's editor (0.44)
   await click('.r5-tune'); const ed = await until(() => $('.m3e')); must(ed, 'the pencil did not open the editor');
   must(await until(() => $('canvas.m3e-cv') && $('.m3e-svg')), 'no plan and 3D in the editor');
@@ -69,8 +73,11 @@ const IMPORT = ev(`
   await click('[data-a="rum"]'); await wait(300);
   must($('[data-a="near"][data-v="0:1"]') && $('[data-a="near"][data-v="1:2"]'), 'no Væg mod dig / Vinduer og døre');
   await click('[data-a="near"][data-v="0:1"]'); await wait(300);
+  /* the fixed angle is set here: Vend in Husbyggeren, then Gem (0.62.2) */
+  await click('.m3e-turn[data-a="vend"]'); await wait(200);
   await click('.m3e-btn[data-a="save"]');
   must(await until(() => !$('.m3e'), 30000), 'Gem did not finish');
+  must(P.ctx.data.model3d.rooms[id].yaw === (Math.round(y0) + 1) % 4, 'Husbyggeren did not keep the angle: ' + P.ctx.data.model3d.rooms[id].yaw);
   must(await until(() => Object.entries(P.ctx.data.model3d.things || {}).some(([k, v]) => k.startsWith(id + ':') && v.show === 2), 2500), 'the switch is not kept');
   must(P.ctx.data.model3d.opts?.[id]?.near === 1, 'Væg mod dig is not kept');
   // one house: Husbyggeren's drawing follows the room in 3D

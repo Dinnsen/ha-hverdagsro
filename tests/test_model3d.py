@@ -72,6 +72,10 @@ def test_validate_model3d() -> None:
         },
     )
     assert clean["rooms"]["stue"] == {"rev": REV, "yaw": 2, "bytes": 99}
+    # 0.62.2: a fixed angle between the quarter turns (the room page dragged round), and a whole turn is 0
+    half = validate_section("model3d", {"rooms": {"stue": {"rev": REV, "yaw": 1.25}}})
+    assert half["rooms"]["stue"]["yaw"] == 1.25
+    assert validate_section("model3d", {"rooms": {"stue": {"rev": REV, "yaw": 4}}})["rooms"]["stue"]["yaw"] == 0
     assert "drawn" not in clean["file"]
     # a house built from Husbyggeren's drawing (0.53) says so
     drawn = validate_section("model3d", {"file": {"size": 10, "drawn": 1}})

@@ -893,9 +893,11 @@ def _model3d(value: Any) -> dict[str, Any]:
     for key, room in rooms.items():
         if not isinstance(room, dict) or not _REV3.match(str(room.get("rev", ""))):
             raise vol.Invalid("a 3D room needs its file name")
+        # the room's fixed angle in quarter turns (0.62.2: also between them, as the room page is dragged round)
+        yaw = _num(room.get("yaw", 0), 0, 4, 3) % 4
         out["rooms"][_key3(key)] = {
             "rev": str(room["rev"]),
-            "yaw": int(_num(room.get("yaw", 0), 0, 3, 0)),
+            "yaw": int(yaw) if yaw == int(yaw) else yaw,
             "bytes": int(_num(room.get("bytes", 0), 0, 1e9, 0)),
         }
         # the version of the builder that made the room (0.47): an older one is offered a rebuild
