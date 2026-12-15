@@ -9,7 +9,7 @@
    Everything from the household's own Home Assistant: the lamps, the area's scenes, how often they were used. */
 import { roomLights, roomScenes, usage, PRESETS, findRoom, meta, undoScene } from "./hv-roomkit.js";
 import { setLight, repaint, slotsFor, CT_K, scene } from "./hv-rooms.js";
-import { hexRgb } from "./hv-core.js";
+import { hexRgb, morph } from "./hv-core.js";
 import { roomToggle, slukAlt } from "./hv-room5.js";
 import { has3d, print3, room3 } from "./hv-m3.js";
 import { own } from "./hv-text.js";
@@ -20,7 +20,9 @@ export const LAYER = { key: "lys", name: "Lys", icon: "bulb", colorVar: "--ly-ly
 const S = { tab: {}, sel: {}, harm: {}, hid: {}, edit: {}, shot: {}, scope: {}, local: {}, last: {}, toast: null, toastT: 0, hpos: {}, picked: {}, removed: null,
   // Stemninger: looks this panel saw itself, scenes just photographed (the print develops), the timers of those
   // pictures, hidden moods without a member, the long-press preview, the "?" text, the house the pictures are of
-  seen: {}, dev: {}, capT: {}, hideLocal: {}, pvSheet: null, help: false, picHouse: null };
+  seen: {}, dev: {}, capT: {}, hideLocal: {}, pvSheet: null, help: false, picHouse: null,
+  // Ret en stemning (0.62.0): the mood being edited in the preview ({ room, id, draft, open, sendT, saved })
+  ed: null };
 const COLOR_MODES = ["hs", "xy", "rgb", "rgbw", "rgbww"];
 const M0 = 1e6 / 2200, M1 = 1e6 / 6500;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -803,18 +805,200 @@ function preview(ctx, room, lamps, moods, id) {
       .join("");
   }
   return `<div class="v5l-pvin" data-room="${esc(room.id)}" aria-label="${esc(t("Hvad {name} ændrer", { name: m.name }))}">
-    <div class="v5l-pvh"><b>${esc(m.name)}</b><span>${esc(sub)}</span></div>
+    <div class="v5l-pvh"><div class="v5l-pvht"><b>${esc(m.name)}</b><span>${esc(sub)}</span></div><button class="v5l-pvret" data-act="v5l-edit-start" data-id="${esc(m.id)}">${ic(PEN, 16, 2.4)}${esc(t("Ret"))}</button></div>
     ${list ? `<div class="v5l-pvl">${list}</div>` : ""}
     ${same ? `<div class="v5l-pvl">${same}</div>` : rest.length ? `<p class="v5l-pvrest">${esc(t("Uændret: {names}", { names: rest.join(", ") }))}</p>` : ""}
     <div class="v5l-pva"><button class="v5l-pvset" data-act="v5l-mood" data-id="${esc(m.id)}">${esc(m.L ? t("Sæt {name}", { name: m.name }) : t("Sæt og husk"))}</button><button class="v5l-pvno" data-act="v5l-pvclose">${esc(t("Luk"))}</button></div></div>`;
 }
+/* ------------------------------------------------------------------ Ret en stemning (0.62.0, canvas round 8)
+   "Ret" in the preview: every lamp of the mood with what it can do (colour lamps: white or any colour; white lamps:
+   warm to cold; dimmable: brightness; plugs: on/off). The lamps show each change at once; Fortryd (or closing the
+   preview) brings back the light from before (Home Assistant's snapshot, as Fortryd after a mood). Gem:
+   · a scene made in Home Assistant's scene editor (platform homeassistant, with an id): saved in the scene itself
+     (config/scene/config/<id>, so it changes wherever the scene is used), then turned on (its look is taken again);
+   · the family's or one's own mood: saved in place;
+   · a Hue scene, a script, a scene from YAML or Hverdagsro's own: saved as a new mood "<name> (egen)". */
+const PEN = `<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>`;
+const editable = (ctx, m) => {
+  if (m.kind === "mood") return "mood";
+  if (m.kind !== "ha" || !String(m.entity).startsWith("scene.")) return "new";
+  const s = ctx.hass.states[m.entity], reg = ctx.hass.entities?.[m.entity];
+  return s?.attributes?.id != null && (!reg || reg.platform === "homeassistant") ? "scene" : "new";
+};
+/* the lamps of the mood (a Home Assistant scene: its own lamps), with their light in the mood */
+function edLamps(ctx, room, m) {
+  const lamps = lampsOf(ctx, room).filter((l) => !l.off);
+  const members = m.kind === "ha" && m.L ? new Set(Object.keys(m.L)) : null;
+  return lamps.filter((l) => !members || members.has(l.ent));
+}
+function edStart(ctx, room, m) {
+  const lamps = edLamps(ctx, room, m);
+  const draft = {};
+  for (const l of lamps) {
+    const v = m.L ? m.L[l.ent] : { on: l.on, bri: l.bri, mode: l.mode, ct: l.ct, hue: l.hue, sat: l.sat };
+    const on = !!v?.on;
+    draft[l.ent] = { on, bri: clamp(Math.round(v?.bri ?? l.bri ?? 60), 1, 100), mode: l.kind === "color" && v?.mode === "hs" ? "hs" : "ct", ct: clamp(v?.ct ?? l.ct ?? 2700, l.min, l.max), hue: Math.round(v?.hue ?? l.hue ?? 30), sat: clamp(v?.sat ?? l.sat ?? 0.85, 0.2, 1) };
+  }
+  S.ed = { room: room.id, id: m.id, draft, open: lamps[0]?.ent || null, saved: false, sendT: 0 };
+  // the light from before (Fortryd), then the mood in the room
+  snapshot(ctx, room).catch(() => {});
+  edSend(ctx, room, true);
+  pvRender(ctx, room);
+}
+/* the draft in the room: at once, or (a finger on a slider) at most every 300 ms */
+function edSend(ctx, room, now = false) {
+  const go = () => {
+    const ed = S.ed;
+    if (!ed) return;
+    ed.sendT = 0;
+    const lamps = lampsOf(ctx, room);
+    const next = lamps.filter((l) => ed.draft[l.ent]).map((l) => ({ ...l, ...ed.draft[l.ent] }));
+    sendAll(ctx, room, next, lamps.filter((l) => ed.draft[l.ent]));
+  };
+  if (now) {
+    clearTimeout(S.ed?.sendT);
+    return go();
+  }
+  if (!S.ed.sendT) S.ed.sendT = setTimeout(go, 300);
+}
+async function edUndo(ctx, room) {
+  const ed = S.ed;
+  S.ed = null;
+  if (!ed || ed.saved) return;
+  clearTimeout(ed.sendT);
+  forget(room, Object.keys(ed.draft));
+  const id = "scene." + undoScene(room);
+  if (ctx.hass.states[id]) await ctx.call("scene", "turn_on", { entity_id: id }).catch(() => {});
+}
+function editHtml(ctx, room, m) {
+  const { t, esc } = ctx;
+  const ed = S.ed, lamps = edLamps(ctx, room, m), how = editable(ctx, m);
+  const CAP = { color: t("Farve og hvid"), white: t("Hvid, varm til kold"), dim: t("Kun lysstyrke"), plug: t("Kun tænd og sluk") };
+  const rows = lamps
+    .map((l) => {
+      const v = ed.draft[l.ent];
+      if (!v) return "";
+      const open = ed.open === l.ent, L = { ...l, ...v };
+      const val = !v.on ? t("Fra") : l.kind === "plug" ? t("Til") : `${v.bri} %${l.kind === "color" && v.mode === "hs" ? ` · ${t("farve")}` : l.kind !== "dim" ? ` · ${v.ct} K` : ""}`;
+      const seg = (mode, label) => `<button data-act="v5l-ed-mode" data-k="${esc(l.ent)}" data-v="${mode}" aria-pressed="${v.mode === mode}">${esc(label)}</button>`;
+      const ctrl = !open || !v.on
+        ? ""
+        : `<div class="v5l-edc">
+          ${l.kind !== "plug" ? `<label class="v5l-edl"><span>${esc(t("Lys"))}</span><input type="range" min="1" max="100" value="${v.bri}" data-in="v5l-ed-bri" data-k="${esc(l.ent)}" aria-label="${esc(t("Lysstyrke {name}", { name: l.name }))}"></label>` : ""}
+          ${l.kind === "color" ? `<div class="v5l-edseg" role="group" aria-label="${esc(t("Hvid eller farve"))}">${seg("ct", t("Hvid"))}${seg("hs", t("Farve"))}</div>` : ""}
+          ${l.kind === "color" && v.mode === "hs" ? `<label class="v5l-edl col"><span>${esc(t("Farve"))}</span><input class="v5l-edhue" type="range" min="0" max="359" value="${v.hue}" data-in="v5l-ed-hue" data-k="${esc(l.ent)}" aria-label="${esc(t("Farve {name}", { name: l.name }))}"></label>
+            <label class="v5l-edl"><span>${esc(t("Mætning"))}</span><input class="v5l-edsat" type="range" min="20" max="100" value="${Math.round(v.sat * 100)}" data-in="v5l-ed-sat" data-k="${esc(l.ent)}" style="--h:${v.hue}" aria-label="${esc(t("Mætning {name}", { name: l.name }))}"></label>` : ""}
+          ${(l.kind === "white" || (l.kind === "color" && v.mode === "ct")) ? `<label class="v5l-edl col"><span>${esc(t("Hvid · {k} K", { k: v.ct }))}</span><input class="v5l-edct" type="range" min="${l.min}" max="${l.max}" step="50" value="${v.ct}" data-in="v5l-ed-ct" data-k="${esc(l.ent)}" aria-label="${esc(t("Hvid {name}", { name: l.name }))}"></label>` : ""}
+        </div>`;
+      return `<div class="v5l-edr${open ? " open" : ""}">
+        <div class="v5l-edh"><button class="v5l-edon" data-act="v5l-ed-on" data-k="${esc(l.ent)}" aria-pressed="${v.on}" aria-label="${esc(v.on ? t("Sluk {name}", { name: l.name }) : t("Tænd {name}", { name: l.name }))}">${orb(L, v)}</button>
+          <button class="v5l-edn" data-act="v5l-ed-open" data-k="${esc(l.ent)}" aria-expanded="${open}"><b>${esc(l.name)}</b><small>${esc(CAP[l.kind] || "")}</small></button><span>${esc(val)}</span></div>${ctrl}</div>`;
+    })
+    .join("");
+  const where = how === "scene" ? t("Gemmes i Home Assistant-scenen \"{name}\". Den ændres alle steder, scenen bruges: automationer, kontrolpaneler og stemmestyring.", { name: m.name })
+    : how === "mood" ? (m.scope === "family" ? t("Gemmes i familiens stemning.") : t("Gemmes i din stemning."))
+    : m.kind === "preset" ? t("Hverdagsros egne stemninger ændres ikke. Den gemmes som en ny stemning.")
+    : t("Den kan ikke ændres herfra. Den gemmes som en ny stemning i Hverdagsro.");
+  const save = how === "new" ? t("Gem som ny") : t("Gem {name}", { name: m.name });
+  return `<div class="v5l-pvin v5l-ed" data-room="${esc(room.id)}" aria-label="${esc(t("Ret {name}", { name: m.name }))}">
+    <div class="v5l-pvh"><div class="v5l-pvht"><b>${esc(t("Ret {name}", { name: m.name }))}</b><span>${esc(t("Tryk på en lampe for at rette den"))}</span></div></div>
+    <span class="v5l-edlive">${esc(t("Lamperne viser det med det samme"))}</span>
+    <div class="v5l-pvl">${rows || `<p class="v5l-pvrest">${esc(t("Der er ingen lamper i stemningen."))}</p>`}</div>
+    <p class="v5l-pvrest">${esc(where)}</p>
+    <div class="v5l-pva"><button class="v5l-pvset" data-act="v5l-ed-save">${esc(save)}</button><button class="v5l-pvno" data-act="v5l-ed-undo">${esc(t("Fortryd"))}</button></div></div>`;
+}
+/* the preview (or the mood being edited) drawn again in its sheet, patched so a finger on a slider keeps it */
+function pvRender(ctx, room) {
+  const el = S.pvSheet?.el;
+  if (!el?.isConnected || !S.pvId) return;
+  const lamps = lampsOf(ctx, room), moods = moodsWithUse(ctx, room, lamps), m = moods.find((x) => x.id === S.pvId);
+  if (!m) return;
+  morph(el, own("r5-lys", () => (S.ed && S.ed.id === m.id ? editHtml(ctx, room, m) : preview(ctx, room, lamps, moods, m.id)))());
+}
+async function edSave(ctx, room) {
+  const ed = S.ed;
+  if (!ed) return;
+  const lamps = lampsOf(ctx, room), moods = moodsWithUse(ctx, room, lamps), m = moods.find((x) => x.id === ed.id);
+  if (!m) return;
+  clearTimeout(ed.sendT);
+  const L = {};
+  for (const l of lamps) {
+    const v = ed.draft[l.ent];
+    if (!v) continue;
+    L[l.ent] = !v.on ? { on: false } : l.kind === "plug" ? { on: true } : l.kind === "dim" ? { on: true, bri: v.bri } : v.mode === "hs" ? { on: true, bri: v.bri, mode: "hs", hue: v.hue, sat: v.sat } : { on: true, bri: v.bri, mode: "ct", ct: v.ct };
+  }
+  const how = editable(ctx, m), { t } = ctx;
+  try {
+    if (how === "scene") {
+      if (!ctx.hass.user?.is_admin) return ctx.toast(t("Kun en administrator i Home Assistant kan ændre scener"));
+      const id = ctx.hass.states[m.entity].attributes.id;
+      const cfg = await ctx.hass.callApi("GET", `config/scene/config/${encodeURIComponent(id)}`);
+      const entities = { ...(cfg?.entities || {}) };
+      for (const [ent, v] of Object.entries(L)) entities[ent] = sceneState(ctx, ent, v);
+      await ctx.hass.callApi("POST", `config/scene/config/${encodeURIComponent(id)}`, { ...cfg, id, entities });
+      // the scene on: the lamps are like it already, and its look is taken again
+      setTimeout(() => ctx.call("scene", "turn_on", { entity_id: m.entity }).catch(() => {}), 800);
+    } else if (how === "mood") {
+      const mood = { ...m.mood, L, at: new Date().toISOString() };
+      if (!(await storeMood(ctx, room, mood, m.scope))) return;
+    } else {
+      const mood = { id: "m" + Date.now().toString(36), name: t("{name} (egen)", { name: m.name }).slice(0, 24), at: new Date().toISOString(), by: ctx.me?.id || null, L };
+      if (!(await storeMood(ctx, room, mood, null))) return;
+      S.picked[room.id] = { id: mood.id, until: Date.now() + 10 * 60e3 };
+    }
+  } catch (err) {
+    return ctx.toast(String(err?.body?.message || err?.message || err));
+  }
+  ed.saved = true;
+  S.ed = null;
+  closePreview();
+  toast(ctx, room, how === "new" ? t("Gemt som ny stemning") : t("{name} er gemt", { name: m.name }));
+  ctx.render(true);
+}
+/* a lamp's light as Home Assistant's scene editor stores it */
+function sceneState(ctx, ent, v) {
+  if (!v.on) return { state: "off" };
+  const a = ctx.hass.states[ent]?.attributes || {};
+  const out = { state: "on" };
+  if (v.bri != null && (a.supported_color_modes || []).some((x) => x !== "onoff")) out.brightness = Math.round((v.bri / 100) * 255);
+  if (v.mode === "hs") Object.assign(out, { color_mode: "hs", hs_color: [Math.round(v.hue), Math.round((v.sat ?? 1) * 100)] });
+  else if (v.ct) Object.assign(out, { color_mode: "color_temp", color_temp_kelvin: Math.round(v.ct) });
+  return out;
+}
+/* a mood kept in the family's room (Husbyggeren) or the member's own prefs; replaces the one with the same id */
+async function storeMood(ctx, room, mood, scope) {
+  const sc = scope || (ctx.isParent && !room.pseudo ? S.scope[room.id] || "family" : "me");
+  const put = (list) => [mood, ...(list || []).filter((x) => x.id !== mood.id)].slice(0, 24);
+  if (sc === "family") {
+    const house = JSON.parse(JSON.stringify(ctx.data?.house || {}));
+    const r = (house.rooms || []).find((x) => x.id === room.id);
+    if (!r) {
+      ctx.toast(ctx.t("Rummet findes ikke i Husbyggeren"));
+      return false;
+    }
+    r.page = { ...(r.page || {}), moods: put(r.page?.moods) };
+    return !!(await ctx.save("house", house));
+  }
+  if (!ctx.me) {
+    ctx.toast(ctx.t("Vælg hvem du er for at gemme"));
+    return false;
+  }
+  const all = { ...(ctx.me.room_prefs || {}) };
+  all[room.id] = { ...(all[room.id] || {}), moods: put(all[room.id]?.moods) };
+  ctx.me.room_prefs = all;
+  await ctx.ws("prefs", { member: ctx.me.id, prefs: { room_prefs: all } });
+  return true;
+}
+
 /* Hold a print: what it would change, in the panel's own sheet. */
 function openPreview(ctx, room, id) {
   S.pvSheet?.close();
   const lamps = lampsOf(ctx, room);
   const html = preview(ctx, room, lamps, moodsWithUse(ctx, room, lamps), id);
   if (!html) return;
-  S.pvSheet = ctx.sheet(html, { cls: "v5l-pv" });
+  S.pvId = id;
+  // closed while a mood is being edited (the backdrop, a pull, Escape): the light from before comes back
+  S.pvSheet = ctx.sheet(html, { cls: "v5l-pv", onClose: () => S.ed && !S.ed.saved && edUndo(ctx, room) });
 }
 const closePreview = () => {
   S.pvSheet?.close();
@@ -1144,6 +1328,44 @@ const acts = {
     ctx.render(true);
   },
   "v5l-pvclose": () => closePreview(),
+  // Ret en stemning (0.62.0)
+  "v5l-edit-start": (el, ev, ctx) => {
+    const room = roomFrom(ctx, el);
+    if (!room) return;
+    const m = moodsWithUse(ctx, room, lampsOf(ctx, room)).find((x) => x.id === el.dataset.id);
+    if (m) edStart(ctx, room, m);
+  },
+  "v5l-ed-open": (el, ev, ctx) => {
+    const room = roomFrom(ctx, el);
+    if (!room || !S.ed) return;
+    S.ed.open = S.ed.open === el.dataset.k ? null : el.dataset.k;
+    pvRender(ctx, room);
+  },
+  "v5l-ed-on": (el, ev, ctx) => {
+    const room = roomFrom(ctx, el), v = S.ed?.draft[el.dataset.k];
+    if (!room || !v) return;
+    v.on = !v.on;
+    if (v.on) S.ed.open = el.dataset.k;
+    edSend(ctx, room, true);
+    pvRender(ctx, room);
+  },
+  "v5l-ed-mode": (el, ev, ctx) => {
+    const room = roomFrom(ctx, el), v = S.ed?.draft[el.dataset.k];
+    if (!room || !v) return;
+    v.mode = el.dataset.v === "hs" ? "hs" : "ct";
+    edSend(ctx, room, true);
+    pvRender(ctx, room);
+  },
+  "v5l-ed-save": (el, ev, ctx) => {
+    const room = roomFrom(ctx, el);
+    if (room) return edSave(ctx, room);
+  },
+  "v5l-ed-undo": async (el, ev, ctx) => {
+    const room = roomFrom(ctx, el);
+    if (!room) return;
+    await edUndo(ctx, room);
+    pvRender(ctx, room);
+  },
   // Ret: hide a mood from Mest brugt (or show it again) – the member's own choice.
   "v5l-hidemood": async (el, ev, ctx) => {
     const room = roomFrom(ctx, el);
@@ -1168,7 +1390,19 @@ const acts = {
   },
 };
 
+/* a slider in Ret en stemning: the draft, the lamp follows while the finger moves (at most every 300 ms) */
+const edInput = (key, conv) => (el, ev, ctx) => {
+  const room = roomFrom(ctx, el), v = S.ed?.draft[el.dataset.k];
+  if (!room || !v) return;
+  Object.assign(v, conv(+el.value));
+  edSend(ctx, room, ev?.type === "change");
+  pvRender(ctx, room);
+};
 const inputs = {
+  "v5l-ed-bri": edInput("bri", (x) => ({ bri: clamp(x, 1, 100) })),
+  "v5l-ed-hue": edInput("hue", (x) => ({ hue: x, mode: "hs" })),
+  "v5l-ed-sat": edInput("sat", (x) => ({ sat: clamp(x / 100, 0.2, 1), mode: "hs" })),
+  "v5l-ed-ct": edInput("ct", (x) => ({ ct: x, mode: "ct" })),
   "v5l-name": (el, ev, ctx) => {
     const room = roomOf(ctx, el.dataset.room);
     if (!room || !S.shot[room.id]) return;
@@ -1655,7 +1889,32 @@ span.v5l-dusk { mix-blend-mode: multiply; }
 .v5l-empty { margin: 0; color: var(--muted); font-size: 14px; }
 .sheet.v5l-pv { background: #262046; color: #fff; box-shadow: inset 0 0 0 1px #423B6A, 0 24px 60px rgba(0,0,0,.6); }
 .v5l-pvin { display: flex; flex-direction: column; gap: 12px; }
-.v5l-pvh { display: flex; flex-direction: column; gap: 2px; }
+.v5l-pvh { display: flex; align-items: flex-start; gap: 10px; }
+.v5l-pvht { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.v5l-pvret { flex: none; height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: #3A3363; color: #fff; font: inherit; font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.v5l-edlive { align-self: flex-start; padding: 6px 12px; border-radius: 12px; background: #3A3363; font-size: 13px; font-weight: 700; color: #FFC46B; }
+.v5l-ed .v5l-pvl { max-height: 52vh; overflow-y: auto; overscroll-behavior: contain; }
+.v5l-edr { border-top: 1px solid #39335A; }
+.v5l-edh { min-height: 48px; display: flex; align-items: center; gap: 8px; }
+.v5l-edh > span { flex: none; font-size: 14px; font-weight: 600; color: #C9C3E0; }
+.v5l-edon { width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; background: transparent; display: grid; place-items: center; cursor: pointer; padding: 0; }
+.v5l-edon .v5l-orb { width: 22px; height: 22px; }
+.v5l-edn { flex: 1; min-width: 0; min-height: 44px; border: 0; padding: 0; background: transparent; color: #fff; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; text-align: left; font: inherit; cursor: pointer; }
+.v5l-edn b { max-width: 100%; font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v5l-edn small { font-size: 12px; color: #9C96B8; }
+.v5l-edc { display: flex; flex-direction: column; gap: 10px; padding: 0 0 12px 52px; }
+.v5l-edl { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #C9C3E0; }
+.v5l-edl.col { flex-direction: column; align-items: stretch; gap: 4px; }
+.v5l-edl input { flex: 1; min-width: 0; height: 32px; margin: 0; accent-color: #FFB547; }
+.v5l-edhue, .v5l-edct, .v5l-edsat { -webkit-appearance: none; appearance: none; height: 28px !important; border-radius: 14px; }
+.v5l-edhue { background: linear-gradient(90deg, #ff3b3b, #ffd23b, #6bff3b, #3bffe1, #3b6bff, #c33bff, #ff3b8a, #ff3b3b); }
+.v5l-edct { background: linear-gradient(90deg, #FFB347, #FFE9C2, #F4F6FF, #CFE0FF); }
+.v5l-edsat { background: linear-gradient(90deg, hsl(var(--h, 30), 25%, 75%), hsl(var(--h, 30), 100%, 55%)); }
+.v5l-edhue::-webkit-slider-thumb, .v5l-edct::-webkit-slider-thumb, .v5l-edsat::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
+.v5l-edhue::-moz-range-thumb, .v5l-edct::-moz-range-thumb, .v5l-edsat::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
+.v5l-edseg { display: flex; gap: 6px; }
+.v5l-edseg button { height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: #3A3363; color: #fff; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.v5l-edseg button[aria-pressed="true"] { background: #F1EFFA; color: #1B1530; }
 .v5l-pvh b { font-family: var(--font-display); font-size: 26px; font-weight: 700; line-height: 30px; }
 .v5l-pvh span { font-size: 14px; font-weight: 600; color: #C9C3E0; }
 .v5l-pvr { min-height: 44px; display: flex; align-items: center; gap: 10px; border-top: 1px solid #39335A; color: #9C96B8; }
@@ -1698,6 +1957,7 @@ const en = {
   Lamperne: "The lamps", "Hverdagsro: mest brugt om aftenen først": "Hverdagsro: most used in the evening first", "Hverdagsro: mest brugt først": "Hverdagsro: most used first",
   "svarer ikke": "not responding", "Sluk {name}, nu {bri} procent, {val}": "Turn off {name}, now {bri} percent, {val}", "Tænd {name}": "Turn on {name}", "Hold for at justere den på hjulet": "Hold to adjust it on the wheel",
   "Lyset kendes ikke endnu – Hverdagsro husker det": "The light isn't known yet – Hverdagsro will remember it", "Ændrer 1 lampe": "Changes 1 lamp", "Ændrer {n} lamper": "Changes {n} lamps",
+  "Ret {name}": "Edit {name}", "Tryk på en lampe for at rette den": "Tap a lamp to adjust it", "Lamperne viser det med det samme": "The lamps show it at once", "Farve og hvid": "Colour and white", "Hvid, varm til kold": "White, warm to cold", "Kun lysstyrke": "Brightness only", "Kun tænd og sluk": "On and off only", farve: "colour", Lys: "Light", "Lysstyrke {name}": "Brightness {name}", "Hvid eller farve": "White or colour", Hvid: "White", Farve: "Colour", "Farve {name}": "Colour {name}", Mætning: "Saturation", "Mætning {name}": "Saturation {name}", "Hvid · {k} K": "White · {k} K", "Hvid {name}": "White {name}", "Sluk {name}": "Turn off {name}", "Tænd {name}": "Turn on {name}", "Der er ingen lamper i stemningen.": "There are no lamps in the mood.", "Gemmes i Home Assistant-scenen \"{name}\". Den ændres alle steder, scenen bruges: automationer, kontrolpaneler og stemmestyring.": "Saved in the Home Assistant scene \"{name}\". It changes wherever the scene is used: automations, dashboards and voice.", "Gemmes i familiens stemning.": "Saved in the family's mood.", "Gemmes i din stemning.": "Saved in your mood.", "Hverdagsros egne stemninger ændres ikke. Den gemmes som en ny stemning.": "Hverdagsro's own moods are not changed. It is saved as a new mood.", "Den kan ikke ændres herfra. Den gemmes som en ny stemning i Hverdagsro.": "It cannot be changed from here. It is saved as a new mood in Hverdagsro.", "Gem som ny": "Save as new", "Gem {name}": "Save {name}", Fortryd: "Undo", "Kun en administrator i Home Assistant kan ændre scener": "Only a Home Assistant administrator can change scenes", "{name} (egen)": "{name} (own)", "Gemt som ny stemning": "Saved as a new mood", "{name} er gemt": "{name} is saved", Ret: "Edit",
   "Ingen ændring – sådan er lyset allerede": "No change – the light is like this already", "Hvad {name} ændrer": "What {name} changes", "Uændret: {names}": "Unchanged: {names}", "Sæt {name}": "Set {name}", "Sæt og husk": "Set and remember", Luk: "Close",
   "{room} lige nu": "{room} right now", "{n} lamper svarer ikke": "{n} lamps not responding", "Hele familien": "The whole family", "Gem {name}": "Save {name}", "Giv den et navn": "Name it",
   "lyset er ukendt indtil første brug": "the light is unknown until first use", "Tryk for at sætte den, hold for at se hvad den ændrer": "Tap to set it, hold to see what it changes",

@@ -33,6 +33,8 @@ function st(entity_id, state, attributes = {}) {
 const FIXTURES = [fxRum, fxAppl, fxPrice, fxHjem];
 const H = { st, iso, day: (n, hh, mm) => day(n, hh, mm), ymd: (d) => ymd(d), now };
 
+/* the scenes made in Home Assistant's scene editor (callApi config/scene/config/<id>) */
+const SCENE_CFG = { v: null };
 export function demoStates() {
   const S = {};
   const add = (s) => (S[s.entity_id] = s);
@@ -782,8 +784,19 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
       hass.states = { ...states };
       window.__panel && (window.__panel.hass = { ...hass });
     },
-    callApi: async (method, path) => {
-      calls.push({ type: "api", method, path });
+    callApi: async (method, path, body) => {
+      calls.push({ type: "api", method, path, body });
+      // Home Assistant's scene editor (config/scene/config/<id>): the scenes made there, kept in the store
+      if (path.startsWith("config/scene/config/")) {
+        const id = decodeURIComponent(path.split("/").pop());
+        SCENE_CFG.v = SCENE_CFG.v || { "1700000000001": { id: "1700000000001", name: "Læsning", entities: { "light.stue_kogle": { state: "on", brightness: 120, color_mode: "color_temp", color_temp_kelvin: 2700 }, "light.stue_vl_studio": { state: "on", brightness: 90, color_mode: "color_temp", color_temp_kelvin: 2700 } }, metadata: {} } };
+        if (method === "POST") {
+          SCENE_CFG.v[id] = body;
+          return { result: "ok" };
+        }
+        if (!SCENE_CFG.v[id]) throw { status_code: 404, body: { message: "Resource not found" } };
+        return JSON.parse(JSON.stringify(SCENE_CFG.v[id]));
+      }
       if (path.startsWith("calendars/") && seed?.calendars) {
         const cal = path.split("?")[0].split("/")[1];
         const qs = new URLSearchParams(path.split("?")[1] || "");
