@@ -310,6 +310,7 @@ export function createCtx(host) {
     ctx.root.addEventListener("keydown", onKey, true);
     (ctx.root.querySelector(".pl-fs") || ctx.root).appendChild(bg);
     const sheet = bg.querySelector(".sheet");
+    swipeToClose(sheet, close);
     sheet.focus({ preventScroll: true });
     bg.close = close;
     return { el: sheet, bg, close };
@@ -396,6 +397,88 @@ export const slug = (v) =>
 
 /* Patch a page in place instead of replacing it: elements that are still there are kept, so an open picker stays
    open, a focused field keeps its text, the scroll position stays and nothing plays its entrance animation again. */
+/* 0.60.1: every popup (ctx.sheet) closes when it is pulled down, as on iOS. A finger pulls from anywhere in it once
+   what it scrolls is at the top (its head, a grab bar, anything not scrolled); a mouse pulls from a grab bar or the top
+   56 px. Not from a field or a control with its own drag (touch-action: none, [data-drag], canvas), and not where a
+   module has its own pull ([data-own-pull], [data-qs-drag]). A short pull springs back; past 110 px or a flick it goes. */
+const NO_PULL = "input, textarea, select, canvas, [data-drag], [data-own-pull], [data-qs-drag], [contenteditable]";
+function scrolledAbove(el, stop) {
+  for (let n = el; n && n !== stop.parentElement; n = n.parentElement) {
+    if (n.scrollTop > 0) {
+      const oy = getComputedStyle(n).overflowY;
+      if (oy === "auto" || oy === "scroll") return true;
+    }
+  }
+  return false;
+}
+function ownDrag(el, stop) {
+  for (let n = el; n && n !== stop; n = n.parentElement) if (getComputedStyle(n).touchAction === "none" && !/grab/.test(n.className)) return true;
+  return false;
+}
+function swipeToClose(sheet, close) {
+  if (!sheet) return;
+  let p = null;
+  const begin = (x, y, target, mouse) => {
+    if (target.closest(NO_PULL)) return null;
+    if (mouse) {
+      const top = sheet.getBoundingClientRect().top;
+      if (!target.closest('[class*="grab"]') && y - top > 56) return null;
+    } else if (scrolledAbove(target, sheet) || ownDrag(target, sheet)) return null;
+    return { x, y, t: performance.now(), on: false, dy: 0 };
+  };
+  const move = (x, y, ev) => {
+    if (!p) return;
+    const dx = x - p.x, dy = y - p.y;
+    if (!p.on) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (dy > 0 && dy > Math.abs(dx) * 1.2) {
+        p.on = true;
+        sheet.style.transition = "none";
+      } else {
+        p = null;
+        return;
+      }
+    }
+    if (ev.cancelable) ev.preventDefault();
+    p.dy = Math.max(0, dy);
+    sheet.style.transform = `translateY(${p.dy}px)`;
+    sheet.style.opacity = String(Math.max(0.5, 1 - p.dy / 700));
+  };
+  const end = () => {
+    const q = p;
+    p = null;
+    if (!q?.on) return;
+    const v = q.dy / Math.max(1, performance.now() - q.t);
+    sheet.style.transition = "transform .22s ease, opacity .22s ease";
+    if (q.dy > 110 || (q.dy > 40 && v > 0.6)) {
+      sheet.style.transform = "translateY(100%)";
+      sheet.style.opacity = "0";
+      setTimeout(close, 200);
+    } else {
+      sheet.style.transform = "";
+      sheet.style.opacity = "";
+      setTimeout(() => (sheet.style.transition = ""), 240);
+    }
+  };
+  sheet.addEventListener("touchstart", (e) => (p = e.touches.length === 1 ? begin(e.touches[0].clientX, e.touches[0].clientY, e.target, false) : null), { passive: true });
+  sheet.addEventListener("touchmove", (e) => e.touches.length === 1 && move(e.touches[0].clientX, e.touches[0].clientY, e), { passive: false });
+  sheet.addEventListener("touchend", end);
+  sheet.addEventListener("touchcancel", end);
+  sheet.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    p = begin(e.clientX, e.clientY, e.target, true);
+    if (p) {
+      try {
+        sheet.setPointerCapture(e.pointerId);
+      } catch (err) {
+        /* no capture */
+      }
+    }
+  });
+  sheet.addEventListener("pointermove", (e) => e.pointerType === "mouse" && move(e.clientX, e.clientY, e));
+  sheet.addEventListener("pointerup", (e) => e.pointerType === "mouse" && end());
+}
+
 export function morph(target, html) {
   const tpl = document.createElement("template");
   tpl.innerHTML = html;

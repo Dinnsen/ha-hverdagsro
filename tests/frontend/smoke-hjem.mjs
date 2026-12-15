@@ -139,11 +139,12 @@ const HOME_CARD = ev(`
   const inp = slides()[0].querySelector('[data-in=rk-lvl]'); must(inp, 'no brightness slider');
   const n0 = calls().length; inp.value = '30'; inp.dispatchEvent(new Event('change', { bubbles: true, composed: true })); await wait(300);
   must(calls().slice(n0).some((c) => c.domain === 'light' && c.service === 'turn_on' && (c.service_data || c.data || {}).brightness_pct === 30), 'the slider did not dim the lamps');
-  // swipe to the next room, and the dots
-  const v = root.querySelector('[data-rk-view]'), r = v.getBoundingClientRect(); const po = (x) => ({ bubbles: true, composed: true, clientX: x, clientY: r.y + 60, pointerId: 3, isPrimary: true, button: 0, pointerType: 'touch' });
-  v.querySelector('.rk-art').parentElement.dispatchEvent(new PointerEvent('pointerdown', po(r.x + 250))); v.dispatchEvent(new PointerEvent('pointerup', po(r.x + 120))); await wait(500);
-  must(root.querySelector('.rk-slide.cur') === slides()[1], 'the swipe did not change room');
-  root.querySelector('.rk-dots [data-act=rk-pick]').click(); await wait(400); must(root.querySelector('.rk-slide.cur') === slides()[0], 'the dot did not pick the room');
+  // the row scrolls sideways (a finger swipes it natively): the room shown follows; then a dot brings the first back
+  const v = root.querySelector('[data-rk-view]'); must(getComputedStyle(v).scrollSnapType.startsWith('x'), 'the row has no snap points');
+  v.scrollLeft = slides()[1].offsetLeft - slides()[0].offsetLeft; await wait(700);
+  must(root.querySelector('.rk-slide.cur') === slides()[1], 'the scroll did not change room');
+  must(root.querySelector('.rk-dots [aria-current=true]').dataset.id === slides()[1].dataset.id, 'the dot did not follow');
+  root.querySelector('.rk-dots [data-act=rk-pick]').click(); await wait(900); must(root.querySelector('.rk-slide.cur') === slides()[0] && v.scrollLeft < 4, 'the dot did not pick the room');
   // the power button: Sluk alt
   const n1 = calls().length; slides()[0].querySelector('[data-act=rk-power]').click(); await wait(400);
   must(calls().slice(n1).some((c) => c.domain === 'light' && c.service === 'turn_off'), 'the power button did not turn the room off');

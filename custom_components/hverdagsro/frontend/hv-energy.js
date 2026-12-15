@@ -637,7 +637,7 @@ export function carSheet(ctx, key, tab = "now") {
   let openDay = null, car3d = null, c3dKey = "", dragging = false;
   const s = ctx.sheet(
     `<div class="cp" style="--cc:${c.color}">
-    <div class="cp-dragzone"><span class="cp-grab" aria-hidden="true"></span>
+    <div class="cp-dragzone" data-own-pull><span class="cp-grab" aria-hidden="true"></span>
       <div class="evp-brand">${svg("bolt")}EV PLANNER</div>
       <div class="evp-head"><div style="min-width:0"><h2>${esc(c.name)}</h2><div class="t-sub" id="cp-sub"></div></div><span class="batt" id="cp-soc"></span></div></div>
     <div class="cp-grid"><div class="cp-left">
