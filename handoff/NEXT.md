@@ -1,8 +1,11 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-15 (0.63.0). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-16 (0.63.1). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.63.1: hv-cielo.js layout(): `horizon` is now the sky's elevation 0 itself (Cielo put its horizon 18 % above
+  the ground line, so its ground showed as a grey band above the roof); front 3 px under it. Sky cut analysed at
+  720 px wide with a 2 px edge.
 - 0.63.0: the living sky (design canvas round 9, approved). `hv-cielo.js` = Cielo Weather Card's src 20-util,
   30-astro, 40-sky-model, 50-shader, 55-cinema, 60-renderer (MIT, notice in the file head) + our driver `mount()`
   (scenery 0, `horizon` = fraction of the canvas, quality cinema/high/medium/low/still, auto step-down, still on

@@ -159,7 +159,7 @@ export function skyline(url, done) {
 }
 function cutFrom(im) {
   try {
-    const W = im.naturalWidth || im.width, H = im.naturalHeight || im.height, k = Math.min(1, 360 / W);
+    const W = im.naturalWidth || im.width, H = im.naturalHeight || im.height, k = Math.min(1, 720 / W);
     const w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
     const cv = Object.assign(document.createElement("canvas"), { width: w, height: h }), g = cv.getContext("2d", { willReadFrequently: true });
     g.drawImage(im, 0, 0, w, h);
@@ -169,7 +169,7 @@ function cutFrom(im) {
     const m = g.createImageData(w, h);
     for (let x = 0; x < w; x++)
       for (let y = 0; y < h; y++) {
-        const i = (y * w + x) * 4, a = Math.max(0, Math.min(1, (y - rows[x] + 1.5) / 2.5));
+        const i = (y * w + x) * 4, a = Math.max(0, Math.min(1, (y - rows[x] + 1) / 2));
         m.data[i] = m.data[i + 1] = m.data[i + 2] = 255;
         m.data[i + 3] = Math.round(a * 255);
       }
