@@ -311,7 +311,7 @@ async function paintHouse(size, list) {
         else if (it[0] === "m") {
           // 0.63.0: the picture's own sky away (the living sky shows through)
           const k = skyline(it[1]);
-          if (k) {
+          if (k?.mask) {
             g.globalCompositeOperation = "destination-in";
             g.drawImage(k.mask, 0, 0, w, h);
           }
@@ -400,7 +400,7 @@ function skyHtml(S, W, G, mode, wide, occ, live) {
 function fallHtml(S, wide, occ, G, W, live) {
   // the occasion's figures over the house (Santa, the witch, bats, fireworks, balloons)
   let h = occ ? skyDeco(occ.key, { W, t: G.t, wide, dark: S.dark }).front : "";
-  if (live) return h; // rain and snow fall in the living sky
+  // 0.63.4: rain and snow fall in front of the house too (the living sky draws them behind it)
   if (S.kind === "rain") {
     const r = rnd(7), n = wide ? 91 : 53;
     for (let i = 0; i < n; i++) h += `<i class="hf-drop" style="left:${(r() * 100).toFixed(1)}%;height:${Math.round(12 + r() * 10)}px;opacity:${(0.25 + r() * 0.35).toFixed(2)};animation-duration:${(0.75 + r() * 0.45).toFixed(2)}s;animation-delay:-${(r() * 2).toFixed(2)}s"></i>`;
@@ -671,7 +671,7 @@ function header(panel, { big }) {
   const parent = !ctx.isKid;
   put(ctx.$("hf-hot"), "hot", mode === "home" && parent ? hotHtml(ctx, c, cars, size) : "", true);
   const list = drawing(ctx, c, S, cars, occ);
-  if (live && cut) list.push(["m", cutUrl]);
+  if (live && cut?.mask) list.push(["m", cutUrl]);
   paintHouse(size, list);
   // the words
   const info = ctx.$("hf-info");
