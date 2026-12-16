@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.63.3
+
+### Fixed
+- An overcast sky is grey again. With the low winter sun, a closed cloud deck was lit by warm direct sunlight and turned brown; under a full cover the light is now diffuse, grey and without the golden-hour tint.
+
 ## 0.63.2
 
 ### Fixed
