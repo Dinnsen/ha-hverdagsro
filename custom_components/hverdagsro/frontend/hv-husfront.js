@@ -299,9 +299,12 @@ async function paintHouse(size, list) {
           if (it[3]) g.globalCompositeOperation = "lighten";
           g.drawImage(im, 0, 0, w, h);
         } else if (it[0] === "f") {
+          // 0.63.5: tints only darken the house itself; a transparent sky in the picture stays transparent
+          g.globalCompositeOperation = "source-atop";
           g.fillStyle = it[1];
           g.fillRect(0, 0, w, h);
         } else if (it[0] === "g") {
+          g.globalCompositeOperation = "source-atop";
           const f = g.createLinearGradient(0, 0, 0, h);
           f.addColorStop(0.4, `rgba(0,0,0,${it[1]})`);
           f.addColorStop(1, `rgba(0,0,0,${it[2]})`);

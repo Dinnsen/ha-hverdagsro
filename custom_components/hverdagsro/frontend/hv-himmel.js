@@ -52,6 +52,7 @@ const place = (ctx) => {
 };
 
 /* ------------------------------------------------------------------ the weather, as Cielo reads it */
+const WET = new Set(["rainy", "pouring", "snowy", "snowy-rainy", "lightning-rainy", "hail"]);
 const WIND = { "km/h": 1 / 3.6, "m/s": 1, mph: 0.44704, kn: 0.514444, "ft/s": 0.3048 };
 const BEARING = { N: 0, NNE: 22.5, NE: 45, ENE: 67.5, E: 90, ESE: 112.5, SE: 135, SSE: 157.5, S: 180, SSW: 202.5, SW: 225, WSW: 247.5, W: 270, WNW: 292.5, NW: 315, NNW: 337.5 };
 function weatherOf(ctx) {
@@ -63,7 +64,9 @@ function weatherOf(ctx) {
   const b = n(a.wind_bearing) ?? BEARING[String(a.wind_bearing || "").toUpperCase()];
   return {
     cond: st.state,
-    cloud: n(a.cloud_coverage),
+    // 0.63.5: a closed deck is flat and grey all day; a fifth less cover keeps the clouds' shapes, and now and then a
+    // star or the moon between them (rain and snow keep their full cover)
+    cloud: n(a.cloud_coverage) == null ? undefined : WET.has(st.state) ? n(a.cloud_coverage) : n(a.cloud_coverage) * 0.8,
     windMs: ws == null ? undefined : ws * (WIND[a.wind_speed_unit] ?? 1 / 3.6),
     bearing: b,
     tempC: t == null ? undefined : /F/.test(a.temperature_unit || "") ? ((t - 32) * 5) / 9 : t,

@@ -1,8 +1,10 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-16 (0.63.4). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-16 (0.63.5). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.63.5: paintHouse draws the "f"/"g" tints with source-atop (they filled the transparent sky black at night).
+  hv-himmel weatherOf: cloud_coverage × 0.8 unless rain/snow (a 100 % deck rendered flat grey).
 - 0.63.4: cutFrom: a picture with >60 % of its sky columns transparent at the top → { mask: null, low } (no cut,
   horizon only). fallHtml draws rain/snow in front again with the living sky (the owner wants weather in front).
 - 0.63.3: hv-cielo.js `hvOvercast(target)` after buildSkyTarget: under cover > 0.7 the direct light (lightCol) goes
