@@ -1,8 +1,11 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-16 (0.63.1). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-16 (0.63.2). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.63.2: skylineOf counts transparent pixels as sky, so pictures with the sky already cut away get the right
+  horizon. The owner made new transparent-sky house pictures (day/dusk/night/vinter + layers); converted to
+  lossless WebP (pixel-identical) and handed to him to copy to /config/www/house-front/ (ha_write_file is text only).
 - 0.63.1: hv-cielo.js layout(): `horizon` is now the sky's elevation 0 itself (Cielo put its horizon 18 % above
   the ground line, so its ground showed as a grey band above the roof); front 3 px under it. Sky cut analysed at
   720 px wide with a 2 px edge.

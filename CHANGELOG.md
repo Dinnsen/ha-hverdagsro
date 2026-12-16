@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.63.2
+
+### Fixed
+- House pictures with a transparent sky: the living sky now reaches down to the roof in them too (the transparent part counts as sky when the sky's horizon is found).
+
 ## 0.63.1
 
 ### Fixed

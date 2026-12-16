@@ -876,6 +876,14 @@ test("0.63: the house picture's own sky: found per column above the roof, none i
   assert.ok(rows[20] >= 8 && rows[20] <= 9, "the roof top " + rows[20]);
   assert.equal(rows[0], 18);
   assert.ok(rows[5] >= 15, "a single lamp post column is smoothed away: " + rows[5]);
+  // a picture whose sky is already transparent (0.63.2): the same line, from the transparent pixels
+  const roofOnly = (clear) => {
+    const q = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) q.set(y >= 8 + Math.abs(x - 20) * 0.5 ? [70, 62, 60, 255] : clear ? [0, 0, 0, 0] : [110, 160, 225, 255], (y * w + x) * 4);
+    return q;
+  };
+  assert.deepEqual(Sky.skylineOf(roofOnly(true), w, h), Sky.skylineOf(roofOnly(false), w, h));
   // a picture of only a house (no sky): nothing to cut
   const dark = new Uint8ClampedArray(w * h * 4).map((v, i) => (i % 4 === 3 ? 255 : 60));
   assert.equal(Sky.skylineOf(dark, w, h), null);
