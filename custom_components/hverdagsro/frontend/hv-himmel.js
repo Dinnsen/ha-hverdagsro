@@ -110,8 +110,8 @@ export const skyInfo = () => ({ ...(HEAD.sky ? { ...HEAD.sky.info(), horizon: HE
 
 /* ------------------------------------------------------------------ the picture's own sky, cut away */
 /* For each column of the picture, how far down the sky goes: from the top while the pixels are sky (blue, or bright and
-   grey as clouds), until two in a row are not. A picture without a sky above the house (or one already cut) gives
-   null. px: RGBA bytes, w × h. */
+   grey as clouds, or transparent), until two in a row are not. A picture without a sky above the house gives null.
+   px: RGBA bytes, w × h. */
 const isSky = (r, g, b) => {
   const l = 0.299 * r + 0.587 * g + 0.114 * b, mx = Math.max(r, g, b), mn = Math.min(r, g, b);
   return (b >= r - 6 && b >= g - 18 && l > 105) || (l > 168 && mx - mn < 46);
@@ -123,7 +123,8 @@ export function skylineOf(px, w, h) {
     let y = 0, miss = 0, edge = cap;
     for (; y < cap; y++) {
       const i = (y * w + x) * 4;
-      if (px[i + 3] < 128 || !isSky(px[i], px[i + 1], px[i + 2])) {
+      // a transparent pixel is sky too: a picture whose sky is already cut away (0.63.2) gets its horizon from it
+      if (px[i + 3] >= 128 && !isSky(px[i], px[i + 1], px[i + 2])) {
         if (++miss >= 2) {
           edge = y - 1; // the first of the two
           break;
