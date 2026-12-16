@@ -2,6 +2,12 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.63.4
+
+### Changed
+- A house picture whose sky is already transparent is no longer cut: the living sky simply lies behind it, and the roof keeps its own edge. Only pictures with their own sky are still cut.
+- Rain and snow fall in front of the house again, as well as in the sky behind it.
+
 ## 0.63.3
 
 ### Fixed

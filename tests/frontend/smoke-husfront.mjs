@@ -21,7 +21,7 @@ const HOME = ev(`
   must(getComputedStyle($('#sky')).display === 'none', 'the old sky is there too'); must($('#tl-wrap').hidden, 'the old timeline is there');
   for (const s of ['.greet h1', '.hf-wx', '.hf-fam', '.hf-cars .hf-car', '.hf-card.el', '.hf-chips']) must($(s) && box($(s)).width > 0, 'missing ' + s);
   /* 0.63.0: the living sky behind the house, the picture's own sky cut away, no arc, no painted stars or rain */
-  must(await until(() => $('#hf.live.cut')), 'no living sky: ' + $('#hf').className); must(!$('.hf-arc') && !$('.hf-sun') && !$('.hf-star') && !$('.hf-drop') && !$('.hfx-moon'), 'the painted sky is there too');
+  must(await until(() => $('#hf.live.cut')), 'no living sky: ' + $('#hf').className); must(!$('.hf-arc') && !$('.hf-sun') && !$('.hf-star') && !$('.hfx-moon'), 'the painted sky is there too');
   const cv = $('#hf-live'); must(box(cv).height > 300 && box(cv).width >= innerWidth - 2, 'the sky does not fill the top');
   must(await until(() => alpha(400, 12) < 20), 'the picture keeps its sky'); must(alpha(400, 200) > 240, 'the house was cut away');
   const hero = box($('#hero')); must(hero.height > 480 && hero.height <= Math.max(700, innerHeight * 0.72), 'top ' + hero.height); must(box($('#hf-first')).top >= hero.bottom - 1, 'the cards are over the house');

@@ -7,7 +7,8 @@
 
    Exports
      headerSky(canvas, ctx, horizon) → true while the live sky draws (else the painted sky stays)
-     skyline(url, done) → { mask, low } | null    the picture's sky cut away; low: the lowest sky row (0–1)
+     skyline(url, done) → { mask, low } | null    the picture's sky cut away (mask null: it is transparent already);
+                                                  low: the lowest sky row (0–1)
      skylineOf(px, w, h) → [rows per column] | null   (pure, for the unit tests)
      sunMoonHtml(ctx)   the sun and the moon in the weather sheet
      skyCard(ctx)       Mine indstillinger › Himlen på Hjem */
@@ -148,7 +149,7 @@ const CUT = new Map();
 export function skyline(url, done) {
   if (!url) return null;
   const c = CUT.get(url);
-  if (c) return c.mask ? c : null;
+  if (c) return c.low != null ? c : null;
   CUT.set(url, { busy: true });
   loadImg(url)
     .then((im) => {
@@ -164,8 +165,19 @@ function cutFrom(im) {
     const w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
     const cv = Object.assign(document.createElement("canvas"), { width: w, height: h }), g = cv.getContext("2d", { willReadFrequently: true });
     g.drawImage(im, 0, 0, w, h);
-    const rows = skylineOf(g.getImageData(0, 0, w, h).data, w, h);
+    const px = g.getImageData(0, 0, w, h).data;
+    const rows = skylineOf(px, w, h);
     if (!rows) return {};
+    const sorted = rows.slice().sort((a, b) => a - b), low = sorted[Math.floor(sorted.length * 0.9)] / h;
+    // 0.63.4: a picture whose sky is already transparent is left as it is (the sky simply lies behind it); only its
+    // horizon is taken from it
+    let clear = 0, top = 0;
+    for (let x = 0; x < w; x++)
+      if (rows[x] > 2) {
+        top++;
+        if (px[x * 4 + 3] < 128) clear++;
+      }
+    if (top && clear > top * 0.6) return { mask: null, low };
     // the mask: clear above the line, a soft edge of two pixels, the house below
     const m = g.createImageData(w, h);
     for (let x = 0; x < w; x++)
@@ -175,8 +187,7 @@ function cutFrom(im) {
         m.data[i + 3] = Math.round(a * 255);
       }
     g.putImageData(m, 0, 0);
-    const sorted = rows.slice().sort((a, b) => a - b);
-    return { mask: cv, low: sorted[Math.floor(sorted.length * 0.9)] / h };
+    return { mask: cv, low };
   } catch (e) {
     return {}; // a picture from another site can't be read: it keeps its sky
   }
