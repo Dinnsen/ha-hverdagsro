@@ -1,8 +1,11 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-16 (0.63.2). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-16 (0.63.3). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.63.3: hv-cielo.js `hvOvercast(target)` after buildSkyTarget: under cover > 0.7 the direct light (lightCol) goes
+  neutral grey and weaker, sunCol off, ambient from the grey sky, sunset tint off (Cielo lit a closed deck with the
+  low, warm winter sun → brown). The owner now uses his own transparent-sky pictures (*_t.webp).
 - 0.63.2: skylineOf counts transparent pixels as sky, so pictures with the sky already cut away get the right
   horizon. The owner made new transparent-sky house pictures (day/dusk/night/vinter + layers); converted to
   lossless WebP (pixel-identical) and handed to him to copy to /config/www/house-front/ (ha_write_file is text only).

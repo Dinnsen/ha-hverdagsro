@@ -1981,6 +1981,20 @@ viewFrame = function (ms, lat, hfov) {
   }
   return fr;
 };
+// 0.63.3: under a closed cloud deck the sun's light is diffuse. Cielo keeps the sun's direct (and in a Danish
+// winter always low and warm) light on the clouds, so an overcast day turned brown. Here: the direct light grey and
+// weaker, the clouds lit by the grey sky around them, no golden-hour tint.
+function hvOvercast(t) {
+  var k = smooth(0.7, 0.97, t.cover);
+  if (k <= 0) return t;
+  var L = v3lum(t.lightCol);
+  t.lightCol = v3scale(v3mix(t.lightCol, [L * 0.92, L * 0.98, L * 1.08], k), 1 - 0.45 * k);
+  t.sunCol = v3mix(t.sunCol, [0, 0, 0], k);
+  t.ambTop = v3mix(t.ambTop, v3scale(t.zenith, 1.15), 0.3 * k);
+  t.ambBot = v3mix(t.ambBot, v3scale(t.horizon, 0.75), 0.3 * k);
+  t.sunset *= 1 - 0.85 * k;
+  return t;
+}
 var HV_STEP = { cinema: "high", high: "medium", medium: "low", low: "still" };
 function hvMount(canvas, opts) {
   opts = opts || {};
@@ -2027,10 +2041,10 @@ function hvMount(canvas, opts) {
   }
   function retarget() {
     hvLon = o.lon;
-    target = buildSkyTarget({
+    target = hvOvercast(buildSkyTarget({
       t: now(), lat: o.lat, lon: o.lon, hfov: view.hfov, cond: weather.cond || "partlycloudy",
       cloud: weather.cloud, precip: weather.precip, windMs: weather.windMs, bearing: weather.bearing, tempC: weather.tempC,
-    });
+    }));
     targetAt = performance.now();
   }
   function lightning(dt, amount) {
