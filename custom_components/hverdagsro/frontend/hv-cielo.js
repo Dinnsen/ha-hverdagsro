@@ -2017,10 +2017,12 @@ function hvMount(canvas, opts) {
   }
   function layout() {
     var w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
-    var ground = Math.round(h * (1 - o.horizon));
-    var range = 1.1, f = (ground + 0.18 * (h - ground)) / h, hMin = -f * range, pxh = range / h;
+    // 0.63.1: the sky's own horizon (elevation 0) is at `horizon`, where the house's roof meets the sky; Cielo's
+    // ground line (front) just under it, so no band of its ground shows between the sky and the roof
+    var below = h * (1 - o.horizon);
+    var range = 1.1, pxh = range / h, hMin = -below * pxh;
     var hfov = clamp(range * (w / h), 1.1, 2.9);
-    view = { w: w, h: h, hfov: hfov, hMin: hMin, hMax: hMin + range, front: hMin + (ground + 9) * pxh };
+    view = { w: w, h: h, hfov: hfov, hMin: hMin, hMax: hMin + range, front: hMin + Math.max(0, below - 3) * pxh };
     if (r && !r.failed) r.resize(w, h);
   }
   function retarget() {

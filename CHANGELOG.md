@@ -2,6 +2,12 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.63.1
+
+### Fixed
+- The living sky now reaches all the way down to the roof: a flat grey band of the sky's own ground showed between the sky and the house.
+- A cleaner cut around the roof where the house picture's own sky is taken away.
+
 ## 0.63.0
 
 ### Added
