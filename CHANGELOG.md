@@ -2,6 +2,14 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.63.5
+
+### Fixed
+- The sky is seen behind the whole house: the evening and night darkening of the house picture also filled its transparent sky, so the sky stopped in a hard line at the top of the picture.
+
+### Changed
+- A cloudy sky keeps the shapes of its clouds, with now and then a star or the moon between them, instead of one flat grey deck (rain and snow keep their full cover).
+
 ## 0.63.4
 
 ### Changed
