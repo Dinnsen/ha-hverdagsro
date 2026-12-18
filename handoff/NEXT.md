@@ -1,8 +1,15 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-16 (0.63.5). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-18 (0.63.6). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.63.6: hv-deck.js knob: `data-drag` (room page / pull gestures leave it alone), non-passive touchstart/touchmove
+  preventDefault on `.dk-kw` (iOS scrolled and sent pointercancel, so no volume_set ever reached HA – checked in his
+  logbook: no knob calls from his user), relative turning (`ang`, `g.turn`, clamped; no jump to the touch angle),
+  a moved turn is committed on pointercancel too. Smoke KNOB in smoke-rum. hv-cielo.js: `hvPxAspect`/`hvDiscQ` in
+  the shader – the moon and sun discs scaled across by (hfov/w)/((hMax-hMin)/h) (≈1.8 on a phone; hfov is clamped to
+  ≥1.1, so the moon was tall and narrow).
+  Asked, not built: Roomba to single rooms (see "Roomba" below).
 - 0.63.5: paintHouse draws the "f"/"g" tints with source-atop (they filled the transparent sky black at night).
   hv-himmel weatherOf: cloud_coverage × 0.8 unless rain/snow (a 100 % deck rendered flat grey).
 - 0.63.4: cutFrom: a picture with >60 % of its sky columns transparent at the top → { mask: null, low } (no cut,
@@ -376,3 +383,13 @@ drawing and the 3D corrections; full copy first, the old kept until the owner ap
 from the model and the whole house in 3D with the same markers and animations – the owner wants the same full model on
 the iPhone, not a light one (try that first) · 0.50 clean-up (old Tilpas rummet, Møbler panel, perspective drawing,
 double storage). The owner wants entities on every appliance, speaker and TV, built-in ones too.
+
+## Roomba to single rooms (asked 2026-12-18, not built yet – proposal sent to the owner)
+- His robot: vacuum.roomba, platform `roomba` (iRobot j7, sku j715840), features 13084 (no CLEAN_AREA, so HA's
+  `vacuum.clean_area` does not work). It takes `vacuum.send_command` command `start` with params
+  `{ pmap_id, regions: [{ region_id, type: "rid" }], ordered: 1, user_pmapv_id }` (roombapy merges params).
+- The map id and region ids are in the integration's diagnostics (`reported_state.pmaps`, `lastCommand`,
+  `cleanSchedule2[].cmdStr`); room NAMES are not stored locally (iRobot cloud only). One map; a schedule uses
+  regions 2, 4, 26, 25. A start from the iRobot app with chosen rooms shows up in `lastCommand` (regions).
+- Proposal: learn region ↔ Husbyggeren room from `lastCommand` (backend reads the roomba entry's runtime data), or
+  set by hand with a test run; then "Støvsug rummet" on the room page and rooms to choose in routines.

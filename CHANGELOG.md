@@ -2,6 +2,13 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.63.6
+
+### Fixed
+- The volume knob on the record player works on iPhone: a finger on the knob no longer scrolls the page (which made Safari drop the turn), and a turn counts even if Safari takes the finger over.
+- The knob turns from where it stands instead of jumping to the spot where the finger lands; clockwise is louder.
+- The moon (and the sun's disc) in the living sky is round on a phone; it was drawn tall and narrow because a screen pixel covers more of the sky across than up.
+
 ## 0.63.5
 
 ### Fixed

@@ -70,7 +70,7 @@ export const knob = own("deck", (ctx, wanted) => {
     return `M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
   };
   const name = ids.map((id) => playerName(ctx, id)).join(" + ");
-  return `<div class="dk-kw" data-ids="${esc(ids.join(","))}"><svg viewBox="0 0 100 100" aria-hidden="true"><path class="dk-kt" d="${arc(a0, a1, 44)}" fill="none" stroke-width="7" stroke-linecap="round"/>${vol > 0 ? `<path class="dk-kf" d="${arc(a0, Math.max(a0 + 0.5, a), 44)}" fill="none" stroke-width="7" stroke-linecap="round"/>` : ""}</svg>
+  return `<div class="dk-kw" data-drag data-ids="${esc(ids.join(","))}"><svg viewBox="0 0 100 100" aria-hidden="true"><path class="dk-kt" d="${arc(a0, a1, 44)}" fill="none" stroke-width="7" stroke-linecap="round"/>${vol > 0 ? `<path class="dk-kf" d="${arc(a0, Math.max(a0 + 0.5, a), 44)}" fill="none" stroke-width="7" stroke-linecap="round"/>` : ""}</svg>
     <div class="dk-kr"><div class="dk-kn" style="transform:rotate(${(a - 270).toFixed(1)}deg)"><span></span></div><b>${vol}</b></div>
     <input class="dk-sr" type="range" min="0" max="100" value="${vol}" data-in="dk-vol" data-ids="${esc(ids.join(","))}" aria-label="${esc(ctx.t("Lydstyrke på {name}", { name }))}" aria-valuetext="${esc(ctx.t("{n} procent", { n: vol }))}"></div>`;
 });
@@ -122,6 +122,7 @@ export function speakerPic(ctx, id) {
 
 /* ------------------------------------------------------------------ in place: the clock and the knob */
 const idsOf = (el) => (el.dataset.ids || "").split(",").filter(Boolean);
+const volOfKnob = (kw) => +(kw.querySelector(".dk-sr")?.value ?? -1);
 const inputs = {
   "dk-vol": (el, ev, ctx) => {
     if (ev.type !== "change") return;
@@ -162,6 +163,10 @@ function init(ctx) {
     if (a > 270) a = a > 315 ? 0 : 270;
     return Math.round((a / 270) * 100);
   };
+  const ang = (kw, e) => {
+    const r = kw.getBoundingClientRect();
+    return (Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180) / Math.PI;
+  };
   const paint = (kw, v) => {
     const b = kw.querySelector(".dk-kr b");
     if (b) b.textContent = v;
@@ -173,19 +178,26 @@ function init(ctx) {
     const kw = e.target.closest?.(".dk-kw");
     if (!kw) return;
     e.preventDefault();
-    g = { kw, ids: idsOf(kw), pid: e.pointerId, v: val(kw, e) };
+    // turned from where it stands (a finger that lands on the knob does not make it jump)
+    const v0 = volOfKnob(kw);
+    g = { kw, ids: idsOf(kw), pid: e.pointerId, v: v0 >= 0 ? v0 : val(kw, e), v0, a: ang(kw, e), turn: 0 };
     ctx._busy = true;
     try {
       kw.setPointerCapture(e.pointerId);
     } catch (err) {
       /* not capturable */
     }
-    paint(kw, g.v);
   });
   root.addEventListener("pointermove", (e) => {
     if (!g || e.pointerId !== g.pid) return;
-    let v = val(g.kw, e);
-    if (Math.abs(v - g.v) > 50) v = g.v > 50 ? 100 : 0;
+    const a = ang(g.kw, e), r = g.kw.getBoundingClientRect();
+    // too near the middle, the angle means nothing
+    if (Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) < r.width * 0.12) return;
+    g.turn += ((a - g.a + 540) % 360) - 180;
+    g.a = a;
+    const base = g.v0 >= 0 ? g.v0 : 0, v = Math.max(0, Math.min(100, Math.round(base + g.turn / 2.7)));
+    // past the ends it stops there, and turning back moves it at once
+    g.turn = Math.max(-base * 2.7, Math.min((100 - base) * 2.7, g.turn));
     g.v = v;
     paint(g.kw, v);
   });
@@ -194,11 +206,15 @@ function init(ctx) {
     const x = g;
     g = null;
     ctx._busy = false;
-    if (e.type === "pointerup") Promise.resolve(setVols(ctx, x.ids, x.v)).then(() => ctx.render(true));
+    // iPhone: Safari can take the finger over (pointercancel) while it turns the knob; what was turned still counts
+    if (x.v !== x.v0) Promise.resolve(setVols(ctx, x.ids, x.v)).then(() => ctx.render(true));
     else ctx.render(true);
   };
   root.addEventListener("pointerup", up);
   root.addEventListener("pointercancel", up);
+  // iPhone: a finger on the knob must not scroll the page or go back (Safari cancels the pointer when it scrolls)
+  root.addEventListener("touchstart", (e) => e.target.closest?.(".dk-kw") && e.cancelable && e.preventDefault(), { passive: false });
+  root.addEventListener("touchmove", (e) => g && e.cancelable && e.preventDefault(), { passive: false });
 }
 
 const css = `
