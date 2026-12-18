@@ -1109,7 +1109,7 @@ def _product(value: Any) -> dict[str, Any] | None:
     }
 
 
-PLAN_ITEM = vol.Schema(
+PL_ITEM = vol.Schema(
     {
         vol.Required("id"): ident,
         vol.Optional("text", default=""): text(300),
@@ -1125,7 +1125,7 @@ PLAN_ITEM = vol.Schema(
         vol.Optional("value", default=""): text(40),
     }
 )
-PLAN_LIST = vol.Schema(
+PL_LIST = vol.Schema(
     {
         vol.Required("id"): ident,
         vol.Optional("name", default=""): text(40),
@@ -1180,19 +1180,19 @@ def _drive(value: Any) -> dict[str, Any] | None:
     return out
 
 
-PLAN_BLOCK = vol.Schema(
+PL_BLOCK = vol.Schema(
     {
         vol.Required("id"): ident,
         vol.Required("type"): vol.In(PLAN_BLOCKS),
         vol.Optional("day", default=None): vol.Any(None, ident),
         vol.Optional("title", default=""): text(80),
         vol.Optional("text", default=""): text(4000),
-        vol.Optional("items", default=[]): vol.All(cv.ensure_list, [PLAN_ITEM], vol.Length(max=400), _unique_ids),
-        vol.Optional("lists", default=[]): vol.All(cv.ensure_list, [PLAN_LIST], vol.Length(max=20), _unique_ids),
+        vol.Optional("items", default=[]): vol.All(cv.ensure_list, [PL_ITEM], vol.Length(max=400), _unique_ids),
+        vol.Optional("lists", default=[]): vol.All(cv.ensure_list, [PL_LIST], vol.Length(max=20), _unique_ids),
         vol.Optional("drive", default=None): _drive,
     }
 )
-PLAN_DAY = vol.Schema(
+PL_DAY = vol.Schema(
     {
         vol.Required("id"): ident,
         vol.Optional("name", default=""): text(60),
@@ -1204,7 +1204,7 @@ PLAN_DAY = vol.Schema(
         vol.Optional("uid", default=None): vol.Any(None, text(300)),
     }
 )
-PLAN = vol.Schema(
+PL_PLAN = vol.Schema(
     {
         vol.Required("id"): ident,
         vol.Optional("title", default=""): text(120),
@@ -1212,8 +1212,8 @@ PLAN = vol.Schema(
         vol.Optional("kind", default="plan"): vol.In(("plan", "template")),
         vol.Optional("archived", default=False): cv.boolean,
         vol.Optional("created", default=None): vol.Any(None, iso_date),
-        vol.Optional("days", default=[]): vol.All(cv.ensure_list, [PLAN_DAY], vol.Length(max=20), _unique_ids),
-        vol.Optional("blocks", default=[]): vol.All(cv.ensure_list, [PLAN_BLOCK], vol.Length(max=150), _unique_ids),
+        vol.Optional("days", default=[]): vol.All(cv.ensure_list, [PL_DAY], vol.Length(max=20), _unique_ids),
+        vol.Optional("blocks", default=[]): vol.All(cv.ensure_list, [PL_BLOCK], vol.Length(max=150), _unique_ids),
     }
 )
 
@@ -1223,7 +1223,7 @@ def _planner(value: Any) -> dict[str, Any]:
     value = value if isinstance(value, dict) else {}
     if len(json.dumps(value)) > MAX_PLANNER_BYTES:
         raise vol.Invalid("the plans are too large")
-    plans = vol.All(cv.ensure_list, [PLAN], vol.Length(max=MAX_PLANS_STORED), _unique_ids)(value.get("plans") or [])
+    plans = vol.All(cv.ensure_list, [PL_PLAN], vol.Length(max=MAX_PLANS_STORED), _unique_ids)(value.get("plans") or [])
     products: dict[str, Any] = {}
     for word, product in list((value.get("products") or {}).items())[:500]:
         clean = _product(product)
