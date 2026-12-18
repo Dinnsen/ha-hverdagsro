@@ -27,6 +27,7 @@ import { rights } from "./hv-parent.js";
 import { cleanRooms, roomsFor } from "./hv-roomba.js";
 import { createRows } from "./hv-opret.js";
 import * as RP from "./hv-rplus.js";
+import { quickRows as planRows } from "./hv-plans.js";
 
 const REMA_ID = "11deC"; // Middagsro's id for REMA 1000 (its purchases are booked on it)
 const LS_USE = "hverdagsro-qs-use";
@@ -322,6 +323,8 @@ function results(ctx, raw, X) {
   const myRoom = kid ? allRooms.find((r) => r.kid === ctx.me?.id) || allRooms.find((r) => new RegExp(`(^|[^a-zæøå])${(ctx.me?.name || "-").split(" ")[0]}`, "i").test(r.name)) : null;
   const roomsOk = kid ? (R.light && !(R.kids_off || []).includes(ctx.me?.id) && myRoom ? [myRoom] : []) : allRooms;
   const room = roomsOk.find((r) => r.stems.some((st) => hitWord(p.w, st)));
+  // Planlæggeren (0.68.0): "jul fløde 2", "julefrokost Mormor tager rejer" – a plan's or a day's name first.
+  if (!kid && ctx.on("lists")) planRows(ctx, raw).forEach(add);
 
   // An amount is booked on Middagsro's week.
   if (p.amount && X.mr) {

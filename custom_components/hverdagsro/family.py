@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 import copy
 from datetime import date, datetime, timedelta
+import secrets
 from typing import TYPE_CHECKING, Any
 import uuid
 
@@ -82,6 +83,8 @@ def default_data() -> dict[str, Any]:
         "model3d": {},
         # The house and 3D house before the last import, so it can be undone: {house, model3d} or {}.
         "model3d_undo": {},
+        # Planlæggeren (0.68.0): {"plans": [...], "products": {word: product}} (validation._planner).
+        "planner": {"plans": [], "products": {}},
     }
 
 
@@ -759,6 +762,7 @@ class Family:
             "husfront": self.data["husfront"],
             "model3d": self.data["model3d"],
             "model3d_undo": bool(self.data["model3d_undo"]),
+            "planner": self.data["planner"],
             "points": self.data["points"],
             "game": self.data["game"],
             "gamecfg": self.gamecfg(),
@@ -772,6 +776,33 @@ class Family:
             "is_admin": bool(user and user.is_admin),
             "today": today,
         }
+
+    async def async_add_plan(self, plan: dict[str, Any]) -> str:
+        """Add a plan (the add_plan action); returns its id."""
+        planner = dict(self.data["planner"])
+        known = {p["id"] for p in planner["plans"]}
+        plan = {**plan, "id": str(plan.get("id") or "")}
+        if not plan["id"] or plan["id"] in known:
+            plan["id"] = f"p{secrets.token_hex(5)}"
+        clean = validate_section("planner", {"plans": [*planner["plans"], plan], "products": planner["products"]})
+        self.data["planner"] = clean
+        self._changed()
+        return str(plan["id"])
+
+    async def async_planner_check(self, user: User | None, plan_id: str, item_id: str, done: bool) -> None:
+        """Tick an item of a plan (a to-do, a thing to buy or pack). Every member may; editing is for grown-ups."""
+        if self.member_for_user(user) is None and not (user and user.is_admin):
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_allowed")
+        for plan in self.data["planner"]["plans"]:
+            if plan["id"] != plan_id:
+                continue
+            for block in plan["blocks"]:
+                for item in block["items"]:
+                    if item["id"] == item_id:
+                        item["done"] = bool(done)
+                        self._changed()
+                        return
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unknown_item")
 
     def subscribe(self, listener: Callable[[], None]) -> CALLBACK_TYPE:
         return async_dispatcher_connect(self.hass, self.signal, listener)

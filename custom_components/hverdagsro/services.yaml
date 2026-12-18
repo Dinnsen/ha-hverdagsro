@@ -40,3 +40,13 @@ complete_mission:
     date:
       selector:
         date:
+add_plan:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: hverdagsro
+    plan:
+      required: true
+      selector:
+        object:

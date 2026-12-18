@@ -118,8 +118,13 @@ SECTIONS: Final = (
     "husbillede",
     "husfront",
     "model3d",
+    "planner",
 )
 MAX_QUICK: Final = 40
+# Planlæggeren (0.68.0): the family's plans (jul og nytår, a packing list …), each a document of days and blocks.
+MAX_PLANNER_BYTES: Final = 600_000
+MAX_PLANS_STORED: Final = 80
+PLAN_BLOCKS: Final = ("h1", "h2", "p", "todo", "shop", "bring", "time", "pack", "num", "list", "counts", "drive")
 MAX_ROUTINES_BYTES: Final = 120_000
 MAX_PLAYROOM_BYTES: Final = 200_000
 MAX_ROOM_PREFS_BYTES: Final = 20_000
@@ -129,6 +134,8 @@ SIGNAL_UPDATED: Final = "hverdagsro_updated_{entry_id}"
 # Actions
 SERVICE_ADD_POINTS: Final = "add_points"
 SERVICE_COMPLETE_MISSION: Final = "complete_mission"
+SERVICE_ADD_PLAN: Final = "add_plan"
+ATTR_PLAN: Final = "plan"
 ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
 ATTR_MEMBER: Final = "member"
 ATTR_POINTS: Final = "points"

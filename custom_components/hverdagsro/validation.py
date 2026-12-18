@@ -29,6 +29,8 @@ from .const import (
     MAX_MODEL3D_MINE,
     MAX_MODEL3D_ROOMS,
     MAX_MODEL3D_THINGS,
+    MAX_PLANNER_BYTES,
+    MAX_PLANS_STORED,
     MAX_PLAYROOM_BYTES,
     MAX_QUICK,
     MAX_REWARDS,
@@ -36,6 +38,7 @@ from .const import (
     MAX_ROUTINES_BYTES,
     MODULES,
     PET_KINDS,
+    PLAN_BLOCKS,
     QUICK_THEN,
     ROLES,
     SKIN_MODES,
@@ -1073,6 +1076,162 @@ def _model3d(value: Any) -> dict[str, Any]:
     return out
 
 
+# ---------------------------------------------------------------------- Planlæggeren (0.68.0)
+# A plan is a document like a note: days (juleaften, julefrokost …) and blocks of text and smart lists (to-dos that
+# show in Opgaver, shopping linked to real products, who brings what, a time plan, a packing list per person, a drive
+# with charging stops). Templates are plans of kind "template"; an archived plan keeps its place in Arkiv.
+def _num_or_none(value: Any, low: float, high: float) -> float | None:
+    if value in (None, ""):
+        return None
+    try:
+        number = float(str(value).replace(",", "."))
+    except ValueError as err:
+        raise vol.Invalid("expected a number") from err
+    if not low <= number <= high:
+        raise vol.Invalid("number out of range")
+    return round(number, 2)
+
+
+def _product(value: Any) -> dict[str, Any] | None:
+    """A real product from the shop (Middagsro's search): its id, name, price and picture."""
+    if value in (None, "", {}):
+        return None
+    if not isinstance(value, dict):
+        raise vol.Invalid("expected a product")
+    image = str(value.get("image") or "").strip()
+    if image and (not image.startswith(("https://", "/")) or len(image) > 400 or re.search(r"[\s\"'<>()\\`]", image)):
+        image = ""
+    return {
+        "id": text(40, 1)(str(value.get("id", ""))),
+        "name": text(120, 1)(value.get("name", "")),
+        "price": _num_or_none(value.get("price"), 0, 100_000),
+        "image": image or None,
+    }
+
+
+PLAN_ITEM = vol.Schema(
+    {
+        vol.Required("id"): ident,
+        vol.Optional("text", default=""): text(300),
+        vol.Optional("done", default=False): cv.boolean,
+        # Who: a member's id, or a name of someone outside the family ("Mormor og morfar").
+        vol.Optional("who", default=[]): vol.All(cv.ensure_list, [text(60, 1)], vol.Length(max=8)),
+        vol.Optional("due", default=None): vol.Any(None, iso_date),
+        vol.Optional("qty", default=1): vol.All(vol.Coerce(float), vol.Range(min=0, max=999)),
+        vol.Optional("price", default=None): lambda v: _num_or_none(v, 0, 100_000),
+        vol.Optional("product", default=None): _product,
+        vol.Optional("time", default=None): vol.Any(None, hhmm),
+        vol.Optional("list", default=None): vol.Any(None, ident),
+        vol.Optional("value", default=""): text(40),
+    }
+)
+PLAN_LIST = vol.Schema(
+    {
+        vol.Required("id"): ident,
+        vol.Optional("name", default=""): text(40),
+        vol.Optional("member", default=None): vol.Any(None, ident),
+    }
+)
+
+
+def _drive(value: Any) -> dict[str, Any] | None:
+    """A drive: where to, when, which car, and the last worked-out route (kept small: the line has 120 points)."""
+    if value in (None, "", {}):
+        return None
+    if not isinstance(value, dict):
+        raise vol.Invalid("expected a drive")
+    if len(json.dumps(value)) > 40_000:
+        raise vol.Invalid("the drive is too large")
+    out: dict[str, Any] = {
+        "to": text(200)(value.get("to", "")),
+        "date": iso_date(value.get("date")),
+        "arrive": hhmm(value.get("arrive")),
+        "depart": hhmm(value.get("depart")),
+        "car": text(80)(value.get("car", "")),
+        "back": iso_date(value.get("back")),
+        "route": None,
+    }
+    route = value.get("route")
+    if isinstance(route, dict):
+        line = [
+            [_num(p[0], -180, 180, 5), _num(p[1], -90, 90, 5)]
+            for p in (route.get("line") or [])[:120]
+            if isinstance(p, list | tuple) and len(p) == 2
+        ]
+        out["route"] = {
+            "to": text(200)(route.get("to", "")),
+            "km": _num(route.get("km", 0), 0, 20_000, 1),
+            "minutes": _num(route.get("minutes", 0), 0, 100_000, 0),
+            "line": line,
+            "chargers": [
+                {
+                    "name": text(120)(c.get("name", "")),
+                    "operator": text(80)(c.get("operator", "")),
+                    "km": _num(c.get("km", 0), 0, 20_000, 1),
+                    "kw": _num(c.get("kw", 0), 0, 1000, 0),
+                    "lat": _num(c.get("lat", 0), -90, 90, 5),
+                    "lon": _num(c.get("lon", 0), -180, 180, 5),
+                }
+                for c in (route.get("chargers") or [])[:60]
+                if isinstance(c, dict)
+            ],
+            "at": text(40)(route.get("at", "")),
+        }
+    return out
+
+
+PLAN_BLOCK = vol.Schema(
+    {
+        vol.Required("id"): ident,
+        vol.Required("type"): vol.In(PLAN_BLOCKS),
+        vol.Optional("day", default=None): vol.Any(None, ident),
+        vol.Optional("title", default=""): text(80),
+        vol.Optional("text", default=""): text(4000),
+        vol.Optional("items", default=[]): vol.All(cv.ensure_list, [PLAN_ITEM], vol.Length(max=400), _unique_ids),
+        vol.Optional("lists", default=[]): vol.All(cv.ensure_list, [PLAN_LIST], vol.Length(max=20), _unique_ids),
+        vol.Optional("drive", default=None): _drive,
+    }
+)
+PLAN_DAY = vol.Schema(
+    {
+        vol.Required("id"): ident,
+        vol.Optional("name", default=""): text(60),
+        vol.Optional("date", default=None): vol.Any(None, iso_date),
+        vol.Optional("from", default=None): vol.Any(None, hhmm),
+        vol.Optional("to", default=None): vol.Any(None, hhmm),
+        vol.Optional("place", default=""): text(120),
+        vol.Optional("cal", default=None): optional_entity,
+        vol.Optional("uid", default=None): vol.Any(None, text(300)),
+    }
+)
+PLAN = vol.Schema(
+    {
+        vol.Required("id"): ident,
+        vol.Optional("title", default=""): text(120),
+        vol.Optional("color", default="#8C6CFF"): hex_color,
+        vol.Optional("kind", default="plan"): vol.In(("plan", "template")),
+        vol.Optional("archived", default=False): cv.boolean,
+        vol.Optional("created", default=None): vol.Any(None, iso_date),
+        vol.Optional("days", default=[]): vol.All(cv.ensure_list, [PLAN_DAY], vol.Length(max=20), _unique_ids),
+        vol.Optional("blocks", default=[]): vol.All(cv.ensure_list, [PLAN_BLOCK], vol.Length(max=150), _unique_ids),
+    }
+)
+
+
+def _planner(value: Any) -> dict[str, Any]:
+    """Planlæggeren: the plans and the products the family chose for words ("appelsiner" → that bag)."""
+    value = value if isinstance(value, dict) else {}
+    if len(json.dumps(value)) > MAX_PLANNER_BYTES:
+        raise vol.Invalid("the plans are too large")
+    plans = vol.All(cv.ensure_list, [PLAN], vol.Length(max=MAX_PLANS_STORED), _unique_ids)(value.get("plans") or [])
+    products: dict[str, Any] = {}
+    for word, product in list((value.get("products") or {}).items())[:500]:
+        clean = _product(product)
+        if clean:
+            products[text(80, 1)(str(word).lower())] = clean
+    return {"plans": plans, "products": products}
+
+
 SECTION_SCHEMAS: dict[str, Any] = {
     "family": vol.All(cv.ensure_list, [MEMBER], vol.Length(max=MAX_MEMBERS), _unique_ids),
     "modules": vol.Schema({vol.In(MODULES): cv.boolean}),
@@ -1087,6 +1246,7 @@ SECTION_SCHEMAS: dict[str, Any] = {
     "husbillede": _husbillede,
     "husfront": _husfront,
     "model3d": _model3d,
+    "planner": _planner,
 }
 
 

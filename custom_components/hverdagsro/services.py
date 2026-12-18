@@ -10,9 +10,11 @@ from .const import (
     ATTR_DATE,
     ATTR_MEMBER,
     ATTR_MISSION,
+    ATTR_PLAN,
     ATTR_POINTS,
     ATTR_REASON,
     DOMAIN,
+    SERVICE_ADD_PLAN,
     SERVICE_ADD_POINTS,
     SERVICE_COMPLETE_MISSION,
 )
@@ -36,6 +38,8 @@ MISSION_SCHEMA = vol.Schema(
     }
 )
 
+PLAN_SCHEMA = vol.Schema({vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string, vol.Required(ATTR_PLAN): dict})
+
 
 def _family(call: ServiceCall) -> Family:
     entry: HverdagsroConfigEntry = service.async_get_config_entry(
@@ -54,7 +58,13 @@ async def _async_complete_mission(call: ServiceCall) -> None:
     await family.async_set_mission_done(call.data[ATTR_MISSION], member["id"], True, None, call.data.get(ATTR_DATE))
 
 
+async def _async_add_plan(call: ServiceCall) -> None:
+    """Planlæggeren: a plan as data, as the panel makes it (days and blocks); it gets a new id if it has one already."""
+    await _family(call).async_add_plan(call.data[ATTR_PLAN])
+
+
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, SERVICE_ADD_POINTS, _async_add_points, schema=POINTS_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_COMPLETE_MISSION, _async_complete_mission, schema=MISSION_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_ADD_PLAN, _async_add_plan, schema=PLAN_SCHEMA)

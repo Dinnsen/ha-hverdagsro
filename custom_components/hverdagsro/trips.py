@@ -1,0 +1,290 @@
+"""Kørsel in Planlæggeren (0.68.0): the route to a place, and where an electric car should stop to charge.
+
+The place is found with OpenStreetMap's Nominatim, the route with OSRM and the fast chargers along it with the
+Overpass API (all OpenStreetMap data, no key). Only the place the family typed and the home's position are sent, and
+only when a parent asks for the route. Nothing is logged at info level.
+
+plan_stops() is pure: given the route's length, the chargers along it (by km from the start) and the car, it picks the
+stops so the car arrives with a reserve, charging at fast chargers to at most 80 %.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+import itertools
+import logging
+import math
+import re
+from typing import Any
+
+import aiohttp
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+_LOGGER = logging.getLogger(__name__)
+
+NOMINATIM = "https://nominatim.openstreetmap.org/search"
+OSRM = "https://router.project-osrm.org/route/v1/driving/{a};{b}"
+OVERPASS = "https://overpass-api.de/api/interpreter"
+TIMEOUT = aiohttp.ClientTimeout(total=30)
+# Chargers within this distance of the route count, and the route is sampled this often for the search.
+NEAR_M = 2500
+SAMPLE_KM = 8.0
+MAX_SAMPLES = 90
+# The battery is never planned below the reserve, and fast charging stops at 80 % (it gets slow above).
+RESERVE = 12.0
+CHARGE_TO = 80.0
+MIN_FAST_KW = 50.0
+
+
+class TripError(Exception):
+    """A route could not be found (the reason is a short Danish text for the panel)."""
+
+
+@dataclass
+class Charger:
+    name: str
+    operator: str
+    km: float
+    kw: float
+    lat: float
+    lon: float
+
+
+def _headers() -> dict[str, str]:
+    return {"User-Agent": "Hverdagsro (+https://github.com/Dinnsen/ha-hverdagsro)", "Accept-Language": "da,en"}
+
+
+async def geocode(hass: HomeAssistant, place: str) -> tuple[float, float, str]:
+    session = async_get_clientsession(hass)
+    params = {"q": place, "format": "jsonv2", "limit": "1"}
+    country = (hass.config.country or "").lower()
+    if country:
+        params["countrycodes"] = country
+    try:
+        async with session.get(NOMINATIM, params=params, headers=_headers(), timeout=TIMEOUT) as resp:
+            resp.raise_for_status()
+            found = await resp.json()
+        if not found and country:
+            params.pop("countrycodes")
+            async with session.get(NOMINATIM, params=params, headers=_headers(), timeout=TIMEOUT) as resp:
+                resp.raise_for_status()
+                found = await resp.json()
+    except (aiohttp.ClientError, TimeoutError) as err:
+        _LOGGER.debug("Place search failed: %s", err)
+        raise TripError("Kortet kunne ikke nås lige nu") from err
+    if not found:
+        raise TripError("Stedet blev ikke fundet")
+    first = found[0]
+    label = str(first.get("display_name") or place).split(",")[0].strip()
+    return float(first["lat"]), float(first["lon"]), label
+
+
+async def route(hass: HomeAssistant, start: tuple[float, float], end: tuple[float, float]) -> dict[str, Any]:
+    session = async_get_clientsession(hass)
+    url = OSRM.format(a=f"{start[1]},{start[0]}", b=f"{end[1]},{end[0]}")
+    try:
+        async with session.get(
+            url, params={"overview": "full", "geometries": "geojson"}, headers=_headers(), timeout=TIMEOUT
+        ) as resp:
+            resp.raise_for_status()
+            data = await resp.json()
+    except (aiohttp.ClientError, TimeoutError) as err:
+        _LOGGER.debug("Route failed: %s", err)
+        raise TripError("Ruten kunne ikke findes lige nu") from err
+    routes = data.get("routes") or []
+    if not routes:
+        raise TripError("Der er ingen vej dertil")
+    best = routes[0]
+    line = [(float(p[1]), float(p[0])) for p in best["geometry"]["coordinates"]]
+    return {"km": float(best["distance"]) / 1000, "minutes": float(best["duration"]) / 60, "line": line}
+
+
+def _haversine(a: tuple[float, float], b: tuple[float, float]) -> float:
+    lat1, lon1, lat2, lon2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 6371.0 * 2 * math.asin(math.sqrt(min(1.0, h)))
+
+
+def along(line: list[tuple[float, float]]) -> list[float]:
+    """The km from the start of each point of the line."""
+    out: list[float] = [0.0]
+    total = 0.0
+    for a, b in itertools.pairwise(line):
+        total += _haversine(a, b)
+        out.append(total)
+    return out
+
+
+def sample(
+    line: list[tuple[float, float]], every_km: float = SAMPLE_KM, most: int = MAX_SAMPLES
+) -> list[tuple[float, float]]:
+    kms = along(line)
+    if not kms:
+        return []
+    step = max(every_km, kms[-1] / most)
+    out: list[tuple[float, float]] = []
+    nxt = 0.0
+    for point, km in zip(line, kms, strict=False):
+        if km >= nxt:
+            out.append(point)
+            nxt = km + step
+    if out[-1] != line[-1]:
+        out.append(line[-1])
+    return out
+
+
+def thin(line: list[tuple[float, float]], most: int = 120) -> list[list[float]]:
+    """The line kept small for the panel's drawing: [lon, lat] pairs."""
+    if len(line) <= most:
+        keep = line
+    else:
+        step = (len(line) - 1) / (most - 1)
+        keep = [line[round(i * step)] for i in range(most)]
+    return [[round(p[1], 5), round(p[0], 5)] for p in keep]
+
+
+_KW = re.compile(r"(\d+(?:[.,]\d+)?)\s*(kw|w)?", re.I)
+
+
+def _kw(tags: dict[str, str]) -> float:
+    best = 0.0
+    for key, value in tags.items():
+        if not (key.endswith(":output") or key in ("charging_station:output", "maxpower")):
+            continue
+        for match in _KW.finditer(str(value)):
+            number = float(match.group(1).replace(",", "."))
+            if (match.group(2) or "").lower() == "w" or number > 1000:
+                number /= 1000
+            best = max(best, number)
+    return best
+
+
+def _fast(tags: dict[str, str], kw: float) -> bool:
+    dc = any(k.startswith(("socket:type2_combo", "socket:chademo", "socket:tesla_supercharger")) for k in tags)
+    return kw >= MIN_FAST_KW or (dc and kw == 0)
+
+
+async def chargers(hass: HomeAssistant, line: list[tuple[float, float]]) -> list[Charger]:
+    """Fast chargers near the route, each with its km from the start."""
+    points = sample(line)
+    if len(points) < 2:
+        return []
+    path = ",".join(f"{lat:.4f},{lon:.4f}" for lat, lon in points)
+    query = f'[out:json][timeout:25];(node["amenity"="charging_station"](around:{NEAR_M},{path}););out body 400;'
+    session = async_get_clientsession(hass)
+    try:
+        async with session.post(OVERPASS, data={"data": query}, headers=_headers(), timeout=TIMEOUT) as resp:
+            resp.raise_for_status()
+            data = await resp.json(content_type=None)
+    except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+        _LOGGER.debug("Charger search failed: %s", err)
+        return []
+    kms = along(line)
+    stride = max(1, len(line) // 400)
+    idx = list(range(0, len(line), stride))
+    out: list[Charger] = []
+    for node in data.get("elements") or []:
+        tags = {str(k): str(v) for k, v in (node.get("tags") or {}).items()}
+        kw = _kw(tags)
+        if not _fast(tags, kw):
+            continue
+        pos = (float(node["lat"]), float(node["lon"]))
+        near = min(idx, key=lambda i: _haversine(pos, line[i]))
+        out.append(
+            Charger(
+                name=tags.get("name") or tags.get("operator") or tags.get("brand") or "Lader",
+                operator=tags.get("operator") or tags.get("brand") or tags.get("network") or "",
+                km=round(kms[near], 1),
+                kw=round(kw or 50.0),
+                lat=pos[0],
+                lon=pos[1],
+            )
+        )
+    out.sort(key=lambda c: c.km)
+    # One per place: the most powerful of those within 300 m of each other.
+    kept: list[Charger] = []
+    for charger in out:
+        same = next((k for k in kept if _haversine((k.lat, k.lon), (charger.lat, charger.lon)) < 0.3), None)
+        if same is None:
+            kept.append(charger)
+        elif charger.kw > same.kw:
+            kept[kept.index(same)] = charger
+    return kept[:60]
+
+
+def plan_stops(
+    km_total: float,
+    found: list[dict[str, Any]],
+    capacity: float,
+    soc: float,
+    use_per_100: float,
+    car_kw: float = 150.0,
+    reserve: float = RESERVE,
+    charge_to: float = CHARGE_TO,
+) -> dict[str, Any]:
+    """Where to stop and charge, so the car gets there with the reserve left.
+
+    found: the chargers along the route, {name, operator, km, kw}. Returns {"stops": [...], "arrive": % at the end,
+    "ok": False if a stretch has no charger in reach}. Each stop: name, operator, km, kw, arrive (%), to (%), minutes.
+    """
+    capacity = max(10.0, float(capacity))
+    use = max(5.0, float(use_per_100))
+    pct_per_km = use / capacity  # % of the battery per km (use is kWh per 100 km)
+    pos, level, ok = 0.0, float(soc), True
+    stops: list[dict[str, Any]] = []
+    chargers_left = sorted((c for c in found if 0 < float(c["km"]) < km_total), key=lambda c: float(c["km"]))
+    for _ in range(8):
+        need = (km_total - pos) * pct_per_km
+        if level - need >= reserve:
+            break
+        reach = pos + max(0.0, level - reserve) / pct_per_km
+        in_reach = [c for c in chargers_left if pos < float(c["km"]) <= reach]
+        if not in_reach:
+            ok = False
+            break
+        # The last 60 km before the car must stop, the fastest charger there (later rather than sooner).
+        late = [c for c in in_reach if float(c["km"]) >= reach - 60] or in_reach
+        pick = max(late, key=lambda c: (min(float(c["kw"]), car_kw), float(c["km"])))
+        km = float(pick["km"])
+        arrive = level - (km - pos) * pct_per_km
+        rest = (km_total - km) * pct_per_km
+        to = min(charge_to, max(arrive + 10, reserve + rest + 3))
+        power = max(20.0, min(float(pick["kw"]), car_kw)) * 0.8  # the curve: about 80 % of the peak on average
+        minutes = math.ceil((to - arrive) / 100 * capacity / power * 60)
+        stops.append(
+            {
+                "name": pick["name"],
+                "operator": pick.get("operator", ""),
+                "km": round(km, 1),
+                "kw": round(float(pick["kw"])),
+                "arrive": round(arrive),
+                "to": round(to),
+                "minutes": int(max(5, minutes)),
+            }
+        )
+        pos, level = km, to
+        chargers_left = [c for c in chargers_left if float(c["km"]) > km]
+    arrive_end = level - (km_total - pos) * pct_per_km
+    return {"stops": stops, "arrive": round(arrive_end), "ok": ok and arrive_end >= reserve - 0.5}
+
+
+async def find_route(hass: HomeAssistant, place: str) -> dict[str, Any]:
+    """The route from home to the place, with the fast chargers along it (for plan_stops in the panel)."""
+    home = (float(hass.config.latitude), float(hass.config.longitude))
+    lat, lon, label = await geocode(hass, place)
+    way = await route(hass, home, (lat, lon))
+    try:
+        found = await chargers(hass, way["line"])
+    except Exception:  # the route is worth having without chargers
+        _LOGGER.debug("No chargers for the route", exc_info=True)
+        found = []
+    await asyncio.sleep(0)
+    return {
+        "to": label,
+        "km": round(way["km"], 1),
+        "minutes": round(way["minutes"]),
+        "line": thin(way["line"]),
+        "chargers": [c.__dict__ for c in found],
+    }

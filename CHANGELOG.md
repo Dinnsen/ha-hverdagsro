@@ -2,6 +2,27 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.68.0
+
+- Planlæggeren (Plans): a plan is a document like a note – a title, days (each can be an event in the calendar) and
+  blocks: headings and text, and smart blocks:
+  - Tasks, with or without a person and a deadline – they show in Tasks too.
+  - Shopping, linked to real products with price and picture (Middagsro's product search), remembered for the word,
+    and sent to the REMA list (or the family's shopping list).
+  - Who brings what ("Nobody yet" when nobody does), a schedule, numbered lists, counts and plain checklists.
+  - A packing list with a list per person (or Shared, Food …) and a ring for each.
+  - Driving: the route (OpenStreetMap), which car makes it, charging stops on the way at fast chargers, the way home,
+    and a ready-by charge at home in EV Planner.
+- New plans: blank, from calendar events (one day per event), from a template, or pasted from Notes – headings,
+  checklists, "Dish: person", times and prices become blocks.
+- A new day can put its event in the calendar; moving the day moves the event.
+- Add things fast: a field at the end of each block ("cream 2", "@Anna clean fri", "17.00 dinner"), and the + field
+  with the plan's or a day's name first ("christmas cream 2", "lunch Grandma brings prawns").
+- Templates (three come with Hverdagsro), copy, archive (plans that are over move there by themselves).
+- Plans show in Hjem (the next plan within two weeks), Tasks and Lists.
+- The add_plan action adds a plan as data.
+- Lists: the button to Plans.
+
 ## 0.67.1
 
 - Lists: the note under a list of the family's own no longer speaks of Middagsro's shopping list.

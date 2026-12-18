@@ -1,12 +1,17 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-18 (0.67.1).
+Last updated: 2026-12-18 (0.68.0).
 
-## Planlæggeren (asked 2026-12-18 21:26, design round 12 in progress – see the canvas; not built yet)
-The owner wants plans like iOS Notes: one plan with several days (jul, julefrokost, nytår), text styles, to-dos with
-or without person/deadline that show in Opgaver, shopping lists linked to real products (Middagsro search), who
-brings what, time plans, packing lists per person, templates, archive, copy, made from a calendar event or blank.
-His "Jul og nytår" note is the first plan to create when it is built (text in the conversation; private).
+## 0.68.0 – Planlæggeren (design round 12, canvas "Hverdagsro – runde 12: Planlæggeren")
+Frontend hv-plans.js (module "plans"; views planer and plan:<id>[/<day>|/opgaver]). Data: section "planner" =
+{plans: [{id, title, color, kind plan|template, archived, days[], blocks[]}], products: {word: product}}
+(validation._planner, PLAN_BLOCKS in const). Everybody ticks with ws hverdagsro/planner/check; grown-ups save the
+section. Kørsel: ws hverdagsro/planner/route → trips.py (Nominatim, OSRM, Overpass; no keys), stops planned in the
+panel by planStops (same rules as trips.plan_stops). add_plan action. Hooks: Hjem card "plan" (hv-forside DEFAULT),
+Opgaver "Fra planer" (tasksCard), Lister (shopLists/shopCard, kind "plan"), + field (quickRows in hv-qsheet).
+Who is a member id or a name; names that match a member are shown as the member (memberOf).
+His two plans were added with add_plan from his own notes (the files are in tests/frontend/private only).
+Ideas next: drag to reorder blocks; a block's own "send to calendar" for the schedule; charging prices on the way.
 
 ## 0.67.0 – the robot's board as a control centre (owner 19:34/19:46/19:48: "meget federe … animation i toppen skal være robotten, kørslen på kortet … styre de vigtigste indstillinger")
 Built in hv-rplus.js: heroHtml = the robot itself (states s-charge/s-dock/s-clean/s-back/s-pause/s-err, .binfull);

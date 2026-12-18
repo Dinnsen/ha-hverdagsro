@@ -89,6 +89,9 @@
     "not_allowed": {
       "message": "Det kan kun en forælder."
     },
+    "unknown_item": {
+      "message": "Det findes ikke i planen."
+    },
     "unknown_section": {
       "message": "Ukendt afsnit."
     },
@@ -186,6 +189,20 @@
         "date": {
           "name": "Dato",
           "description": "I dag, hvis feltet er tomt."
+        }
+      }
+    },
+    "add_plan": {
+      "name": "Tilføj en plan",
+      "description": "Lægger en plan i Planlæggeren: et objekt med title, days og blocks, som panelet laver dem.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hverdagsro",
+          "description": "Kun nødvendig, hvis der er mere end én."
+        },
+        "plan": {
+          "name": "Planen",
+          "description": "Planens data."
         }
       }
     }
