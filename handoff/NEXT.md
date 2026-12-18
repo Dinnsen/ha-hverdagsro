@@ -1,6 +1,12 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-18 (0.67.0).
+Last updated: 2026-12-18 (0.67.1).
+
+## Planlæggeren (asked 2026-12-18 21:26, design round 12 in progress – see the canvas; not built yet)
+The owner wants plans like iOS Notes: one plan with several days (jul, julefrokost, nytår), text styles, to-dos with
+or without person/deadline that show in Opgaver, shopping lists linked to real products (Middagsro search), who
+brings what, time plans, packing lists per person, templates, archive, copy, made from a calendar event or blank.
+His "Jul og nytår" note is the first plan to create when it is built (text in the conversation; private).
 
 ## 0.67.0 – the robot's board as a control centre (owner 19:34/19:46/19:48: "meget federe … animation i toppen skal være robotten, kørslen på kortet … styre de vigtigste indstillinger")
 Built in hv-rplus.js: heroHtml = the robot itself (states s-charge/s-dock/s-clean/s-back/s-pause/s-err, .binfull);
