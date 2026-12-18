@@ -19,7 +19,7 @@ from typing import Any
 
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.event import EventStateChangedData, async_track_state_change_event
 from homeassistant.helpers.storage import Store
 
 _LOGGER = logging.getLogger(__name__)
@@ -114,7 +114,7 @@ class RoombaRooms:
                 self._learn(entity_id)
 
     @callback
-    def _changed(self, event: Event) -> None:
+    def _changed(self, event: Event[EventStateChangedData]) -> None:
         self._learn(event.data["entity_id"])
 
     @callback
