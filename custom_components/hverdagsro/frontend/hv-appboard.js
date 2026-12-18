@@ -632,14 +632,16 @@ function vacuumScene(ctx, a, m, card) {
   const el = sinceSec(ctx, m);
   const at = mode === "clean" ? el % VS_T : 80;
   const trail = mode === "dock" ? `stroke-dasharray:${VS_L} ${VS_L + 20};stroke-dashoffset:${VS_L}` : `stroke-dasharray:${VS_L} ${VS_L + 20};stroke-dashoffset:${VS_L};animation:apb-vs-trail ${VS_T}s linear infinite;⟦animation-delay:-${at.toFixed(1)}s⟧${mode === "clean" ? "" : ";animation-play-state:paused"}`;
-  const bot = mode === "clean" ? `offset-path:path('${VS_P}');animation:apb-vs-clean ${VS_T}s linear infinite;⟦animation-delay:-${at.toFixed(1)}s⟧`
-    : mode === "hold" ? `offset-path:path('${VS_P}');animation:apb-vs-clean ${VS_T}s linear infinite;animation-delay:-80s;animation-play-state:paused`
-    : mode === "home" ? `offset-path:path('${VS_HOME}');animation:apb-vs-home 14s linear 1 both;⟦animation-delay:-${Math.min(13.9, el).toFixed(1)}s⟧`
-    : `offset-path:path('M40 192 L40 170');offset-distance:0%`;
+  // the robot is driven along its route by botLoop() (not CSS motion paths, which some iPhones left in the corner)
+  const t0 = Date.now() - el * 1000;
+  const bot = mode === "clean" ? `data-rt="vs-clean" ⟦data-t0="${Math.round(t0)}"⟧`
+    : mode === "hold" ? `data-rt="vs-clean" data-at="80"`
+    : mode === "home" ? `data-rt="vs-home" ⟦data-t0="${Math.round(t0)}"⟧`
+    : `data-rt="vs-dock" data-at="0"`;
   const body = `${svgO(220, mode === "clean" || mode === "home" ? "" : "apb-vs-still")}<defs><pattern id="apb-vs-dust" width="37" height="29" patternUnits="userSpaceOnUse"><circle cx="5" cy="6" r=".9" fill="#A8916F"/><circle cx="22" cy="18" r=".7" fill="#A8916F"/><circle cx="31" cy="4" r="1.1" fill="#B9A27E"/><circle cx="13" cy="25" r=".8" fill="#A8916F"/></pattern><pattern id="apb-vs-plank" width="358" height="22" patternUnits="userSpaceOnUse"><path d="M0 21.5H358M70 0V22M190 0V22M300 0V22" stroke="#D9C7A8" stroke-width="1"/></pattern><pattern id="apb-vs-plank2" width="358" height="44" patternUnits="userSpaceOnUse"><path d="M130 22V44M250 22V44M20 22V44" stroke="#D9C7A8" stroke-width="1"/></pattern></defs>
 <rect x="0" y="0" width="358" height="220" fill="#E6D5B8"/><rect x="0" y="0" width="358" height="220" fill="url(#apb-vs-dust)"/><path d="${VS_P}" fill="none" stroke="#F5ECDC" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" style="${trail}"/><rect x="0" y="0" width="358" height="220" fill="url(#apb-vs-plank)"/><rect x="0" y="0" width="358" height="220" fill="url(#apb-vs-plank2)"/>
 <rect x="28" y="204" width="24" height="12" rx="4" fill="#3A3552"/><rect x="34" y="202" width="12" height="3" rx="1.5" fill="#9AA6C8"/><circle class="${docked && !m.offline ? "apb-vs-led" : ""}" cx="40" cy="211" r="1.6" fill="${m.offline ? "#8C87A3" : "#2FB57A"}"/><rect x="4" y="4" width="350" height="212" fill="none" stroke="#8C7B6B" stroke-width="8"/><rect x="130" y="0" width="90" height="8" fill="#BFD8F2"/><rect x="350" y="120" width="8" height="54" fill="#E6D5B8"/></svg>
-<div class="apb-vs-bot" style="${bot}"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="10" fill="#2B2838" stroke="#56506E" stroke-width="1.4"/><path d="M15.5 3.6 A9 9 0 0 1 15.5 18.4" fill="none" stroke="#8A84A3" stroke-width="2" stroke-linecap="round"/><circle cx="18.2" cy="11" r="1.2" fill="#7FB4FF"/><circle class="apb-vs-led" cx="10" cy="11" r="2.6" fill="${col}"/><g class="${mode === "clean" || mode === "home" ? "apb-vs-brush" : ""}"><path d="M16 17 l3.5 1.6 M16 17 l-1 3.7 M16 17 l-2.6 -2.6" stroke="#C9CFE0" stroke-width=".9" stroke-linecap="round"/></g></svg></div>
+<div class="apb-vs-bot" ${bot}><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="10" fill="#2B2838" stroke="#56506E" stroke-width="1.4"/><path d="M15.5 3.6 A9 9 0 0 1 15.5 18.4" fill="none" stroke="#8A84A3" stroke-width="2" stroke-linecap="round"/><circle cx="18.2" cy="11" r="1.2" fill="#7FB4FF"/><circle class="apb-vs-led" cx="10" cy="11" r="2.6" fill="${col}"/><g class="${mode === "clean" || mode === "home" ? "apb-vs-brush" : ""}"><path d="M16 17 l3.5 1.6 M16 17 l-1 3.7 M16 17 l-2.6 -2.6" stroke="#C9CFE0" stroke-width=".9" stroke-linecap="round"/></g></svg></div>
 <svg class="apb-svg" width="358" height="220" viewBox="0 0 358 220" aria-hidden="true" style="pointer-events:none"><g opacity=".8"><rect x="70" y="8" width="160" height="40" rx="8" fill="#7C7896"/><rect x="74" y="12" width="74" height="30" rx="6" fill="#8E8AA8"/><rect x="152" y="12" width="74" height="30" rx="6" fill="#8E8AA8"/></g><g opacity=".55"><rect x="138" y="92" width="88" height="44" rx="6" fill="#C9E2F2" stroke="#9DBBD0" stroke-width="2"/></g><circle cx="142" cy="96" r="2" fill="#6B5A4A"/><circle cx="222" cy="96" r="2" fill="#6B5A4A"/><circle cx="142" cy="132" r="2" fill="#6B5A4A"/><circle cx="222" cy="132" r="2" fill="#6B5A4A"/><g opacity=".8"><rect x="296" y="56" width="46" height="46" rx="10" fill="#C98F5E"/><rect x="302" y="62" width="34" height="34" rx="7" fill="#D9A574"/></g><rect x="230" y="207" width="96" height="7" rx="2" fill="#5B4E44" opacity=".85"/></svg>`;
   const pillTxt = m.offline ? `${ctx.t("Svarer ikke")} · ${seenText(ctx, m.seen).replace(/^./, (c) => c.toLowerCase())}` : pillText(ctx, a, m);
   const over = pillEl(pillTxt, col, true, "left:12px;top:12px");
@@ -668,17 +670,18 @@ function mowerScene(ctx, a, m, card) {
   const el = sinceSec(ctx, m);
   const at = mode === "mow" ? el % PK_T : 100;
   const trail = docked ? "stroke-dasharray:1000 1010;stroke-dashoffset:1000" : `stroke-dasharray:1000 1010;stroke-dashoffset:1000;animation:apb-pk-trail ${PK_T}s linear infinite;⟦animation-delay:-${at.toFixed(1)}s⟧${mode === "mow" ? "" : ";animation-play-state:paused"}`;
-  const bot = mode === "mow" ? `offset-path:path('${PK_D}');animation:apb-pk-mow ${PK_T}s linear infinite;⟦animation-delay:-${at.toFixed(1)}s⟧`
-    : mode === "hold" ? `offset-path:path('${PK_D}');animation:apb-pk-mow ${PK_T}s linear infinite;animation-delay:-100s;animation-play-state:paused`
-    : mode === "home" ? `offset-path:path('${PK_HOME}');animation:apb-pk-home 32s linear 1 both;⟦animation-delay:-${Math.min(31.9, el).toFixed(1)}s⟧`
-    : `offset-path:path('M40 112 L40 80');offset-distance:100%`;
+  const t0 = Date.now() - el * 1000;
+  const bot = mode === "mow" ? `data-rt="pk-mow" ⟦data-t0="${Math.round(t0)}"⟧`
+    : mode === "hold" ? `data-rt="pk-mow" data-at="100"`
+    : mode === "home" ? `data-rt="pk-home" ⟦data-t0="${Math.round(t0)}"⟧`
+    : `data-rt="pk-dock" data-at="1"`;
   const body = `${svgO(226)}<defs><pattern id="apb-pk-grass" width="14" height="12" patternUnits="userSpaceOnUse"><path d="M2 10 l1 -4 M7 6 l1 -4 M11 11 l-1 -4" stroke="#4E8834" stroke-width="1.2" stroke-linecap="round"/></pattern></defs>
 <rect x="0" y="0" width="358" height="226" fill="#7A6E62"/><rect x="0" y="0" width="358" height="34" fill="#E9E3DA"/><path d="M0 34 H358" stroke="#CFC5B8" stroke-width="2"/><rect x="0" y="34" width="236" height="26" fill="#C9A27A"/><path d="M0 42 H236 M0 51 H236" stroke="#B48C63" stroke-width="1"/>
 <path d="M14 66 Q14 60 22 60 H236 V60 L246 60 Q340 60 344 70 V208 Q344 218 334 218 H24 Q14 218 14 208 Z" fill="#5E9A3F"/><rect x="14" y="60" width="330" height="158" fill="url(#apb-pk-grass)" opacity=".7"/>
 <path d="${PK_D}" pathLength="1000" fill="none" stroke="#9CD06F" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" opacity=".6" style="${trail}"/>
 <path d="M244 60 H344 V118 Q300 128 252 120 Q244 118 244 108 Z" fill="#6B4E3A"/><circle cx="262" cy="84" r="9" fill="#E4568C"/><circle cx="290" cy="96" r="8" fill="#F59E0B"/><circle cx="318" cy="80" r="9" fill="#B9A8FF"/><circle cx="300" cy="106" r="6" fill="#E4568C"/>
 <path d="M40 92 L40 128 L110 196 L300 196" fill="none" stroke="#F2D04A" stroke-width="1.6" stroke-dasharray="4 4" opacity=".9"/><rect x="27" y="60" width="26" height="22" rx="6" fill="#3E434B"/><rect x="31" y="62" width="18" height="6" rx="3" fill="#F28C00"/><circle class="${docked && !m.offline ? "apb-pk-led" : ""}" cx="40" cy="74" r="2" fill="${m.offline ? "#8C87A3" : "#7FE0A8"}"/></svg>
-<div class="apb-pk-bot" style="${bot}"><svg width="28" height="22" viewBox="0 0 28 22" aria-hidden="true"><rect x="2" y="1" width="6" height="5" rx="2" fill="#23262B"/><rect x="2" y="16" width="6" height="5" rx="2" fill="#23262B"/><rect x="3" y="3" width="23" height="16" rx="7" fill="#5A606A"/><rect x="6" y="5" width="17" height="12" rx="5" fill="#D9DDE3"/><circle cx="17" cy="11" r="2.6" fill="#E4572E"/><circle class="apb-pk-led" cx="9" cy="11" r="1.6" fill="${col}"/></svg></div>
+<div class="apb-pk-bot" ${bot}><svg width="28" height="22" viewBox="0 0 28 22" aria-hidden="true"><rect x="2" y="1" width="6" height="5" rx="2" fill="#23262B"/><rect x="2" y="16" width="6" height="5" rx="2" fill="#23262B"/><rect x="3" y="3" width="23" height="16" rx="7" fill="#5A606A"/><rect x="6" y="5" width="17" height="12" rx="5" fill="#D9DDE3"/><circle cx="17" cy="11" r="2.6" fill="#E4572E"/><circle class="apb-pk-led" cx="9" cy="11" r="1.6" fill="${col}"/></svg></div>
 <svg class="apb-svg" width="358" height="226" viewBox="0 0 358 226" aria-hidden="true" style="pointer-events:none"><g class="apb-pk-sway"><circle cx="250" cy="162" r="27" fill="#3F7A2E" opacity=".92"/><circle cx="242" cy="155" r="17" fill="#4E8F38"/><circle cx="244" cy="170" r="3" fill="#D24C3C"/><circle cx="262" cy="152" r="3" fill="#D24C3C"/></g></svg>`;
   const pillTxt = m.offline ? `${ctx.t("Svarer ikke")} · ${seenText(ctx, m.seen).replace(/^./, (c) => c.toLowerCase())}` : docked ? (m.battery != null && m.battery < 99 ? ctx.t("Lader") : pillText(ctx, a, m)) : pillText(ctx, a, m);
   const over = pillEl(pillTxt, col, true, "left:12px;top:8px");
@@ -826,6 +829,7 @@ const vkOf = (s) => {
 /* The hero: the scene, the state pill, the chips and the time/progress as the appliance's board in the design. */
 export function heroHtml(ctx, a, m, { card = false } = {}) {
   const sc = scene(ctx, a, m, card);
+  if (a.kind === "vacuum" || a.kind === "mower") kickBots(ctx);
   const still = !(m.mode === "run" || m.mode === "back") || m.offline;
   const vk = vkOf(`${a.kind}|${sc.body.replace(/⟦[^⟧]*⟧/g, "")}`);
   const body = sc.body.replace(/[⟦⟧]/g, "");
@@ -1325,11 +1329,101 @@ const inputs = {
 const VS_STOPS = "0,0,i 0.22,4.4,l 1.15,42.4,o 1.36,46.8,i 1.58,51.2,l 3.62,134.4,o 3.84,138.8,b 5.23,168.6,i 5.44,173,l 12.15,446.2,o 12.36,450.6,b 13.75,480.5,i 13.97,484.9,l 17.28,620.1,o 17.5,624.5,b 18.89,654.3,i 19.11,658.7,l 25.02,899.9,o 25.24,904.3,l 25.51,904.3,b 26.97,935.7,i 27.19,940.1,l 33.06,1179.3,o 33.27,1183.7,l 33.54,1183.7,b 35.01,1215.1,i 35.22,1219.5,l 41.83,1488.7,o 42.04,1493.1,l 42.31,1493.1,b 43.78,1524.6,i 43.99,1529,l 50.6,1798.2,o 50.81,1802.6,l 51.08,1802.6,b 52.55,1834,i 52.76,1838.4,l 59.37,2107.6,o 59.58,2112,l 59.85,2112,b 61.32,2143.4,i 61.53,2147.8,l 68.14,2417,o 68.35,2421.4,l 68.62,2421.4,b 70.09,2452.8,i 70.3,2457.2,l 76.91,2726.4,o 77.12,2730.8,l 77.39,2730.8,b 78.86,2762.2,i 79.07,2766.6,l 85.68,3035.8,o 85.89,3040.2,l 86.16,3040.2,b 87.63,3071.6,i 87.84,3076,l 94.45,3345.2,o 94.66,3349.6,l 94.93,3349.6,b 95.66,3365.4,i 95.88,3369.8,l 98.09,3460,o 98.31,3464.4,i 98.52,3468.8,l 98.99,3487.8,o 99.21,3492.2,b 100,3509.2,l";
 const PK_STOPS = "0,0,i 0.24,0.14,l 3.63,4.07,o 3.87,4.21,l 4.15,4.21,b 4.77,4.55,i 5.01,4.69,l 6.73,6.68,o 6.97,6.82,l 7.25,6.82,b 7.88,7.16,i 8.11,7.3,l 15.68,16.09,o 15.92,16.23,l 16.21,16.23,b 16.83,16.57,i 17.07,16.71,l 25.59,26.61,o 25.83,26.75,l 26.12,26.75,b 26.74,27.09,i 26.98,27.23,l 34.5,35.97,o 34.74,36.11,l 35.03,36.11,b 35.65,36.45,i 35.89,36.59,l 42.46,44.22,o 42.7,44.36,l 42.99,44.36,b 43.61,44.7,i 43.85,44.84,l 47.47,49.04,o 47.71,49.18,l 48,49.18,b 48.62,49.52,i 48.86,49.66,l 52.44,53.82,o 52.68,53.96,l 52.96,53.96,b 53.59,54.3,i 53.83,54.44,l 56.73,57.82,o 56.97,57.96,l 57.26,57.96,b 57.88,58.3,i 58.12,58.44,l 62.5,63.53,o 62.74,63.67,l 63.03,63.67,b 63.65,64.01,i 63.89,64.15,l 66.99,67.75,o 67.23,67.89,l 67.52,67.89,b 68.14,68.23,i 68.38,68.37,l 73,73.74,o 73.24,73.88,l 73.53,73.88,b 74.15,74.22,i 74.39,74.36,l 79.32,80.09,o 79.56,80.23,l 79.85,80.23,b 80.47,80.57,i 80.71,80.71,l 90.43,92,o 90.67,92.14,l 90.95,92.14,b 91.58,92.48,i 91.81,92.62,l 93.53,94.6,o 93.76,94.74,l 94.05,94.74,b 94.67,95.08,i 94.91,95.22,l 96.5,97.07,o 96.74,97.21,l 97.03,97.21,b 97.65,97.55,i 97.89,97.69,l 99.76,99.86,o 100,100,l";
 const EASE = { i: "ease-in", l: "linear", o: "ease-out", b: "ease-in-out" };
+
+/* The robots themselves are driven here, from the same stops (0.63.7): a CSS motion path (offset-path) left the robot
+   standing in the stage's corner on some iPhones. Each robot carries data-rt (its route) and data-t0 (when it set off,
+   ms) or data-at (a still moment, s); one frame loop places every robot on the page, slowly (every 4 s) when the
+   phone asks for less motion. botAt(rt, s) → [x, y, degrees] on the 358 px stage. */
+const bez = (x1, y1, x2, y2) => (t) => {
+  let lo = 0, hi = 1, u = t;
+  for (let i = 0; i < 22; i++) {
+    const x = 3 * (1 - u) * (1 - u) * u * x1 + 3 * (1 - u) * u * u * x2 + u * u * u;
+    if (x < t) lo = u;
+    else hi = u;
+    u = (lo + hi) / 2;
+  }
+  return 3 * (1 - u) * (1 - u) * u * y1 + 3 * (1 - u) * u * u * y2 + u * u * u;
+};
+const EZ = { i: bez(0.42, 0, 1, 1), l: (t) => t, o: bez(0, 0, 0.58, 1), b: bez(0.42, 0, 0.58, 1) };
+const stopsOf = (str) => str.split(" ").map((x) => {
+  const [p, d, e] = x.split(",");
+  return [+p, +d, EZ[e], 0];
+});
+let RT = null;
+const routes = () =>
+  (RT ||= {
+    "vs-clean": { d: VS_P, T: VS_T, loop: true, st: stopsOf(VS_STOPS) },
+    // home: the shortest way, a half turn, and backwards onto the contacts
+    "vs-home": { d: VS_HOME, T: 14, st: [[0, 0, bez(0.45, 0, 0.55, 1), 0], [60, 183.85, EZ.b, 0], [68, 183.85, EZ.b, 180], [100, 225.85, EZ.l, 180]] },
+    "vs-dock": { d: "M40 192 L40 170", T: 1, st: [[0, 0, EZ.l, 0], [100, 0, EZ.l, 0]] },
+    "pk-mow": { d: PK_D, T: PK_T, loop: true, pct: true, st: stopsOf(PK_STOPS) },
+    "pk-home": { d: PK_HOME, T: 32, pct: true, st: [[0, 0, bez(0.4, 0, 0.6, 1), 0], [86, (L) => L - 14, bez(0.15, 0, 0.35, 1), 0], [100, 100, EZ.l, 0]] },
+    "pk-dock": { d: "M40 112 L40 80", T: 1, pct: true, st: [[0, 100, EZ.l, 0], [100, 100, EZ.l, 0]] },
+  });
+const NS = "http://www.w3.org/2000/svg", PATHS = new Map();
+let MEASURE = null;
+function pathOf(d) {
+  let p = PATHS.get(d);
+  if (p) return p;
+  if (!MEASURE) {
+    MEASURE = document.createElementNS(NS, "svg");
+    MEASURE.setAttribute("aria-hidden", "true");
+    MEASURE.style.cssText = "position:absolute;left:-10px;top:-10px;width:1px;height:1px;overflow:hidden;visibility:hidden;pointer-events:none";
+    document.body.appendChild(MEASURE);
+  }
+  p = document.createElementNS(NS, "path");
+  p.setAttribute("d", d);
+  MEASURE.appendChild(p);
+  p.L = p.getTotalLength();
+  PATHS.set(d, p);
+  return p;
+}
+export function botAt(rt, sec) {
+  const r = routes()[rt];
+  if (!r) return null;
+  const p = pathOf(r.d), L = p.L;
+  const t = r.loop ? ((sec % r.T) + r.T) % r.T : clamp(sec, 0, r.T), pc = (t / r.T) * 100, st = r.st;
+  let i = 0;
+  while (i < st.length - 2 && pc >= st[i + 1][0]) i++;
+  const a = st[i], b = st[i + 1], f = b[0] > a[0] ? clamp((pc - a[0]) / (b[0] - a[0]), 0, 1) : 1, e = a[2](f);
+  const dv = (v) => (typeof v === "function" ? v(L) : r.pct ? (v / 100) * L : v);
+  const dist = clamp(dv(a[1]) + (dv(b[1]) - dv(a[1])) * e, 0, L), rot = a[3] + (b[3] - a[3]) * e;
+  const q = p.getPointAtLength(dist), q1 = p.getPointAtLength(clamp(dist - 0.6, 0, L)), q2 = p.getPointAtLength(clamp(dist + 0.6, 0, L));
+  return [q.x, q.y, (Math.atan2(q2.y - q1.y, q2.x - q1.x) * 180) / Math.PI + rot];
+}
+const ROOTS = new Set();
+let LOOP = 0, slowAt = 0;
+function placeBot(b) {
+  const sec = b.dataset.t0 ? (Date.now() - +b.dataset.t0) / 1000 : +b.dataset.at || 0;
+  const at = botAt(b.dataset.rt, sec);
+  if (!at) return;
+  const w = b.offsetWidth || 22, h = b.offsetHeight || 22;
+  b.style.transform = `translate(${(at[0] - w / 2).toFixed(1)}px,${(at[1] - h / 2).toFixed(1)}px) rotate(${at[2].toFixed(1)}deg)`;
+  b.dataset.placed = "1";
+}
+function botTick(now) {
+  LOOP = 0;
+  const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const move = !calm || now - slowAt > 4000;
+  if (move) slowAt = now;
+  let any = false;
+  for (const root of ROOTS) {
+    const bots = root.isConnected === false ? [] : root.querySelectorAll(".apb-vs-bot[data-rt], .apb-pk-bot[data-rt]");
+    for (const b of bots) {
+      any = true;
+      // a still robot is placed once; a driving one every frame (every 4 s when the phone asks for less motion)
+      if (!b.dataset.placed || (b.dataset.t0 && move)) placeBot(b);
+    }
+  }
+  if (any) LOOP = requestAnimationFrame(botTick);
+}
+function kickBots(ctx) {
+  if (ctx?.root) ROOTS.add(ctx.root);
+  if (!LOOP && typeof requestAnimationFrame === "function") LOOP = requestAnimationFrame(botTick);
+}
 const kf = (name, stops, prop) => `@keyframes ${name}{${stops.split(" ").map((s) => { const [p, d, e] = s.split(","); return `${p}%{${prop(+d)};animation-timing-function:${EASE[e]}}`; }).join("")}}`;
 const ROUTES = [
-  kf("apb-vs-clean", VS_STOPS, (d) => `offset-distance:${d}px`),
   kf("apb-vs-trail", VS_STOPS, (d) => `stroke-dashoffset:${(3509.2 - d).toFixed(1)}`),
-  kf("apb-pk-mow", PK_STOPS, (d) => `offset-distance:${d}%`),
   kf("apb-pk-trail", PK_STOPS, (d) => `stroke-dashoffset:${(1000 - d * 10).toFixed(1)}`),
 ].join("\n");
 
@@ -1452,13 +1546,12 @@ const heroCss = `
 .apb-tt-phs { display: grid; grid-template-columns: 1fr 1fr 1.6fr 1fr; gap: 6px; } .apb-tt-phs span { text-align: center; font-size: 11px; font-weight: 600; color: #7A5A4E; white-space: nowrap; } .apb-tt-phs span.on { font-weight: 800; color: #8A2A12; }
 .apb-tt-panel.dark { color: #fff; } .apb-tt-panel.dark .apb-tt-head span, .apb-tt-panel.dark .apb-tt-phs span { color: #D9DEF5; } .apb-tt-panel.dark .apb-tt-track { background: rgba(255,255,255,.2); }
 /* Robotstøvsuger and Robotplæneklipper: real speeds along their routes */
-.apb-vs-bot, .apb-pk-bot { position: absolute; left: 0; top: 0; offset-anchor: center; offset-rotate: auto; }
+.apb-vs-bot, .apb-pk-bot { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; will-change: transform; }
+.apb-vs-bot:not([data-placed]), .apb-pk-bot:not([data-placed]) { visibility: hidden; }
 .apb-vs-bot { width: 22px; height: 22px; } .apb-pk-bot { width: 28px; height: 22px; } .apb-vs-bot svg, .apb-pk-bot svg { display: block; }
 .apb-vs-brush { transform-box: fill-box; transform-origin: center; animation: apb-vs-spin .7s linear infinite; } @keyframes apb-vs-spin { to { transform: rotate(-360deg); } }
 .apb-vs-led { animation: apb-vs-breathe 3.2s ease-in-out infinite; } @keyframes apb-vs-breathe { 50% { opacity: .25; } }
 .apb-vs-still .apb-vs-led { animation: none; }
-@keyframes apb-vs-home { 0% { offset-distance: 0px; offset-rotate: auto; animation-timing-function: cubic-bezier(.45,0,.55,1); } 60% { offset-distance: 183.85px; offset-rotate: auto; animation-timing-function: ease-in-out; } 68% { offset-distance: 183.85px; offset-rotate: auto 180deg; animation-timing-function: ease-in-out; } 100% { offset-distance: 225.85px; offset-rotate: auto 180deg; } }
-@keyframes apb-pk-home { 0% { offset-distance: 0%; animation-timing-function: cubic-bezier(.4,0,.6,1); } 86% { offset-distance: calc(100% - 14px); animation-timing-function: cubic-bezier(.15,0,.35,1); } 100% { offset-distance: 100%; } }
 .apb-pk-led { animation: apb-pk-breathe 3.4s ease-in-out infinite; } @keyframes apb-pk-breathe { 50% { opacity: .25; } }
 .apb-pk-sway { transform-box: fill-box; transform-origin: center; animation: apb-pk-sway 6s ease-in-out infinite alternate; } @keyframes apb-pk-sway { to { transform: rotate(4deg) scale(1.02); } }
 ${ROUTES}
