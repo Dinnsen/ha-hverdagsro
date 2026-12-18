@@ -1,8 +1,26 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-18 (0.65.0).
+Last updated: 2026-12-18 (0.66.0).
 
-## Released
+## 0.66.0 – Roomba+ on the house map (built: hv-rplus.js; housePlan opts fit/extra/after; m3h robot mark; Rum Kort in hv-hjemrum; Sikkerhed overlay; smoke part rplus). Remaining from the design: the + field sentences ("støvsug køkken og stue", "inden 17" via plan_clean, "hvor er robotten"), Hjem notices on room_completed/stuck, a sheet on tapping a room on Rum's map (now it opens the room), 'Inden kl.' in pick mode, manual linking of rooms without area/name match.
+Was: (design round 10, page 2 "Forslag 2: husets eget kort")
+Canvas b0dcc888-d530-437e-bc3c-17731485c56b (https://claude.ai/artifact/NqhquY1iHJRexoeB9MpYGJ). Owner: "Gør det" to the
+proposal, then "brug husets kort i Hverdagsro 2d/3d og så ligger roomba oveni … Opdater artefakt. Og fortsæt" (= build).
+Facts from his HA (Roomba+ = HACS roomba_plus, core roomba disabled): vacuum.roomba_2; siblings on the same device:
+image.roomba_rooms_map (attrs rooms{name:{outline[[x,y]mm], region_id, room_id, x, y}}, calibration_points),
+sensor.roomba_current_room (state room, attrs next_room, area_id), sensor.roomba_mission_progress (%),
+sensor.roomba_estimated_end_time, sensor.roomba_rooms_overdue (attrs overdue_rooms, rooms{status}),
+sensor.roomba_room_cleaning_history (attrs rooms{name: iso}), sensor.roomba_maintenance (attrs items[{id, part, level,
+guide_url}]), sensor.roomba_phase, button.roomba_skip_room / _evac / _locate / _repeat_mission / _fav_<id>.
+Services: roomba_plus.clean_room(room_name list), plan_clean(room_name, end_by), clean_overdue_rooms(max_rooms),
+run_favorite(favorite_id), maintenance_done(item), get_rooms → {rooms:[{id,name,type rid/zid,area_id,estimate_sec}]}.
+No live x/y: the robot is drawn at its current room's label point. Plan: match Roomba rooms to Hverdagsro rooms by HA
+area (fallback: name), fit an affine map from the room centroids (least squares; on his house 13 rooms fit within
+~24 drawing units), draw room states in Hverdagsro's own room shapes (housePlan with an overlay; 2D) and the robot as a
+mark on the real 3D house (hv-m3-house houseAfter marks; 3D). Robot board (appboard vacuum) gets that hero, the
+trip (progress, end, room order), Pause / Næste rum / Hjem, rooms with estimate + last cleaned, "N rum trænger",
+favourites, pleje. Rum gets a 2D/3D house map with the robot; tap a room → sheet with lys/musik/støvsug.
+
 - 0.65.0 (design round 9, canvas d10d2e49-c7a6-4192-a288-90a7d8b3c8bf, approved "Byg det"):
   - Model: MISSION gains `once` (Opgave: `made`, `date` deadline, `done_on` set by family.async_set_mission_done) and
     `turns` (Pligt in turns; `member` = first). family.py `whose_turn`/`mission_on_day` = hv-core.js

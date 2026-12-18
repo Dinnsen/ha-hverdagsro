@@ -19,6 +19,7 @@ import * as Cheap from "./hv-cheap.js";
 import * as Elpris from "./hv-elpris.js";
 import * as Roomkit from "./hv-roomkit.js";
 import { roomsCard as roombaRooms } from "./hv-roomba.js";
+import * as RP from "./hv-rplus.js";
 import { own } from "./hv-text.js";
 
 /* Accents that pass 4.5:1 as text on white and carry white text as a fill (SPEC.md round 2 point 6). */
@@ -1194,20 +1195,24 @@ function targetHtml(ctx, a, m) {
   return `<div class="apb-tgt">${b(to(v - st), "−", ctx.t("Koldere"))}<div class="apb-tgtv" style="background:${bg}"><span>${esc(word)}</span><b>${esc(on && mode !== "fan_only" ? deg(ctx, v) : "–")}</b></div>${b(to(v + st), "+", ctx.t("Varmere"))}</div>`;
 }
 function liveHtml(ctx, a, m) {
-  return `${notices(ctx, a, m)}${targetHtml(ctx, a, m)}${buttonsHtml(ctx, primaryButtons(ctx, a, m), { offline: m.offline })}${a.kind === "vacuum" ? roombaRooms(ctx, a) : ""}${settingsHtml(ctx, a, m)}${insightHtml(ctx, a, m)}${tilesHtml(ctx, a, m)}${
+  // 0.66: a Roomba+ robot gets its trip, rooms, favourites and care (hv-rplus.js) in place of the buttons and numbers
+  const plus = a.kind === "vacuum" && RP.plusOf(ctx, a.entity) ? RP.liveHtml(ctx, a) : "";
+  return `${notices(ctx, a, m)}${plus ? "" : targetHtml(ctx, a, m)}${plus || buttonsHtml(ctx, primaryButtons(ctx, a, m), { offline: m.offline })}${a.kind === "vacuum" && !plus ? roombaRooms(ctx, a) : ""}${settingsHtml(ctx, a, m)}${insightHtml(ctx, a, m)}${tilesHtml(ctx, a, m)}${
     ctx.isParent ? `<div class="apb-foot"><button class="btn soft sm" data-act="ap-edit" data-id="${esc(a.id)}">${svg("edit")}${esc(ctx.t("Ret"))}</button></div>` : ""
   }`;
 }
+/* the board's hero: a Roomba+ robot on the house's own map (2D/3D), else the appliance's scene */
+const boardHero = (ctx, a, m) => (a.kind === "vacuum" && RP.heroHtml(ctx, a)) || heroHtml(ctx, a, m);
 function boardHtml(ctx, a, m) {
   const acc = ACCENT[a.kind] || ACCENT.other;
   return `<div class="apb" data-apb="${esc(a.id)}" style="--acc:${acc}"><div class="apb-head"><div><div class="apb-eye">${esc(eyebrow(ctx, a) || ctx.t(AP.kindName(a.kind)))}</div><h2>${esc(a.name || ctx.name(a.entity))}</h2></div><button class="apb-x" data-close aria-label="${esc(ctx.t("Luk"))}">${svg("x")}</button></div>
-    <div class="apb-heroslot">${heroHtml(ctx, a, m)}</div><div class="apb-live">${liveHtml(ctx, a, m)}</div></div>`;
+    <div class="apb-heroslot">${boardHero(ctx, a, m)}</div><div class="apb-live">${liveHtml(ctx, a, m)}</div></div>`;
 }
 
 /* The appliance's states that matter to the board: when one changes, the board is drawn again (the scene only when it
    changed itself, so the animation runs on). */
 function signature(ctx, a, m) {
-  const ids = [a.entity, ...m.sibs];
+  const ids = [a.entity, ...m.sibs, ...(a.kind === "vacuum" ? RP.plusIds(ctx, a.entity) : [])];
   return ids.map((id) => stOf(ctx, id)?.last_updated || stOf(ctx, id)?.state || "").join("|") + "|" + JSON.stringify(m.plan || null) + "|" + Math.floor(Date.now() / 60000) + "|" + (ctx.cache ? Object.keys(ctx.cache).filter((k) => k.startsWith("apb-")).map((k) => ctx.cache[k].at).join(",") : "");
 }
 let open = null;
@@ -1217,7 +1222,8 @@ export function openBoard(ctx, applId, opts = {}) {
   if (open) open.close();
   const m = boardModel(ctx, a);
   const sheet = ctx.sheet(boardHtml(ctx, a, m), { cls: "apb-sheet r5-sheet" });
-  const me = { id: a.id, sheet, sig: signature(ctx, a, m), hero: heroHtml(ctx, a, m), timer: null, initial: opts.initial || null };
+  const me = { id: a.id, sheet, sig: signature(ctx, a, m), hero: boardHero(ctx, a, m), timer: null, initial: opts.initial || null };
+  setTimeout(() => RP.after(ctx), 0);
   me.close = () => {
     clearInterval(me.timer);
     if (open === me) open = null;
@@ -1242,7 +1248,7 @@ function refresh(ctx, me, force = false) {
   if (!force && sig === me.sig) return;
   me.sig = sig;
   const el = me.sheet.el;
-  const hero = heroHtml(ctx, a, m);
+  const hero = boardHero(ctx, a, m);
   if (hero !== me.hero) {
     const slot = el.querySelector(".apb-heroslot");
     // Keep the moving picture (the stage stays in the page, so its animations run on) while it shows the same thing –
@@ -1259,7 +1265,10 @@ function refresh(ctx, me, force = false) {
       [...newScene.children].filter((c) => c !== newStage).forEach((c) => oldScene.appendChild(c));
       [...oldHero.children].filter((c) => c !== oldScene).forEach((c) => c.remove());
       [...newHero.children].filter((c) => c !== newScene).forEach((c) => oldHero.appendChild(c));
-    } else slot.innerHTML = hero;
+    } else {
+      slot.innerHTML = hero;
+      RP.after(ctx);
+    }
     me.hero = hero;
   }
   const live = el.querySelector(".apb-live");
@@ -1270,6 +1279,7 @@ function refresh(ctx, me, force = false) {
 const redraw = (ctx) => {
   if (open) setTimeout(() => open && refresh(ctx, open, true), 400);
 };
+RP.setRepaint((ctx) => (open ? refresh(ctx, open, true) : ctx.render(true)));
 
 /* ------------------------------------------------------------------ actions */
 const appOf = (ctx, el) => findA(ctx, el.closest("[data-apb]")?.dataset.apb || el.closest("[data-appl]")?.dataset.appl || el.dataset.id);

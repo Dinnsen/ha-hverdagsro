@@ -268,6 +268,12 @@ export const houseEmpty = (ctx) => {
   return !H || (!(H.rooms || []).length && !(H.walls || []).length);
 };
 
+function roomBox(H) {
+  const xs = [], ys = [];
+  H.rooms.forEach((r) => r.pts.forEach((p) => (xs.push(p[0]), ys.push(p[1]))));
+  const p = 30, x0 = Math.min(...xs) - p, y0 = Math.min(...ys) - p;
+  return [x0, y0, Math.max(...xs) + p - x0, Math.max(...ys) + p - y0];
+}
 function hBox(H) {
   const xs = [], ys = [];
   H.rooms.forEach((r) => r.pts.forEach((p) => (xs.push(p[0]), ys.push(p[1]))));
@@ -1269,12 +1275,13 @@ export function housePlan(ctx, opts = {}) {
   }
   LV = {};
   H.items.forEach((it) => (LV[it.id] = liveOf(it)));
-  const vb = hBox(H);
+  // 0.66: opts.fit "rooms" crops to the rooms (no garden); opts.extra(vb, H) adds SVG on top, opts.after(vb, H) HTML
+  const vb = opts.fit === "rooms" && H.rooms.length ? roomBox(H) : hBox(H);
   const layers = opts.layers ? new Set(opts.layers) : null;
   const style = opts.height ? ` style="max-height:${typeof opts.height === "number" ? opts.height + "px" : opts.height}"` : "";
   const pop = popId ? hPop(H, popId, vb) : "";
   if (popId && !pop) popId = null;
-  return `<div class="hp-plan sec-scroll${opts.compact ? " compact" : ""}"><div class="sx-stage hp-stage"><svg class="sec-plan" viewBox="${vb.map(f1).join(" ")}" role="img" aria-label="${esc(t("Grundplan for {name}", { name: H.name || t("huset") }))}"${style}><rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" rx="24" class="sec-ground" data-act="house-pop-close"/>${houseSvg(H, { mode: "plan", layers, rooms3d: opts.rooms3d || null })}</svg>${pop}</div></div>`;
+  return `<div class="hp-plan sec-scroll${opts.compact ? " compact" : ""}"><div class="sx-stage hp-stage"><svg class="sec-plan" viewBox="${vb.map(f1).join(" ")}" role="img" aria-label="${esc(t("Grundplan for {name}", { name: H.name || t("huset") }))}"${style}><rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" rx="24" class="sec-ground" data-act="house-pop-close"/>${houseSvg(H, { mode: "plan", layers, rooms3d: opts.rooms3d || null })}${opts.extra ? opts.extra(vb, H) : ""}</svg>${opts.after ? opts.after(vb, H) : ""}${pop}</div></div>`;
 }
 
 /* A sensor of a device class on the same device, e.g. the smoke alarm's battery. */
