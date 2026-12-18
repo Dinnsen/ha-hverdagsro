@@ -18,6 +18,7 @@ import * as AP from "./hv-appliances.js";
 import * as Cheap from "./hv-cheap.js";
 import * as Elpris from "./hv-elpris.js";
 import * as Roomkit from "./hv-roomkit.js";
+import { roomsCard as roombaRooms } from "./hv-roomba.js";
 import { own } from "./hv-text.js";
 
 /* Accents that pass 4.5:1 as text on white and carry white text as a fill (SPEC.md round 2 point 6). */
@@ -1193,7 +1194,7 @@ function targetHtml(ctx, a, m) {
   return `<div class="apb-tgt">${b(to(v - st), "−", ctx.t("Koldere"))}<div class="apb-tgtv" style="background:${bg}"><span>${esc(word)}</span><b>${esc(on && mode !== "fan_only" ? deg(ctx, v) : "–")}</b></div>${b(to(v + st), "+", ctx.t("Varmere"))}</div>`;
 }
 function liveHtml(ctx, a, m) {
-  return `${notices(ctx, a, m)}${targetHtml(ctx, a, m)}${buttonsHtml(ctx, primaryButtons(ctx, a, m), { offline: m.offline })}${settingsHtml(ctx, a, m)}${insightHtml(ctx, a, m)}${tilesHtml(ctx, a, m)}${
+  return `${notices(ctx, a, m)}${targetHtml(ctx, a, m)}${buttonsHtml(ctx, primaryButtons(ctx, a, m), { offline: m.offline })}${a.kind === "vacuum" ? roombaRooms(ctx, a) : ""}${settingsHtml(ctx, a, m)}${insightHtml(ctx, a, m)}${tilesHtml(ctx, a, m)}${
     ctx.isParent ? `<div class="apb-foot"><button class="btn soft sm" data-act="ap-edit" data-id="${esc(a.id)}">${svg("edit")}${esc(ctx.t("Ret"))}</button></div>` : ""
   }`;
 }

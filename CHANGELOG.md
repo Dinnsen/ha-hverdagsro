@@ -2,6 +2,19 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.64.0
+
+### Added
+- **Send the robot vacuum to one room** (iRobot robots with a map, Home Assistant's Roomba integration). Hverdagsro reads the robot's own room numbers (from its map, its schedules and the rooms started in the iRobot app) and you give each number a room on the robot's board ("Støvsug et rum", with a test run). Then a room is cleaned with one tap on the board, from the room's Apparater layer, or by writing "støvsug køkkenet" in the + field.
+- Parents' pages have "Ny opgave".
+
+### Fixed
+- The volume knob works on iPhone: a finger is now followed by its touch events (Safari took over the pointer before the knob moved).
+- A phone that kept Hverdagsro open across an update loads the new version by itself (once, when nobody is in the middle of something).
+- Wish lists that look chosen under Familieindstillinger › Ønskeskyen (the guess from the list's title) now show on that person's page too, and a child can add to them.
+- The school schedule on a phone shows one day at a time (the days as tabs, the lessons as a list with subject first, substitutes marked); the week grid stays on wider screens.
+- A child's chips over the house photo are one row of pills; they were squeezed into tall bubbles over the weather and who is home.
+
 ## 0.63.7
 
 ### Fixed

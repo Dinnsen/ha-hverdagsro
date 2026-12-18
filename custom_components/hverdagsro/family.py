@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from .messages import Notifier
     from .osky import Osky
     from .planner import Planner
+    from .roomba import RoombaRooms
 
 type HverdagsroConfigEntry = ConfigEntry[Family]
 
@@ -113,6 +114,7 @@ class Family:
         self.notifier: Notifier
         self.planner: Planner
         self.looks: Looks
+        self.roomba: RoombaRooms
         self.listeners: list[Callable[[str, dict[str, Any]], None]] = []
 
     # ------------------------------------------------------------------ lifecycle

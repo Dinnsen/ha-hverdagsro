@@ -51,7 +51,32 @@ const SCENES = `(async () => { ${W} const B = await import('${FE}/hv-appboard.js
 /* Reduced motion: a still frame (the running dryer's drum stands). */
 const STILL = `(async () => { ${W} const B = await import('${FE}/hv-appboard.js'); const s = B.openBoard(ctx, 'torre'); await wait(200); const p = getComputedStyle(s.el.querySelector('.apb-tt-drum')).animationPlayState; s.close(); if (p !== 'paused') throw new Error('the drum turns with reduced motion: ' + p); return 'still frame'; })()`;
 
+/* Roomba to single rooms (0.64.0): the robot's room numbers get a room each, a room is cleaned with one tap, from the
+   board, from the room's Apparater layer and from the + field. */
+const ROOMBA = `(async () => { ${W} const B = await import('${FE}/hv-appboard.js'); const K = await import('${FE}/hv-roomkit.js'); const until = async (f, ms = 4000) => { for (let i = 0; i < ms / 50; i++) { const v = f(); if (v) return v; await wait(50); } return f(); };
+  const room = K.allRooms(ctx)[0]; if (!room) throw new Error('no rooms');
+  let s = B.openBoard(ctx, 'robot'); const card = await until(() => s.el.querySelector('.rb-card .rb-row')); if (!card) throw new Error('no room numbers on the robot board');
+  if (s.el.querySelectorAll('.rb-row').length !== 4) throw new Error('not the four room numbers');
+  const sel = s.el.querySelector('select[data-r="4"]'); sel.value = room.id; sel.dispatchEvent(new Event('change', { bubbles: true }));
+  if (!await until(() => (ctx.data.settings.roomba?.['vacuum.robotstovsuger']?.[room.id] || []).includes('4'))) throw new Error('the link is not saved: ' + JSON.stringify(ctx.data.settings.roomba));
+  const chip = await until(() => s.el.querySelector('.rb-chip[data-room="' + room.id + '"]')); if (!chip) throw new Error('no room to clean on the board');
+  if (chip.getBoundingClientRect().height < 43.5) throw new Error('a small target: the room chip');
+  const n0 = calls.length; chip.click(); await wait(400);
+  const c = calls.slice(n0).find((x) => x.type === 'hverdagsro/roomba/clean'); if (!c || c.entity_id !== 'vacuum.robotstovsuger' || JSON.stringify(c.regions) !== '["4"]') throw new Error('not started on the room: ' + JSON.stringify(c));
+  s.close();
+  // the room's Apparater layer
+  const L = await import('${FE}/hv-r5-app.js'); const h = L.layer(ctx, room).html; if (!h.includes('data-act="rb-clean"')) throw new Error('no Støvsug in the room layer');
+  // the + field
+  const Q = await import('${FE}/hv-roomba.js'); if (!Q.roomsFor(ctx, room.id).length) throw new Error('roomsFor');
+  root.querySelector('.fab-btn').click(); await wait(500); const i = await until(() => root.querySelector('#qs-q')); if (!i) throw new Error('no + field');
+  i.value = 'støvsug ' + room.name.toLowerCase(); i.dispatchEvent(new Event('input', { bubbles: true })); await wait(400);
+  const row = [...root.querySelectorAll('.qs-r')].find((r) => /Støvsug/.test(r.textContent)); if (!row) throw new Error('no Støvsug row in the + field: ' + [...root.querySelectorAll('.qs-r')].map((r) => r.textContent.trim()).join(' | '));
+  const n1 = calls.length; root.querySelector('#qs-bar').requestSubmit(); await wait(500);
+  if (!calls.slice(n1).some((x) => x.type === 'hverdagsro/roomba/clean')) throw new Error('the + field did not start the robot');
+  return 'room ' + room.name + ' cleaned from the board, the room layer and the + field'; })()`;
+
 export const runs = [
+  ["--view", "apparater", "--narrow", "--width", "390", "--eval", ROOMBA],
   ["--view", "apparater", "--eval", PAGE],
   ["--view", "apparater", "--narrow", "--width", "390", "--eval", PAGE],
   ["--view", "apparater", "--dark", "--lang", "en", "--eval", PAGE],

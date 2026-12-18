@@ -2,7 +2,7 @@
    Rutinetavle (tavle), Mit skema (skema), Mine ønsker (onsker) and Faste rutiner (rutiner: faste opgaver, hent og bring,
    rutinetavle-byggeren). Data: ctx.data.routines {helpers, pickups, boards, cards}, ctx.data.board_done, ctx.data.missions,
    the child's school calendar (member.skema) and Ønskeskyen (ctx.data.osky, settings.osky_to). */
-import { addDays, esc, slug, startOfDay } from "./hv-core.js";
+import { addDays, esc, oskyTo, slug, startOfDay } from "./hv-core.js";
 import { P, svg } from "./hv-icons.js";
 
 // ------------------------------------------------------------------ the prototype's catalogues
@@ -38,6 +38,7 @@ let bZone = "morgen";
 let bCat = "alle";
 let tavleSlot = null;
 let skemaWeek = 0;
+let skemaDay = null; // the day shown on a phone (0 = Monday); null = today, else Monday
 let wishAdd = null;
 let wishEmo = "🎁";
 let drag = null;
@@ -297,6 +298,31 @@ export function subjColor(name) {
   for (const c of String(name)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return SUBJ_EXTRA[h % SUBJ_EXTRA.length];
 }
+/* An Aula lesson is often "Subject, teacher" or "Subject, VIKAR: substitute": the subject leads, the rest is small. */
+function lessonParts(e) {
+  const t = String(e.title || "").trim(), i = t.indexOf(",");
+  const subj = i > 0 ? t.slice(0, i).trim() : t, rest = i > 0 ? t.slice(i + 1).trim() : "";
+  return { subj, rest, sub: /\bvikar\b/i.test(rest) };
+}
+/* On a phone the week is one day at a time: the days as tabs, the lessons as a list (0.63.8). */
+function skemaDayList(ctx, mon, evs, today) {
+  const wd = (+mon === +mondayOf(new Date()) && today.getDay() >= 1 && today.getDay() <= 5) ? today.getDay() - 1 : 0;
+  const di = skemaDay == null ? wd : skemaDay, d = addDays(mon, di);
+  const tabs = [0, 1, 2, 3, 4].map((i) => {
+    const x = addDays(mon, i), n = evs.filter((e) => +startOfDay(e.start) === +x).length;
+    return `<button class="skd-t${i === di ? " on" : ""}${+x === +today ? " today" : ""}" data-act="kids-skday" data-i="${i}" aria-pressed="${i === di}"><b>${esc(cap(ctx.fmt.short(x)).slice(0, 3))}</b><small class="num">${x.getDate()}.</small>${n ? "<i></i>" : ""}</button>`;
+  }).join("");
+  const day = evs.filter((e) => +startOfDay(e.start) === +d).sort((a, b) => a.start - b.start);
+  const now = Date.now();
+  let rows = "";
+  day.forEach((e, k) => {
+    const p = lessonParts(e), live = e.start <= now && e.end > now;
+    rows += `<div class="skd-l${live ? " now" : ""}${e.end < now ? " past" : ""}" style="--c:${subjColor(e.title)}"><span class="skd-tm num">${esc(ctx.fmt.time(e.start))}<small>${esc(ctx.fmt.time(e.end))}</small></span><span class="skd-b"><b>${esc(p.subj)}</b>${p.rest ? `<small${p.sub ? ' class="vik"' : ""}>${esc(p.rest)}</small>` : ""}${e.location ? `<small>${esc(e.location)}</small>` : ""}</span></div>`;
+    const n = day[k + 1];
+    if (n && n.start - e.end >= 10 * 60000) rows += `<div class="skd-br"><span>${esc(ctx.t("Frikvarter"))} · ${esc(String(Math.round((n.start - e.end) / 60000)))} min</span></div>`;
+  });
+  return `<div class="skd"><div class="skd-tabs" role="group" aria-label="${esc(ctx.t("Dag"))}">${tabs}</div><div class="skd-list">${rows || `<p class="t-sub">${esc(ctx.t("Ingen timer"))}</p>`}</div></div>`;
+}
 export function skemaGrid(ctx, member) {
   const mon = addDays(mondayOf(new Date()), skemaWeek * 7);
   const evs = ctx.events([member.skema], mon, addDays(mon, 5)).filter((e) => !e.allDay);
@@ -330,12 +356,13 @@ export function skemaGrid(ctx, member) {
     day.forEach((e, li) => {
       const who = [e.location, (e.description || "").split("\n")[0]].filter(Boolean).join(" · ").slice(0, 40);
       const s = ctx.fmt.time(e.start), en = ctx.fmt.time(e.end);
-      h += `<div class="sk-l" style="top:${tY(e.start) + 2}px;height:${Math.max(18, tY(e.end) - tY(e.start) - 4)}px;background:${subjColor(e.title)};animation-delay:${i * 60 + li * 40}ms" title="${esc(`${e.title} ${s}–${en}${who ? " · " + who : ""}`)}"><b>${esc(e.title)}</b><small>${esc(s)}${who ? ` · ${esc(who)}` : ""}</small></div>`;
+      const lp = lessonParts(e);
+      h += `<div class="sk-l" style="top:${tY(e.start) + 2}px;height:${Math.max(18, tY(e.end) - tY(e.start) - 4)}px;background:${subjColor(e.title)};animation-delay:${i * 60 + li * 40}ms" title="${esc(`${e.title} ${s}–${en}${who ? " · " + who : ""}`)}"><b>${esc(lp.subj)}</b><small>${esc(s)}${lp.rest ? ` · ${esc(lp.rest)}` : who ? ` · ${esc(who)}` : ""}</small></div>`;
     });
     h += `</div>`;
   }
   const calName = ctx.name(member.skema);
-  h += `</div></div><div class="sk-legend"><span class="chip"><i style="background:${SUBJ.Dansk}"></i>${esc(ctx.t("Fra {cal}", { cal: calName }))}</span>${!evs.length && !loading ? `<span class="chip">${esc(ctx.t("Ingen timer i denne uge"))}</span>` : ""}<span class="chip hk-wk"><button class="iconbtn" data-act="kids-skweek" data-d="-1" aria-label="${esc(ctx.t("Forrige uge"))}">${svg("back")}</button><button class="iconbtn" data-act="kids-skweek" data-d="1" aria-label="${esc(ctx.t("Næste uge"))}">${svg("go")}</button></span></div>`;
+  h += `</div></div>${skemaDayList(ctx, mon, evs, today)}<div class="sk-legend"><span class="chip"><i style="background:${SUBJ.Dansk}"></i>${esc(ctx.t("Fra {cal}", { cal: calName }))}</span>${!evs.length && !loading ? `<span class="chip">${esc(ctx.t("Ingen timer i denne uge"))}</span>` : ""}<span class="chip hk-wk"><button class="iconbtn" data-act="kids-skweek" data-d="-1" aria-label="${esc(ctx.t("Forrige uge"))}">${svg("back")}</button><button class="iconbtn" data-act="kids-skweek" data-d="1" aria-label="${esc(ctx.t("Næste uge"))}">${svg("go")}</button></span></div>`;
   return h;
 }
 function kSkema(ctx) {
@@ -352,10 +379,10 @@ const wishEm = (t) => {
   const s = String(t).toLowerCase();
   return s.includes("paw patrol") ? "🐶" : s.includes("hot wheels") || s.includes("bil") ? "🚗" : s.includes("brio") || s.includes("jernbane") ? "🚂" : s.includes("bog") || s.includes("børnebøger") ? "📖" : s.includes("hjelm") ? "🚲" : s.includes("dino") ? "🦕" : s.includes("puslespil") ? "🧩" : s.includes("legehus") ? "🏠" : s.includes("glas") ? "🍺" : s.includes("strik") || s.includes("shirt") ? "👕" : s.includes("hue") || s.includes("light") || s.includes("pære") ? "💡" : s.includes("camera") ? "📷" : s.includes("sand") ? "🏖️" : s.includes("spil") ? "🎲" : s.includes("bad") ? "🛁" : s.includes("tilskud") ? "💝" : "🎁";
 };
+export { oskyTo };
 /* Ønskeskyen lists shown for someone: a member id, "begge", "andre"… (settings.osky_to). */
 export function wishListsFor(ctx, target) {
-  const to = ctx.data?.settings?.osky_to || {};
-  return (ctx.data?.osky?.lists || []).filter((l) => (to[l.id] || "") === target);
+  return (ctx.data?.osky?.lists || []).filter((l) => oskyTo(ctx, l) === target);
 }
 function syncedText(ctx, l) {
   const acc = ctx.data?.osky?.accounts?.[l.via?.[0]];
@@ -366,12 +393,12 @@ function syncedText(ctx, l) {
   return `${ctx.fmt.rel(d)} ${ctx.fmt.time(d)}`;
 }
 function canAddWish(ctx, l) {
-  const to = ctx.data?.settings?.osky_to?.[l.id];
+  const to = oskyTo(ctx, l);
   if (ctx.isKid) return to === ctx.me?.id;
   return ctx.isParent && to !== "andre";
 }
 function wishForm(ctx, l) {
-  const kid = ctx.isKid, owner = ctx.member(ctx.data?.settings?.osky_to?.[l.id]);
+  const kid = ctx.isKid, owner = ctx.member(oskyTo(ctx, l));
   const forKid = !kid && owner?.role === "child";
   return `<form class="wish-add" data-wishform="${esc(l.id)}" autocomplete="off">
     <div class="wa-h"><b>${esc(kid ? ctx.t("Hvad ønsker du dig?") : forKid ? ctx.t("Nyt ønske til {name}", { name: owner.name }) : ctx.t("Nyt ønske"))}</b><button type="button" class="iconbtn" data-act="kids-wishadd" data-id="${esc(l.id)}" aria-label="${esc(ctx.t("Luk"))}">${svg("x")}</button></div>
@@ -387,14 +414,14 @@ function wishCard(ctx, l, w, i) {
   const em = w.em || (kid && w.emo) || wishEm(w.title);
   const inShop = (ctx.data?.rewards || []).some((r) => r.title === w.title);
   // "Gør til mål" only on a child's wish list, as in the prototype.
-  const toKid = ctx.member(ctx.data?.settings?.osky_to?.[l.id])?.role === "child";
+  const toKid = ctx.member(oskyTo(ctx, l))?.role === "child";
   return `<div class="wish${w.fresh ? " fresh" : ""}" style="animation-delay:${i * 60}ms"><span class="thumb">${w.photo ? `<img src="${esc(w.photo)}" alt="" loading="lazy">` : esc(em)}</span><div style="min-width:0"><div class="t-ttl">${esc(w.title)}</div><div class="t-sub">${esc(w.shop || "")}<span class="num">${q ? (w.shop ? " · " : "") + esc(q) : ""}</span></div>${!kid && w.reserved ? `<span class="res">${svg("lock")}${esc(ctx.t("Reserveret"))}</span>` : ""}</div>
     <div class="wish-b">${kid || !ctx.isParent || !toKid ? "" : `<button class="btn soft sm" data-act="kids-wish2shop" data-list="${esc(l.id)}" data-i="${i}" ${inShop ? "disabled" : ""}>${inShop ? esc(ctx.t("Er et mål i shoppen")) : `${STAR}${esc(ctx.t("Gør til mål"))}`}</button>`}${w.url && !kid ? `<a class="iconbtn" href="${esc(w.url)}" target="_blank" rel="noopener" aria-label="${esc(ctx.t("Åbn {what}", { what: w.title }))}">${svg("link")}</a>` : ""}</div></div>`;
 }
 /* One Ønskeskyen list as the prototype's card. Exported for the Lists page. */
 export function onskeCard(ctx, l) {
   const kid = ctx.isKid, wishes = l.wishes || [], res = wishes.filter((w) => w.reserved).length, can = canAddWish(ctx, l);
-  const owner = ctx.member(ctx.data?.settings?.osky_to?.[l.id]);
+  const owner = ctx.member(oskyTo(ctx, l));
   return `<section class="card">
     <div class="card-head"><h2>${esc(l.title)}</h2><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="osky">${svg("cloudy")}Ønskeskyen</span><button class="iconbtn" data-act="kids-osync" aria-label="${esc(ctx.t("Hent igen fra Ønskeskyen"))}">${svg("repeat")}</button>${kid ? "" : `<button class="btn soft sm" data-act="kids-oshare" data-id="${esc(l.id)}">${svg("share")}${esc(ctx.t("Del"))}</button>`}</div></div>
     <div class="t-sub" style="margin:-8px 0 12px">${esc(ctx.t("Hentet fra Ønskeskyen {when}", { when: syncedText(ctx, l) }))}${kid ? "" : ` · ${esc(ctx.t("{n} ønsker", { n: l.count ?? wishes.length }))} · ${esc(ctx.t("{n} reserveret", { n: res }))}`}</div>
@@ -744,8 +771,13 @@ const acts = {
   },
   "kids-read": (el, e, ctx) => speak(ctx, el.dataset.txt || ""),
   // skema
+  "kids-skday": (el, e, ctx) => {
+    skemaDay = Math.max(0, Math.min(4, +el.dataset.i || 0));
+    ctx.render();
+  },
   "kids-skweek": (el, e, ctx) => {
     skemaWeek = Math.max(-4, Math.min(8, skemaWeek + +el.dataset.d));
+    skemaDay = skemaWeek === 0 ? null : 0;
     ctx.render();
   },
   // wishes
@@ -777,7 +809,7 @@ const acts = {
   },
   "kids-wish2shop": async (el, e, ctx) => {
     const l = (ctx.data.osky?.lists || []).find((x) => x.id === el.dataset.list), w = l?.wishes?.[+el.dataset.i];
-    const owner = ctx.member(ctx.data.settings.osky_to?.[l?.id]);
+    const owner = ctx.member(oskyTo(ctx, l));
     if (!w) return;
     const list = [...(ctx.data.rewards || [])];
     let id = slug(w.title).replace(/_/g, "-").slice(0, 40) || "oenske";
@@ -1025,6 +1057,24 @@ const views = {
 };
 
 const css = `
+/* school schedule on a phone: one day at a time (the week grid stays for wider screens) */
+.skd { display: none; }
+@media (max-width: 640px) {
+  .skema-wrap { display: none; } .skd { display: block; }
+}
+.skd-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+.skd-t { position: relative; min-height: 52px; border: 0; border-radius: 14px; background: var(--surface-2); color: var(--text); font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; cursor: pointer; }
+.skd-t b { font-size: 14px; } .skd-t small { font-size: 11.5px; color: var(--muted); font-weight: 700; }
+.skd-t.today b { color: var(--violet); } .skd-t.on { background: var(--violet); color: #fff; } .skd-t.on b { color: #fff; } .skd-t.on small { color: rgba(255,255,255,.85); }
+.skd-t i { position: absolute; bottom: 6px; width: 4px; height: 4px; border-radius: 2px; background: currentColor; opacity: .5; }
+.skd-list { display: flex; flex-direction: column; gap: 6px; }
+.skd-l { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; align-items: center; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); box-shadow: inset 4px 0 0 var(--c); }
+.skd-l.now { background: color-mix(in srgb, var(--c) 22%, var(--surface-2)); } .skd-l.past { opacity: .55; }
+.skd-tm { display: flex; flex-direction: column; font-weight: 800; font-size: 14px; line-height: 1.15; } .skd-tm small { font-size: 11.5px; color: var(--muted); font-weight: 700; }
+.skd-b { display: flex; flex-direction: column; min-width: 0; } .skd-b b { font-size: 15px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skd-b small { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .skd-b small.vik { color: #E0A021; font-weight: 700; }
+.skd-br { display: flex; align-items: center; gap: 8px; padding: 0 12px; font-size: 11.5px; font-weight: 700; color: var(--muted); } .skd-br::before, .skd-br::after { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--muted) 30%, transparent); }
+.sk-l b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .hb-wk { margin-top: 16px; }
 .hb-wnav { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .hb-fix { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; padding: 9px 14px; font: inherit; font-weight: 800; font-size: 13px; background: var(--surface-2); color: var(--ink); cursor: pointer; }
@@ -1070,7 +1120,7 @@ const en = {
   "Læser op …": "Reading aloud …", "Oplæsning virker i Home Assistant-appen": "Reading aloud works in the Home Assistant app",
   // skema
   "Skemaet er slået fra": "The timetable is turned off", "Mit skema": "My timetable", "Far eller mor kan vælge din skemakalender, fx fra Aula, under Familieindstillinger.": "Mum or dad can choose your timetable calendar, e.g. from Aula, in Family settings.",
-  "Uge {n} · fra {cal}": "Week {n} · from {cal}", "Fra {cal}": "From {cal}", "Ingen timer i denne uge": "No lessons this week", Frikvarter: "Break", "i dag": "today", "i morgen": "tomorrow", "Forrige uge": "Previous week", "Næste uge": "Next week",
+  "Uge {n} · fra {cal}": "Week {n} · from {cal}", "Fra {cal}": "From {cal}", "Ingen timer i denne uge": "No lessons this week", "Ingen timer": "No lessons", Dag: "Day", Frikvarter: "Break", "i dag": "today", "i morgen": "tomorrow", "Forrige uge": "Previous week", "Næste uge": "Next week",
   // wishes
   "Ønskesedlen er slået fra": "The wish list is turned off", "Far eller mor kan slå den til.": "Mum or dad can turn it on.", "Mine ønsker": "My wishes",
   "Du har ikke en ønskeseddel her endnu. Bed far eller mor om at forbinde din børneprofil i Ønskeskyen.": "You don't have a wish list here yet. Ask mum or dad to connect your child profile in Ønskeskyen.",
