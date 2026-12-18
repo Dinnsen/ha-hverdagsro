@@ -26,6 +26,7 @@ import { quickPick, quickPlay, quickSpeakers, quickZone } from "./hv-music.js";
 import { rights } from "./hv-parent.js";
 import { cleanRooms, roomsFor } from "./hv-roomba.js";
 import { createRows } from "./hv-opret.js";
+import * as RP from "./hv-rplus.js";
 
 const REMA_ID = "11deC"; // Middagsro's id for REMA 1000 (its purchases are booked on it)
 const LS_USE = "hverdagsro-qs-use";
@@ -341,6 +342,22 @@ function results(ctx, raw, X) {
       const n = ctx.name(r.entity), st = ctx.hass.states[r.entity]?.state;
       add({ k: `vac${r.entity}${rid}`, icon: IC.vacuum, color: "#22C55E", title: `Støvsug ${room.def}`, sub: `${n} · ${/cleaning/.test(st) ? "støvsuger nu – starter forfra" : "kører derhen"}`, say: `støvsug ${room.def.toLowerCase()}`, run: () => (cleanRooms(ctx, r.entity, [rid]), true) });
     });
+  }
+  // A Roomba+ robot (0.66.0): its own room names, several in the order said – "støvsug køkken og stue", "… inden 17".
+  if (!kid && p.has(/(^| )(støvsug|støvsuge|støvsuger|roomba|robot|robotten|rengør)/)) {
+    const said = raw.toLowerCase();
+    for (const P of Object.keys(ctx.hass.states).filter((id) => id.startsWith("vacuum.")).map((id) => RP.plusOf(ctx, id)).filter(Boolean)) {
+      const names = RP.roomsOf(ctx, P)
+        .map((r) => ({ r, at: said.indexOf(r.name.toLowerCase().replace(/(et|en|e)$/, "")) }))
+        .filter((x) => x.at >= 0 && x.r.name.length >= 3)
+        .sort((a, b) => a.at - b.at)
+        .map((x) => x.r.name);
+      const by = said.match(/inden (?:kl\.? ?)?(\d{1,2})(?:[.:](\d{2}))?/);
+      if (names.length) {
+        const end = by ? `${String(+by[1]).padStart(2, "0")}:${by[2] || "00"}` : null;
+        add({ k: `rp${P.entity}`, icon: IC.vacuum, color: "#22C55E", title: `Støvsug ${names.join(" og ")}`, sub: `${ctx.name(P.entity)}${end ? ` · færdig inden ${end.replace(":", ".")}` : " · i den rækkefølge"}`, say: `støvsug ${names.join(" og ").toLowerCase()}`, run: () => (end ? ctx.hass.callService("roomba_plus", "plan_clean", { room_name: names, end_by: end + ":00" }, { entity_id: P.entity }).then(() => ctx.toast(`${ctx.name(P.entity)} er planlagt`)).catch(() => ctx.toast("Robotten kunne ikke planlægges")) : RP.cleanNames(ctx, P, names), true) });
+      }
+    }
   }
   // Everything off.
   if (!kid && !portWord && !p.music && p.V.off && p.has(/(^| )(alt|alle|hele huset)( |$)/)) {

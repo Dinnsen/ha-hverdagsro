@@ -2,6 +2,19 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.66.0
+
+- Robot vacuums from the Roomba+ integration are drawn on the house's own map. Hverdagsro matches the robot's rooms
+  with the house's rooms (by Home Assistant area, else by name) and fits the robot's map onto the drawing by itself.
+- The robot's board: the plan (2D) or the 3D house with the robot in the room it cleans, the room lit, done rooms
+  green and rooms that need it orange; the trip (end time, progress, room order); Pause, Next room and Home; rooms
+  with their time and when they were last cleaned; "N rooms need it"; favourites; care (filter, bin …) with a guide.
+- Pick rooms on the map: tap the rooms in the order you want, see the time and end, and start.
+- Rum has a map of the house (2D or 3D) over the list, with the lights, the furniture and the robot. A room on it
+  opens the room.
+- Sikkerhed's plan shows the robot with the Apparater layer, in 2D and 3D.
+- A robot that moved to Roomba+ (a new entity) is moved over on its appliance and in the drawing by itself.
+
 ## 0.65.0
 
 - Tasks, chores and routines are now three clear things. A task (Opgave) is done once, maybe by a deadline, and

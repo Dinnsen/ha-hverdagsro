@@ -73,7 +73,7 @@ function toFile(ctx, x, y) {
   if (!R?.map) return null;
   return applyMap(R.map, x, y);
 }
-const HEIGHT = { door: 1.9, port: 2.0, window: 1.6, lock: 1.1, motion: 2.1, smoke: 2.3, leak: 0.1 };
+const HEIGHT = { robot: 0.12, door: 1.9, port: 2.0, window: 1.6, lock: 1.1, motion: 2.1, smoke: 2.3, leak: 0.1 };
 
 export async function houseAfter(ctx, marks = []) {
   const cv = ctx.root.querySelector("canvas.m3h-cv");
@@ -151,6 +151,11 @@ function marksDraw(ctx, box, marks) {
     const [px, py] = H3.view.px([f[0], HEIGHT[m.kind] ?? 1.2, f[1]]);
     if (px < 0 || py < 0 || px > box.clientWidth || py > box.clientHeight) continue;
     const cls = m.off ? "off" : m.bad ? "bad" : m.live ? "live" : "ok";
+    if (m.kind === "robot") {
+      // 0.66: the robot vacuum (hv-roomba.js) – a puck on the floor with its room above it
+      out.push(`<button class="m3h-rb${m.live ? " live" : ""}" style="left:${px.toFixed(1)}px;top:${py.toFixed(1)}px" data-act="${ctx.esc(m.act || "rp-open")}" data-id="${ctx.esc(m.ent)}" aria-label="${ctx.esc(`${m.name}: ${m.txt || ""}`)}"><i></i>${m.txt ? `<span>${ctx.esc(m.txt)}</span>` : ""}</button>`);
+      continue;
+    }
     out.push(`<button class="m3h-m ${cls} k-${m.kind}" style="left:${px.toFixed(1)}px;top:${py.toFixed(1)}px" data-act="sec-more" data-id="${ctx.esc(m.ent)}" aria-label="${ctx.esc(`${m.name}: ${m.txt || ""}`)}">${m.bad || m.live ? "<i></i>" : ""}<span>${ctx.svg(m.icon || "door")}</span></button>`);
   }
   host.innerHTML = out.join("");

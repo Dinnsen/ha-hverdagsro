@@ -36,7 +36,9 @@
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import * as K from "./hv-roomkit.js";
-import { roomItemEntities } from "./hv-house.js";
+import { roomItemEntities, housePlan } from "./hv-house.js";
+import { has3dHouse, houseHtml, houseAfter, planFromModel } from "./hv-m3-house.js";
+import { planExtras, robotMarks } from "./hv-rplus.js";
 import { own } from "./hv-text.js";
 import * as HB from "./hv-husbillede.js";
 
@@ -521,12 +523,51 @@ export function roomPicker(ctx) {
   return `<div class="hj" data-hj>
     <section class="hj-top">
       <div class="hj-head"><div class="hj-ht"><h1>${esc(t("Rum"))}</h1><span class="hj-sum num">${esc(t("{n} lys · {m} i brug", { n: lampsOn, m: nuN }))}</span></div>
-        ${homeAvatars(ctx)}<button class="hj-help" data-act="hj-help" aria-label="${esc(t("Hjælp: sådan bruges hurtighjulet"))}">${P("M9.2 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5 M12 18h.01", "", 2.2)}</button></div>
+        ${homeAvatars(ctx)}${mapBtn(ctx)}<button class="hj-help" data-act="hj-help" aria-label="${esc(t("Hjælp: sådan bruges hurtighjulet"))}">${P("M9.2 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5 M12 18h.01", "", 2.2)}</button></div>
       ${hereHtml}
     </section>
+    ${mapBlock(ctx)}
     <div class="hj-cols">${sec("nu", t("Nu i brug"), m.nu, true)}${sec("st", t("Stille"), m.st, true)}${sec("av", t("Slukket"), m.av, false)}</div>
   </div>`;
 }
+
+/* ------------------------------------------------------------------ Kort (0.66): the house's own map over the list
+   (2D: the plan with lights, furniture and a Roomba+ robot; 3D: the 3D house with the robot). A room on it opens it. */
+let MAPV = (() => {
+  try {
+    return localStorage.getItem("hv-rum-kort") || "";
+  } catch (e) {
+    return "";
+  }
+})();
+const hasPlan = (ctx) => (ctx.data?.house?.rooms || []).some((r) => Array.isArray(r.pts) && r.pts.length >= 3);
+function mapBtn(ctx) {
+  if (!hasPlan(ctx)) return "";
+  return `<button class="hj-help hj-mapb${MAPV ? " on" : ""}" data-act="hj-map" aria-pressed="${!!MAPV}" aria-label="${esc(ctx.t("Kort over huset"))}">${P("M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15", "", 2)}</button>`;
+}
+function mapBlock(ctx) {
+  if (!MAPV || !hasPlan(ctx)) return "";
+  const { t } = ctx;
+  const can3 = has3dHouse(ctx), v3 = can3 && MAPV === "3d";
+  const seg = can3 ? `<div class="hj-mseg" role="group" aria-label="${esc(t("Kort"))}">${["2d", "3d"].map((k) => `<button data-act="hj-mapv" data-id="${k}" aria-pressed="${(v3 ? "3d" : "2d") === k}">${k.toUpperCase()}</button>`).join("")}</div>` : "";
+  let body = "";
+  try {
+    body = v3 ? houseHtml(ctx) : housePlan(ctx, { layers: ["lys", "indretning"], rooms3d: planFromModel(ctx), fit: "rooms", ...planExtras(ctx) });
+  } catch (err) {
+    console.error("Hverdagsro:", err);
+    body = `<p class="t-sub">${esc(t("Kortet kunne ikke tegnes"))}</p>`;
+  }
+  if (v3) setTimeout(() => houseAfter(ctx, robotMarks(ctx)), 0);
+  return `<section class="hj-map${v3 ? " v3" : ""}" aria-label="${esc(t("Kort over huset"))}"><div class="hj-mh"><span>${esc(t("Tryk på et rum for at åbne det"))}</span>${seg}</div>${body}</section>`;
+}
+const setMap = (v) => {
+  MAPV = v;
+  try {
+    localStorage.setItem("hv-rum-kort", v);
+  } catch (e) {
+    /* private mode */
+  }
+};
 
 /* ------------------------------------------------------------------ the compact card on Hjem's front page */
 export function hereCard(ctx) {
@@ -1686,6 +1727,14 @@ const acts = {
     openHow(ctx);
   },
   "hj-help": (el, ev, ctx) => ctx.sheet(helpHtml(ctx), { cls: "hj-sheet hj-helps" }),
+  "hj-map": (el, ev, ctx) => {
+    setMap(MAPV ? "" : "2d");
+    ctx.render(true);
+  },
+  "hj-mapv": (el, ev, ctx) => {
+    setMap(el.dataset.id === "3d" ? "3d" : "2d");
+    ctx.render(true);
+  },
   "hj-demo": (el, ev, ctx) => {
     el.closest(".sheet-bg")?.close?.();
     setTimeout(() => runDemo(ctx), 120);
@@ -1950,6 +1999,15 @@ const css = `
 .hk:not(.wide) .hk-why b, .hk:not(.wide) .hk-ww { display: none; } .hk:not(.wide) .hk-wr { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 700; }
 .hk.wide .hk-top { padding: calc(var(--hv-top, 82px) - 12px) 32px 24px; } .hk.wide .hj-ht h1 { font-size: 34px; } .hk.wide .hj-help { width: 56px; height: 56px; }
 /* the small map and the rooms without a place on the picture */
+.hj-mapb.on { background: color-mix(in srgb, var(--violet) 26%, var(--surface-2)); color: var(--ink); }
+.hj-map { margin: 0 0 16px; padding: 12px; border-radius: 22px; background: var(--surface); }
+.hj-mh { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 4px 10px; color: var(--muted); font-size: 13.5px; font-weight: 700; }
+.hj-mseg { display: flex; padding: 4px; border-radius: 12px; background: var(--surface-2); }
+.hj-mseg button { min-height: 36px; min-width: 48px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font: inherit; font-weight: 800; cursor: pointer; }
+.hj-mseg button[aria-pressed="true"] { background: var(--bg); color: var(--ink); }
+.hj-map .hp-plan, .hj-map .sec-scroll { margin: 0 !important; padding: 0 !important; overflow: hidden !important; scroll-snap-type: none !important; }
+.hj-map .sx-stage { width: 100% !important; } .hj-map .sec-plan { width: 100%; min-width: 0 !important; height: auto; display: block; max-height: 70vh; border-radius: 16px; }
+.hj-map.v3 .m3h { min-height: 300px; }
 .hk-mini { position: absolute; left: 12px; bottom: 14px; z-index: 4; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: #0E0D1C; box-shadow: 0 0 0 1px rgba(255,255,255,.3), 0 8px 20px -8px rgba(0,0,0,.65); cursor: pointer; }
 .hk-mini img { display: block; width: 100%; height: 100%; pointer-events: none; }
 .hk-mf { position: absolute; box-sizing: border-box; border: 2px solid #fff; border-radius: 6px; pointer-events: none; transition: left .3s ease, top .3s ease; }
@@ -2084,6 +2142,7 @@ const en = {
   "Tryk for huset, hold for rumvælgeren": "Tap for the house, hold for the room picker",
   "Rum uden plads på billedet": "Rooms without a place on the picture",
   "Kort over huset: tryk for at se et andet sted": "Map of the house: tap to look somewhere else",
+  "Kort over huset": "Map of the house", Kort: "Map", "Tryk på et rum for at åbne det": "Tap a room to open it", "Kortet kunne ikke tegnes": "The map could not be drawn",
   "Hjælp: sådan bruges huset": "Help: how to use the house",
   Rumvælger: "Room picker",
   "Luk rumvælgeren": "Close the room picker",

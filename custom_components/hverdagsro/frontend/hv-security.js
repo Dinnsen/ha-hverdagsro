@@ -2,6 +2,7 @@
    what happened in the last day. A port of the prototype's pSec, alarmSheet and camSheet. */
 import * as House from "./hv-house.js";
 import { has3dHouse, houseHtml, houseAfter, planFromModel } from "./hv-m3-house.js";
+import { planExtras, robotMarks } from "./hv-rplus.js";
 
 /* Alarm modes: [state, name, icon, colour, description, supported_features bit, service] */
 const AL_MODES = [
@@ -478,7 +479,8 @@ function render(ctx) {
     const can3 = has3dHouse(ctx), in3 = can3 && secView(ctx) === "3d";
     let inner = "";
     try {
-      inner = in3 ? houseHtml(ctx) : hp(ctx, { layers: [...layers], rooms3d: planFromModel(ctx) });
+      // 0.66: a Roomba+ robot on the plan with the Apparater layer (the room it cleans and the robot)
+      inner = in3 ? houseHtml(ctx) : hp(ctx, { layers: [...layers], rooms3d: planFromModel(ctx), ...(layers.has("apparater") ? planExtras(ctx, { quiet: true }) : {}) });
     } catch (err) {
       console.error("Hverdagsro:", err);
       inner = `<p class="t-sub">${esc(t("Planen kunne ikke tegnes"))}</p>`;
@@ -704,7 +706,7 @@ function marks3(ctx) {
 function after(ctx) {
   const plan = ctx.root.querySelector(".sx-zoomwrap .sec-plan");
   if (plan) planZoom(plan);
-  if (ctx.root.querySelector("canvas.m3h-cv")) houseAfter(ctx, marks3(ctx));
+  if (ctx.root.querySelector("canvas.m3h-cv")) houseAfter(ctx, [...marks3(ctx), ...(layers.has("apparater") ? robotMarks(ctx) : [])]);
   clearInterval(camTimer);
   camTimer = setInterval(() => {
     if (ctx.view !== "sikkerhed" || !ctx.host.isConnected) {

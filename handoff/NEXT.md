@@ -1,8 +1,9 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-18 (0.65.0 installed; 0.66.0 in progress).
+Last updated: 2026-12-18 (0.66.0).
 
-## In progress: 0.66.0 – Roomba+ on the house map (design round 10, page 2 "Forslag 2: husets eget kort")
+## 0.66.0 – Roomba+ on the house map (built: hv-rplus.js; housePlan opts fit/extra/after; m3h robot mark; Rum Kort in hv-hjemrum; Sikkerhed overlay; smoke part rplus). Remaining from the design: the + field sentences ("støvsug køkken og stue", "inden 17" via plan_clean, "hvor er robotten"), Hjem notices on room_completed/stuck, a sheet on tapping a room on Rum's map (now it opens the room), 'Inden kl.' in pick mode, manual linking of rooms without area/name match.
+Was: (design round 10, page 2 "Forslag 2: husets eget kort")
 Canvas b0dcc888-d530-437e-bc3c-17731485c56b (https://claude.ai/artifact/NqhquY1iHJRexoeB9MpYGJ). Owner: "Gør det" to the
 proposal, then "brug husets kort i Hverdagsro 2d/3d og så ligger roomba oveni … Opdater artefakt. Og fortsæt" (= build).
 Facts from his HA (Roomba+ = HACS roomba_plus, core roomba disabled): vacuum.roomba_2; siblings on the same device:
