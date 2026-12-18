@@ -1,8 +1,27 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-18 (0.64.1).
+Last updated: 2026-12-18 (0.65.0).
 
 ## Released
+- 0.65.0 (design round 9, canvas d10d2e49-c7a6-4192-a288-90a7d8b3c8bf, approved "Byg det"):
+  - Model: MISSION gains `once` (Opgave: `made`, `date` deadline, `done_on` set by family.async_set_mission_done) and
+    `turns` (Pligt in turns; `member` = first). family.py `whose_turn`/`mission_on_day` = hv-core.js
+    `whoseTurn`/`missionOnDay` (TURN_EPOCH 2024-01-01; the turn moves one on per occurrence of the Pligt's days).
+    Done Opgaver are pruned 7 days later (new day). Opgaver don't count for perfect days (streak/_perfect filter).
+    Points > 0 = "Ekstra job", 0 = "Familiepligt" (his old missions have points, so they show as extra jobs).
+  - `hv-opret.js` (module "opret"): `quickCreate` (six kinds; Opgave/Pligt forms in-sheet, others hand off to
+    lists-newev / home-reward-form / lists-newlist / rutiner:tavle), `dutyForm` (edit/delete, act op-duty),
+    `parseCreate` (names, i dag/i morgen/weekday/dd/mm, kl/HH.MM/ranges, hver dag/hverdage/hver <dag>), `createRows`
+    (+ field rows with kind/who/when chips; hv-qsheet results, not for house words), inline `input[data-op-add]`
+    (Enter, data-member) handled in its init.
+  - hv-home: pTasks tabs (TASK_TAB, act home-ttab), dutyRow, routineSummary (Kids.routineMissions now returns `n`),
+    new personPage/parentPage (`.pp-*`), taskRow shows deadlines (t-late) and turns.
+  - Smoke part `opret` (8 runs), tests/test_tasks.py.
+  - Next: Roomba+ (HACS roomba_plus) is installed on his HA (vacuum.roomba_2; core roomba disabled). Proposal sent
+    (round 10 design next): live robot on the house map (image.roomba_rooms_map attrs: rooms{outline, region_id,
+    x, y}, calibration_points), board from the outlines, sensor.roomba_current_room/mission_progress/estimated_end,
+    roomba_plus.clean_room/plan_clean/clean_overdue_rooms/run_favorite/get_rooms (area_id per room),
+    sensor.roomba_maintenance items, events room_completed/stuck. Point the robot appliance at the new entity.
 - 0.64.1: Roomba room starts were refused (robot error 224, "Smart Map localization failed"): the robot's `pmaps`
   version (here 261218T…, made by the robot) is NOT what a start must name; the iRobot app names an older
   `user_pmapv_id` (260312T…, same as the schedules). Checked on his robot: our start (localApp, pmaps version) → 224;

@@ -2,6 +2,22 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.65.0
+
+- Tasks, chores and routines are now three clear things. A task (Opgave) is done once, maybe by a deadline, and
+  disappears after it is done. A chore (Pligt) repeats on its days and can go in turns between family members.
+  Routines stay the children's picture cards. Points are a choice on a task or chore: a family chore gives no points
+  but counts towards a perfect day; an extra job gives points for the shop.
+- "Én gang" tasks no longer come back every week.
+- Opret (the + button on Opgaver and the person pages): Opgave, Pligt, Rutinekort, Aftale, Belønning and Liste, with
+  quick picks for who and when, "På skift" and "Giver point".
+- Opgaver has three tabs: I dag, Pligter (tap a chore to change or delete it) and Rutiner, and a field to write a new
+  task straight away.
+- The + field writes tasks, chores and events from one sentence: "Name: ring til tandlæge fredag", "Name tømmer
+  opvaskeren hver dag", "Name tandlæge tirsdag 14.30". The preview's buttons change the kind, who and when.
+- New person pages: a coloured top with the day in numbers, what is next, tasks with a field to add one, today's
+  chores, appointments and wish lists. A child's page shows the routine rings, family chores and extra jobs apart.
+
 ## 0.64.1
 
 - Roomba: starting a single room works. The robot refused a room start that named the map version it reports itself;

@@ -5,6 +5,7 @@ import { addDays, esc, slug, startOfDay, uid } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import * as Rooms from "./hv-rooms.js";
 import * as Kids from "./hv-kids.js";
+import * as Opret from "./hv-opret.js";
 import * as House from "./hv-house.js";
 import { evInstalled } from "./hv-evhouse.js";
 import { roomCards } from "./hv-rumkort.js";
@@ -211,6 +212,16 @@ function daysText(ctx, days) {
   const ds = (days || []).map((i) => addDays(today0(), (i - weekday(today0()) + 7) % 7));
   return ds.length === 1 ? cap(ctx.fmt.day(ds[0])) : ds.map((d) => cap(shortDay(ctx, d))).join(", ");
 }
+/* An Opgave's deadline in words: "fredag", "i morgen", "ingen frist". */
+function deadline(ctx, x) {
+  if (!x.date) return ctx.t("ingen frist");
+  const d = new Date(`${x.date}T12:00:00`), t = today0();
+  const n = Math.round((new Date(`${x.date}T00:00:00`) - t) / 864e5);
+  if (n === 0) return ctx.t("i dag");
+  if (n === 1) return ctx.t("i morgen");
+  if (n < 0) return ctx.t("skulle være klaret {day}", { day: ctx.fmt.day(d) });
+  return n < 7 ? ctx.fmt.day(d) : ctx.fmt.date(d, { day: "numeric", month: "short" });
+}
 function tasksFor(ctx, m, date = today0()) {
   const iso = isoOf(date);
   const done = doneSet(ctx, iso);
@@ -223,8 +234,11 @@ function tasksFor(ctx, m, date = today0()) {
     done: `${x.id}:${m.id}` in done,
     due: x.time ? ctx.fmt.time(at(date, x.time)) : "",
     time: x.time,
-    rep: daysText(ctx, x.days),
-    extra: (x.days || []).length === 1 && date.getTime() === today0().getTime() ? false : false,
+    rep: x.once ? deadline(ctx, x) : daysText(ctx, x.days),
+    once: !!x.once,
+    late: !!(x.once && x.date && x.date < isoOf(today0()) && !(`${x.id}:${m.id}` in done)),
+    turns: (x.turns || []).length > 1 ? x.turns : null,
+    extra: false,
   })).concat(m.role === "child" ? schoolAndRoutines(ctx, m, date, done) : []);
 }
 /* The routine board and homework show among the child's missions, without points. */
@@ -238,7 +252,7 @@ function streak(ctx, m) {
   for (let i = 0; i < 7; i++) {
     const d = addDays(t, -i);
     if (d < addDays(t, -weekday(t))) break;
-    const L = tasksFor(ctx, m, d);
+    const L = tasksFor(ctx, m, d).filter((x) => !x.once); // an Opgave does not make or break a perfect day
     if (!L.length) continue;
     const perfect = L.every((x) => x.done);
     if (perfect) n++;
@@ -368,7 +382,7 @@ function taskRow(ctx, t) {
   const pts = t.pts && p?.role === "child" && ctx.feature(p, "points");
   return `<div class="task${t.done ? " done" : ""}" data-task="${esc(t.id)}">
     <button class="check" data-act="home-task" data-id="${esc(t.id)}" data-member="${esc(t.who)}" aria-label="${esc(ctx.t("Marker {what} som klaret", { what: t.t }))}" aria-pressed="${!!t.done}" style="${t.done ? `background:${esc(p?.color)}` : ""}">${CHECK}</button>
-    <div style="min-width:0"><div class="t-ttl">${esc(t.t)}</div><div class="t-sub">${av(ctx, t.who, "sm")}<span>${esc(p?.name || "")}</span>${t.due ? `<span>${esc(t.due)}</span>` : t.rep ? `<span>${svg("repeat")}${esc(t.rep)}</span>` : ""}</div></div>
+    <div style="min-width:0"><div class="t-ttl">${esc(t.t)}</div><div class="t-sub">${av(ctx, t.who, "sm")}<span>${esc(p?.name || "")}</span>${t.once ? `<span class="${t.late ? "t-late" : ""}">${esc(t.rep)}</span>` : t.due ? `<span>${esc(t.due)}</span>` : t.rep ? `<span>${svg("repeat")}${esc(t.rep)}</span>` : ""}${t.turns ? `<span class="t-turn">⇄ ${esc(ctx.t("på skift"))}</span>` : ""}</div></div>
     ${pts ? `<span class="t-pts">+${t.pts}${STAR}</span>` : "<span></span>"}
   </div>`;
 }
@@ -684,32 +698,62 @@ function bigRing(ctx, k) {
   const r = goalOf(ctx, k), C = 2 * Math.PI * 46, f = Math.min(1, ctx.points(k.id) / r.cost);
   return `<div class="big-ring"><svg viewBox="0 0 104 104" aria-hidden="true"><circle cx="52" cy="52" r="46" stroke="var(--surface-2)" stroke-width="9" fill="none"/><circle cx="52" cy="52" r="46" stroke="${esc(k.color)}" stroke-width="9" fill="none" stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - f)).toFixed(1)}" style="transition:stroke-dashoffset .8s cubic-bezier(.2,.8,.2,1)"/></svg>${av(ctx, k.id)}</div>`;
 }
-function startCard(ctx) {
-  const nRec = (ctx.data.missions || []).length;
-  const boards = kidsOf(ctx).filter((k) => ctx.feature(k, "board") && Object.values(ctx.data.routines?.boards?.[k.id] || {}).some((l) => l.length)).map((k) => k.name);
-  const nHb = Object.values(ctx.data.routines?.pickups || {}).flatMap((p) => Object.values(p || {}).flatMap((d) => [d?.bring, d?.hent])).filter((s) => s?.who && s.who !== "mor").length;
-  return `<section class="kig"><div class="kig-t"><span class="eyebrow">${esc(ctx.t("Kom i gang"))}</span><h2 class="h2">${esc(ctx.t("Faste rutiner på 2 minutter"))}</h2></div><div class="kig-row">
-    <button class="kig-b" data-go="rutiner:opgaver" style="--kc:#F2B01E"><span class="kig-em">🧺</span><b>${esc(ctx.t("Faste opgaver"))}</b><small>${esc(ctx.t("{n} gentager sig", { n: nRec }))}</small></button>
-    <button class="kig-b" data-go="rutiner:hent" style="--kc:#3B6BF5"><span class="kig-em">🚗</span><b>${esc(ctx.t("Hent og bring"))}</b><small>${esc(ctx.t("{n} ture om ugen", { n: nHb }))}</small></button>
-    ${ctx.on("board") ? `<button class="kig-b" data-go="rutiner:tavle" style="--kc:#11A39A"><span class="kig-em">🌈</span><b>${esc(ctx.t("Rutinetavle"))}</b><small>${esc(boards.length ? boards.join(` ${ctx.t("og")} `) : ctx.t("Ingen endnu"))}</small></button>` : ""}</div></section>`;
+/* Opgaver (0.65.0, design round 9): I dag (the Opgaver, today's Pligter, the routines), Pligter (all that repeats,
+   tap to change) and Rutiner (the children's cards). */
+let TASK_TAB = "today";
+function dutyTag(ctx, x) {
+  return x.points > 0 && ctx.on("points") ? `<span class="ot-tag job">+${x.points}${STAR}</span>` : `<span class="ot-tag">${esc(ctx.t("Familiepligt"))}</span>`;
+}
+function dutyRow(ctx, x) {
+  const turns = (x.turns || []).length > 1;
+  const who = turns ? `<span class="ot-turn" aria-hidden="true">⇄</span>` : av(ctx, x.member === "all" ? kidsOf(ctx)[0]?.id : x.member);
+  const names = turns ? x.turns.map((id) => ctx.member(id)?.name.split(/\s+/)[0]).filter(Boolean).join(", ") : x.member === "all" ? ctx.t("Alle børn") : ctx.member(x.member)?.name || "";
+  const when = [turns ? ctx.t("På skift: {names}", { names }) : names, daysText(ctx, x.days), x.time ? ctx.t("senest {t}", { t: ctx.fmt.time(at(today0(), x.time)) }) : ""].filter(Boolean).join(" · ");
+  return `<button class="ot-duty" data-act="op-duty" data-id="${esc(x.id)}">${who}<span class="ot-m"><b>${esc(x.title)}</b><small>${esc(when)}</small></span>${dutyTag(ctx, x)}</button>`;
+}
+function routineSummary(ctx) {
+  return kidsOf(ctx)
+    .map((k) => ({ k, L: typeof Kids.routineMissions === "function" ? Kids.routineMissions(ctx, k.id) : [] }))
+    .filter((g) => g.L.length)
+    .map((g) => `<div class="ot-rut">${av(ctx, g.k.id)}<div class="ot-rs">${g.L.map((r) => `<span class="${r.done ? "done" : ""}"><b>${r.n ?? 0}/${r.cards}</b>${esc(r.t)}</span>`).join("")}</div></div>`)
+    .join("");
 }
 function pTasks(ctx) {
   if (!ctx.members().length) return emptyFamily(ctx);
-  const kids = kidsOf(ctx);
-  const groups = [...kids.filter((k) => ctx.feature(k, "missions")), ...ctx.parents()].map((p) => ({ p, list: tasksFor(ctx, p) })).filter((g) => g.list.length);
+  const kids = kidsOf(ctx), people = [...kids.filter((k) => ctx.feature(k, "missions")), ...ctx.parents()];
+  const all = people.flatMap((p) => tasksFor(ctx, p).filter((t) => !t.kind).map((t) => ({ ...t })));
+  const once = all.filter((t) => t.once), duties = all.filter((t) => !t.once);
+  const done = all.filter((t) => t.done).length;
   const pend = pending(ctx);
-  return `${startCard(ctx)}
-  ${pend.length ? `<section class="card" style="margin-bottom:16px"><div class="card-head"><h2>${esc(ctx.t("Godkend køb"))}</h2><span class="lock">${svg("shield")}${esc(ctx.t("Kun forældre"))}</span></div><div class="tasks">${pend.map((r) => approveRow(ctx, r)).join("")}</div></section>` : ""}
-  ${ctx.on("points") ? `<div class="kids">${kids
-    .filter((k) => ctx.feature(k, "points"))
-    .map((k) => {
-      const r = goalOf(ctx, k), pts = ctx.points(k.id);
-      return `<button class="kid" style="--kc:${esc(k.color)}" data-go="person:${esc(k.id)}">${bigRing(ctx, k)}<div class="score num">${pts}${svg("pstar")}</div>${ctx.feature(k, "missions") ? `<span class="streak">${svg("flame")}${esc(ctx.t("{n} perfekte dage", { n: streak(ctx, k) }))}</span>` : ""}${ctx.feature(k, "shop") ? `<div class="goal">${r.cost - pts > 0 ? ctx.t("{n} point til {what}", { n: r.cost - pts, what: `<b>${esc(r.em)} ${esc(r.t)}</b>` }) : ctx.t("{what} er tjent!", { what: `<b>${esc(r.t)}</b>` })}</div>` : ""}</button>`;
-    })
-    .join("")}</div>` : ""}
-  <div style="display:flex;justify-content:flex-end;margin:16px 0 0"><button class="btn" data-act="home-quick">${svg("plus")}${esc(ctx.t("Hurtig opret"))}</button></div>
-  <div class="cols-2" style="margin-top:12px">${groups.map((g) => `<section class="card"><div class="person-head">${av(ctx, g.p.id)}<h3>${esc(g.p.name)}</h3><span class="meta">${esc(ctx.t("{d} af {t} klaret", { d: g.list.filter((t) => t.done).length, t: g.list.length }))}</span></div><div class="tasks">${g.list.map((t) => taskRow(ctx, t)).join("")}</div></section>`).join("") || `<section class="card"><p class="t-sub">${esc(ctx.t("Ingen opgaver i dag. Lav faste opgaver under Faste rutiner."))}</p></section>`}</div>
-  <p class="foot">${esc(ctx.t("Missioner og point er to funktioner: børnene kan have missioner uden point. Med point får de dem, så snart de krydser af; et køb i shoppen venter på en forælder. Når alle dagens missioner er klaret, tæller dagen som perfekt."))}</p>`;
+  const tabs = [["today", ctx.t("I dag")], ["duties", ctx.t("Pligter")], ...(ctx.on("board") ? [["routines", ctx.t("Rutiner")]] : [])];
+  if (!tabs.some(([k]) => k === TASK_TAB)) TASK_TAB = "today";
+  const seg = `<div class="ot-seg" role="tablist" aria-label="${esc(ctx.t("Visning"))}">${tabs.map(([k, l]) => `<button role="tab" data-act="home-ttab" data-tab="${k}" aria-selected="${k === TASK_TAB}">${esc(l)}</button>`).join("")}</div>`;
+  const head = `<div class="ot-head"><p class="t-sub">${esc(ctx.t("{d} af {t} klaret i dag", { d: done, t: all.length }))}</p><button class="btn" data-act="home-quick">${svg("plus")}${esc(ctx.t("Opret"))}</button></div>${seg}`;
+  let body = "";
+  if (TASK_TAB === "today") {
+    body = `${pend.length ? `<section class="card"><div class="card-head"><h2>${esc(ctx.t("Godkend køb"))}</h2><span class="lock">${svg("shield")}${esc(ctx.t("Kun forældre"))}</span></div><div class="tasks">${pend.map((r) => approveRow(ctx, r)).join("")}</div></section>` : ""}
+    <section class="card"><div class="card-head"><h2>${esc(ctx.t("Opgaver"))}</h2><span class="meta">${esc(ctx.t("én gang"))}</span></div>
+      <label class="ot-add">${svg("plus")}<input data-op-add placeholder="${esc(ctx.t("Ny opgave, fx »{name}: tandlæge fredag«", { name: (ctx.parents()[1] || ctx.parents()[0] || people[0])?.name.split(/\s+/)[0] || "" }))}" aria-label="${esc(ctx.t("Ny opgave"))}"></label>
+      <div class="tasks">${once.map((t) => taskRow(ctx, t)).join("") || `<div class="t-sub">${esc(ctx.t("Ingen opgaver"))}</div>`}</div></section>
+    <section class="card"><div class="card-head"><h2>${esc(ctx.t("Pligter i dag"))}</h2><span class="meta">${esc(ctx.t("går igen"))}</span></div><div class="tasks">${duties.map((t) => taskRow(ctx, t)).join("") || `<div class="t-sub">${esc(ctx.t("Ingen pligter i dag"))}</div>`}</div></section>
+    ${ctx.on("board") && routineSummary(ctx) ? `<section class="card"><div class="card-head"><h2>${esc(ctx.t("Rutiner"))}</h2></div>${routineSummary(ctx)}</section>` : ""}
+    ${ctx.on("points") ? `<div class="kids">${kids
+      .filter((k) => ctx.feature(k, "points"))
+      .map((k) => {
+        const r = goalOf(ctx, k), pts = ctx.points(k.id);
+        return `<button class="kid" style="--kc:${esc(k.color)}" data-go="person:${esc(k.id)}">${bigRing(ctx, k)}<div class="score num">${pts}${svg("pstar")}</div>${ctx.feature(k, "missions") ? `<span class="streak">${svg("flame")}${esc(ctx.t("{n} perfekte dage", { n: streak(ctx, k) }))}</span>` : ""}${ctx.feature(k, "shop") ? `<div class="goal">${r.cost - pts > 0 ? ctx.t("{n} point til {what}", { n: r.cost - pts, what: `<b>${esc(r.em)} ${esc(r.t)}</b>` }) : ctx.t("{what} er tjent!", { what: `<b>${esc(r.t)}</b>` })}</div>` : ""}</button>`;
+      })
+      .join("")}</div>` : ""}`;
+  } else if (TASK_TAB === "duties") {
+    const list = (ctx.data.missions || []).filter((x) => !x.once).sort((a, b) => String(a.member).localeCompare(String(b.member)) || (a.time || "99").localeCompare(b.time || "99"));
+    body = `<section class="card"><p class="t-sub" style="margin:0 0 10px">${esc(ctx.t("Alt det, der går igen. Tryk på en pligt for at rette den."))}</p><div class="ot-duties">${list.map((x) => dutyRow(ctx, x)).join("") || `<div class="t-sub">${esc(ctx.t("Ingen pligter endnu"))}</div>`}</div>
+      <button class="btn soft ot-new" data-act="op-new" data-kind="duty">${svg("plus")}${esc(ctx.t("Ny pligt"))}</button></section>`;
+  } else {
+    body = `<section class="card"><p class="t-sub" style="margin:0 0 10px">${esc(ctx.t("Børnenes billedkort. Starter forfra hver nat."))}</p>${routineSummary(ctx) || `<div class="t-sub">${esc(ctx.t("Ingen rutiner i dag"))}</div>`}
+      <button class="btn soft ot-new" data-go="rutiner:tavle">${esc(ctx.t("Ret rutiner og kort"))}</button></section>`;
+  }
+  return `<div class="ot">${head}${body}</div>
+  <p class="foot">${esc(ctx.t("En opgave gøres én gang. En pligt går igen og kan gå på skift. Point er et valg: en familiepligt giver ingen point, men tæller til perfekt dag; et ekstra job giver point til shoppen."))}</p>`;
 }
 
 // ---------------------------------------------------------------- the school schedule (from the skema calendar)
@@ -775,11 +819,24 @@ function roomBlock(ctx, room) {
   if (typeof Rooms.roomCard === "function") return `<div class="s12 hh-room">${Rooms.roomCard(ctx, room)}</div>`;
   return "";
 }
+/* Person pages (0.65.0, design round 9): a coloured top with the person, the day in numbers, then the day itself –
+   what is next, the Opgaver (with a field to add one), today's Pligter, appointments and the wish list. A child's
+   page has the routine rings, the family chores and the extra jobs apart, and the school day. */
+const ppHero = (ctx, p, title, sub, stats, acts = "") => `<section class="pp-hero" style="--pc:${esc(p.color)}">
+  <div class="pp-who"><span class="pp-av">${av(ctx, p.id)}</span><div><h2>${esc(title)}</h2><p>${esc(sub)}</p></div></div>
+  ${stats.length ? `<div class="pp-stats">${stats.map(([n, l]) => `<div><b class="num">${n}</b><span>${esc(l)}</span></div>`).join("")}</div>` : ""}${acts ? `<div class="pp-acts">${acts}</div>` : ""}</section>`;
+const ppAdd = (ctx, p) => (ctx.isParent && ctx.on("missions") ? `<label class="ot-add">${svg("plus")}<input data-op-add data-member="${esc(p.id)}" placeholder="${esc(ctx.t("Ny opgave til {name}", { name: p.name.split(/\s+/)[0] }))}" aria-label="${esc(ctx.t("Ny opgave til {name}", { name: p.name }))}"></label>` : "");
+function ppNext(ctx, at, title) {
+  const mins = Math.round((at - Date.now()) / 60000);
+  const rel = mins < 60 ? ctx.t("om {n} min", { n: Math.max(0, mins) }) : mins < 24 * 60 ? ctx.t("om {n} t", { n: Math.round(mins / 60) }) : ctx.fmt.day(at);
+  return `<section class="pp-next"><div class="pp-nt"><b class="num">${esc(ctx.fmt.time(at))}</b><span>${esc(rel)}</span></div><div><small>${esc(ctx.t("NÆSTE"))}</small><b>${esc(title)}</b></div></section>`;
+}
 function personPage(ctx) {
   const p = ctx.member(ctx.arg) || ctx.members()[0];
   if (!p) return emptyFamily(ctx);
   if (p.role === "parent") return parentPage(ctx, p);
-  const id = p.id, r = goalOf(ctx, p), mine = tasksFor(ctx, p), shop = rewardsOf(ctx, id), pend = pending(ctx, id), pts = ctx.points(id);
+  const id = p.id, r = goalOf(ctx, p), all = tasksFor(ctx, p), shop = rewardsOf(ctx, id), pend = pending(ctx, id), pts = ctx.points(id);
+  const mine = all.filter((t) => !t.kind);
   let house = null;
   try {
     house = typeof House.houseModel === "function" ? House.houseModel(ctx) : null;
@@ -791,47 +848,62 @@ function personPage(ctx) {
   const pin = ctx.data.pins?.[id];
   const inst = INST.find((i) => i[0] === p.institution);
   const card = (on, cls, body) => (on ? `<section class="card ${cls}">${body}</section>` : "");
+  const once = mine.filter((t) => t.once), chores = mine.filter((t) => !t.once && !(t.pts > 0 && ctx.feature(p, "points"))), jobs = mine.filter((t) => !t.once && t.pts > 0 && ctx.feature(p, "points"));
+  const ruts = ctx.feature(p, "board") && typeof Kids.routineMissions === "function" ? Kids.routineMissions(ctx, id) : [];
+  const ring = (x) => {
+    const C = 2 * Math.PI * 27, f = x.cards ? (x.n || 0) / x.cards : 0, col = x.done ? "var(--good)" : "var(--violet)";
+    const slot = { morgen: ctx.t("Morgen"), eftermiddag: ctx.t("Efter skole"), aften: ctx.t("Aften") }[x.slot] || x.t;
+    return `<div class="pp-ring"><svg viewBox="0 0 64 64" role="img" aria-label="${esc(`${slot} ${x.n || 0}/${x.cards}`)}"><circle cx="32" cy="32" r="27" fill="none" stroke="var(--line)" stroke-width="7"/>${f > 0 ? `<circle cx="32" cy="32" r="27" fill="none" stroke="${col}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(C * f).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 32 32)"/>` : ""}<text x="32" y="37" text-anchor="middle">${x.n || 0}/${x.cards}</text></svg><b>${esc(slot)}</b></div>`;
+  };
+  const sub = [ctx.homeLabel?.(p) || "", inst ? ctx.t(inst[1]) : ""].filter(Boolean).join(" · ") || ctx.t("Barn");
+  const pills = [ctx.feature(p, "points") ? `<span class="pp-pill gold">${svg("pstar")}${esc(ctx.t("{n} point", { n: pts }))}</span>` : "", ctx.feature(p, "missions") ? `<span class="pp-pill">${svg("flame")}${esc(ctx.t("{n} perfekte dage", { n: streak(ctx, p) }))}</span>` : ""].join("");
+  const acts = `${pills}<button class="btn soft sm" data-act="home-photo" data-id="${esc(id)}">${svg("camera")}${esc(p.photo ? ctx.t("Skift billede") : ctx.t("Sæt billede"))}</button><button class="btn soft sm" data-act="home-seeas" data-id="${esc(id)}">${svg("user")}${esc(ctx.t("Se som {name}", { name: p.name }))}</button>${ctx.feature(p, "points") ? `<button class="btn soft sm" data-act="home-givepts" data-id="${esc(id)}">${STAR}${esc(ctx.t("Giv 5 point"))}</button>` : ""}`;
+  const wl = ctx.on("wish") && typeof Kids.wishListsFor === "function" ? Kids.wishListsFor(ctx, id) : [];
   return `
   <button class="back" data-go="hjem">${svg("back")}${esc(ctx.t("Hjem"))}</button>
-  <section class="p-hero" style="--pc:${esc(p.color)}">${av(ctx, id)}<div style="position:relative;z-index:1"><h2>${esc(p.name)}</h2><div class="role">${esc([ctx.t("Barn"), p.person ? ctx.t("person i Home Assistant") : ctx.t("profil uden telefon"), p.has_pin ? ctx.t("egen PIN") : ""].filter(Boolean).join(" · "))}</div>
-    <div class="stats">${ctx.feature(p, "points") ? `<span>${svg("pstar")}${esc(ctx.t("{n} point", { n: pts }))}</span>` : ""}${ctx.feature(p, "missions") ? `<span>${svg("flame")}${esc(ctx.t("{n} perfekte dage", { n: streak(ctx, p) }))}</span><span>${esc(ctx.t("{d}/{t} missioner i dag", { d: mine.filter((t) => t.done).length, t: mine.length }))}</span>` : ""}</div></div>
-    <div class="acts"><button class="btn" data-act="home-photo" data-id="${esc(id)}">${svg("camera")}${esc(p.photo ? ctx.t("Skift billede") : ctx.t("Sæt billede"))}</button><button class="btn" data-act="home-seeas" data-id="${esc(id)}">${svg("user")}${esc(ctx.t("Se som {name}", { name: p.name }))}</button>${ctx.feature(p, "points") ? `<button class="btn" data-act="home-givepts" data-id="${esc(id)}">${STAR}${esc(ctx.t("Giv 5 point"))}</button>` : ""}</div></section>
-  <div class="grid" style="margin-top:16px">
-    ${ctx.feature(p, "room") && room ? roomBlock(ctx, room) : ""}
+  ${ppHero(ctx, p, p.name, sub, [], acts)}
+  <div class="grid pp-grid">
     ${pend.length ? `<section class="card s12"><div class="tasks">${pend.map((x) => approveRow(ctx, x)).join("")}</div></section>` : ""}
+    ${ruts.length ? `<section class="card s12 pp-rings" aria-label="${esc(ctx.t("Rutiner"))}">${ruts.map(ring).join("")}</section>` : ""}
+    ${card(ctx.feature(p, "missions"), jobs.length || ctx.feature(p, "points") ? "s6" : "s12", `<div class="card-head"><h2>${esc(ctx.t("Mine pligter"))}</h2><span class="meta">${esc(ctx.t("til perfekt dag"))}</span></div><div class="tasks">${chores.map((t) => taskRow(ctx, t)).join("") || `<div class="t-sub">${esc(ctx.t("Ingen pligter i dag"))}</div>`}</div>${once.length ? `<div class="card-head" style="margin-top:14px"><h2>${esc(ctx.t("Opgaver"))}</h2></div><div class="tasks">${once.map((t) => taskRow(ctx, t)).join("")}</div>` : ""}${ppAdd(ctx, p)}`)}
+    ${card(ctx.feature(p, "missions") && ctx.feature(p, "points"), "s6 pp-jobs", `<div class="card-head"><h2>${esc(ctx.t("Ekstra jobs"))}</h2>${ctx.isParent ? `<button class="btn soft sm" data-act="op-new" data-kind="duty" data-member="${esc(id)}">${svg("plus")}${esc(ctx.t("Nyt job"))}</button>` : ""}</div><div class="tasks">${jobs.map((t) => taskRow(ctx, t)).join("") || `<div class="t-sub">${esc(ctx.t("Ingen ekstra jobs i dag"))}</div>`}</div>`)}
+    ${ctx.feature(p, "room") && room ? roomBlock(ctx, room) : ""}
     ${card(ctx.feature(p, "skema"), hasPet(ctx, p) ? "s8" : "s12", `<div class="card-head"><h2>${esc(ctx.t("Skoleskema"))}</h2><span class="meta">${esc(p.skema ? ctx.t("Uge {n} · fra {cal}", { n: isoWeek(today0()), cal: ctx.name(p.skema) }) : ctx.t("Uge {n}", { n: isoWeek(today0()) }))}</span></div>${p.skema ? skemaCard(ctx, p) : `<p class="t-sub">${esc(ctx.t("Vælg skemaets kalender (fx fra Aula) under Familieindstillinger › Børn."))}</p>`}`)}
     ${card(ctx.feature(p, "pet"), ctx.feature(p, "skema") ? "s4" : "s12", `<div class="card-head"><h2>${esc(ctx.t("Mit dyr"))}</h2><span class="meta">${esc(ctx.t("Slået til"))}</span></div>${petBlock(ctx, p)}<div class="minis">${ctx.feature(p, "shop") ? `<div class="mini"><span>${esc(ctx.t("Mål"))}</span><span>${esc(r.em)} ${esc(r.t)} · ${pts}/${r.cost}</span></div>` : ""}${pin ? `<div class="mini"><span>${esc(ctx.t("Besked"))}</span><span>${esc(pin.text)}</span></div>` : ""}</div>`)}
-    ${card(ctx.feature(p, "missions"), ctx.feature(p, "shop") ? "s6" : "s12", `<div class="card-head"><h2>${esc(ctx.t("Missioner"))}</h2><button class="btn soft sm" data-act="home-quick" data-kind="mission" data-member="${esc(id)}">${svg("plus")}${esc(ctx.t("Ny mission"))}</button></div><div class="tasks">${mine.map((t) => taskRow(ctx, t)).join("") || `<div class="t-sub">${esc(ctx.t("Ingen missioner"))}</div>`}</div>`)}
-    ${card(ctx.feature(p, "shop"), ctx.feature(p, "missions") ? "s6" : "s12", `<div class="card-head"><h2>${esc(ctx.t("Pointshop"))}</h2><span class="meta">${esc(ctx.t("Forældre sætter priserne"))}</span></div><div class="tasks">${shop.map((w) => `<div class="task" style="grid-template-columns:40px minmax(0,1fr) auto auto"><span style="font-size:26px;text-align:center">${esc(w.emoji)}</span><div><div class="t-ttl">${esc(w.title)}</div><div class="t-sub">${esc(w.id === r.id ? ctx.t("Mål") : w.member === "all" ? ctx.t("Belønning · alle børn") : ctx.t("Belønning"))}</div></div><span class="t-pts">${w.cost}${STAR}</span><button class="iconbtn" data-act="home-delreward" data-id="${esc(w.id)}" aria-label="${esc(ctx.t("Fjern {what}", { what: w.title }))}">${svg("trash")}</button></div>`).join("") || `<div class="t-sub">${esc(ctx.t("Ingen belønninger endnu"))}</div>`}</div><button class="btn soft sm" data-act="home-quick" data-kind="reward" data-member="${esc(id)}" style="margin-top:12px">${svg("plus")}${esc(ctx.t("Ny belønning"))}</button>`)}
-    ${(() => {
-      // The child's wish lists from Ønskeskyen (chosen under Familieindstillinger › Ønskeskyen).
-      const wl = typeof Kids.wishListsFor === "function" ? Kids.wishListsFor(ctx, id) : [];
-      if (!ctx.on("wish") || !wl.length) return "";
-      return wl.map((l) => (typeof Kids.onskeCard === "function" ? `<div class="s12">${Kids.onskeCard(ctx, l)}</div>` : "")).join("");
-    })()}
+    ${wl.map((l) => (typeof Kids.onskeCard === "function" ? `<div class="s12">${Kids.onskeCard(ctx, l)}</div>` : "")).join("")}
+    ${card(ctx.feature(p, "shop"), "s12", `<div class="card-head"><h2>${esc(ctx.t("Pointshop"))}</h2><span class="meta">${esc(ctx.t("Forældre sætter priserne"))}</span></div><div class="tasks">${shop.map((w) => `<div class="task" style="grid-template-columns:40px minmax(0,1fr) auto auto"><span style="font-size:26px;text-align:center">${esc(w.emoji)}</span><div><div class="t-ttl">${esc(w.title)}</div><div class="t-sub">${esc(w.id === r.id ? ctx.t("Mål") : w.member === "all" ? ctx.t("Belønning · alle børn") : ctx.t("Belønning"))}</div></div><span class="t-pts">${w.cost}${STAR}</span><button class="iconbtn" data-act="home-delreward" data-id="${esc(w.id)}" aria-label="${esc(ctx.t("Fjern {what}", { what: w.title }))}">${svg("trash")}</button></div>`).join("") || `<div class="t-sub">${esc(ctx.t("Ingen belønninger endnu"))}</div>`}</div><button class="btn soft sm" data-act="home-quick" data-kind="reward" data-member="${esc(id)}" style="margin-top:12px">${svg("plus")}${esc(ctx.t("Ny belønning"))}</button>`)}
     <section class="card s12"><div class="card-head"><h2>${esc(ctx.t("Profil"))}</h2><button class="btn soft sm" data-go="indstillinger:born">${svg("shield")}${esc(ctx.t("Moduler og institution"))}</button></div><div class="kprof">${bdayField(ctx, p)}${inst ? `<div class="bd-f"><span class="bd-ic">${inst[2]}</span><div><b>${esc(ctx.t(inst[1]))}</b><small>${esc(p.institution === "skole" ? ctx.t("Skoleskema fra Aula") : ctx.t("Dagens aflevering og afhentning fra Hent og bring"))}</small></div></div>` : ""}</div></section>
   </div>`;
 }
 function parentPage(ctx, p) {
-  const mine = tasksFor(ctx, p);
+  const mine = tasksFor(ctx, p).filter((t) => !t.kind), once = mine.filter((t) => t.once), duties = mine.filter((t) => !t.once);
   const evs = events(ctx, 7).filter((e) => e.start > Date.now() - 3600e3 && (eventWho(ctx, e).includes(p.id) || eventWho(ctx, e).includes("fam")));
   const picks = [0, 1, 2, 3, 4, 5, 6].flatMap((i) => pickupsOn(ctx, addDays(today0(), i))).filter((x) => x.who === p.id && x.part === "hent" && x.at > Date.now());
   const pr = pres(ctx, p);
-  const rows = [
-    ...evs.map((e) => ({ at: e.start, html: ag(ctx, e.allDay ? ctx.t("Hele dagen") : ctx.fmt.time(e.start), e.title, `${ctx.fmt.day(e.start)} · ${ctx.hass.states[e.calendar]?.attributes?.friendly_name || ""}`, eventWho(ctx, e), ctx.member(eventWho(ctx, e)[0])?.color || "#11A39A") })),
-    ...picks.map((x) => ({ at: x.at, html: ag(ctx, ctx.fmt.time(x.at), `${p.name} ${ctx.t("henter")} ${x.kid.name}`, `${ctx.fmt.day(x.at)} · ${ctx.t("Hvem henter")} · ${ctx.t("du henter")}`, [x.kid.id], x.kid.color) })),
+  const items = [
+    ...evs.map((e) => ({ at: e.start, all: e.allDay, title: e.title, html: ag(ctx, e.allDay ? ctx.t("Hele dagen") : ctx.fmt.time(e.start), e.title, `${ctx.fmt.day(e.start)} · ${ctx.hass.states[e.calendar]?.attributes?.friendly_name || ""}`, eventWho(ctx, e), ctx.member(eventWho(ctx, e)[0])?.color || "#11A39A") })),
+    ...picks.map((x) => ({ at: x.at, title: `${ctx.t("Hent")} ${x.kid.name}`, html: ag(ctx, ctx.fmt.time(x.at), `${p.name} ${ctx.t("henter")} ${x.kid.name}`, `${ctx.fmt.day(x.at)} · ${ctx.t("Hvem henter")} · ${ctx.t("du henter")}`, [x.kid.id], x.kid.color) })),
   ].sort((a, b) => a.at - b.at);
+  const next = items.find((x) => !x.all && x.at > Date.now());
+  const end0 = addDays(today0(), 1).getTime();
   const lists = (ctx.data.osky?.lists || []).filter((l) => ["begge", p.id].includes(Kids.oskyTo(ctx, l)));
+  const stats = [
+    [once.filter((t) => !t.done).length, ctx.t("opgaver")],
+    [items.filter((x) => x.at < end0).length, ctx.t("aftaler i dag")],
+    [`${duties.filter((t) => t.done).length}/${duties.length}`, ctx.t("pligter")],
+  ];
+  const acts = `<button class="btn soft sm" data-act="home-photo" data-id="${esc(p.id)}">${svg("camera")}${esc(p.photo ? ctx.t("Skift billede") : ctx.t("Sæt billede"))}</button>`;
   return `
   <button class="back" data-go="hjem">${svg("back")}${esc(ctx.t("Hjem"))}</button>
-  <section class="p-hero" style="--pc:${esc(p.color)}">${av(ctx, p.id)}<div style="position:relative;z-index:1"><h2>${esc(p.name)}</h2><div class="role">${esc([p.title, ctx.t("forælder"), ctx.hass.user?.is_admin && ctx.data.me === p.id ? ctx.t("administrator") : ""].filter(Boolean).join(" · "))}</div><div class="stats"><span>${esc(ctx.t("{n} åbne opgaver", { n: mine.filter((t) => !t.done).length }))}</span><span>${esc(ctx.t("{n} aftaler i ugen", { n: rows.length }))}</span><span>${esc(pr.txt)}${pr.since ? ` · ${esc(ctx.t("siden {t}", { t: pr.since }))}` : ""}</span></div></div><div class="acts"><button class="btn" data-act="home-photo" data-id="${esc(p.id)}">${svg("camera")}${esc(p.photo ? ctx.t("Skift billede") : ctx.t("Sæt billede"))}</button></div></section>
-  <div class="grid" style="margin-top:16px">
-    <section class="card s6"><div class="card-head"><h2>${esc(ctx.t("Opgaver"))}</h2>${ctx.isParent && ctx.on("missions") ? `<button class="btn soft sm" data-act="home-quick" data-kind="mission" data-member="${esc(p.id)}">${svg("plus")}${esc(ctx.t("Ny opgave"))}</button>` : ""}</div><div class="tasks">${mine.map((t) => taskRow(ctx, t)).join("") || `<div class="t-sub">${esc(ctx.t("Ingen opgaver"))}</div>`}</div>
-      <div class="card-head" style="margin:20px 0 10px"><h2>${esc(ctx.t("Ugen"))}</h2></div><div class="agenda">${rows.map((r) => r.html).join("") || `<div class="t-sub">${esc(ctx.t("Ingen aftaler"))}</div>`}</div></section>
-    <section class="card s6"><div class="card-head"><h2>${esc(ctx.t("Profil"))}</h2></div>${bdayField(ctx, p)}
-      <div class="card-head" style="margin:18px 0 8px"><h2>${esc(ctx.t("Ønskesedler"))}</h2></div>${lists.length ? `<div class="sec-list">${lists.map((l) => `<button class="sec-row" data-go="lister:osky-${esc(l.id)}" style="border:0;text-align:left;width:100%"><span class="sec-ic">${svg("gift")}</span><div><b>${esc(l.title)}</b><small>${esc(ctx.t("{n} ønsker · Ønskeskyen", { n: l.count }))}</small></div><span></span></button>`).join("")}</div>` : `<p class="t-sub">${esc(ctx.t("Ingen ønskesedler valgt. Vælg dem under Familieindstillinger › Ønskeskyen."))}</p>`}
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px"><button class="btn soft sm" data-go="mig">${svg("gear")}${esc(ctx.t("Mine indstillinger"))}</button><button class="btn soft sm" data-go="indstillinger">${svg("shield")}${esc(ctx.t("Familieindstillinger"))}</button></div>
-    </section>
+  ${ppHero(ctx, p, p.name, `${pr.txt}${pr.since ? ` · ${ctx.t("siden {t}", { t: pr.since })}` : ""}`, ctx.on("missions") ? stats : [], acts)}
+  <div class="grid pp-grid">
+    ${next ? `<div class="s12">${ppNext(ctx, next.at, next.title)}</div>` : ""}
+    ${ctx.on("missions") ? `<section class="card s6"><div class="card-head"><h2>${esc(ctx.t("Opgaver"))}</h2><button class="btn soft sm" data-go="opgaver">${esc(ctx.t("Alle"))}</button></div>${ppAdd(ctx, p)}<div class="tasks">${once.map((t) => taskRow(ctx, t)).join("") || `<div class="t-sub">${esc(ctx.t("Ingen opgaver"))}</div>`}</div>
+      ${duties.length ? `<div class="card-head" style="margin-top:16px"><h2>${esc(ctx.t("Pligter i dag"))}</h2></div><div class="tasks">${duties.map((t) => taskRow(ctx, t)).join("")}</div>` : ""}</section>` : ""}
+    <section class="card s6"><div class="card-head"><h2>${esc(ctx.t("Aftaler"))}</h2>${ctx.isParent && ctx.on("calendar") ? `<button class="btn soft sm" data-act="lists-newev">${svg("plus")}${esc(ctx.t("Ny aftale"))}</button>` : ""}</div><div class="agenda">${items.map((r) => r.html).join("") || `<div class="t-sub">${esc(ctx.t("Ingen aftaler"))}</div>`}</div></section>
+    ${ctx.on("wish") && lists.length ? lists.map((l) => (typeof Kids.onskeCard === "function" ? `<div class="s6">${Kids.onskeCard(ctx, l)}</div>` : "")).join("") : `<section class="card s6"><div class="card-head"><h2>${esc(ctx.t("Ønskesedler"))}</h2></div><p class="t-sub">${esc(ctx.t("Ingen ønskesedler valgt. Vælg dem under Familieindstillinger › Ønskeskyen."))}</p></section>`}
+    <section class="card s12"><div class="card-head"><h2>${esc(ctx.t("Profil"))}</h2></div>${bdayField(ctx, p)}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px"><button class="btn soft sm" data-go="mig">${svg("gear")}${esc(ctx.t("Mine indstillinger"))}</button><button class="btn soft sm" data-go="indstillinger">${svg("shield")}${esc(ctx.t("Familieindstillinger"))}</button></div></section>
   </div>`;
 }
 
@@ -1074,20 +1146,9 @@ function whoSheet(ctx) {
 
 // ---------------------------------------------------------------- quick create (Hurtig opret)
 function quickCreate(ctx, only = null, member = null) {
-  if (only) return itemForm(ctx, only, member);
-  const s = ctx.sheet(`<h2>${esc(ctx.t("Hurtig opret"))}</h2><div class="qc">
-    ${ctx.on("missions") ? `<button data-q="mission">${svg("tasks")}${esc(ctx.t("Mission"))}<small>${esc(ctx.t("En opgave til et barn"))}${ctx.on("points") ? esc(ctx.t(", evt. med point")) : ""}</small></button>` : ""}${ctx.on("shop") ? `<button data-q="reward">${svg("gift")}${esc(ctx.t("Belønning"))}<small>${esc(ctx.t("En vare i pointshoppen"))}</small></button>` : ""}
-    ${ctx.on("calendar") ? `<button data-q="event">${svg("cal")}${esc(ctx.t("Aftale"))}<small>${esc(ctx.t("Med »hvem henter«"))}</small></button>` : ""}${ctx.on("lists") ? `<button data-q="list">${svg("lists")}${esc(ctx.t("Liste"))}<small>${esc(ctx.t("Liste, fast liste eller ønskeseddel"))}</small></button>` : ""}</div>
-    <div class="sheet-actions"><button class="btn soft" data-close>${esc(ctx.t("Luk"))}</button></div>`);
-  s.el.querySelector(".qc").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-q]");
-    if (!b) return;
-    s.close();
-    const q = b.dataset.q;
-    if (q === "mission" || q === "reward") return itemForm(ctx, q);
-    if (q === "event") return ctx.acts["lists-newev"] ? ctx.acts["lists-newev"](document.createElement("button"), null, ctx) : ctx.go("kalender");
-    ctx.go("lister");
-  });
+  // 0.65.0: Opret (hv-opret.js) – Opgave, Pligt, Rutinekort, Aftale, Belønning, Liste
+  if (only === "reward") return itemForm(ctx, "reward", member);
+  return Opret.quickCreate(ctx, only === "mission" ? null : only, member);
 }
 function uniqueId(base, list) {
   let id = (base || "").replace(/^[^a-z0-9]+/, "").slice(0, 40) || uid("m");
@@ -1476,6 +1537,13 @@ const acts = {
     if (!ctx.isParent) return ctx.toast(ctx.t("Det kan kun far eller mor"));
     quickCreate(ctx, el.dataset.kind || null, el.dataset.member || null);
   },
+  "home-ttab"(el, ev, ctx) {
+    TASK_TAB = el.dataset.tab || "today";
+    ctx.render();
+  },
+  "home-reward-form"(el, ev, ctx, member = null) {
+    itemForm(ctx, "reward", member || el.dataset.member || null);
+  },
   "home-delreward"(el, ev, ctx) {
     const r = rewardById(ctx, el.dataset.id);
     if (!r) return;
@@ -1630,6 +1698,44 @@ function startLive(ctx) {
 }
 
 const css = `
+/* person pages (0.65.0) */
+.pp-hero { --pb: color-mix(in srgb, var(--pc) 32%, var(--bg)); background: var(--pb); border-radius: 28px; padding: 18px; display: flex; flex-direction: column; gap: 14px; margin-top: 8px; }
+.pp-who { display: flex; align-items: center; gap: 14px; } .pp-who h2 { margin: 0; font-family: var(--display, inherit); font-size: 30px; line-height: 1.05; } .pp-who p { margin: 2px 0 0; color: color-mix(in srgb, var(--ink) 75%, var(--pc)); font-weight: 700; }
+.pp-av .av { width: 72px; height: 72px; font-size: 30px; box-shadow: 0 0 0 4px var(--pb), 0 0 0 6px var(--pc); }
+.pp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pp-stats > div { padding: 10px; border-radius: 16px; background: color-mix(in srgb, var(--pc) 18%, var(--surface)); text-align: center; display: flex; flex-direction: column; }
+.pp-stats b { font-family: var(--display, inherit); font-size: 24px; } .pp-stats span { font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.pp-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pp-pill { min-height: 36px; padding: 0 14px; border-radius: 18px; display: inline-flex; align-items: center; gap: 6px; font-weight: 800; background: color-mix(in srgb, var(--pc) 22%, var(--surface)); }
+.pp-pill svg { width: 16px; height: 16px; } .pp-pill.gold { color: var(--gold); background: color-mix(in srgb, var(--gold) 16%, var(--surface)); }
+.pp-grid { margin-top: 16px; }
+.pp-next { display: flex; gap: 14px; align-items: center; padding: 14px 16px; border-radius: 20px; background: color-mix(in srgb, var(--coral) 14%, var(--surface)); }
+.pp-next small { display: block; font-size: 12.5px; font-weight: 800; color: var(--muted); letter-spacing: .4px; } .pp-next > div:last-child b { font-size: 17px; }
+.pp-nt { width: 60px; flex: none; text-align: center; display: flex; flex-direction: column; } .pp-nt b { font-size: 20px; color: var(--coral); } .pp-nt span { font-size: 12px; font-weight: 700; color: var(--muted); }
+.pp-rings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; text-align: center; }
+.pp-ring { display: flex; flex-direction: column; align-items: center; gap: 6px; } .pp-ring svg { width: 64px; height: 64px; } .pp-ring text { fill: var(--ink); font-size: 15px; font-weight: 800; font-family: inherit; } .pp-ring b { font-size: 13.5px; }
+.pp-jobs { background: color-mix(in srgb, var(--gold) 9%, var(--surface)); } .pp-jobs .card-head h2 { color: var(--gold); }
+.pp-grid .ot-add { margin: 10px 0; }
+/* Opgaver (0.65.0) */
+.ot { display: flex; flex-direction: column; gap: 14px; }
+.ot-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; } .ot-head p { margin: 0; }
+.ot-seg { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 16px; background: var(--surface); max-width: 520px; }
+.ot-seg button { min-height: 44px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font: inherit; font-weight: 800; cursor: pointer; }
+.ot-seg button[aria-selected="true"] { background: var(--surface-2); color: var(--ink); }
+.ot-add { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 12px; margin-bottom: 8px; border-radius: 14px; border: 1.5px dashed var(--line); }
+.ot-add svg { width: 18px; height: 18px; color: var(--violet); flex: none; } .ot-add input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; font: inherit; color: var(--ink); min-height: 44px; padding: 0; }
+.ot-duties { display: flex; flex-direction: column; gap: 8px; }
+.ot-duty { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 12px; border: 0; border-radius: 16px; background: var(--surface-2); color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.ot-m { flex: 1; min-width: 0; display: flex; flex-direction: column; } .ot-m small { color: var(--muted); font-size: 13.5px; }
+.ot-turn { width: 36px; height: 36px; flex: none; border-radius: 18px; display: grid; place-items: center; background: var(--petrol); color: #0F0E19; font-weight: 800; }
+.ot-tag { padding: 4px 10px; border-radius: 12px; background: var(--surface); color: var(--muted); font-size: 12.5px; font-weight: 800; white-space: nowrap; }
+.ot-tag.job { color: var(--gold); background: color-mix(in srgb, var(--gold) 16%, var(--surface)); } .ot-tag svg { width: 12px; height: 12px; vertical-align: -1px; }
+.ot-new { margin-top: 12px; }
+.ot-rut { display: flex; align-items: center; gap: 12px; padding: 10px 0; } .ot-rut + .ot-rut { border-top: 1px solid var(--line); }
+.ot-rs { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; text-align: center; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.ot-rs b { display: block; font-size: 15px; color: var(--ink); } .ot-rs .done b { color: var(--good); }
+.t-late { color: var(--coral); font-weight: 700; } .t-turn { color: var(--petrol); font-weight: 700; }
+
 .hs-card { margin-top: 0; } .hs-row { display: flex; gap: 14px; align-items: center; } .hs-row > div { flex: 1; } .hs-row h2 { margin: 0 0 2px; }
 .hs-icon { width: 64px; height: 64px; border-radius: 16px; box-shadow: 0 8px 20px rgba(110,74,255,.25); flex: none; }
 .hs-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; } .hs-btns .btn { text-decoration: none; }
@@ -2012,6 +2118,44 @@ const en = {
   Shop: "Shop",
   "Hverdagsro er ikke sat op endnu": "Hverdagsro isn't set up yet",
   "Far eller mor skal lige gøre guiden færdig. Så er alt klar.": "Mum or Dad just has to finish the guide. Then everything is ready.",
+  "Familiepligt": "Family chore",
+  "På skift: {names}": "Taking turns: {names}",
+  "senest {t}": "by {t}",
+  "Visning": "View",
+  "{d} af {t} klaret i dag": "{d} of {t} done today",
+  "én gang": "once",
+  "Ny opgave, fx »{name}: tandlæge fredag«": "New task, e.g. “{name}: dentist friday”",
+  "Pligter i dag": "Chores today",
+  "går igen": "repeats",
+  "Ingen pligter i dag": "No chores today",
+  "Rutiner": "Routines",
+  "Pligter": "Chores",
+  "Alt det, der går igen. Tryk på en pligt for at rette den.": "Everything that repeats. Tap a chore to change it.",
+  "Ingen pligter endnu": "No chores yet",
+  "Ny pligt": "New chore",
+  "Børnenes billedkort. Starter forfra hver nat.": "The children's picture cards. They start over every night.",
+  "Ingen rutiner i dag": "No routines today",
+  "Ret rutiner og kort": "Edit routines and cards",
+  "En opgave gøres én gang. En pligt går igen og kan gå på skift. Point er et valg: en familiepligt giver ingen point, men tæller til perfekt dag; et ekstra job giver point til shoppen.": "A task is done once. A chore repeats and can go in turns. Points are a choice: a family chore gives no points but counts towards a perfect day; an extra job gives points for the shop.",
+  "på skift": "in turns",
+  "ingen frist": "no deadline",
+  "skulle være klaret {day}": "was due {day}",
+  "Ny opgave til {name}": "New task for {name}",
+  "om {n} t": "in {n} h",
+  "NÆSTE": "NEXT",
+  "Morgen": "Morning",
+  "Efter skole": "After school",
+  "Aften": "Evening",
+  "Mine pligter": "My chores",
+  "til perfekt dag": "for a perfect day",
+  "Ekstra jobs": "Extra jobs",
+  "Nyt job": "New job",
+  "Ingen ekstra jobs i dag": "No extra jobs today",
+  "pligter": "chores",
+  "Alle": "All",
+  "Aftaler": "Events",
+  "Hent": "Pick up",
+  "Ny aftale": "New event",
 };
 
 const inputs = {

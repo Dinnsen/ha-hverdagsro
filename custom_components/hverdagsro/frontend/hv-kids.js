@@ -141,7 +141,7 @@ export function routineMissions(ctx, kid, date = new Date()) {
   const B = boardOf(ctx, kid), done = doneOf(ctx, kid);
   return RSLOTS.filter(([slot]) => B[slot]?.length).map(([slot, name, , span, h0]) => {
     const n = B[slot].filter((c, i) => done.includes(`${slot}:${i}`)).length;
-    return { id: `rb:${slot}`, kind: "routine", t: ctx.t({ morgen: "Morgenrutinen", eftermiddag: "Rutinen efter skole", aften: "Aftenrutinen" }[slot]), em: rcard(ctx, B[slot][0])[2], done: n === B[slot].length, sub: ctx.t("{n} af {total} kort", { n, total: B[slot].length }), time: `${String(Math.floor(h0 + 1)).padStart(2, "0")}:00`, cards: B[slot].length, slot };
+    return { id: `rb:${slot}`, kind: "routine", t: ctx.t({ morgen: "Morgenrutinen", eftermiddag: "Rutinen efter skole", aften: "Aftenrutinen" }[slot]), em: rcard(ctx, B[slot][0])[2], done: n === B[slot].length, sub: ctx.t("{n} af {total} kort", { n, total: B[slot].length }), time: `${String(Math.floor(h0 + 1)).padStart(2, "0")}:00`, cards: B[slot].length, n, slot };
   });
 }
 /* Homework from Aula (Min Uddannelse's "opgaver", via the Aula integration) as missions without points. */

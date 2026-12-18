@@ -269,6 +269,13 @@ MISSION = vol.Schema(
         vol.Optional("part", default="day"): vol.In(("morning", "day", "afternoon", "evening")),
         # For a child with two homes: only when here (default), only at the other home, or always.
         vol.Optional("where", default="here"): vol.In(("here", "away", "always")),
+        # 0.65.0: an Opgave is done once (once, from the day it was made until the day it is done; date is its
+        # deadline). A Pligt repeats on its days and may go in turns between members (turns, member is the first).
+        vol.Optional("once", default=False): cv.boolean,
+        vol.Optional("date", default=None): vol.Any(None, iso_date),
+        vol.Optional("made", default=None): vol.Any(None, iso_date),
+        vol.Optional("done_on", default=None): vol.Any(None, iso_date),
+        vol.Optional("turns", default=[]): vol.All(cv.ensure_list, [ident], vol.Length(max=8), vol.Unique()),
     }
 )
 

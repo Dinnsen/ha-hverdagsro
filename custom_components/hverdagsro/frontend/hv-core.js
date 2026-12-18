@@ -31,6 +31,26 @@ export const esc = (value) =>
 
 const pad = (n) => String(n).padStart(2, "0");
 
+/* 0.65.0 – the task model. A Pligt (a mission with days) repeats and may go in turns; an Opgave (once) shows from the
+   day it was made until the day it is done. Same rules as family.py whose_turn / mission_on_day. */
+const TURN_EPOCH = Date.UTC(2024, 0, 1); // a Monday
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+export function whoseTurn(x, d = new Date()) {
+  const turns = (x.turns || []).filter(Boolean);
+  if (turns.length < 2) return x.member;
+  const days = [...new Set(x.days || [])].sort((a, b) => a - b), wd = (d.getDay() + 6) % 7;
+  if (!days.includes(wd)) return x.member;
+  const n = Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - TURN_EPOCH) / 864e5);
+  const weeks = Math.floor(n / 7);
+  return turns[(weeks * days.length + days.indexOf(wd)) % turns.length];
+}
+export function missionOnDay(x, d = new Date()) {
+  if (!x.once) return (x.days || []).includes((d.getDay() + 6) % 7);
+  const iso = isoDay(d);
+  if (x.made && iso < x.made) return false;
+  return !(x.done_on && iso > x.done_on);
+}
+
 export function createCtx(host) {
   const ctx = {
     host,
@@ -144,8 +164,11 @@ export function createCtx(host) {
   /* The missions a member has on a day (weekday, and which home a child is in). */
   ctx.missionsOn = (m, d = new Date(), all = true) => {
     if (!m) return [];
-    const wd = (d.getDay() + 6) % 7, kid = m.role === "child", here = ctx.atHome(m, d);
-    return (ctx.data?.missions || []).filter((x) => (x.member === m.id || (all && kid && x.member === "all")) && (x.days || []).includes(wd) && ((x.where || "here") === "always" || ((x.where || "here") === "away") !== here));
+    const kid = m.role === "child", here = ctx.atHome(m, d);
+    return (ctx.data?.missions || []).filter((x) => {
+      const who = whoseTurn(x, d);
+      return (who === m.id || (all && kid && who === "all")) && missionOnDay(x, d) && ((x.where || "here") === "always" || ((x.where || "here") === "away") !== here);
+    });
   };
   /* Where a child sleeps on a day, as a short label ("" for children with one home). */
   ctx.homeLabel = (m, d = new Date()) => {
