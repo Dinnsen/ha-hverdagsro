@@ -370,6 +370,10 @@ SETTINGS = vol.Schema(
                 vol.Length(max=60),
             )
         },
+        # Roomba+ (0.67.0): per robot, the robot's room name → the Hverdagsro room it is (when area and name don't tell).
+        vol.Optional("robot_links", default={}): {
+            cv.entity_id: vol.All({text(80, 1): vol.Any("", ident)}, vol.Length(max=60)),
+        },
         vol.Optional("pickup_reminder", default=True): cv.boolean,
         # Ret forsiden (0.61.0): the order of Hjem's cards for the whole family, and the ones hidden (card keys).
         vol.Optional("home_order", default=list): vol.All(cv.ensure_list, [text(20, 1)], vol.Length(max=30)),

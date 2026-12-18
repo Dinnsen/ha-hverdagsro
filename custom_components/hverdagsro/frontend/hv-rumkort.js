@@ -22,6 +22,7 @@ import { isoRoom, isoHas } from "./hv-iso.js";
 import { has3d, print3, room3, fixedYaw } from "./hv-m3.js";
 import { esc, morph } from "./hv-core.js";
 import { own } from "./hv-text.js";
+import { roomRobotHtml } from "./hv-rplus.js";
 
 const LAYER_KEYS = ["lys", "lyd", "tryg", "luft", "app"];
 /* what the card remembers: the room shown, the popup, a mouse drag, when the row was last scrolled */
@@ -209,7 +210,7 @@ function sheetHtml(ctx) {
       <div class="rk-hrow"><div class="rk-ht"><h2>${esc(L.room.name)}</h2><span class="rk-hs">${esc(status)}</span></div>
         <button class="rk-full" data-act="rk-full">${esc(t("Hele siden"))}</button><button class="rk-x" data-close aria-label="${esc(t("Luk"))}">${P(X, 20, 2.4)}</button></div>
       ${rail}</div>
-    <div class="rk-body"><div class="rk-panel" data-layer="${tab}">${part.html || `<p class="rk-none">${esc(t("Der er ikke koblet noget til rummet endnu."))}</p>`}</div></div>
+    <div class="rk-body">${roomRobotHtml(ctx, L.room.id)}<div class="rk-panel" data-layer="${tab}">${part.html || `<p class="rk-none">${esc(t("Der er ikke koblet noget til rummet endnu."))}</p>`}</div></div>
   </div>`;
 }
 const sheetOpen = () => !!S.sheet?.s?.bg?.isConnected;

@@ -3,6 +3,7 @@
 
    hv-home.js draws its cards by key and hands them here: homeLayout(ctx, cards, familyHtml) puts them in the family's
    order and returns the page. Keys: fam (the family band), rum (the room card), godk (a child waiting for approval),
+   robo (0.67: the robot vacuum is done or stuck; "" when it has nothing to say, so it is in the list but not shown),
    dag (I dag og i morgen), fast (pinned rooms), mad (Aftensmad), maal (Børnenes mål), opg (Opgaver i dag). A key
    that is new or missing in the saved order keeps its place from DEFAULT. Aftensmad and Børnenes mål sit side by side
    when they are next to each other (their html holds __SPAN__).
@@ -14,11 +15,12 @@
 import { esc, morph } from "./hv-core.js";
 import { own } from "./hv-text.js";
 
-export const DEFAULT = ["fam", "rum", "godk", "dag", "fast", "mad", "maal", "opg"];
+export const DEFAULT = ["fam", "rum", "godk", "robo", "dag", "fast", "mad", "maal", "opg"];
 const ITEMS = {
   fam: { name: "Familien", sub: "Hvem er hjemme", wideSub: "Til venstre på en stor skærm", col: "#11A39A", icon: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16.5 11a3 3 0 1 0 0-6M18.5 20h3a5.5 5.5 0 0 0-4-5.3" },
   rum: { name: "Rummene", sub: "Rumkortet", col: "#6E4AFF", icon: "M3 11l9-7 9 7v9H3zM9 20v-6h6v6" },
   godk: { name: "Godkend", sub: "Kun når et barn venter", col: "#E0A008", icon: "M5 12.5l4.5 4.5L19 7" },
+  robo: { name: "Robotstøvsugeren", sub: "Kun når den er færdig eller sidder fast", col: "#7C5CFF", icon: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 4v2" },
   dag: { name: "I dag og i morgen", sub: "Kalenderen", col: "#5B3BEB", icon: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5" },
   fast: { name: "Fastgjorte rum", sub: "Rum du har sat fast", col: "#1F64B8", icon: "M12 17v5M8 3h8l-1 6 3 3H6l3-3z" },
   mad: { name: "Aftensmad", sub: "Madplanen", col: "#FF7A59", icon: "M4 11h16a8 8 0 0 1-16 0zM12 4v3" },
@@ -358,6 +360,7 @@ const en = {
   Rumkortet: "The room card",
   Godkend: "Approve",
   "Kun når et barn venter": "Only when a child is waiting",
+  Robotstøvsugeren: "The robot vacuum", "Kun når den er færdig eller sidder fast": "Only when it is done or stuck",
   "I dag og i morgen": "Today and tomorrow",
   Kalenderen: "The calendar",
   "Fastgjorte rum": "Pinned rooms",

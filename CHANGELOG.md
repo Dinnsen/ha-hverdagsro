@@ -2,6 +2,24 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.67.0
+
+- The robot vacuum's board is a control centre. At the top the robot itself, big and alive in its state: charging
+  (a ring fills to the battery), ready in the dock, cleaning (the brush spins, dust is pulled in), going home, paused,
+  stuck, and a glowing bin when it is full. Under it: time left in a ring, the room now, round Pause / Next room /
+  Home / Find buttons, and the route (done › now › next).
+- Tabs: Map, Settings, Care and Numbers. The map (Drawing or 3D house) shows the robot driving lanes in the room it
+  cleans. Tap rooms straight on the map: they get numbers in the order tapped and a bar with time, end, "Done by"
+  (plans the run to finish in time) and Start. While it runs, tapped rooms wait and start when it is home again.
+- Settings: the robot's own settings as big tiles – passes (Auto, 1×, 2×), edges, always finish, eco charge, pause
+  the schedule, child lock – with the next run.
+- Care: what to do now (bin, filter …) with a guide and Done, and the parts' life left. Numbers: today, days in a
+  row, runs in 30 days, in all, and the last run.
+- A suggestion when rooms need it ("Go now"), favourites as chips.
+- Rooms the house map can't match can be linked by hand ("Link rooms").
+- Hjem shows a note when the robot is stuck (with Find it) or done. It is a card in "Ret forsiden".
+- Rum's map: a room opens the room's popup, which has "Vacuum <room>" (or "afterwards" while it runs).
+
 ## 0.66.0
 
 - Robot vacuums from the Roomba+ integration are drawn on the house's own map. Hverdagsro matches the robot's rooms

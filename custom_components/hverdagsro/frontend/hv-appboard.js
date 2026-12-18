@@ -1195,9 +1195,9 @@ function targetHtml(ctx, a, m) {
   return `<div class="apb-tgt">${b(to(v - st), "−", ctx.t("Koldere"))}<div class="apb-tgtv" style="background:${bg}"><span>${esc(word)}</span><b>${esc(on && mode !== "fan_only" ? deg(ctx, v) : "–")}</b></div>${b(to(v + st), "+", ctx.t("Varmere"))}</div>`;
 }
 function liveHtml(ctx, a, m) {
-  // 0.66: a Roomba+ robot gets its trip, rooms, favourites and care (hv-rplus.js) in place of the buttons and numbers
+  // 0.66/0.67: a Roomba+ robot gets its control centre, route, map and care (hv-rplus.js) in place of the buttons and numbers
   const plus = a.kind === "vacuum" && RP.plusOf(ctx, a.entity) ? RP.liveHtml(ctx, a) : "";
-  return `${notices(ctx, a, m)}${plus ? "" : targetHtml(ctx, a, m)}${plus || buttonsHtml(ctx, primaryButtons(ctx, a, m), { offline: m.offline })}${a.kind === "vacuum" && !plus ? roombaRooms(ctx, a) : ""}${settingsHtml(ctx, a, m)}${insightHtml(ctx, a, m)}${tilesHtml(ctx, a, m)}${
+  return `${notices(ctx, a, m)}${plus ? "" : targetHtml(ctx, a, m)}${plus || buttonsHtml(ctx, primaryButtons(ctx, a, m), { offline: m.offline })}${a.kind === "vacuum" && !plus ? roombaRooms(ctx, a) : ""}${plus ? "" : `${settingsHtml(ctx, a, m)}${insightHtml(ctx, a, m)}${tilesHtml(ctx, a, m)}`}${
     ctx.isParent ? `<div class="apb-foot"><button class="btn soft sm" data-act="ap-edit" data-id="${esc(a.id)}">${svg("edit")}${esc(ctx.t("Ret"))}</button></div>` : ""
   }`;
 }
@@ -1274,7 +1274,10 @@ function refresh(ctx, me, force = false) {
   const live = el.querySelector(".apb-live");
   // Don't pull a select out from under a finger.
   const act = ctx.root.activeElement;
-  if (live && !(act && live.contains(act) && /^(SELECT|INPUT)$/.test(act.tagName))) live.innerHTML = liveHtml(ctx, a, m);
+  if (live && !(act && live.contains(act) && /^(SELECT|INPUT)$/.test(act.tagName))) {
+    live.innerHTML = liveHtml(ctx, a, m);
+    RP.after(ctx); // 0.67: the robot's map slot gets its kept map back
+  }
 }
 const redraw = (ctx) => {
   if (open) setTimeout(() => open && refresh(ctx, open, true), 400);

@@ -280,3 +280,82 @@ class RoombaRooms:
         await self.hass.services.async_call(
             "vacuum", "send_command", {"entity_id": entity_id, "command": "start", "params": params}, blocking=True
         )
+
+
+QUEUE_MAX = 20
+IDLE_STATES = ("docked", "idle")
+BUSY_STATES = ("cleaning", "returning", "paused")
+
+
+class RobotQueue:
+    """Rooms to clean when the robot's current trip is over (0.67.0, Roomba+ robots): the family picks them on the
+    house map while it runs; when the robot is back in its dock, it is started on them (roomba_plus.clean_room)."""
+
+    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
+        self.hass = hass
+        self._store: Store[dict[str, Any]] = Store(hass, 1, f"{STORE_KEY}.queue.{entry_id}")
+        self.queue: dict[str, list[str]] = {}
+        self._unsub: Any = None
+
+    async def async_load(self) -> None:
+        data = await self._store.async_load() or {}
+        q = data.get("queue")
+        self.queue = (
+            {k: [str(n) for n in v][:QUEUE_MAX] for k, v in q.items() if isinstance(v, list)}
+            if isinstance(q, dict)
+            else {}
+        )
+        self._listen()
+
+    def _listen(self) -> None:
+        if self._unsub:
+            self._unsub()
+            self._unsub = None
+        if self.queue:
+            self._unsub = async_track_state_change_event(self.hass, list(self.queue), self._changed)
+
+    @callback
+    def async_unload(self) -> None:
+        if self._unsub:
+            self._unsub()
+            self._unsub = None
+
+    def _save(self) -> None:
+        self._store.async_delay_save(lambda: {"queue": self.queue}, 1)
+
+    def set(self, entity_id: str, rooms: list[str]) -> None:
+        """Rooms for after this trip ([] clears)."""
+        if rooms:
+            self.queue[entity_id] = rooms[:QUEUE_MAX]
+        else:
+            self.queue.pop(entity_id, None)
+        self._save()
+        self._listen()
+        state = self.hass.states.get(entity_id)
+        # set while the robot is already home: start now
+        if rooms and state is not None and state.state in IDLE_STATES:
+            self.hass.async_create_task(self._start(entity_id))
+
+    @callback
+    def _changed(self, event: Event[EventStateChangedData]) -> None:
+        old, new = event.data["old_state"], event.data["new_state"]
+        if new is None or old is None or new.state not in IDLE_STATES or old.state not in BUSY_STATES:
+            return
+        self.hass.async_create_task(self._start(event.data["entity_id"]))
+
+    async def _start(self, entity_id: str) -> None:
+        rooms = self.queue.pop(entity_id, [])
+        self._save()
+        self._listen()
+        if not rooms or not self.hass.services.has_service("roomba_plus", "clean_room"):
+            return
+        try:
+            await self.hass.services.async_call(
+                "roomba_plus",
+                "clean_room",
+                {"room_name": rooms, "ordered": True},
+                target={"entity_id": entity_id},
+                blocking=True,
+            )
+        except Exception:  # a robot that cannot start now is logged, not raised
+            _LOGGER.warning("The robot vacuum could not start the rooms it had waiting")

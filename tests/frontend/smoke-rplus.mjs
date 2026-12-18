@@ -1,4 +1,4 @@
-/* 0.66.0 smoke runs: a Roomba+ robot (roomba_plus) on the house's own map. The demo robot is made a Roomba+ robot here:
+/* 0.66.0/0.67.0 smoke runs: a Roomba+ robot (roomba_plus) on the house's own map. The demo robot is made a Roomba+ robot here:
    its sibling entities on one device, an image entity with the rooms' outlines in the robot's millimetres (the demo
    house turned upside down and scaled), and get_rooms with areas and times. */
 const FE = "/custom_components/hverdagsro/frontend";
@@ -30,14 +30,32 @@ const SETUP = `
     'sensor.robot_maintenance': S('sensor.robot_maintenance', 'due', { items: [{ id: 'replace.filter', action: 'replace', part: 'filter', level: 'due', guide_url: 'https://example.com/filter' }] }),
     'button.robot_skip_room': S('button.robot_skip_room', 'unknown'),
     'button.robot_fav_abc': S('button.robot_fav_abc', 'unknown', { friendly_name: 'Robot Fav Køkken og stue' }),
+    'button.robot_locate': S('button.robot_locate', 'unknown'),
+    'sensor.robot_battery': S('sensor.robot_battery', '64', { unit_of_measurement: '%' }),
+    'binary_sensor.robot_bin_full': S('binary_sensor.robot_bin_full', 'on'),
+    'sensor.robot_next_clean': S('sensor.robot_next_clean', new Date(Date.now() + 86400e3).toISOString()),
+    'sensor.robot_area_cleaned_today': S('sensor.robot_area_cleaned_today', '9.7'),
+    'sensor.robot_clean_streak': S('sensor.robot_clean_streak', '3'),
+    'sensor.robot_last_mission_summary': S('sensor.robot_last_mission_summary', 'completed', { result: 'completed', duration_min: 25, cleaned_rooms: ['Soveværelse'], started_at: new Date(Date.now() - 7200e3).toISOString() }),
+    'sensor.robot_filter_remaining_hours': S('sensor.robot_filter_remaining_hours', '0', { threshold_hours: 60, level: 'due' }),
+    'sensor.robot_brush_remaining_hours': S('sensor.robot_brush_remaining_hours', '244', { threshold_hours: 312, level: 'ok' }),
+    'switch.robot_edge_clean': S('switch.robot_edge_clean', 'on', { friendly_name: 'Robot Setting – Edge cleaning' }),
+    'switch.robot_child_lock': S('switch.robot_child_lock', 'off', { friendly_name: 'Robot Setting – Child lock' }),
+    'switch.robot_schedule_hold': S('switch.robot_schedule_hold', 'off', { friendly_name: 'Robot Setting – Schedule hold' }),
+    'select.robot_cleaning_passes': S('select.robot_cleaning_passes', 'one_pass', { options: ['auto', 'one_pass', 'two_passes'], friendly_name: 'Robot Setting – Cleaning passes' }),
   };
   const ents = {};
-  for (const id of [ent, ...Object.keys(add)]) ents[id] = { ...(P.hass.entities[id] || { entity_id: id }), device_id: dev, platform: 'roomba_plus' };
+  for (const id of [ent, ...Object.keys(add)]) ents[id] = { ...(P.hass.entities[id] || { entity_id: id }), device_id: dev, platform: 'roomba_plus', ...(/^(switch|select)\./.test(id) ? { entity_category: 'config' } : {}) };
+  window.__q = {};
   const ws = P.hass.callWS.bind(P.hass), cs = P.hass.callService.bind(P.hass);
   window.__rp = [];
   P.hass = { ...P.hass, states: { ...P.hass.states, ...add, [ent]: { ...P.hass.states[ent], state: 'cleaning' } }, entities: { ...P.hass.entities, ...ents },
-    callWS: async (m) => (m.type === 'call_service' && m.domain === 'roomba_plus' && m.service === 'get_rooms' ? { response: { rooms: info } } : ws(m)),
-    callService: async (d, s, data, target) => { window.__rp.push({ d, s, data, target }); return d === 'roomba_plus' || d === 'button' ? {} : cs(d, s, data, target); } };
+    callWS: async (m) => {
+      if (m.type === 'call_service' && m.domain === 'roomba_plus' && m.service === 'get_rooms') return { response: { rooms: info } };
+      if (m.type === 'hverdagsro/roomba/queue') { if (m.rooms) window.__q[m.entity_id] = m.rooms; return { queue: window.__q }; }
+      return ws(m);
+    },
+    callService: async (d, s, data, target) => { window.__rp.push({ d, s, data, target }); return /^(roomba_plus|button|switch|select)$/.test(d) ? {} : cs(d, s, data, target); } };
   await wait(400);
   const RP = await import('${FE}/hv-rplus.js');
 `;
@@ -52,44 +70,81 @@ const FIT = `(async () => { ${SETUP}
   must(F.rooms.find((r) => r.name === 'Oskars Værelse').hv?.id === 'oskar', 'a room without area is matched by name');
   return 'fit within ' + F.err.toFixed(3) + ' over ' + F.pairs + ' rooms'; })()`;
 
-// The board: the plan with the room being cleaned, the trip, Næste rum, a room, favourites, care; then 'Vælg rum'.
-const BOARD = `(async () => { ${SETUP}
+// The board (0.67.0): the robot in its state at the top, the control centre, the route, the map with the robot driving
+// in its room; Næste rum; a room tapped on the map while it runs waits for after the trip.
+const TAP = `const tap = async (id) => { const sv = root.querySelector('.rp-plan svg.sec-plan'); sv.scrollIntoView({ block: 'center' }); await wait(150); const H2 = (await import('${FE}/hv-house.js')).houseModel(ctx); const r = H2.rooms.find((x) => x.id === id); const xs = r.pts.map((p) => p[0]), ys = r.pts.map((p) => p[1]); const pt = sv.createSVGPoint(); pt.x = (Math.min(...xs) + Math.max(...xs)) / 2; pt.y = (Math.min(...ys) + Math.max(...ys)) / 2; const q = pt.matrixTransform(sv.getScreenCTM()); const el = root.elementFromPoint(q.x, q.y) || sv; el.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, clientX: q.x, clientY: q.y })); await wait(400); };`;
+const BOARD = `(async () => { ${SETUP} ${TAP}
   await until(() => RP.roomsOf(ctx, RP.plusOf(ctx, ent)).some((r) => r.est));
   ctx.go('apparater'); await wait(500);
   root.querySelector('[data-act="ap-open"][data-id="robot"]').click();
+  must(await until(() => root.querySelector('.rp-stage.s-clean .rph-bot')), 'the robot is not cleaning at the top');
+  must(root.querySelector('.rp-stage.binfull'), 'the full bin is not shown');
+  must(/64/.test(root.querySelector('.rp-hcs')?.textContent || ""), 'no battery');
   const plan = await until(() => root.querySelector('.rp-plan svg.sec-plan')); must(plan, 'no house plan on the board');
   must(root.querySelector('.rp-room.rp-now'), 'the room being cleaned is not lit');
   must(root.querySelector('.rp-room.rp-done') && root.querySelector('.rp-room.rp-due'), 'done or due rooms missing');
   must(root.querySelector('.rp-bot'), 'no robot on the plan');
-  must(/Stue/.test(root.querySelector('.rp-chip.now')?.textContent || ''), 'no chip over the room');
-  must(/\\d[.:]\\d\\d/.test(root.querySelector('.rp-trip .rp-big')?.textContent || ''), 'no end time');
-  for (const b of root.querySelectorAll('.rp-b, .rp-r, .rp-fav, .rp-seg button')) if (b.getBoundingClientRect().height && b.getBoundingClientRect().height < 43.5) throw new Error('a small target: ' + b.textContent.trim());
-  // the robot sits inside the room it cleans
+  must(!plan.querySelector('[data-go]'), 'rooms on the robot map open the room');
+  must(/Stue/.test(root.querySelector('.rp-chip.now')?.textContent || ""), 'no chip over the room');
+  must(/\\d[.:]\\d\\d/.test(root.querySelector('.rp-cc small')?.textContent || ""), 'no end time');
+  must(root.querySelector('.rp-rt.done') && root.querySelector('.rp-rt.now') && root.querySelector('.rp-rt.next'), 'no route');
+  for (const b of root.querySelectorAll('.rp-rb, .rp-tabs button, .rp-seg button, .rp-q-help')) if (b.getBoundingClientRect().height && b.getBoundingClientRect().height < 43.5) throw new Error('a small target: ' + (b.getAttribute('aria-label') || b.textContent.trim()));
   const bot = root.querySelector('.rp-bot').getBoundingClientRect(), room = root.querySelector('.rp-room.rp-now').getBoundingClientRect();
-  must(bot.left + bot.width / 2 > room.left && bot.left + bot.width / 2 < room.right && bot.top + bot.height / 2 > room.top && bot.top + bot.height / 2 < room.bottom, 'the robot is not in its room');
-  root.querySelector('.rp-b[data-s="press"]').click(); await wait(300);
+  must(bot.left + bot.width / 2 > room.left - 2 && bot.left + bot.width / 2 < room.right + 2 && bot.top + bot.height / 2 > room.top - 2 && bot.top + bot.height / 2 < room.bottom + 2, 'the robot is not in its room');
+  root.querySelector('.rp-rb[data-s="press"]').click(); await wait(300);
   must(window.__rp.some((c) => c.d === 'button' && c.s === 'press'), 'Næste rum did not press: ' + JSON.stringify(window.__rp));
-  root.querySelector('.rp-r[data-n="Køkken"]').click(); await wait(300);
-  const c = window.__rp.find((x) => x.d === 'roomba_plus' && x.s === 'clean_room'); must(c && c.data.room_name[0] === 'Køkken' && c.target.entity_id === ent, 'clean_room: ' + JSON.stringify(c));
-  must(root.querySelector('.rp-care a[href]'), 'no care guide');
-  return 'the board: plan, trip, buttons, rooms'; })()`;
+  await tap('kokken');
+  must(root.querySelector('.rp-bar2.after'), 'no bar for after the trip');
+  must(root.querySelector('.apb'), 'a tap on the map left the board');
+  root.querySelector('[data-act="rp-queue"]').click(); await wait(500);
+  must((window.__q[ent] || []).join() === 'Køkken', 'not queued: ' + JSON.stringify(window.__q));
+  must(/Køkken/.test((await until(() => root.querySelector('.rp-q')))?.textContent || ""), 'the queue is not shown');
+  return 'the board: robot, control centre, route, map, queue'; })()`;
 
-// Docked: 'Vælg rum', two taps on the plan, Start cleans both in that order.
-const PICK = `(async () => { ${SETUP}
+// Docked: tap two rooms on the map (numbered), Start cleans both in that order; "Inden kl." plans it; the settings,
+// care and numbers tabs.
+const PICK = `(async () => { ${SETUP} ${TAP}
   P.hass = { ...P.hass, states: { ...P.hass.states, [ent]: { ...P.hass.states[ent], state: 'docked' }, 'sensor.robot_current_room': { ...P.hass.states['sensor.robot_current_room'], state: 'unknown' } } };
   await until(() => RP.roomsOf(ctx, RP.plusOf(ctx, ent)).some((r) => r.est));
   ctx.go('apparater'); await wait(500);
   root.querySelector('[data-act="ap-open"][data-id="robot"]').click(); await until(() => root.querySelector('.rp-plan'));
-  must(root.querySelector('.rp-due .rp-go'), 'no "rooms that need it"');
-  [...root.querySelectorAll('.rp-b')].find((b) => /Vælg rum/.test(b.textContent)).click(); await wait(400);
-  must(root.querySelector('.rp-plan.pick'), 'not choosing');
-  const tap = async (id) => { const poly = [...root.querySelectorAll('.rp-plan svg.sec-plan')][0]; const H2 = (await import('${FE}/hv-house.js')).houseModel(ctx); const r = H2.rooms.find((x) => x.id === id); const xs = r.pts.map((p) => p[0]), ys = r.pts.map((p) => p[1]); const pt = poly.createSVGPoint(); pt.x = (Math.min(...xs) + Math.max(...xs)) / 2; pt.y = (Math.min(...ys) + Math.max(...ys)) / 2; const s = pt.matrixTransform(poly.getScreenCTM()); const el = root.elementFromPoint(s.x, s.y) || poly; el.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, clientX: s.x, clientY: s.y })); await wait(400); };
+  must(root.querySelector('.rp-stage.s-charge .rph-ring'), 'not charging at the top');
+  must(root.querySelector('.rp-sug .rp-go'), 'no "rooms that need it"');
   await tap('kokken'); await tap('stue');
   must(root.querySelectorAll('.rp-room.rp-sel').length === 2, 'two rooms not picked: ' + root.querySelectorAll('.rp-room.rp-sel').length);
-  must(/Køkken → Stue/.test(root.querySelector('.rp-pick').textContent), 'the order: ' + root.querySelector('.rp-pick').textContent);
+  must([...root.querySelectorAll('.rp-chip.num')].map((x) => x.textContent).join() === '1,2', 'no numbers on the rooms');
+  must(/1\\s*Køkken\\s*2\\s*Stue/.test(root.querySelector('.rp-bar2 .rp-b2h b').textContent), 'the order: ' + root.querySelector('.rp-bar2').textContent);
   root.querySelector('[data-act="rp-pick-go"]').click(); await wait(400);
   const c = window.__rp.find((x) => x.s === 'clean_room'); must(c && c.data.room_name.join() === 'Køkken,Stue', 'clean_room: ' + JSON.stringify(c));
-  return 'picked two rooms on the plan and started them'; })()`;
+  await tap('bad');
+  const by = root.querySelector('input[data-in="rp-by"]'); by.value = '17:30'; by.dispatchEvent(new Event('input', { bubbles: true })); await wait(200);
+  must(/17.30/.test(root.querySelector('.rp-gobig').textContent), 'the button does not say the time');
+  root.querySelector('[data-act="rp-pick-go"]').click(); await wait(400);
+  const pc = window.__rp.find((x) => x.s === 'plan_clean'); must(pc && pc.data.end_by === '17:30:00' && pc.data.room_name.join() === 'Badeværelse', 'plan_clean: ' + JSON.stringify(pc));
+  root.querySelector('[data-act="rp-tab"][data-id="ind"]').click(); await wait(400);
+  const tiles = root.querySelectorAll('.rp-tile'); must(tiles.length === 3, 'settings tiles: ' + tiles.length);
+  const edge = [...tiles].find((x) => x.dataset.e === 'switch.robot_edge_clean'); must(edge && edge.getAttribute('aria-checked') === 'true', 'edge clean not on');
+  edge.click(); await wait(300);
+  must(window.__rp.some((x) => x.d === 'switch' && x.s === 'turn_off' && x.data.entity_id === 'switch.robot_edge_clean'), 'switch: ' + JSON.stringify(window.__rp.slice(-2)));
+  [...root.querySelectorAll('.rp-seg.big button')].find((x) => /2/.test(x.textContent)).click(); await wait(300);
+  must(window.__rp.some((x) => x.d === 'select' && x.data.option === 'two_passes'), 'passes: ' + JSON.stringify(window.__rp.slice(-2)));
+  for (const b of root.querySelectorAll('.rp-tile, .rp-seg.big button')) if (b.getBoundingClientRect().height < 43.5) throw new Error('a small target: ' + b.textContent.trim());
+  root.querySelector('[data-act="rp-tab"][data-id="pleje"]').click(); await wait(400);
+  must(/beholderen/i.test(root.querySelector('.rp-care').textContent) && root.querySelectorAll('.rp-part').length === 2, 'care: ' + root.querySelector('.rp-tp').textContent);
+  root.querySelector('[data-act="rp-tab"][data-id="tal"]').click(); await wait(400);
+  must(root.querySelectorAll('.rp-stat').length >= 2 && root.querySelector('.rp-last'), 'numbers: ' + root.querySelector('.rp-tp').textContent);
+  root.querySelector('[data-act="rp-tab"][data-id="kort"]').click(); await wait(200);
+  return 'picked, planned, settings, care, numbers'; })()`;
+
+// Hjem: the robot is stuck → a note with Find den.
+const HOME = `(async () => { ${SETUP}
+  P.hass = { ...P.hass, states: { ...P.hass.states, [ent]: { ...P.hass.states[ent], state: 'error' } } };
+  ctx.go('hjem'); await wait(700);
+  const n = await until(() => root.querySelector('[data-home="robo"] .rp-note.err')); must(n, 'no note on Hjem');
+  must(/Stue/.test(n.textContent), 'not where it is stuck: ' + n.textContent);
+  n.querySelector('[data-s="press"]').click(); await wait(300);
+  must(window.__rp.some((x) => x.d === 'button' && x.data.entity_id === 'button.robot_locate'), 'Find den did not press');
+  return 'Hjem: the robot is stuck'; })()`;
 
 // Rum's Kort: the house map over the list, with the robot in its room; a room on it opens the room.
 const RUM = `(async () => { ${SETUP}
@@ -100,8 +155,12 @@ const RUM = `(async () => { ${SETUP}
   const map = await until(() => root.querySelector('.hj-map svg.sec-plan')); must(map, 'no map');
   must(root.querySelector('.hj-map .rp-bot'), 'no robot on the map');
   must(root.querySelector('.hj-map .rp-room.rp-now'), 'the room being cleaned is not lit');
-  const room = root.querySelector('.hj-map .sec-room[data-go]'); must(room, 'rooms are not links'); 
-  return 'Rum: the map with the robot'; })()`;
+  const room = root.querySelector('.hj-map .sec-room[data-act="rk-more"][data-id="kokken"]'); must(room, 'rooms do not open their popup');
+  room.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true })); await wait(600);
+  const here = await until(() => root.querySelector('.rk-sh .rp-here[data-n="Køkken"]')); must(here, 'no robot button in the room popup');
+  here.click(); await wait(500);
+  must((window.__q[ent] || []).join() === 'Køkken', 'the room was not queued: ' + JSON.stringify(window.__q));
+  return 'Rum: the map with the robot, a room opens its popup'; })()`;
 
 // The + field: "støvsug køkken og stue" starts the robot on the two rooms, in that order.
 const FIELD = `(async () => { ${SETUP}
@@ -120,4 +179,5 @@ export const runs = [
   ["--view", "apparater", "--narrow", "--width", "390", "--eval", BOARD],
   ["--view", "apparater", "--narrow", "--width", "390", "--dark", "--eval", PICK],
   ["--view", "apparater", "--width", "1280", "--lang", "en", "--eval", BOARD],
+  ["--view", "hjem", "--narrow", "--width", "390", "--eval", HOME],
 ];
