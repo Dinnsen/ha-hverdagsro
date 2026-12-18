@@ -162,3 +162,31 @@ async def test_wish_list_guess(hass: HomeAssistant, init_integration: MockConfig
     assert family.osky.target("L1", {"osky_to": {"L1": "skjul"}}, members) == "skjul"
     family.osky.lists["L2"] = {"id": "L2", "title": "Jul", "owner": "Anna", "via": ["anna"]}
     assert family.osky.target("L2", {}, members) == "anna"
+
+
+async def test_queue(
+    hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    """Rooms for after the trip (0.67.0): started with roomba_plus.clean_room when the robot is home again."""
+    calls: list[ServiceCall] = []
+
+    async def clean(call: ServiceCall) -> None:
+        calls.append(call)
+
+    hass.services.async_register("roomba_plus", "clean_room", clean)
+    hass.states.async_set("vacuum.plus", "cleaning")
+    client = await hass_ws_client(hass)
+    await client.send_json(
+        {"id": 1, "type": "hverdagsro/roomba/queue", "entity_id": "vacuum.plus", "rooms": ["Køkken", "Stue"]}
+    )
+    msg = await client.receive_json()
+    assert msg["success"] and msg["result"]["queue"] == {"vacuum.plus": ["Køkken", "Stue"]}
+    await hass.async_block_till_done()
+    assert not calls
+    hass.states.async_set("vacuum.plus", "returning")
+    hass.states.async_set("vacuum.plus", "docked")
+    await hass.async_block_till_done()
+    assert len(calls) == 1 and calls[0].data["room_name"] == ["Køkken", "Stue"]
+    await client.send_json({"id": 2, "type": "hverdagsro/roomba/queue"})
+    msg = await client.receive_json()
+    assert msg["result"]["queue"] == {}

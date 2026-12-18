@@ -1,6 +1,19 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-18 (0.66.0).
+Last updated: 2026-12-18 (0.67.0).
+
+## 0.67.0 – the robot's board as a control centre (owner 19:34/19:46/19:48: "meget federe … animation i toppen skal være robotten, kørslen på kortet … styre de vigtigste indstillinger")
+Built in hv-rplus.js: heroHtml = the robot itself (states s-charge/s-dock/s-clean/s-back/s-pause/s-err, .binfull);
+liveHtml = control centre (ring), route, suggestion, favourites, queue, tabs Kort/Indstillinger/Pleje/Tal (TAB),
+picked-rooms bar (.rp-bar2; "Inden kl." → roomba_plus.plan_clean end_by; while running → queue). The map animates the
+robot along lanes inside its room (lanesIn + SVG animateMotion; not with reduced motion). Map lives in .rp-mapslot,
+kept between redraws (after()). Settings = the robot device's entity_category config switches/selects (P.cfg); parts =
+sensors with threshold_hours (P.parts). Backend: roomba.py RobotQueue + ws hverdagsro/roomba/queue (starts the queued
+rooms with clean_room when the robot goes busy → docked). settings.robot_links {robot: {robot room: hv room id|""}}
+("Forbind rum"). housePlan opts.noGo / opts.roomAct (Rum's map: rk-more opens the room popup, which has roomRobotHtml).
+Hjem card key "robo" (hv-forside DEFAULT) = RP.homeNote (stuck now / done, dismissed by event time in localStorage).
+Design: canvas page p4 shows the built states (screenshots). Ideas next: robot health sensor is "unknown" on his HA;
+the next_likely_clean_window sensor too – both are shown only when they have values.
 
 ## 0.66.0 – Roomba+ on the house map (built: hv-rplus.js; housePlan opts fit/extra/after; m3h robot mark; Rum Kort in hv-hjemrum; Sikkerhed overlay; smoke part rplus). Remaining from the design: the + field sentences ("støvsug køkken og stue", "inden 17" via plan_clean, "hvor er robotten"), Hjem notices on room_completed/stuck, a sheet on tapping a room on Rum's map (now it opens the room), 'Inden kl.' in pick mode, manual linking of rooms without area/name match.
 Was: (design round 10, page 2 "Forslag 2: husets eget kort")

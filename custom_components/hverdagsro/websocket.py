@@ -866,6 +866,27 @@ async def ws_roomba_clean(
     connection.send_result(msg["id"])
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/roomba/queue",
+        vol.Optional("entity_id"): cv.entity_id,
+        vol.Optional("rooms"): vol.All(
+            cv.ensure_list, [vol.All(cv.string, vol.Length(min=1, max=60))], vol.Length(max=20)
+        ),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_roomba_queue(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """The rooms each robot cleans when its trip is over; with entity_id and rooms: set them (grown-ups only)."""
+    if "entity_id" in msg and "rooms" in msg:
+        _require_manager(connection, family)
+        family.robot_queue.set(msg["entity_id"], msg["rooms"])
+    connection.send_result(msg["id"], {"queue": family.robot_queue.queue})
+
+
 @callback
 def async_register_websocket(hass: HomeAssistant) -> None:
     for command in (
@@ -908,5 +929,6 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_appliance_plan_cancel,
         ws_roomba_info,
         ws_roomba_clean,
+        ws_roomba_queue,
     ):
         websocket_api.async_register_command(hass, command)

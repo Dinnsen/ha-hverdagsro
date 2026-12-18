@@ -552,13 +552,13 @@ function mapBlock(ctx) {
   const seg = can3 ? `<div class="hj-mseg" role="group" aria-label="${esc(t("Kort"))}">${["2d", "3d"].map((k) => `<button data-act="hj-mapv" data-id="${k}" aria-pressed="${(v3 ? "3d" : "2d") === k}">${k.toUpperCase()}</button>`).join("")}</div>` : "";
   let body = "";
   try {
-    body = v3 ? houseHtml(ctx) : housePlan(ctx, { layers: ["lys", "indretning"], rooms3d: planFromModel(ctx), fit: "rooms", ...planExtras(ctx) });
+    body = v3 ? houseHtml(ctx) : housePlan(ctx, { layers: ["lys", "indretning"], rooms3d: planFromModel(ctx), fit: "rooms", roomAct: "rk-more", ...planExtras(ctx) });
   } catch (err) {
     console.error("Hverdagsro:", err);
     body = `<p class="t-sub">${esc(t("Kortet kunne ikke tegnes"))}</p>`;
   }
   if (v3) setTimeout(() => houseAfter(ctx, robotMarks(ctx)), 0);
-  return `<section class="hj-map${v3 ? " v3" : ""}" aria-label="${esc(t("Kort over huset"))}"><div class="hj-mh"><span>${esc(t("Tryk på et rum for at åbne det"))}</span>${seg}</div>${body}</section>`;
+  return `<section class="hj-map${v3 ? " v3" : ""}" aria-label="${esc(t("Kort over huset"))}"><div class="hj-mh"><span>${esc(t("Tryk på et rum"))}</span>${seg}</div>${body}</section>`;
 }
 const setMap = (v) => {
   MAPV = v;
@@ -2142,7 +2142,7 @@ const en = {
   "Tryk for huset, hold for rumvælgeren": "Tap for the house, hold for the room picker",
   "Rum uden plads på billedet": "Rooms without a place on the picture",
   "Kort over huset: tryk for at se et andet sted": "Map of the house: tap to look somewhere else",
-  "Kort over huset": "Map of the house", Kort: "Map", "Tryk på et rum for at åbne det": "Tap a room to open it", "Kortet kunne ikke tegnes": "The map could not be drawn",
+  "Kort over huset": "Map of the house", Kort: "Map", "Tryk på et rum": "Tap a room", "Kortet kunne ikke tegnes": "The map could not be drawn",
   "Hjælp: sådan bruges huset": "Help: how to use the house",
   Rumvælger: "Room picker",
   "Luk rumvælgeren": "Close the room picker",

@@ -1133,7 +1133,8 @@ function houseSvg(H, o) {
     if (!r.pts) return;
     const rp = shape(r);
     const lit = plan && (!Ls || Ls.has("lys")) && roomLit(r), [cx, cy] = centroid(rp), sel = o.sel === "room:" + r.id;
-    const at = plan ? `data-go="rum:${esc(r.id)}" tabindex="0" role="link" aria-label="${esc(t("Åbn {room}", { room: r.name }))}"` : `data-he="room:${esc(r.id)}"`;
+    // 0.67: opts.noGo – the plan's owner handles a tap on a room itself (the robot's board, Rum's map)
+    const at = plan ? (o.noGo ? `data-room="${esc(r.id)}"${o.roomAct ? ` data-act="${esc(o.roomAct)}" data-id="${esc(r.id)}" tabindex="0" role="button" aria-label="${esc(r.name)}"` : ""}` : `data-go="rum:${esc(r.id)}" tabindex="0" role="link" aria-label="${esc(t("Åbn {room}", { room: r.name }))}"`) : `data-he="room:${esc(r.id)}"`;
     s += `<polygon points="${pts(rp)}" class="sec-room${lit ? " lit" : ""}${sel ? " sel" : ""}" ${at}/>${lit ? `<circle cx="${f1(cx)}" cy="${f1(cy)}" r="80" fill="url(#hx-lit-${m})" class="sx-glow" pointer-events="none"/>` : ""}`;
   });
   const litRooms = new Set();
@@ -1281,7 +1282,7 @@ export function housePlan(ctx, opts = {}) {
   const style = opts.height ? ` style="max-height:${typeof opts.height === "number" ? opts.height + "px" : opts.height}"` : "";
   const pop = popId ? hPop(H, popId, vb) : "";
   if (popId && !pop) popId = null;
-  return `<div class="hp-plan sec-scroll${opts.compact ? " compact" : ""}"><div class="sx-stage hp-stage"><svg class="sec-plan" viewBox="${vb.map(f1).join(" ")}" role="img" aria-label="${esc(t("Grundplan for {name}", { name: H.name || t("huset") }))}"${style}><rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" rx="24" class="sec-ground" data-act="house-pop-close"/>${houseSvg(H, { mode: "plan", layers, rooms3d: opts.rooms3d || null })}${opts.extra ? opts.extra(vb, H) : ""}</svg>${opts.after ? opts.after(vb, H) : ""}${pop}</div></div>`;
+  return `<div class="hp-plan sec-scroll${opts.compact ? " compact" : ""}"><div class="sx-stage hp-stage"><svg class="sec-plan" viewBox="${vb.map(f1).join(" ")}" role="img" aria-label="${esc(t("Grundplan for {name}", { name: H.name || t("huset") }))}"${style}><rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" rx="24" class="sec-ground" data-act="house-pop-close"/>${houseSvg(H, { mode: "plan", layers, rooms3d: opts.rooms3d || null, noGo: !!opts.noGo || !!opts.roomAct, roomAct: opts.roomAct || "" })}${opts.extra ? opts.extra(vb, H) : ""}</svg>${opts.after ? opts.after(vb, H) : ""}${pop}</div></div>`;
 }
 
 /* A sensor of a device class on the same device, e.g. the smoke alarm's battery. */

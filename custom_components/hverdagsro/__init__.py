@@ -16,7 +16,7 @@ from .model3d import async_register_views, remove_all
 from .osky import Osky
 from .panel import async_register_panel, async_unregister_panel
 from .planner import Planner
-from .roomba import STORE_KEY as ROOMBA_STORE, RoombaRooms
+from .roomba import STORE_KEY as ROOMBA_STORE, RobotQueue, RoombaRooms
 from .services import async_setup_services
 from .websocket import async_register_websocket
 
@@ -44,6 +44,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HverdagsroConfigEntry) -
     family.looks.async_start()
     family.roomba = RoombaRooms(hass, entry.entry_id)
     await family.roomba.async_load()
+    family.robot_queue = RobotQueue(hass, entry.entry_id)
+    await family.robot_queue.async_load()
     entry.runtime_data = family
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
@@ -65,6 +67,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: HverdagsroConfigEntry) 
         family.looks.async_stop()
         family.osky.async_stop()
         family.roomba.async_unload()
+        family.robot_queue.async_unload()
         await family.async_shutdown()
         if not [other for other in hass.config_entries.async_loaded_entries(DOMAIN) if other is not entry]:
             async_unregister_panel(hass)
@@ -76,6 +79,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     await Store[dict[str, object]](hass, STORAGE_VERSION, STORAGE_KEY.format(entry_id=entry.entry_id)).async_remove()
     await Store[dict[str, object]](hass, 1, f"{DOMAIN}.osky.{entry.entry_id}").async_remove()
     await Store[dict[str, object]](hass, 1, f"{ROOMBA_STORE}.{entry.entry_id}").async_remove()
+    await Store[dict[str, object]](hass, 1, f"{ROOMBA_STORE}.queue.{entry.entry_id}").async_remove()
     # the 3D house's private files (the original and its rooms), when no other Hverdagsro is left
     if not [other for other in hass.config_entries.async_entries(DOMAIN) if other.entry_id != entry.entry_id]:
         await hass.async_add_executor_job(remove_all, hass)

@@ -10,6 +10,7 @@ import * as House from "./hv-house.js";
 import { evInstalled } from "./hv-evhouse.js";
 import { roomCards } from "./hv-rumkort.js";
 import { homeLayout } from "./hv-forside.js";
+import { homeNote } from "./hv-rplus.js";
 import { skyCard } from "./hv-himmel.js";
 
 const SKINS = [
@@ -642,6 +643,9 @@ function pHome(ctx) {
   if (rooms) cards.rum = rooms;
   const pend = pending(ctx);
   if (pend.length) cards.godk = `<section class="card s12"><div class="tasks">${pend.map((r) => approveRow(ctx, r)).join("")}</div></section>`;
+  // 0.67.0: the robot vacuum is done or stuck ("" = a robot with nothing to say: in Ret forsiden's list, not shown)
+  const robo = homeNote(ctx);
+  if (robo != null) cards.robo = robo;
   const span = `${cap(shortDay(ctx, t0))} ${t0.getDate()}. – ${shortDay(ctx, t1)} ${ctx.fmt.date(t1, { day: "numeric", month: "short" })}`;
   cards.dag = `<section class="card s12">
       <div class="card-head"><h2>${esc(ctx.t("I dag og i morgen"))}</h2><span class="meta">${esc(span)}</span></div>
