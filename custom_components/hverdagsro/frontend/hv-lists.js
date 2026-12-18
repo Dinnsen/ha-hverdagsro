@@ -415,8 +415,7 @@ const refreshSoon = (ctx, id) =>
 /* The wish lists from Ønskeskyen that are shown under Lister. */
 function oskyLists(ctx) {
   if (!ctx.on("wish")) return [];
-  const to = ctx.data.settings.osky_to || {};
-  return (ctx.data.osky?.lists || []).filter((l) => (to[l.id] || "andre") !== "skjul").map((l) => ({ ...l, to: to[l.id] || "andre" }));
+  return (ctx.data.osky?.lists || []).filter((l) => KIDS.oskyTo(ctx, l) !== "skjul").map((l) => ({ ...l, to: KIDS.oskyTo(ctx, l) }));
 }
 function allLists(ctx) {
   const todos = (ctx.data.settings.todo || []).filter((id) => ctx.hass.states[id]).map((id) => ({ id, kind: "todo", name: ctx.name(id), ...listMeta(ctx, id) }));
@@ -563,7 +562,7 @@ function pLists(ctx) {
 /* Ny liste: a new to-do list in Home Assistant (the Local To-do integration), or a wish list from Ønskeskyen. */
 function newList(ctx) {
   let col = LIST_COLORS[4], kind = "list";
-  const lists = (ctx.data.osky?.lists || []).filter((l) => (ctx.data.settings.osky_to || {})[l.id] === "skjul" || !(l.id in (ctx.data.settings.osky_to || {})));
+  const lists = (ctx.data.osky?.lists || []).filter((l) => KIDS.oskyTo(ctx, l) === "skjul");
   const logged = Object.keys(ctx.data.osky?.accounts || {}).length > 0;
   const people = [...PEOPLE(ctx).map((p) => [p.id, p.name]), ["begge", ctx.t("Far og mor")], ["andre", ctx.t("Venner og familie")]];
   const bg = ctx.sheet(`<h2>${esc(ctx.t("Ny liste"))}</h2><form id="nl"><div class="field"><label for="nl-t">${esc(ctx.t("Navn"))}</label><input id="nl-t" placeholder="${esc(ctx.t("Fx Noahs fødselsdag"))}"></div>
@@ -758,7 +757,7 @@ const acts = {
   "lists-wish2shop": async (el, e, ctx) => {
     const l = (ctx.data.osky?.lists || []).find((x) => x.id === el.dataset.l);
     const w = l?.wishes[+el.dataset.i];
-    const kid = l && kidOf(ctx, { ...l, to: (ctx.data.settings.osky_to || {})[l.id] });
+    const kid = l && kidOf(ctx, { ...l, to: KIDS.oskyTo(ctx, l) });
     if (!w || !kid) return;
     const cost = Math.max(1, Math.round(Number(w.price) || 200));
     const id = `w${Date.now().toString(36)}`;

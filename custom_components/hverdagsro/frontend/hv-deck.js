@@ -173,26 +173,18 @@ function init(ctx) {
     const kn = kw.querySelector(".dk-kn");
     if (kn) kn.style.transform = `rotate(${(135 + v * 2.7 - 270).toFixed(1)}deg)`;
   };
-  root.addEventListener("pointerdown", (e) => {
-    if (e.button != null && e.button > 0) return;
-    const kw = e.target.closest?.(".dk-kw");
-    if (!kw) return;
-    e.preventDefault();
-    // turned from where it stands (a finger that lands on the knob does not make it jump)
+  /* One turn of the knob, from a finger (touch events) or a mouse/pen (pointer events). A finger is followed by its
+     touch events: on iPhone, pointer events inside the panel were taken over by the page (pointercancel) before the
+     knob moved, so the knob never turned (0.63.8). */
+  const begin = (kw, p, id) => {
     const v0 = volOfKnob(kw);
-    g = { kw, ids: idsOf(kw), pid: e.pointerId, v: v0 >= 0 ? v0 : val(kw, e), v0, a: ang(kw, e), turn: 0 };
+    g = { kw, ids: idsOf(kw), pid: id, v: v0 >= 0 ? v0 : val(kw, p), v0, a: ang(kw, p), turn: 0 };
     ctx._busy = true;
-    try {
-      kw.setPointerCapture(e.pointerId);
-    } catch (err) {
-      /* not capturable */
-    }
-  });
-  root.addEventListener("pointermove", (e) => {
-    if (!g || e.pointerId !== g.pid) return;
-    const a = ang(g.kw, e), r = g.kw.getBoundingClientRect();
+  };
+  const turn = (p) => {
+    const a = ang(g.kw, p), r = g.kw.getBoundingClientRect();
     // too near the middle, the angle means nothing
-    if (Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) < r.width * 0.12) return;
+    if (Math.hypot(p.clientX - (r.left + r.width / 2), p.clientY - (r.top + r.height / 2)) < r.width * 0.12) return;
     g.turn += ((a - g.a + 540) % 360) - 180;
     g.a = a;
     const base = g.v0 >= 0 ? g.v0 : 0, v = Math.max(0, Math.min(100, Math.round(base + g.turn / 2.7)));
@@ -200,21 +192,68 @@ function init(ctx) {
     g.turn = Math.max(-base * 2.7, Math.min((100 - base) * 2.7, g.turn));
     g.v = v;
     paint(g.kw, v);
-  });
-  const up = (e) => {
-    if (!g || e.pointerId !== g.pid) return;
+  };
+  const finish = () => {
     const x = g;
     g = null;
     ctx._busy = false;
-    // iPhone: Safari can take the finger over (pointercancel) while it turns the knob; what was turned still counts
+    // what was turned counts, also when the browser cancels the gesture
     if (x.v !== x.v0) Promise.resolve(setVols(ctx, x.ids, x.v)).then(() => ctx.render(true));
     else ctx.render(true);
   };
+  // fingers
+  root.addEventListener(
+    "touchstart",
+    (e) => {
+      const kw = e.target.closest?.(".dk-kw");
+      if (!kw) return;
+      if (e.cancelable) e.preventDefault();
+      if (g || e.changedTouches.length !== 1) return;
+      const t = e.changedTouches[0];
+      begin(kw, t, `t${t.identifier}`);
+    },
+    { passive: false },
+  );
+  const touchOf = (e) => (g ? [...e.changedTouches].find((t) => `t${t.identifier}` === g.pid) : null);
+  root.addEventListener(
+    "touchmove",
+    (e) => {
+      const t = touchOf(e);
+      if (!t) return;
+      if (e.cancelable) e.preventDefault();
+      turn(t);
+    },
+    { passive: false },
+  );
+  const touchEnd = (e) => {
+    const t = touchOf(e);
+    if (!t) return;
+    turn(t);
+    finish();
+  };
+  root.addEventListener("touchend", touchEnd);
+  root.addEventListener("touchcancel", touchEnd);
+  // a mouse or a pen (a finger's pointer events are left to the touch events above)
+  root.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch" || (e.button != null && e.button > 0)) return;
+    const kw = e.target.closest?.(".dk-kw");
+    if (!kw || g) return;
+    e.preventDefault();
+    begin(kw, e, `p${e.pointerId}`);
+    try {
+      kw.setPointerCapture(e.pointerId);
+    } catch (err) {
+      /* not capturable */
+    }
+  });
+  root.addEventListener("pointermove", (e) => {
+    if (g && g.pid === `p${e.pointerId}`) turn(e);
+  });
+  const up = (e) => {
+    if (g && g.pid === `p${e.pointerId}`) finish();
+  };
   root.addEventListener("pointerup", up);
   root.addEventListener("pointercancel", up);
-  // iPhone: a finger on the knob must not scroll the page or go back (Safari cancels the pointer when it scrolls)
-  root.addEventListener("touchstart", (e) => e.target.closest?.(".dk-kw") && e.cancelable && e.preventDefault(), { passive: false });
-  root.addEventListener("touchmove", (e) => g && e.cancelable && e.preventDefault(), { passive: false });
 }
 
 const css = `

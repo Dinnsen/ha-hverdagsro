@@ -24,6 +24,7 @@ import { mrPanel } from "./hv-middagsro.js";
 import { houseModel, roomLightItems } from "./hv-house.js";
 import { quickPick, quickPlay, quickSpeakers, quickZone } from "./hv-music.js";
 import { rights } from "./hv-parent.js";
+import { cleanRooms, roomsFor } from "./hv-roomba.js";
 
 const REMA_ID = "11deC"; // Middagsro's id for REMA 1000 (its purchases are booked on it)
 const LS_USE = "hverdagsro-qs-use";
@@ -332,6 +333,14 @@ function results(ctx, raw, X) {
   const lightCtx = p.lightWord || p.V.on || p.V.off || p.V.dim || p.V.up || p.level != null;
   const portWord = p.has(/(^| )(port|porten|porte|portene|garageport|garageporten|garageporte|låge|lågen)/) || (p.has(/garage/) && (p.V.open || p.V.close));
 
+  // A robot vacuum to one room (0.64.0): "støvsug køkkenet", "roomba stuen".
+  if (!kid && room && p.has(/(^| )(støvsug|støvsuge|støvsuger|roomba|robot|robotten|rengør)/)) {
+    const rid = room.id.startsWith("h:") ? room.id.slice(2) : `area:${room.id.slice(2)}`;
+    roomsFor(ctx, rid).forEach((r) => {
+      const n = ctx.name(r.entity), st = ctx.hass.states[r.entity]?.state;
+      add({ k: `vac${r.entity}${rid}`, icon: IC.vacuum, color: "#22C55E", title: `Støvsug ${room.def}`, sub: `${n} · ${/cleaning/.test(st) ? "støvsuger nu – starter forfra" : "kører derhen"}`, say: `støvsug ${room.def.toLowerCase()}`, run: () => (cleanRooms(ctx, r.entity, [rid]), true) });
+    });
+  }
   // Everything off.
   if (!kid && !portWord && !p.music && p.V.off && p.has(/(^| )(alt|alle|hele huset)( |$)/)) {
     const on = allRooms.flatMap((r) => r.lamps).filter((id) => ctx.hass.states[id]?.state === "on");

@@ -350,6 +350,19 @@ SETTINGS = vol.Schema(
             vol.Optional("block", default=list): vol.All(cv.ensure_list, [cv.entity_id], vol.Length(max=200)),
         },
         vol.Optional("osky_to", default={}): {vol.Coerce(str): text(40)},
+        # Roomba (0.64.0): per robot, a Hverdagsro room (its id, or "area:<id>") → the robot's room numbers.
+        vol.Optional("roomba", default={}): {
+            cv.entity_id: vol.All(
+                {
+                    text(80, 1): vol.All(
+                        cv.ensure_list,
+                        [vol.All(cv.string, vol.Match(r"^[A-Za-z0-9_-]{1,12}$"))],
+                        vol.Length(max=8),
+                    )
+                },
+                vol.Length(max=60),
+            )
+        },
         vol.Optional("pickup_reminder", default=True): cv.boolean,
         # Ret forsiden (0.61.0): the order of Hjem's cards for the whole family, and the ones hidden (card keys).
         vol.Optional("home_order", default=list): vol.All(cv.ensure_list, [text(20, 1)], vol.Length(max=30)),

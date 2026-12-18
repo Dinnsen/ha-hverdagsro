@@ -634,6 +634,9 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
       return null;
     }
     if (t === "hverdagsro/osky/refresh") return null;
+    // Roomba rooms (0.64.0): one robot with a map and four room numbers it has shown
+    if (t === "hverdagsro/roomba/info") return { robots: [{ entity_id: "vacuum.robotstovsuger", connected: true, rooms: true, pmaps: [{ id: "MAP1", v: "V1" }], regions: [{ id: "2", n: 0, schedule: true }, { id: "4", n: 2, seen: Math.floor(Date.now() / 1000) - 3600, alone: true }, { id: "25", n: 0, schedule: true }, { id: "26", n: 0, last: true }] }] };
+    if (t === "hverdagsro/roomba/clean") return null;
     if (t === "hverdagsro/osky/wish") {
       const l = store.osky.lists.find((x) => x.id === msg.list);
       l?.wishes.unshift({ id: Math.random().toString(36).slice(2, 8), title: msg.title, price: msg.price ?? null, currency: "DKK", photo: null, url: msg.url || null, shop: "", reserved: 0 });

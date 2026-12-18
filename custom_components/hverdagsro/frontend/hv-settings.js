@@ -1,7 +1,7 @@
 /* Hverdagsro – the setup guide and the family settings.
    The guide (view "guide") walks a parent through everything with smart defaults; each step is saved
    when the parent goes on, so it can be resumed. "indstillinger" holds the same editors as tabs. */
-import { addDays, esc, slug, startOfDay } from "./hv-core.js";
+import { addDays, esc, oskyTo, slug, startOfDay } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { occasions, activeDecor, dayNumber, wedName, WED, BIG } from "./hv-decor.js";
 import { carPreview, evBodies, evHouses, evInstalled, houseName, housePreview, loadEv, paintHouses } from "./hv-evhouse.js";
@@ -661,13 +661,7 @@ function kidsSection(ctx) {
 
 /* Ønskeskyen: whose list is it? A guess until a parent chooses. */
 function oskyTarget(ctx, l) {
-  const set = ctx.data.settings.osky_to || {};
-  if (set[l.id]) return set[l.id];
-  const t = `${l.title} ${l.kid || ""}`.toLowerCase();
-  const m = ctx.members().find((x) => t.includes(x.name.toLowerCase()));
-  if (m) return m.id;
-  const owner = ctx.parents().find((x) => (l.owner || "").toLowerCase() === x.name.toLowerCase());
-  return owner ? owner.id : "andre";
+  return oskyTo(ctx, l);
 }
 function oskyTargets(ctx) {
   const parents = ctx.parents();

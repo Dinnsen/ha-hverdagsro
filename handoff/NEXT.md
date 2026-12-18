@@ -1,8 +1,29 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-18 (0.63.7). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-18 (0.64.0).
 
 ## Released
+- 0.64.0:
+  - Roomba rooms: `roomba.py` (`RoombaRooms`, on `family.roomba`, Store `hverdagsro.roomba.<entry>`) reads the
+    roomba integration's robot (`entry.runtime_data.roomba.master_state["state"]["reported"]`): `pmaps`,
+    `cleanSchedule2[].cmdStr`, `lastCommand`; remembers region ids seen in starts (state listener). ws
+    `hverdagsro/roomba/info` and `hverdagsro/roomba/clean` (grown-ups; `vacuum.send_command` start with pmap_id,
+    regions, ordered, user_pmapv_id = the pmaps version). Links in `settings.roomba` {vacuum: {roomId: [region ids]}}.
+    Frontend `hv-roomba.js` (module "roomba"): board section `roomsCard` (in hv-appboard liveHtml for vacuums),
+    `roomsFor`, `cleanRooms`; room Apparater layer row (hv-r5-app.js); + field row "Støvsug <rum>" (hv-qsheet.js,
+    before the light rows). The owner's robot: j7, one map, schedule regions 2, 4, 25, 26; names are cloud-only, so
+    he links them himself (board › Støvsug et rum › Prøv). Smoke ROOMBA (smoke-appl), tests/test_roomba.py.
+  - Volume knob (hv-deck.js): fingers via touch events (begin/turn/finish), mouse/pen via pointer events; smoke
+    KNOB uses TouchEvents. The 0.63.6 fix did not help on his iPhone.
+  - hverdagsro-panel.js `_newVersion`: reloads once (sessionStorage `hv-reload-<v>`) when panel config / hass.panels
+    show a newer version than the loaded module's folder (`LOADED` from import.meta.url).
+  - Ønskeskyen guess shared: `oskyTo(ctx, l)` in hv-core.js (settings, person pages, kids, lists) and
+    `Osky.target()` in osky.py (child wish permission).
+  - Skoleskema phone day view (`skemaDayList`, `.skd*` in hv-kids.js, media max-width 640px), `lessonParts`.
+  - Kid greet chips over the house photo (hv-husfront.js `.kidbar > .glass` as `.hf-chip`).
+  - Parent page "Ny opgave" (home-quick mission with member).
+  - Open, waiting for the owner: task model (Opgave / Pligt / Rutine, points as a flag), search-to-create in the
+    + field, person pages redesign – proposal sent 2026-12-18, needs a Design canvas round after his answer.
 - 0.63.7: hv-appboard.js robots (vacuum, mower) no longer use CSS offset-path (his iPhone left the robot at the
   stage's 0,0): `.apb-vs-bot/.apb-pk-bot` carry `data-rt` (route) + `data-t0` (state start, ms) or `data-at` (still
   second); `botAt(rt, s)` (exported) follows the old keyframe stops with getPointAtLength on hidden measuring paths;

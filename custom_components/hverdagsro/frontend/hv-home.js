@@ -821,12 +821,12 @@ function parentPage(ctx, p) {
     ...evs.map((e) => ({ at: e.start, html: ag(ctx, e.allDay ? ctx.t("Hele dagen") : ctx.fmt.time(e.start), e.title, `${ctx.fmt.day(e.start)} · ${ctx.hass.states[e.calendar]?.attributes?.friendly_name || ""}`, eventWho(ctx, e), ctx.member(eventWho(ctx, e)[0])?.color || "#11A39A") })),
     ...picks.map((x) => ({ at: x.at, html: ag(ctx, ctx.fmt.time(x.at), `${p.name} ${ctx.t("henter")} ${x.kid.name}`, `${ctx.fmt.day(x.at)} · ${ctx.t("Hvem henter")} · ${ctx.t("du henter")}`, [x.kid.id], x.kid.color) })),
   ].sort((a, b) => a.at - b.at);
-  const lists = (ctx.data.osky?.lists || []).filter((l) => ["begge", p.id].includes(ctx.data.settings.osky_to?.[l.id]));
+  const lists = (ctx.data.osky?.lists || []).filter((l) => ["begge", p.id].includes(Kids.oskyTo(ctx, l)));
   return `
   <button class="back" data-go="hjem">${svg("back")}${esc(ctx.t("Hjem"))}</button>
   <section class="p-hero" style="--pc:${esc(p.color)}">${av(ctx, p.id)}<div style="position:relative;z-index:1"><h2>${esc(p.name)}</h2><div class="role">${esc([p.title, ctx.t("forælder"), ctx.hass.user?.is_admin && ctx.data.me === p.id ? ctx.t("administrator") : ""].filter(Boolean).join(" · "))}</div><div class="stats"><span>${esc(ctx.t("{n} åbne opgaver", { n: mine.filter((t) => !t.done).length }))}</span><span>${esc(ctx.t("{n} aftaler i ugen", { n: rows.length }))}</span><span>${esc(pr.txt)}${pr.since ? ` · ${esc(ctx.t("siden {t}", { t: pr.since }))}` : ""}</span></div></div><div class="acts"><button class="btn" data-act="home-photo" data-id="${esc(p.id)}">${svg("camera")}${esc(p.photo ? ctx.t("Skift billede") : ctx.t("Sæt billede"))}</button></div></section>
   <div class="grid" style="margin-top:16px">
-    <section class="card s6"><div class="card-head"><h2>${esc(ctx.t("Opgaver"))}</h2></div><div class="tasks">${mine.map((t) => taskRow(ctx, t)).join("") || `<div class="t-sub">${esc(ctx.t("Ingen opgaver"))}</div>`}</div>
+    <section class="card s6"><div class="card-head"><h2>${esc(ctx.t("Opgaver"))}</h2>${ctx.isParent && ctx.on("missions") ? `<button class="btn soft sm" data-act="home-quick" data-kind="mission" data-member="${esc(p.id)}">${svg("plus")}${esc(ctx.t("Ny opgave"))}</button>` : ""}</div><div class="tasks">${mine.map((t) => taskRow(ctx, t)).join("") || `<div class="t-sub">${esc(ctx.t("Ingen opgaver"))}</div>`}</div>
       <div class="card-head" style="margin:20px 0 10px"><h2>${esc(ctx.t("Ugen"))}</h2></div><div class="agenda">${rows.map((r) => r.html).join("") || `<div class="t-sub">${esc(ctx.t("Ingen aftaler"))}</div>`}</div></section>
     <section class="card s6"><div class="card-head"><h2>${esc(ctx.t("Profil"))}</h2></div>${bdayField(ctx, p)}
       <div class="card-head" style="margin:18px 0 8px"><h2>${esc(ctx.t("Ønskesedler"))}</h2></div>${lists.length ? `<div class="sec-list">${lists.map((l) => `<button class="sec-row" data-go="lister:osky-${esc(l.id)}" style="border:0;text-align:left;width:100%"><span class="sec-ic">${svg("gift")}</span><div><b>${esc(l.title)}</b><small>${esc(ctx.t("{n} ønsker · Ønskeskyen", { n: l.count }))}</small></div><span></span></button>`).join("")}</div>` : `<p class="t-sub">${esc(ctx.t("Ingen ønskesedler valgt. Vælg dem under Familieindstillinger › Ønskeskyen."))}</p>`}
@@ -1099,7 +1099,8 @@ function uniqueId(base, list) {
 function itemForm(ctx, kind, member = null) {
   const kids = kidsOf(ctx), m = kind === "mission";
   const owners = m ? [...kids.filter((k) => ctx.feature(k, "missions")), ...ctx.parents()] : [...kids.filter((k) => ctx.feature(k, "shop"))];
-  const s = ctx.sheet(`<h2>${esc(m ? ctx.t("Ny mission") : ctx.t("Ny belønning"))}</h2><form id="hh-qf"><div class="field"><label for="hh-qf-t">${esc(m ? ctx.t("Hvad skal gøres") : ctx.t("Belønning"))}</label><input id="hh-qf-t" required maxlength="${m ? 80 : 60}" placeholder="${esc(m ? ctx.t("Fx Pak skoletasken") : ctx.t("Fx Biograftur"))}"></div>
+  const forParent = m && ctx.member(member)?.role === "parent";
+  const s = ctx.sheet(`<h2>${esc(m ? (forParent ? ctx.t("Ny opgave") : ctx.t("Ny mission")) : ctx.t("Ny belønning"))}</h2><form id="hh-qf"><div class="field"><label for="hh-qf-t">${esc(m ? ctx.t("Hvad skal gøres") : ctx.t("Belønning"))}</label><input id="hh-qf-t" required maxlength="${m ? 80 : 60}" placeholder="${esc(m ? ctx.t("Fx Pak skoletasken") : ctx.t("Fx Biograftur"))}"></div>
     <div class="row"><div class="field"><label for="hh-qf-k">${esc(m ? ctx.t("Hvem") : ctx.t("Barn"))}</label><select id="hh-qf-k">${owners.map((k) => `<option value="${esc(k.id)}" ${k.id === member ? "selected" : ""}>${esc(k.name)}</option>`).join("")}<option value="all">${esc(ctx.t("Alle børn"))}</option></select></div>${!m || ctx.on("points") ? `<div class="field"><label for="hh-qf-p">${esc(m ? ctx.t("Point") : ctx.t("Pris i point"))}</label><input id="hh-qf-p" type="number" min="${m ? 0 : 1}" value="${m ? 5 : 50}"></div>` : ""}</div>
     ${m ? `<div class="row"><div class="field"><label for="hh-qf-r">${esc(ctx.t("Gentag"))}</label><select id="hh-qf-r"><option value="once">${esc(ctx.t("Én gang (ekstra)"))}</option><option value="day" selected>${esc(ctx.t("Hver dag"))}</option><option value="evening">${esc(ctx.t("Hver aften"))}</option><option value="week">${esc(ctx.t("Hver uge"))}</option></select></div><div class="field"><label for="hh-qf-tm">${esc(ctx.t("Tidspunkt"))}</label><input id="hh-qf-tm" type="time"></div></div>` : `<div class="field"><label for="hh-qf-e">${esc(ctx.t("Ikon"))}</label><input id="hh-qf-e" value="🎁" maxlength="4"></div>`}
     <div class="sheet-actions"><button type="button" class="btn soft" data-close>${esc(ctx.t("Annullér"))}</button><button class="btn" type="submit">${esc(ctx.t("Opret"))}</button></div></form>`);
@@ -1843,7 +1844,7 @@ const en = {
   "Slået til": "On",
   Mål: "Goal",
   Besked: "Message",
-  "Ny mission": "New mission",
+  "Ny mission": "New mission", "Ny opgave": "New task",
   "Ingen missioner": "No missions",
   Pointshop: "Points shop",
   "Forældre sætter priserne": "Parents set the prices",

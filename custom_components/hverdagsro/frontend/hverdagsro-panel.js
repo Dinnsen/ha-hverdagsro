@@ -50,11 +50,14 @@ import m3, { resetTurns } from "./hv-m3.js";
 import m3import from "./hv-m3-import.js";
 import m3edit from "./hv-m3-edit.js";
 import m3house from "./hv-m3-house.js";
+import roomba from "./hv-roomba.js";
 import himmel from "./hv-himmel.js";
 // 0.58: Husbygger – everything about the house in one place
 import husbyg, * as Husbyg from "./hv-husbyg.js";
 
-const MODULES = [home, lists, deck, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse, m3, m3import, m3edit, m3house, husbyg, rumkort, forside, himmel];
+/* The version this code was loaded as (its folder in the panel's url, see panel.py). */
+const LOADED = (String(import.meta.url).match(/\/([0-9][^/]*)\/hverdagsro-panel\.js/) || [])[1] || "";
+const MODULES = [home, lists, deck, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse, m3, m3import, m3edit, m3house, husbyg, rumkort, forside, himmel, roomba];
 
 /* The tabs, in order. [view, label, icon, module flag (or null), who] */
 const PARENT_TABS = [
@@ -129,6 +132,11 @@ class HverdagsroPanel extends HTMLElement {
     const first = !this.ctx.hass;
     const old = this.ctx.hass;
     this.ctx.hass = hass;
+    // the panels Home Assistant knows change after an update and a restart: a new Hverdagsro shows its version there
+    if (old && hass.panels !== old.panels && LOADED) {
+      const mine = Object.values(hass.panels || {}).find((p) => p?.config?.static_url && String(p.config.static_url).startsWith("/hverdagsro_static/"));
+      if (mine) this._newVersion(mine.config.version);
+    }
     if (first) {
       this._boot();
       return;
@@ -155,6 +163,37 @@ class HverdagsroPanel extends HTMLElement {
   set panel(panel) {
     this.ctx.config = panel?.config || {};
     if (this.isConnected) this._homeScreen(true);
+    this._newVersion(this.ctx.config.version);
+  }
+
+  /* A new Hverdagsro was installed while this page stayed open (a phone keeps the app for days): Home Assistant
+     tells the panel the new version, but the old code would run on until the page is loaded again. The page is
+     loaded again once, when nobody is in the middle of something. */
+  _newVersion(v) {
+    if (!v || !LOADED || v === LOADED) return;
+    const key = `hv-reload-${v}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+    } catch (err) {
+      /* no session storage: still reload, once per page */
+      if (this._reloading) return;
+    }
+    clearTimeout(this._reloadT);
+    const go = () => {
+      const active = this.shadowRoot?.activeElement;
+      if (this.ctx._busy || this.shadowRoot?.querySelector(".sheet-bg") || (active && active.matches?.("input, textarea, select"))) {
+        this._reloadT = setTimeout(go, 5000);
+        return;
+      }
+      this._reloading = true;
+      try {
+        sessionStorage.setItem(key, "1");
+      } catch (err) {
+        /* see above */
+      }
+      location.reload();
+    };
+    this._reloadT = setTimeout(go, 1500);
   }
   set route(_route) {}
 

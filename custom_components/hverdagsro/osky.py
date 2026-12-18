@@ -92,6 +92,23 @@ class Osky:
 
     # ------------------------------------------------------------------ the panel
 
+    def target(self, list_id: str, settings: dict[str, Any], members: list[dict[str, Any]]) -> str:
+        """Whose list it is: the parents' choice, else the same guess the panel shows (oskyTo in hv-core.js)."""
+        chosen = (settings.get("osky_to") or {}).get(list_id)
+        if chosen:
+            return str(chosen)
+        lst = self.lists.get(list_id) or {}
+        title = f"{lst.get('title') or ''} {lst.get('kid') or ''}".lower()
+        for member in members:
+            name = str(member.get("name") or "").lower()
+            if name and name in title:
+                return str(member["id"])
+        owner = str(lst.get("owner") or "").lower()
+        for member in members:
+            if member.get("role") == "parent" and owner and owner == str(member.get("name") or "").lower():
+                return str(member["id"])
+        return "andre"
+
     def state(self) -> dict[str, Any]:
         """Accounts without their keys, and the lists."""
         return {

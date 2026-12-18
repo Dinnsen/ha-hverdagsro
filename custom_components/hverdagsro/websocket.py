@@ -635,7 +635,7 @@ async def ws_osky_wish(
     """Parents add to any list; a child only to the list that is theirs."""
     if not family.can_manage(connection.user):
         me = family.member_for_user(connection.user)
-        owner = family.data["settings"].get("osky_to", {}).get(msg["list"])
+        owner = family.osky.target(msg["list"], family.data["settings"], family.data.get("family", []))
         if me is None or owner != me["id"]:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_allowed")
     await family.osky.async_add_wish(msg["list"], msg["title"], msg.get("price"), msg.get("url"))
@@ -828,6 +828,44 @@ async def ws_appliance_plan_cancel(
     connection.send_result(msg["id"])
 
 
+# ------------------------------------------------------------------ Roomba: single rooms (0.64.0)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "hverdagsro/roomba/info"})
+@websocket_api.async_response
+@_with_family
+async def ws_roomba_info(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Each iRobot robot's map and the room numbers it has shown."""
+    connection.send_result(msg["id"], {"robots": family.roomba.info()})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/roomba/clean",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("regions"): vol.All(
+            cv.ensure_list, [vol.All(cv.string, vol.Match(r"^[A-Za-z0-9_-]{1,12}$"))], vol.Length(min=1, max=20)
+        ),
+        vol.Optional("ordered", default=True): cv.boolean,
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_roomba_clean(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Start a robot on some rooms (grown-ups only)."""
+    _require_manager(connection, family)
+    try:
+        await family.roomba.async_clean(msg["entity_id"], msg["regions"], msg["ordered"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "no_map", str(err))
+        return
+    connection.send_result(msg["id"])
+
+
 @callback
 def async_register_websocket(hass: HomeAssistant) -> None:
     for command in (
@@ -868,5 +906,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_music_app_icons,
         ws_appliance_plan,
         ws_appliance_plan_cancel,
+        ws_roomba_info,
+        ws_roomba_clean,
     ):
         websocket_api.async_register_command(hass, command)

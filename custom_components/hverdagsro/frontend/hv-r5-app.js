@@ -7,6 +7,7 @@ import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import * as AP from "./hv-appliances.js";
 import * as Board from "./hv-appboard.js";
+import { roomsFor } from "./hv-roomba.js";
 import { own } from "./hv-text.js";
 
 /* The layer's icon in the room's top: hidden while the room has no appliances. */
@@ -105,7 +106,13 @@ export function layer(ctx, room, opts = {}) {
   const link = all.length
     ? `<div class="v5a-allw"><button class="v5a-all" data-act="r5-open" data-k="apparater" aria-label="${esc(ctx.t("Alle husets apparater: {n} kører. Åbn", { n: running }))}">${esc(ctx.t("Alle husets apparater"))}<span>· ${esc(ctx.t("{n} kører", { n: running }))}</span>${svg("go")}</button></div>`
     : "";
-  return { html: `<div class="v5a${wide ? " wide" : ""}">${eye}${body}${link}</div>` };
+  // A robot vacuum that knows this room (0.64.0): one tap sends it here, wherever it stands.
+  const vac = ctx.isParent
+    ? roomsFor(ctx, room.id)
+        .map((v) => `<button class="v5a-vac" data-act="rb-clean" data-e="${esc(v.entity)}" data-room="${esc(room.id)}"><span class="v5a-vi">${svg("play")}</span><span><b>${esc(ctx.t("Støvsug {room}", { room: rn || ctx.t("rummet") }))}</b><small>${esc(ctx.name(v.entity))}</small></span></button>`)
+        .join("")
+    : "";
+  return { html: `<div class="v5a${wide ? " wide" : ""}">${eye}${vac}${body}${link}</div>` };
 }
 
 const css = `
@@ -114,6 +121,9 @@ const css = `
 .r5:not(.wide) .v5a { padding: 0 16px; box-sizing: border-box; }
 .v5a-eye { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 11.5px; font-weight: 800; letter-spacing: .09em; line-height: 16px; text-transform: uppercase; color: var(--muted); }
 .v5a-eye span:last-child { font-size: 12px; font-weight: 700; letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.v5a-vac { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 14px 8px 8px; border: 0; border-radius: 18px; background: var(--surface); box-shadow: var(--r5-card-shadow); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.v5a-vac > span:last-child { display: flex; flex-direction: column; min-width: 0; } .v5a-vac b { font-size: 15px; } .v5a-vac small { font-size: 12.5px; color: var(--muted); }
+.v5a-vi { width: 40px; height: 40px; flex: none; border-radius: 14px; display: grid; place-items: center; background: #1F65B8; color: #fff; } .v5a-vi .ic { width: 18px; height: 18px; }
 .v5a-lives { display: grid; gap: 10px; } .v5a-lives.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .v5a-live { background: var(--surface); border-radius: 24px; padding: 12px 12px 14px; box-shadow: var(--r5-card-shadow); display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .v5a-open { display: block; width: 100%; border: 0; padding: 0; background: transparent; color: inherit; text-align: left; border-radius: 18px; cursor: pointer; font: inherit; transition: transform .18s ease-out; }
@@ -183,7 +193,7 @@ const en = {
   "1 apparat": "1 appliance",
   "{n} apparater": "{n} appliances",
   "Ingen apparater i {room}": "No appliances in the {room}",
-  "Ingen apparater her": "No appliances here",
+  "Ingen apparater her": "No appliances here", "Støvsug {room}": "Clean {room}", rummet: "the room",
   "Alle husets apparater: {n} kører. Åbn": "All the house's appliances: {n} running. Open",
   "Alle husets apparater": "All the house's appliances",
   "{n} kører": "{n} running",

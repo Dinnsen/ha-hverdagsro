@@ -392,6 +392,21 @@ export const mixHex = (a, b, t) => {
   return "#" + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, "0")).join("");
 };
 export const uid = (prefix = "x") => `${prefix}${Math.random().toString(36).slice(2, 8)}`;
+/* Ønskeskyen: whose wish list is it? The parents' choice (settings.osky_to), else a guess from its title (a member's
+   name in it) or its owner (a parent of that name), else "andre". Settings shows the same guess, so a list that looks
+   chosen there is shown on that person's page too. */
+export function oskyTo(ctx, l) {
+  const set = ctx.data?.settings?.osky_to || {};
+  if (!l) return "andre";
+  if (set[l.id]) return set[l.id];
+  const t = `${l.title || ""} ${l.kid || ""}`.toLowerCase();
+  const all = typeof ctx.members === "function" ? ctx.members() : [];
+  const m = all.find((x) => x.name && t.includes(String(x.name).toLowerCase()));
+  if (m) return m.id;
+  const parents = typeof ctx.parents === "function" ? ctx.parents() : all.filter((x) => x.role === "parent");
+  const owner = parents.find((x) => String(l.owner || "").toLowerCase() === String(x.name || "").toLowerCase());
+  return owner ? owner.id : "andre";
+}
 export const slug = (v) =>
   String(v)
     .toLowerCase()
