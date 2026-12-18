@@ -543,7 +543,7 @@ let MAPV = (() => {
 const hasPlan = (ctx) => (ctx.data?.house?.rooms || []).some((r) => Array.isArray(r.pts) && r.pts.length >= 3);
 function mapBtn(ctx) {
   if (!hasPlan(ctx)) return "";
-  return `<button class="hj-help hj-mapb${MAPV ? " on" : ""}" data-act="hj-map" aria-pressed="${!!MAPV}" aria-label="${esc(ctx.t("Kort over huset"))}">${P("M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15", "", 2)}</button>`;
+  return `<button class="hj-mapb${MAPV ? " on" : ""}" data-act="hj-map" aria-pressed="${!!MAPV}" aria-label="${esc(ctx.t("Kort over huset"))}">${P("M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15", "", 2)}</button>`;
 }
 function mapBlock(ctx) {
   if (!MAPV || !hasPlan(ctx)) return "";
@@ -1767,8 +1767,8 @@ const css = `
 .hj-ht h1 { margin: 0; font-family: var(--font-display); font-size: 28px; line-height: 1; font-weight: 800; color: #fff; }
 .hj-sum { font-size: 12px; font-weight: 600; color: #B8B1D9; white-space: nowrap; }
 .hj-home { display: flex; } .hj-home .hj-av { width: 28px; height: 28px; font-size: 12px; box-shadow: 0 0 0 2px #1C1733; } .hj-home .hj-av + .hj-av { margin-left: -7px; }
-.hj-help { width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.1); color: #fff !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); cursor: pointer; }
-.hj-help .hj-i { width: 20px; height: 20px; }
+.hj-help, .hj-mapb { width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.1); color: #fff !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); cursor: pointer; }
+.hj-help .hj-i, .hj-mapb .hj-i { width: 20px; height: 20px; }
 .hj-here { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; }
 .hj-why { align-self: flex-start; min-height: 32px; margin: -6px 0 -6px -6px; padding: 6px; border: 0; background: none; display: inline-flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 700; color: #CFCBE6 !important; cursor: pointer; letter-spacing: .02em; }
 .hj-why b { font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #fff; }
@@ -1836,7 +1836,7 @@ const css = `
   .hj-top { padding: calc(var(--hv-top, 82px) - 12px) 32px 20px; }
   .hj-ht h1 { font-size: 34px; }
   .hj-here { max-width: 760px; }
-  .hj-help { width: 56px; height: 56px; }
+  .hj-help, .hj-mapb { width: 56px; height: 56px; }
   .hj-cols { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 24px; padding: 18px 32px 0; align-items: start; }
   .hj-sec.empty { display: flex; }
   .hj-row { min-height: 74px; border-radius: 20px; }
