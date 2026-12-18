@@ -1,4 +1,4 @@
-"""Roomba to single rooms (0.64.0): the robot's room numbers, the start command and the stored links."""
+"""Roomba to single rooms (0.64.0, 0.64.1): the robot's room numbers, the start command and the stored links."""
 
 from __future__ import annotations
 
@@ -26,6 +26,11 @@ def test_regions_in() -> None:
     assert _regions_in({"command": "start", "regions": [{"region_id": "4", "type": "rid"}]}) == ["4"]
     assert _regions_in({"command": "dock", "params": None}) == []
     assert _regions_in(None) == []
+    assert _regions_in({"regions": [{"region_id": "3", "type": "zid"}, {"region_id": "9", "type": "rid"}]}) == [
+        "z3",
+        "9",
+    ]
+    assert _regions_in("{'regions': [__import__('os')]}") == []
 
 
 def test_settings_links() -> None:
@@ -70,7 +75,8 @@ async def test_info_and_clean(
     assert msg["success"]
     robot = next(r for r in msg["result"]["robots"] if r["entity_id"] == entity_id)
     assert robot["rooms"] is True
-    assert robot["pmaps"] == [{"id": "MAP1", "v": "NEW"}]
+    # the version the app's schedule names, not the robot's newer one (a start with that is refused)
+    assert robot["pmaps"] == [{"id": "MAP1", "v": "OLD"}]
     assert sorted(r["id"] for r in robot["regions"]) == ["2", "26", "4"]
 
     await client.send_json({"id": 2, "type": "hverdagsro/roomba/clean", "entity_id": entity_id, "regions": ["4", "2"]})
@@ -80,8 +86,58 @@ async def test_info_and_clean(
     data = sent[0].data
     assert data["command"] == "start"
     assert data["params"]["pmap_id"] == "MAP1"
-    assert data["params"]["user_pmapv_id"] == "NEW"
+    assert data["params"]["user_pmapv_id"] == "OLD"
     assert [r["region_id"] for r in data["params"]["regions"]] == ["4", "2"]
+
+
+async def test_learns_the_app(
+    hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    """A room started in the app: its number, its passes, its zone and the app's map version are kept."""
+    entity_id = await _robot(
+        hass,
+        {
+            "pmaps": [{"MAP1": "ROBOT"}],
+            "noAutoPasses": True,
+            "twoPass": False,
+            "lastCommand": {
+                "command": "start",
+                "initiator": "rmtApp",
+                "pmap_id": "MAP1",
+                "user_pmapv_id": "APP",
+                "regions": [
+                    {"region_id": "29", "type": "rid", "params": {"noAutoPasses": True, "twoPass": True}},
+                    {"region_id": "3", "type": "zid"},
+                ],
+            },
+        },
+    )
+    family = init_integration.runtime_data
+    family.roomba._listen()
+    sent: list[ServiceCall] = []
+
+    async def send(call: ServiceCall) -> None:
+        sent.append(call)
+
+    hass.services.async_register("vacuum", "send_command", send)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "hverdagsro/roomba/info"})
+    msg = await client.receive_json()
+    robot = next(r for r in msg["result"]["robots"] if r["entity_id"] == entity_id)
+    assert robot["pmaps"] == [{"id": "MAP1", "v": "APP"}]
+    ids = {r["id"]: r for r in robot["regions"]}
+    assert ids["z3"]["zone"] is True and ids["29"]["zone"] is False
+
+    await client.send_json(
+        {"id": 2, "type": "hverdagsro/roomba/clean", "entity_id": entity_id, "regions": ["29", "z3", "7"]}
+    )
+    msg = await client.receive_json()
+    assert msg["success"]
+    regions = sent[0].data["params"]["regions"]
+    assert regions[0] == {"region_id": "29", "type": "rid", "params": {"noAutoPasses": True, "twoPass": True}}
+    assert regions[1]["region_id"] == "3" and regions[1]["type"] == "zid"
+    assert regions[2]["params"] == {"noAutoPasses": True, "twoPass": False}
+    assert sent[0].data["params"]["user_pmapv_id"] == "APP"
 
 
 async def test_clean_needs_a_grown_up(

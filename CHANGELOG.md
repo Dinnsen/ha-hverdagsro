@@ -2,6 +2,15 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.64.1
+
+- Roomba: starting a single room works. The robot refused a room start that named the map version it reports itself;
+  Hverdagsro now uses the version the iRobot app uses (from the app's own starts and the schedules), and sends each
+  room's passes the way the app does.
+- Roomba: zones (Køkkenbord-style areas made in the iRobot app) are learnt too, shown as Z1, Z2 …
+- Roomba: in "Edit rooms" the room you just started from the iRobot app is at the top. Start each room once from the
+  app and pick its name here.
+
 ## 0.64.0
 
 ### Added

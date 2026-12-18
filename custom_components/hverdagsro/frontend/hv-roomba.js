@@ -75,6 +75,7 @@ async function saveLink(ctx, entity, regionId, roomId) {
 const roomOf = (ctx, entity, regionId) => Object.entries(links(ctx, entity)).find(([, regs]) => (regs || []).includes(regionId))?.[0] || "";
 const seenText = (ctx, g) => {
   const bits = [];
+  if (g.zone) bits.push(ctx.t("Zone"));
   if (g.last) bits.push(ctx.t("sidste start"));
   if (g.schedule) bits.push(ctx.t("tidsplan"));
   if (g.seen) bits.push(ctx.t("set {when}", { when: ctx.fmt.rel(new Date(g.seen * 1000)) }));
@@ -95,9 +96,12 @@ export function roomsCard(ctx, a) {
   let body = "";
   if (ctx.isParent && (edit === a.entity || !linked.length)) {
     const rooms = allRooms(ctx);
-    const rows = R.regions.map((g) => {
+    // the number the app started last first, then the newest seen: that is the room just started in the app
+    const order = [...R.regions].sort((x, y) => (y.last ? 1 : 0) - (x.last ? 1 : 0) || (y.seen || 0) - (x.seen || 0) || (parseInt(x.id.replace(/\D/g, ""), 10) || 0) - (parseInt(y.id.replace(/\D/g, ""), 10) || 0));
+    const rows = order.map((g) => {
       const cur = roomOf(ctx, a.entity, g.id);
-      return `<div class="rb-row"><span class="rb-n num">${esc(g.id)}</span><div class="rb-m"><select data-in="rb-link" data-e="${esc(a.entity)}" data-r="${esc(g.id)}" aria-label="${esc(ctx.t("Robottens rum {n}", { n: g.id }))}"><option value="">${esc(ctx.t("Vælg rum"))}</option>${rooms.map((r) => `<option value="${esc(r.id)}" ${r.id === cur ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select><small>${esc(seenText(ctx, g))}</small></div><button class="btn soft sm" data-act="rb-try" data-e="${esc(a.entity)}" data-r="${esc(g.id)}" ${off ? "disabled" : ""}>${esc(ctx.t("Prøv"))}</button></div>`;
+      const shown = g.zone ? "Z" + g.id.slice(1) : g.id;
+      return `<div class="rb-row"><span class="rb-n num" ${g.zone ? `title="${esc(ctx.t("Zone"))}"` : ""}>${esc(shown)}</span><div class="rb-m"><select data-in="rb-link" data-e="${esc(a.entity)}" data-r="${esc(g.id)}" aria-label="${esc(ctx.t("Robottens rum {n}", { n: g.id }))}"><option value="">${esc(ctx.t("Vælg rum"))}</option>${rooms.map((r) => `<option value="${esc(r.id)}" ${r.id === cur ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select><small>${esc(seenText(ctx, g))}</small></div><button class="btn soft sm" data-act="rb-try" data-e="${esc(a.entity)}" data-r="${esc(g.id)}" ${off ? "disabled" : ""}>${esc(ctx.t("Prøv"))}</button></div>`;
     }).join("");
     body = `<div class="rb-edit">${rows || `<p class="t-sub">${esc(ctx.t("Robotten har ikke vist sine rum endnu. Start ét rum fra iRobot-appen, så dukker det op her."))}</p>`}</div>`;
   }
@@ -131,7 +135,7 @@ const acts = {
     repaint(ctx);
   },
   "rb-help": (el, e, ctx) =>
-    ctx.toast(ctx.t("Robotten kender kun sine rum som numre. Start et rum fra iRobot-appen (eller tryk Prøv) og se, hvor den kører hen; vælg så rummet her.")),
+    ctx.toast(ctx.t("Robotten kender kun sine rum som numre. Start hvert rum én gang fra iRobot-appen; det nyeste nummer står øverst her. Vælg så rummet.")),
   // a test run on one of the robot's numbers asks once more: the robot drives off
   "rb-try": async (el, e, ctx) => {
     if (el.dataset.armed !== "1") {
@@ -177,11 +181,11 @@ const css = `
 `;
 const en = {
   "{robot} støvsuger {rooms}": "{robot} is cleaning {rooms}", rummet: "the room", "Robotten har intet kort over huset endnu": "The robot has no map of the house yet", "Robotten kunne ikke startes": "The robot could not be started",
-  "sidste start": "last start", tidsplan: "schedule", "set {when}": "seen {when}", Rum: "Rooms", "Henter robottens kort …": "Reading the robot's map …",
+  "sidste start": "last start", Zone: "Zone", tidsplan: "schedule", "set {when}": "seen {when}", Rum: "Rooms", "Henter robottens kort …": "Reading the robot's map …",
   "Ingen rum endnu. Giv robottens rum et navn herunder.": "No rooms yet. Give the robot's rooms a name below.", "Robottens rum {n}": "The robot's room {n}", "Vælg rum": "Choose room", Prøv: "Try",
   "Robotten har ikke vist sine rum endnu. Start ét rum fra iRobot-appen, så dukker det op her.": "The robot has not shown its rooms yet. Start one room from the iRobot app and it shows up here.",
   "Hvordan?": "How?", Færdig: "Done", "Ret rum": "Edit rooms", "Støvsug et rum": "Clean a room",
-  "Robotten kender kun sine rum som numre. Start et rum fra iRobot-appen (eller tryk Prøv) og se, hvor den kører hen; vælg så rummet her.": "The robot only knows its rooms as numbers. Start a room from the iRobot app (or tap Try) and see where it goes; then choose the room here.",
+  "Robotten kender kun sine rum som numre. Start hvert rum én gang fra iRobot-appen; det nyeste nummer står øverst her. Vælg så rummet.": "The robot only knows its rooms as numbers. Start each room once from the iRobot app; the newest number is at the top here. Then choose the room.",
   "Kør nu?": "Go now?", "Robotten kører til rum {n}. Se hvor den kører hen.": "The robot is going to room {n}. See where it goes.",
 };
 

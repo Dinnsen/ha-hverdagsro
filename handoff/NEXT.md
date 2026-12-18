@@ -1,8 +1,22 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-18 (0.64.0).
+Last updated: 2026-12-18 (0.64.1).
 
 ## Released
+- 0.64.1: Roomba room starts were refused (robot error 224, "Smart Map localization failed"): the robot's `pmaps`
+  version (here 261218T…, made by the robot) is NOT what a start must name; the iRobot app names an older
+  `user_pmapv_id` (260312T…, same as the schedules). Checked on his robot: our start (localApp, pmaps version) → 224;
+  the app's start (rmtApp, app version, per-region params {noAutoPasses, twoPass}) → cleaning. `roomba.py` now keeps
+  `maps` {entity: {pmap: version}} from non-localApp starts and schedules (`_app_version`, schedules parsed with
+  `ast.literal_eval`), per-region passes (`row["p"]`, else the robot's own noAutoPasses/twoPass), zones as "z<id>"
+  (type zid). The app's starts DO echo into lastCommand on his robot (region 29 = Soveværelse), so the owner links
+  rooms by starting each once from the app; "Ret rum" lists the last/newest first. He has 14 rooms + 3 zones.
+  Option not taken (yet): HACS "Roomba+" (johnnyh1975/ha_roomba_plus) replaces the core roomba integration and,
+  with an iRobot login, gives room names, zones, favorites and the map outlines (cloud UMF) – if he wants names and
+  a drawn map later, support its entities/services instead of building cloud login ourselves.
+  Task model / person pages / + field: Design canvas "Hverdagsro – runde 9: Opgaver, pligter og personsider"
+  (artifact d10d2e49-c7a6-4192-a288-90a7d8b3c8bf, boards Main, HurtigOpret, NyPligt, Felt, FeltAftale, Foraelder,
+  Barn, ForaelderPC). He answered "Byg det" (15:10) – build it 1:1 next (0.65.0).
 - 0.64.0:
   - Roomba rooms: `roomba.py` (`RoombaRooms`, on `family.roomba`, Store `hverdagsro.roomba.<entry>`) reads the
     roomba integration's robot (`entry.runtime_data.roomba.master_state["state"]["reported"]`): `pmaps`,
