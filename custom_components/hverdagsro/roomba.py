@@ -1,4 +1,4 @@
-"""Room cleaning for iRobot robots (Home Assistant's roomba integration), 0.64.0.
+"""Room cleaning for iRobot robots (Home Assistant's roomba integration), 0.64.0; the app's map version in 0.64.1.
 
 A Roomba with a map (i-, j- and s-series) cleans single rooms when it is started with the map's id and the rooms'
 region ids: vacuum.send_command, command "start", params { pmap_id, regions: [{ region_id, type: "rid" }], ordered,
@@ -6,12 +6,18 @@ user_pmapv_id }. The robot only knows its rooms by number (their names live in i
 the numbers from the robot's own state (its map, its schedules and the last start, e.g. a room started from the iRobot
 app) and remembers each room number it has seen; the family links them to the rooms of Hverdagsro (settings.roomba).
 
+The map version a room start must name is the one the iRobot app uses (user_pmapv_id in the app's own starts and in
+the schedules), which can be older than the version the robot reports in pmaps: a start with the robot's newer
+version is refused (error 224). So Hverdagsro keeps the version the app last used for each map, and each room's
+passes as the app sent them. Zones (type "zid") are kept as "z" + their number.
+
 Nothing here reaches iRobot's cloud. The robot's object is the integration's own (its runtime data); when an update
 of the integration moves it, Hverdagsro shows no rooms rather than failing.
 """
 
 from __future__ import annotations
 
+import ast
 import logging
 import re
 import time
@@ -31,6 +37,8 @@ REGION_RE = re.compile(r"""['"]region_id['"]\s*:\s*['"]?([A-Za-z0-9_-]{1,12})['"
 PMAP_RE = re.compile(r"""['"]pmap_id['"]\s*:\s*['"]([A-Za-z0-9_-]{1,40})['"]""")
 PMAPV_RE = re.compile(r"""['"]user_pmapv_id['"]\s*:\s*['"]([A-Za-z0-9_-]{1,40})['"]""")
 MAX_SEEN = 60
+PASS_KEYS = ("noAutoPasses", "twoPass", "vacHigh", "carpetBoost")
+ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,12}$")
 
 
 def _robot_of(hass: HomeAssistant, entry: Any) -> Any:
@@ -57,17 +65,61 @@ def _reported(robot: Any) -> dict[str, Any]:
     return rep if isinstance(rep, dict) else {}
 
 
-def _regions_in(cmd: Any) -> list[str]:
-    """The region ids in a command (a dict, or the string a schedule keeps)."""
+def _as_cmd(cmd: Any) -> dict[str, Any] | None:
+    """A command as a dict: a schedule keeps it as a Python dict written out (read as a literal, never run)."""
     if isinstance(cmd, dict):
-        out = []
-        for reg in cmd.get("regions") or []:
-            if isinstance(reg, dict) and reg.get("region_id") not in (None, ""):
-                out.append(str(reg["region_id"]))
-        return out
-    if isinstance(cmd, str):
-        return REGION_RE.findall(cmd)
-    return []
+        return cmd
+    if isinstance(cmd, str) and len(cmd) < 20000:
+        try:
+            got = ast.literal_eval(cmd)
+        except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+            return None
+        return got if isinstance(got, dict) else None
+    return None
+
+
+def _key(reg: dict[str, Any]) -> str | None:
+    """A region's key: its number for a room, "z" + its number for a zone."""
+    rid = reg.get("region_id")
+    if rid in (None, ""):
+        return None
+    rid = str(rid)
+    key = "z" + rid if reg.get("type") == "zid" else rid
+    return key if ID_RE.match(key) else None
+
+
+def _passes(params: Any) -> dict[str, bool]:
+    if not isinstance(params, dict):
+        return {}
+    return {k: params[k] for k in PASS_KEYS if isinstance(params.get(k), bool)}
+
+
+def _regions_full(cmd: Any) -> list[tuple[str, dict[str, bool]]]:
+    """(key, passes) of each region in a command."""
+    got = _as_cmd(cmd)
+    if got is None:
+        return [(rid, {}) for rid in REGION_RE.findall(cmd)] if isinstance(cmd, str) else []
+    out = []
+    for reg in got.get("regions") or []:
+        if isinstance(reg, dict) and (key := _key(reg)):
+            out.append((key, _passes(reg.get("params"))))
+    return out
+
+
+def _regions_in(cmd: Any) -> list[str]:
+    """The region keys in a command (a dict, or the string a schedule keeps)."""
+    return [key for key, _ in _regions_full(cmd)]
+
+
+def _app_version(cmd: Any) -> tuple[str, str] | None:
+    """(pmap id, map version) of a start the app or a schedule made, not Hverdagsro."""
+    got = _as_cmd(cmd)
+    if not got or got.get("initiator") == "localApp":
+        return None
+    pmap, ver = got.get("pmap_id"), got.get("user_pmapv_id")
+    if isinstance(pmap, str) and isinstance(ver, str) and ID_RE.match(ver[:12]) and 0 < len(ver) <= 40:
+        return pmap, ver
+    return None
 
 
 class RoombaRooms:
@@ -78,6 +130,7 @@ class RoombaRooms:
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{STORE_KEY}.{entry_id}")
         self._ids: tuple[str, ...] = ()
         self.seen: dict[str, dict[str, dict[str, Any]]] = {}
+        self.maps: dict[str, dict[str, str]] = {}  # entity → pmap id → the map version the app last used
         self._unsub: Any = None
         self._last: dict[str, Any] = {}
 
@@ -85,6 +138,8 @@ class RoombaRooms:
         data = await self._store.async_load() or {}
         seen = data.get("seen")
         self.seen = seen if isinstance(seen, dict) else {}
+        maps = data.get("maps")
+        self.maps = maps if isinstance(maps, dict) else {}
         self._listen()
 
     def _vacuums(self) -> dict[str, Any]:
@@ -128,20 +183,25 @@ class RoombaRooms:
         if not isinstance(last, dict) or last == self._last.get(entity_id):
             return
         self._last[entity_id] = last
-        regions = _regions_in(last)
-        if not regions:
+        app = _app_version(last)
+        if app:
+            self.maps.setdefault(entity_id, {})[app[0]] = app[1]
+        regions = _regions_full(last)
+        if not regions and not app:
             return
         mine = self.seen.setdefault(entity_id, {})
         now = int(time.time())
-        for rid in regions:
+        for rid, passes in regions:
             row = mine.setdefault(rid, {"n": 0})
             row["n"] = int(row.get("n", 0)) + 1
             row["at"] = now
             row["alone"] = row.get("alone") or len(regions) == 1
+            if app and passes:
+                row["p"] = passes
         if len(mine) > MAX_SEEN:
             for rid in sorted(mine, key=lambda r: mine[r].get("at", 0))[: len(mine) - MAX_SEEN]:
                 mine.pop(rid, None)
-        self._store.async_delay_save(lambda: {"seen": self.seen}, 5)
+        self._store.async_delay_save(lambda: {"seen": self.seen, "maps": self.maps}, 5)
 
     @callback
     def async_unload(self) -> None:
@@ -156,23 +216,34 @@ class RoombaRooms:
         for entity_id, entry in self._vacuums().items():
             robot = _robot_of(self.hass, entry)
             rep = _reported(robot) if robot is not None else {}
+            known = dict(self.maps.get(entity_id) or {})
+            for sch in rep.get("cleanSchedule2") or []:
+                app = _app_version(sch.get("cmdStr") if isinstance(sch, dict) else None)
+                if app:
+                    known.setdefault(app[0], app[1])
             pmaps = []
             for item in rep.get("pmaps") or []:
                 if isinstance(item, dict):
-                    pmaps += [{"id": str(k), "v": str(v)} for k, v in item.items()]
+                    pmaps += [{"id": str(k), "v": known.get(str(k)) or str(v)} for k, v in item.items()]
             regions: dict[str, dict[str, Any]] = {}
             for rid, row in (self.seen.get(entity_id) or {}).items():
-                regions[rid] = {"id": rid, "seen": row.get("at"), "n": row.get("n", 0), "alone": bool(row.get("alone"))}
+                regions[rid] = {
+                    "id": rid,
+                    "seen": row.get("at"),
+                    "n": row.get("n", 0),
+                    "alone": bool(row.get("alone")),
+                    "zone": rid.startswith("z"),
+                }
             for sch in rep.get("cleanSchedule2") or []:
                 cmd = sch.get("cmdStr") if isinstance(sch, dict) else None
                 for rid in _regions_in(cmd):
-                    regions.setdefault(rid, {"id": rid, "n": 0})["schedule"] = True
+                    regions.setdefault(rid, {"id": rid, "n": 0, "zone": rid.startswith("z")})["schedule"] = True
                 if isinstance(cmd, str) and not pmaps:
                     pm, pv = PMAP_RE.search(cmd), PMAPV_RE.search(cmd)
                     if pm:
                         pmaps.append({"id": pm.group(1), "v": pv.group(1) if pv else ""})
             for rid in _regions_in(rep.get("lastCommand") or {}):
-                regions.setdefault(rid, {"id": rid, "n": 0})["last"] = True
+                regions.setdefault(rid, {"id": rid, "n": 0, "zone": rid.startswith("z")})["last"] = True
             out.append(
                 {
                     "entity_id": entity_id,
@@ -190,11 +261,19 @@ class RoombaRooms:
         if robot is None or not robot["pmaps"]:
             raise ValueError("no_map")
         pmap = robot["pmaps"][0]
-        params: dict[str, Any] = {
-            "pmap_id": pmap["id"],
-            "regions": [{"region_id": str(rid), "type": "rid"} for rid in regions],
-            "ordered": 1 if ordered else 0,
-        }
+        rows = self.seen.get(entity_id) or {}
+        entry = self._vacuums().get(entity_id)
+        rep = _reported(_robot_of(self.hass, entry)) if entry else {}
+        default = _passes(rep)
+        out = []
+        for key in regions:
+            zone = key.startswith("z") and key[1:].isdigit()
+            reg: dict[str, Any] = {"region_id": key[1:] if zone else str(key), "type": "zid" if zone else "rid"}
+            passes = (rows.get(key) or {}).get("p") or default
+            if passes:
+                reg["params"] = dict(passes)
+            out.append(reg)
+        params: dict[str, Any] = {"pmap_id": pmap["id"], "regions": out, "ordered": 1 if ordered else 0}
         if pmap.get("v"):
             params["user_pmapv_id"] = pmap["v"]
         _LOGGER.debug("Roomba: starting %s on %d room(s)", entity_id, len(regions))
