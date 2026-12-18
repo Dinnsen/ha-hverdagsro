@@ -25,6 +25,9 @@
     },
     "complete_mission": {
       "service": "mdi:check-decagram"
+    },
+    "add_plan": {
+      "service": "mdi:notebook-plus"
     }
   }
 }

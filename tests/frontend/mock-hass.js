@@ -419,6 +419,18 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
       setTimeout(push, 10);
       return { value: store[msg.section] };
     }
+    // Planlæggeren (0.68.0): ticking an item (everybody) and a made-up route with chargers along it
+    if (t === "hverdagsro/planner/check") {
+      for (const pl of store.planner?.plans || []) for (const b of pl.blocks || []) for (const it of b.items || []) if (pl.id === msg.plan && it.id === msg.item) it.done = msg.done;
+      setTimeout(push, 10);
+      return { done: msg.done };
+    }
+    if (t === "hverdagsro/planner/route") {
+      if (!canManage()) throw { code: "not_allowed", message: "Ikke tilladt" };
+      if (/ingensteds/i.test(msg.to)) throw { code: "no_route", message: "Stedet blev ikke fundet" };
+      const line = Array.from({ length: 40 }, (_, i) => [9.4 + i * 0.01, 55.5 + i * 0.07]);
+      return { to: msg.to, km: 420, minutes: 270, line, chargers: [{ name: "Ladepark Syd", operator: "Ionity", km: 150, kw: 350, lat: 56.5, lon: 9.55 }, { name: "Rasteplads Nord", operator: "Clever", km: 260, kw: 150, lat: 57.3, lon: 9.65 }] };
+    }
     if (t === "hverdagsro/model3d_commit") {
       if (!canManage()) throw { code: "not_allowed", message: "Ikke tilladt" };
       m3undo = { house: store.house, model3d: store.model3d || {} };

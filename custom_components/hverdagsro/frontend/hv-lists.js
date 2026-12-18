@@ -6,6 +6,7 @@ import { svg } from "./hv-icons.js";
 import { weatherKind } from "./hv-sky.js";
 import * as KIDS from "./hv-kids.js";
 import { mrAttach, mrPage, mrStatus } from "./hv-middagsro.js";
+import * as PL from "./hv-plans.js";
 
 const CAL_CREATE = 1;
 const CHECK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>`;
@@ -420,11 +421,13 @@ function oskyLists(ctx) {
 function allLists(ctx) {
   const todos = (ctx.data.settings.todo || []).filter((id) => ctx.hass.states[id]).map((id) => ({ id, kind: "todo", name: ctx.name(id), ...listMeta(ctx, id) }));
   const wishes = oskyLists(ctx).map((l) => ({ id: `o-${l.id}`, kind: "onske", name: l.title, color: "#2F80ED", icon: "cloudy", osky: l }));
-  return [...todos, ...wishes];
+  // 0.68.0: a plan's shopping (Planlæggeren) is a list here too
+  return [...todos, ...PL.shopLists(ctx), ...wishes];
 }
 
 function listCard(ctx, L) {
   if (L.kind === "onske") return onskeCard(ctx, L);
+  if (L.kind === "plan") return PL.shopCard(ctx, L.id);
   const items = todoItems(ctx, L.id);
   const list = items || [];
   const done = list.filter((i) => i.status === "completed").length;
@@ -539,7 +542,9 @@ function pLists(ctx) {
   const count = (l) =>
     l.kind === "onske"
       ? l.osky.wishes.length || l.osky.count
-      : (() => {
+      : l.kind === "plan"
+        ? l.n
+        : (() => {
           const v = Number(ctx.hass.states[l.id]?.state);
           return Number.isFinite(v) ? v : "";
         })();
@@ -548,7 +553,7 @@ function pLists(ctx) {
     L
       ? `<button class="lx-pick" data-act="lists-pick" aria-haspopup="listbox"><span class="dot" style="background:${L.color}">${svg(L.icon)}</span><span class="lx-n">${esc(L.name)}</span><small class="num">${count(L)}</small>${svg("chev", "ic lx-ch")}</button>`
       : ""
-  }${ctx.isParent ? `<button class="lchip new" data-act="lists-newlist">${svg("plus")}${esc(ctx.t("Ny liste"))}</button>` : ""}</div>`;
+  }${ctx.isParent ? `<button class="lchip new" data-act="lists-newlist">${svg("plus")}${esc(ctx.t("Ny liste"))}</button>` : ""}<button class="lchip new pn-lchip" data-go="planer" aria-label="${esc(ctx.t("Planer"))}">${svg("note")}<span>${esc(ctx.t("Planer"))}</span></button></div>`;
   LISTS_FOR_PICK = LS.map((l) => ({ id: l.id, name: l.name, color: l.color, icon: l.icon, wish: l.kind === "onske", n: count(l) }));
   if (!L) return chips + `<section class="card"><h2>${esc(ctx.t("Ingen lister"))}</h2><p class="t-sub">${esc(ctx.isParent ? ctx.t("Opret den første liste med knappen ovenfor.") : ctx.t("Bed far eller mor om at lave en liste."))}</p></section>`;
   listId = L.id;

@@ -53,13 +53,14 @@ import m3house from "./hv-m3-house.js";
 import roomba from "./hv-roomba.js";
 import opret from "./hv-opret.js";
 import rplus from "./hv-rplus.js";
+import plans from "./hv-plans.js";
 import himmel from "./hv-himmel.js";
 // 0.58: Husbygger – everything about the house in one place
 import husbyg, * as Husbyg from "./hv-husbyg.js";
 
 /* The version this code was loaded as (its folder in the panel's url, see panel.py). */
 const LOADED = (String(import.meta.url).match(/\/([0-9][^/]*)\/hverdagsro-panel\.js/) || [])[1] || "";
-const MODULES = [home, lists, deck, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse, m3, m3import, m3edit, m3house, husbyg, rumkort, forside, himmel, roomba, opret, rplus];
+const MODULES = [home, lists, deck, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse, m3, m3import, m3edit, m3house, husbyg, rumkort, forside, himmel, roomba, opret, rplus, plans];
 
 /* The tabs, in order. [view, label, icon, module flag (or null), who] */
 const PARENT_TABS = [
@@ -69,6 +70,7 @@ const PARENT_TABS = [
   ["opgaver", "Opgaver", "tasks", "missions"],
   ["madplan", "Madplan", "food", "meals"],
   ["lister", "Lister", "lists", "lists"],
+  ["planer", "Planer", "note", "lists"],
   ["musik", "Musik", "music", "music"],
   ["apparater", "Apparater", "plug", "appliances"],
   ["sikkerhed", "Sikkerhed", "shield", "security"],
@@ -547,7 +549,7 @@ class HverdagsroPanel extends HTMLElement {
         ...(ctx.feature(m, "wish") ? [["onsker", "Ønsker", "gift"]] : []),
       ];
     } else {
-      list = PARENT_TABS.filter(([v]) => (v !== "rum" || ctx.on("house")) && (v !== "madplan" || ctx.on("meals")) && (v !== "musik" || ctx.on("music")) && (v !== "apparater" || ctx.on("appliances")) && (v !== "sikkerhed" || ctx.on("security")) && (v !== "lister" || ctx.on("lists")) && (v !== "kalender" || ctx.on("calendar")) && (v !== "vaerelse" || (!!ctx.me && ctx.on("house"))));
+      list = PARENT_TABS.filter(([v]) => (v !== "rum" || ctx.on("house")) && (v !== "madplan" || ctx.on("meals")) && (v !== "musik" || ctx.on("music")) && (v !== "apparater" || ctx.on("appliances")) && (v !== "sikkerhed" || ctx.on("security")) && (v !== "lister" || ctx.on("lists")) && (v !== "planer" || ctx.on("lists")) && (v !== "kalender" || ctx.on("calendar")) && (v !== "vaerelse" || (!!ctx.me && ctx.on("house"))));
     }
     return list.filter(([v]) => ctx.views[v]).map(([v, label, icon]) => [v, ctx.t(label), icon]);
   }
@@ -563,6 +565,8 @@ class HverdagsroPanel extends HTMLElement {
     if (v === "mig") return v;
     // A room (rum:<id>) opens for everyone who may see it; the room picker (rum without a room) is the "Rum" tab.
     if (v === "rum") return ctx.arg || (!ctx.isKid && ctx.on("house")) ? v : this._homeView();
+    // Planlæggeren (0.68.0): one plan opens for everyone (children may tick things off); the overview is a tab.
+    if (v === "plan") return ctx.on("lists") ? v : this._homeView();
     if (v === "mitlys") return ctx.isKid && ctx.feature(ctx.me, "room") ? v : this._homeView();
     // The grown-ups may play too (from Mere), with their own avatar and room.
     if (v === "vaerelse" && ctx.me && !ctx.isKid && ctx.views.vaerelse) return v;
@@ -1294,6 +1298,8 @@ class HverdagsroPanel extends HTMLElement {
       }
       case "lister":
         return ctx.t("{n} lister", { n: (st.todo || []).length });
+      case "planer":
+        return ctx.t("{n} planer", { n: (ctx.data.planner?.plans || []).filter((p) => p.kind !== "template" && !p.archived).length });
       case "madplan": {
         const chip = this._dinnerChip().replace(/<[^>]+>/g, "");
         return chip || ctx.t("Ugens aftensmad");
@@ -1314,7 +1320,7 @@ class HverdagsroPanel extends HTMLElement {
 
   _moreSheet() {
     const ctx = this.ctx;
-    const COL = { lister: "#10B981", musik: "#E4568C", apparater: "#F59E0B", sikkerhed: "#2F6FED", madplan: "#F97316", kalender: "#6E4AFF", opgaver: "#0EA5E9", shop: "#F59E0B", skema: "#0EA5E9", onsker: "#2F80ED", vaerelse: "#F5B301", tavle: "#8B5CF6", dag: "#6E4AFF" };
+    const COL = { planer: "#C2415F", lister: "#10B981", musik: "#E4568C", apparater: "#F59E0B", sikkerhed: "#2F6FED", madplan: "#F97316", kalender: "#6E4AFF", opgaver: "#0EA5E9", shop: "#F59E0B", skema: "#0EA5E9", onsker: "#2F80ED", vaerelse: "#F5B301", tavle: "#8B5CF6", dag: "#6E4AFF" };
     const old = ctx.q(".more-bg");
     if (old) return old.close();
     const bg = document.createElement("div");

@@ -85,6 +85,8 @@ export default {
   "{name} er blevet {age}": "{name} has turned {age}",
   // More and the + button
   "{n} lister": "{n} lists",
+  "{n} planer": "{n} plans",
+  Planer: "Plans",
   "Spiller {what} · {where}": "Playing {what} · {where}",
   "Intet spiller": "Nothing playing",
   "{n} kører lige nu": "{n} running now",

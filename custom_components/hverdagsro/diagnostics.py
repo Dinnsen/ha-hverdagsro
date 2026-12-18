@@ -46,6 +46,12 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Hverdag
         },
         # How many scenes Hverdagsro has seen and keeps the look of (looks.py); which lamps, not who.
         "scene_looks": len(data.get("looks", {})),
+        # Planlæggeren: only how many (never titles, items or places)
+        "planner": {
+            "plans": len(data.get("planner", {}).get("plans", [])),
+            "blocks": sum(len(p.get("blocks", [])) for p in data.get("planner", {}).get("plans", [])),
+            "products": len(data.get("planner", {}).get("products", {})),
+        },
         # The picture of the house (0.34.0): whether it is there and how much is mapped; not the addresses.
         "husbillede": {
             "picture": bool(data.get("husbillede", {}).get("day") or data.get("husbillede", {}).get("night")),

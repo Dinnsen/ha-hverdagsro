@@ -11,6 +11,7 @@ import { evInstalled } from "./hv-evhouse.js";
 import { roomCards } from "./hv-rumkort.js";
 import { homeLayout } from "./hv-forside.js";
 import { homeNote } from "./hv-rplus.js";
+import * as PL from "./hv-plans.js";
 import { skyCard } from "./hv-himmel.js";
 
 const SKINS = [
@@ -646,6 +647,9 @@ function pHome(ctx) {
   // 0.67.0: the robot vacuum is done or stuck ("" = a robot with nothing to say: in Ret forsiden's list, not shown)
   const robo = homeNote(ctx);
   if (robo != null) cards.robo = robo;
+  // 0.68.0: the next plan within two weeks (Planlæggeren)
+  const plan = ctx.on("lists") ? PL.homeCard(ctx) : null;
+  if (plan != null) cards.plan = plan;
   const span = `${cap(shortDay(ctx, t0))} ${t0.getDate()}. – ${shortDay(ctx, t1)} ${ctx.fmt.date(t1, { day: "numeric", month: "short" })}`;
   cards.dag = `<section class="card s12">
       <div class="card-head"><h2>${esc(ctx.t("I dag og i morgen"))}</h2><span class="meta">${esc(span)}</span></div>
@@ -739,6 +743,7 @@ function pTasks(ctx) {
     <section class="card"><div class="card-head"><h2>${esc(ctx.t("Opgaver"))}</h2><span class="meta">${esc(ctx.t("én gang"))}</span></div>
       <label class="ot-add">${svg("plus")}<input data-op-add placeholder="${esc(ctx.t("Ny opgave, fx »{name}: tandlæge fredag«", { name: (ctx.parents()[1] || ctx.parents()[0] || people[0])?.name.split(/\s+/)[0] || "" }))}" aria-label="${esc(ctx.t("Ny opgave"))}"></label>
       <div class="tasks">${once.map((t) => taskRow(ctx, t)).join("") || `<div class="t-sub">${esc(ctx.t("Ingen opgaver"))}</div>`}</div></section>
+    ${ctx.on("lists") ? PL.tasksCard(ctx) : ""}
     <section class="card"><div class="card-head"><h2>${esc(ctx.t("Pligter i dag"))}</h2><span class="meta">${esc(ctx.t("går igen"))}</span></div><div class="tasks">${duties.map((t) => taskRow(ctx, t)).join("") || `<div class="t-sub">${esc(ctx.t("Ingen pligter i dag"))}</div>`}</div></section>
     ${ctx.on("board") && routineSummary(ctx) ? `<section class="card"><div class="card-head"><h2>${esc(ctx.t("Rutiner"))}</h2></div>${routineSummary(ctx)}</section>` : ""}
     ${ctx.on("points") ? `<div class="kids">${kids

@@ -89,6 +89,9 @@
     "not_allowed": {
       "message": "Only a parent can do that."
     },
+    "unknown_item": {
+      "message": "That is not in the plan."
+    },
     "unknown_section": {
       "message": "Unknown section."
     },
@@ -186,6 +189,20 @@
         "date": {
           "name": "Date",
           "description": "Today if empty."
+        }
+      }
+    },
+    "add_plan": {
+      "name": "Add a plan",
+      "description": "Adds a plan to Planlæggeren: an object with title, days and blocks, as the panel makes them.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hverdagsro",
+          "description": "Only needed if there is more than one."
+        },
+        "plan": {
+          "name": "Plan",
+          "description": "The plan's data."
         }
       }
     }

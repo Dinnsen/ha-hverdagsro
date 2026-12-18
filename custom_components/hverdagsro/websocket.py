@@ -15,7 +15,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
-from . import funplay, model3d
+from . import funplay, model3d, trips
 from .appicons import app_icons
 from .const import BOARD_SLOTS, DOMAIN, ROLE_PARENT, SECTIONS, SKIN_MODES, SKINS
 from .family import MAX_UNLOCK, Family
@@ -887,6 +887,45 @@ async def ws_roomba_queue(
     connection.send_result(msg["id"], {"queue": family.robot_queue.queue})
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/planner/check",
+        vol.Required("plan"): vol.All(cv.string, vol.Length(min=1, max=48)),
+        vol.Required("item"): vol.All(cv.string, vol.Length(min=1, max=48)),
+        vol.Required("done"): cv.boolean,
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_planner_check(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Planlæggeren: tick an item (every member; the rest of a plan is edited by grown-ups with save)."""
+    await family.async_planner_check(connection.user, msg["plan"], msg["item"], msg["done"])
+    connection.send_result(msg["id"], {"done": msg["done"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/planner/route",
+        vol.Required("to"): vol.All(cv.string, vol.Length(min=2, max=200)),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_planner_route(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Planlæggeren's Kørsel: the route from home to a place and the fast chargers along it (grown-ups only)."""
+    _require_manager(connection, family)
+    try:
+        found = await trips.find_route(hass, msg["to"])
+    except trips.TripError as err:
+        connection.send_error(msg["id"], "no_route", str(err))
+        return
+    connection.send_result(msg["id"], found)
+
+
 @callback
 def async_register_websocket(hass: HomeAssistant) -> None:
     for command in (
@@ -930,5 +969,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_roomba_info,
         ws_roomba_clean,
         ws_roomba_queue,
+        ws_planner_check,
+        ws_planner_route,
     ):
         websocket_api.async_register_command(hass, command)
