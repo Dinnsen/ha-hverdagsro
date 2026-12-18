@@ -552,7 +552,8 @@ function pLists(ctx) {
   LISTS_FOR_PICK = LS.map((l) => ({ id: l.id, name: l.name, color: l.color, icon: l.icon, wish: l.kind === "onske", n: count(l) }));
   if (!L) return chips + `<section class="card"><h2>${esc(ctx.t("Ingen lister"))}</h2><p class="t-sub">${esc(ctx.isParent ? ctx.t("Opret den første liste med knappen ovenfor.") : ctx.t("Bed far eller mor om at lave en liste."))}</p></section>`;
   listId = L.id;
-  const mid = LS.some((l) => l.locked);
+  // 0.67.1: the note under a list speaks of that list (a list of the family's own is not Middagsro's)
+  const mid = !!L.locked;
   // The shopping list from Middagsro is Middagsro's own Indkøb page (the shop's list, the meal plan's basket).
   const mr = L.locked && ctx.isParent ? mrStatus(ctx) : "none";
   if (mr !== "none") return chips + (mr === "ready" ? mrPage("shopping") : `<div class="ls-skel"><i></i><i></i><i></i></div>`);

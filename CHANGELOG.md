@@ -2,6 +2,10 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.67.1
+
+- Lists: the note under a list of the family's own no longer speaks of Middagsro's shopping list.
+
 ## 0.67.0
 
 - The robot vacuum's board is a control centre. At the top the robot itself, big and alive in its state: charging
