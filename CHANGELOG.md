@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.63.7
+
+### Fixed
+- The robot vacuum (and the robot mower) drives its route in the appliance picture on iPhone too; it stood still in the corner of the room. The robots are now moved by Hverdagsro itself instead of a CSS motion path.
+
 ## 0.63.6
 
 ### Fixed

@@ -1,8 +1,13 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-18 (0.63.6). Read `CLAUDE.md` first. Write to the owner in Danish.
+Last updated: 2026-12-18 (0.63.7). Read `CLAUDE.md` first. Write to the owner in Danish.
 
 ## Released
+- 0.63.7: hv-appboard.js robots (vacuum, mower) no longer use CSS offset-path (his iPhone left the robot at the
+  stage's 0,0): `.apb-vs-bot/.apb-pk-bot` carry `data-rt` (route) + `data-t0` (state start, ms) or `data-at` (still
+  second); `botAt(rt, s)` (exported) follows the old keyframe stops with getPointAtLength on hidden measuring paths;
+  one rAF loop (`kickBots` from heroHtml, roots in ROOTS) places them; reduced motion: every 4 s. Smoke SCENES checks
+  route position and movement.
 - 0.63.6: hv-deck.js knob: `data-drag` (room page / pull gestures leave it alone), non-passive touchstart/touchmove
   preventDefault on `.dk-kw` (iOS scrolled and sent pointercancel, so no volume_set ever reached HA – checked in his
   logbook: no knob calls from his user), relative turning (`ang`, `g.turn`, clamped; no jump to the touch angle),
