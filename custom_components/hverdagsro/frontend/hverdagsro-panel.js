@@ -51,13 +51,14 @@ import m3import from "./hv-m3-import.js";
 import m3edit from "./hv-m3-edit.js";
 import m3house from "./hv-m3-house.js";
 import roomba from "./hv-roomba.js";
+import opret from "./hv-opret.js";
 import himmel from "./hv-himmel.js";
 // 0.58: Husbygger – everything about the house in one place
 import husbyg, * as Husbyg from "./hv-husbyg.js";
 
 /* The version this code was loaded as (its folder in the panel's url, see panel.py). */
 const LOADED = (String(import.meta.url).match(/\/([0-9][^/]*)\/hverdagsro-panel\.js/) || [])[1] || "";
-const MODULES = [home, lists, deck, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse, m3, m3import, m3edit, m3house, husbyg, rumkort, forside, himmel, roomba];
+const MODULES = [home, lists, deck, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse, m3, m3import, m3edit, m3house, husbyg, rumkort, forside, himmel, roomba, opret];
 
 /* The tabs, in order. [view, label, icon, module flag (or null), who] */
 const PARENT_TABS = [
@@ -819,7 +820,7 @@ class HverdagsroPanel extends HTMLElement {
     let n = 0;
     for (const [iso, done] of Object.entries(ctx.data.done_week || {})) {
       if (iso >= ctx.data.today) continue;
-      const list = ctx.missionsOn(m, new Date(`${iso}T12:00:00`));
+      const list = ctx.missionsOn(m, new Date(`${iso}T12:00:00`)).filter((x) => !x.once);
       if (list.length && list.every((x) => `${x.id}:${m.id}` in done)) n++;
     }
     return n;

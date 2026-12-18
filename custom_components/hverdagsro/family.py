@@ -150,6 +150,11 @@ class Family:
         self.data["pins"] = {
             key: pin for key, pin in self.data["pins"].items() if not pin.get("until") or pin["until"] >= today
         }
+        # An Opgave done a week ago is history.
+        week = (dt_util.now().date() - timedelta(days=7)).isoformat()
+        self.data["missions"] = [
+            m for m in self.data["missions"] if not (m.get("once") and m.get("done_on") and m["done_on"] < week)
+        ]
         self._changed()
 
     @property
@@ -409,17 +414,18 @@ class Family:
 
     def missions_for(self, member_id: str, day: date | None = None) -> list[dict[str, Any]]:
         """The member's missions on a day, in the order they were made. A child with two homes only gets the
-        missions for the home they are in that day."""
+        missions for the home they are in that day. A Pligt in turns is the member's on their turn; an Opgave (once)
+        shows from the day it was made until the day it is done."""
         day = day or dt_util.now().date()
         member = self.member(member_id)
         # Missions for everyone are the children's.
-        wanted = (member_id, EVERYONE) if member is not None and member["role"] == ROLE_CHILD else (member_id,)
+        kid = member is not None and member["role"] == ROLE_CHILD
         here = at_home(member, day) if member is not None else True
         return [
             mission
             for mission in self.data["missions"]
-            if mission["member"] in wanted
-            and day.weekday() in mission["days"]
+            if whose_turn(mission, day) in ((member_id, EVERYONE) if kid else (member_id,))
+            and mission_on_day(mission, day)
             and (mission.get("where", "here") == "always" or (mission.get("where", "here") == "away") != here)
         ]
 
@@ -453,6 +459,8 @@ class Family:
             return done
         by = self.member_for_user(user)
         coins = COINS_HOMEWORK if virtual else COINS_MISSION
+        if not virtual and mission.get("once"):
+            mission["done_on"] = day.isoformat() if done else None
         if done:
             today[key] = {"at": dt_util.now().isoformat(), "by": by["id"] if by else None}
             self._add_coins(member["id"], coins)
@@ -766,6 +774,34 @@ class Family:
 
     def subscribe(self, listener: Callable[[], None]) -> CALLBACK_TYPE:
         return async_dispatcher_connect(self.hass, self.signal, listener)
+
+
+TURN_EPOCH = date(2024, 1, 1)  # a Monday: the count of a Pligt's days in turns starts here
+
+
+def whose_turn(mission: dict[str, Any], day: date) -> str:
+    """Who a mission is for on a day: its member, or (for a Pligt in turns) the one whose turn it is. The turn moves
+    one on at each of the Pligt's days (every day, or on its weekdays)."""
+    turns = [m for m in mission.get("turns") or [] if isinstance(m, str)]
+    if len(turns) < 2:
+        return str(mission["member"])
+    days = sorted(set(mission.get("days") or []))
+    wd = day.weekday()
+    if wd not in days:
+        return str(mission["member"])
+    weeks = (day - TURN_EPOCH).days // 7
+    return turns[(weeks * len(days) + days.index(wd)) % len(turns)]
+
+
+def mission_on_day(mission: dict[str, Any], day: date) -> bool:
+    """Whether a mission is on a day: a Pligt on its weekdays, an Opgave from the day it was made until it is done."""
+    if not mission.get("once"):
+        return day.weekday() in (mission.get("days") or [])
+    iso = day.isoformat()
+    made, done_on = mission.get("made"), mission.get("done_on")
+    if made and iso < made:
+        return False
+    return not (done_on and iso > done_on)
 
 
 def at_home(member: dict[str, Any] | None, day: date) -> bool:

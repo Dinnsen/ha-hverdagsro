@@ -25,6 +25,7 @@ import { houseModel, roomLightItems } from "./hv-house.js";
 import { quickPick, quickPlay, quickSpeakers, quickZone } from "./hv-music.js";
 import { rights } from "./hv-parent.js";
 import { cleanRooms, roomsFor } from "./hv-roomba.js";
+import { createRows } from "./hv-opret.js";
 
 const REMA_ID = "11deC"; // Middagsro's id for REMA 1000 (its purchases are booked on it)
 const LS_USE = "hverdagsro-qs-use";
@@ -417,6 +418,13 @@ function results(ctx, raw, X) {
   X.routines
     .filter((r) => r.id !== "alarm" && p.w.some((x) => x.length >= 3 && N(r.label).replace(/-/g, "").split(" ").some((t) => t.startsWith(x.replace(/-/g, "")))))
     .forEach((r) => add({ k: `r${r.id}`, icon: IC.routine, color: r.color, title: r.label, sub: `Rutine · ${r.sub}`, say: N(r.label), run: () => (X.runRoutine(r.id), true) }));
+
+  // Write a task, a chore or an event (0.65.0): "Katrine: ring til tandlæge fredag", "Elmer tandlæge tirsdag 14.30".
+  // Not for what sounds like the house ("Emmalies lys", "luk porten"); first only when nothing else matched or it
+  // starts with a name or the kind ("Katrine: …", "aftale …").
+  const house = lightCtx || p.music || portWord || p.V.lock || p.V.unlock || p.V.open || p.V.close || p.has(/(^| )(støvsug|roomba|robot)/);
+  const made = kid || house ? [] : createRows(ctx, raw);
+  made.forEach((r) => (r.lead || !out.length ? out.unshift(r) : add(r)));
 
   // Groceries for Middagsro: the shop's items, or the word as free text on the meal plan's list.
   if (X.mr && !kid && p.s.length >= 2 && !lightCtx && !p.music && !portWord && !out.length) {
