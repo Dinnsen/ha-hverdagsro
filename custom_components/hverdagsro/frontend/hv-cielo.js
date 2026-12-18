@@ -848,13 +848,20 @@ vec3 milkyWay(float az, float hh) {
   return vec3(0.75, 0.8, 1.0) * band * smoothstep(0.35, 0.8, n) * 0.022;
 }
 
-vec3 moonDisc(vec3 rd) {
-  vec3 m = uMoonDir;
-  if (dot(rd, m) < 0.9) return vec3(0.0);
+// Hverdagsro: a screen pixel covers uHfov / width across and (uHMax - uHMin) / height up, which differ (on a phone
+// about 1.8 : 1). A disc round in the sky then came out tall and narrow; its across-part is scaled by that ratio.
+float hvPxAspect() { return (uHfov / uRes.x) / max((uHMax - uHMin) / uRes.y, 1e-6); }
+vec2 hvDiscQ(vec3 rd, vec3 m) {
   vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), m));
   vec3 up = cross(m, right);
+  return vec2(dot(rd, right) / hvPxAspect(), dot(rd, up));
+}
+
+vec3 moonDisc(vec3 rd) {
+  vec3 m = uMoonDir;
+  if (dot(rd, m) < 0.8) return vec3(0.0);
   float R = 0.038;
-  vec2 q = vec2(dot(rd, right), dot(rd, up)) / R;
+  vec2 q = hvDiscQ(rd, m) / R;
   float d = length(q);
   if (d > 1.1) return vec3(0.0);
   float z = sqrt(max(1.0 - d * d, 0.0));
@@ -1066,7 +1073,10 @@ void main() {
     float mu = dot(rd, uSunDir);
     // Attenuate the solar disc under overcast skies while leaving a muted glow in fog.
     float veil = (1.0 - smoothstep(0.7, 0.92, uCover)) * (1.0 - 0.7 * uFog);
-    col += uSunCol * smoothstep(0.9988, 0.99905, mu) * 9.0 * uSunVis * veil;
+    // Hverdagsro: the disc as round on the screen as the moon's (hvDiscQ); the glow above stays as it was
+    vec2 sq = mu > 0.8 ? hvDiscQ(rd, uSunDir) : vec2(1.0);
+    float muD = 1.0 - 0.5 * dot(sq, sq);
+    col += uSunCol * smoothstep(0.9988, 0.99905, muD) * 9.0 * uSunVis * veil;
   }
 
 #ifdef CLOUD_TEX
