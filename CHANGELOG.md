@@ -2,6 +2,17 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.69.2
+
+- Plans look like a note, as designed: text, headings and lines without boxes; only Driving and Budget are cards.
+  Handles, block menus and "who and when" show on the line you work on.
+- Only the date under the title; the Opgaver tab shows how far the tasks are. Days are headings in the note; tap the
+  chosen day's chip to rename it or change its date.
+- The bar over the keyboard (Aa, Lists, Table, Picture or link, Insert) now sits right over the iPhone keyboard.
+- The insert sheet's tiles show properly again.
+- An empty line that is left goes away, so "Write something …" is shown only once.
+- Shopping lines show "2 pcs" under the price; the stepper is on the line you work on. Count always has its heading.
+
 ## 0.69.1
 
 - Shopping in plans shows which shop the products are from (from Middagsro), on the product cards, in the line and on
