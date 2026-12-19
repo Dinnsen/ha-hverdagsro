@@ -1,6 +1,16 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-19 (0.69.5).
+Last updated: 2026-12-19 (0.69.6).
+
+## 0.69.6 – fingers on iPhone
+- Owner 17:09: no hold or drag worked in the app (car slides, swipe delete, handles; the record player's knob badly);
+  iOS selected text instead. :host is now user-select: none + touch-callout: none (hv-style.js); inputs, textareas and
+  [contenteditable="true"] are selectable.
+- Swipe/hold/handle (hv-plan-note.js initNote) and car slides (hv-husfront.js bindSlide) take a finger by touch events
+  (asPointer/finger make a pointer-like object); pointer events only for mouse/pen. DRAG routes handle moves (no more
+  per-handle listeners). HELD swallows the touchend after a hold; a held line is contenteditable=false for 700 ms.
+- Smoke tests send TouchEvents (new Touch) for fingers, plus one mouse slide.
+- Open: the knob "virker virkelig dårligt" – ask what exactly (it already uses touch events since 0.63.8).
 
 ## 0.69.5 – one tap, swipe and hold, slide on the car cards
 - focusLater (hv-plans.js) focuses at once (L.op draws synchronously) so iPhone opens the keyboard inside the tap;
