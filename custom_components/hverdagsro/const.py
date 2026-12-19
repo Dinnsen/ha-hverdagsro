@@ -122,9 +122,36 @@ SECTIONS: Final = (
 )
 MAX_QUICK: Final = 40
 # Planlæggeren (0.68.0): the family's plans (jul og nytår, a packing list …), each a document of days and blocks.
-MAX_PLANNER_BYTES: Final = 600_000
+MAX_PLANNER_BYTES: Final = 1_200_000
 MAX_PLANS_STORED: Final = 80
-PLAN_BLOCKS: Final = ("h1", "h2", "p", "todo", "shop", "bring", "time", "pack", "num", "list", "counts", "drive")
+PLAN_BLOCKS: Final = (
+    "t",
+    "h1",
+    "h2",
+    "p",
+    "todo",
+    "shop",
+    "bring",
+    "time",
+    "pack",
+    "num",
+    "list",
+    "bullet",
+    "counts",
+    "drive",
+    "budget",
+    "table",
+    "image",
+    "link",
+)
+# A budget line's price is for the whole thing, per person, per day or per person per day.
+PLAN_UNITS: Final = ("total", "person", "day", "person_day")
+# Pictures in plans (kept under .storage/hverdagsro/planner, never in www) and the ops of one save.
+PLAN_IMAGE_DIR: Final = "hverdagsro/planner"
+MAX_PLAN_IMAGE_BYTES: Final = 8 * 1024 * 1024
+MAX_PLAN_OPS: Final = 200
+# Messages about a shared plan wait this long for more changes, so a burst of typing is one message.
+PLAN_NOTIFY_WAIT: Final = 120
 MAX_ROUTINES_BYTES: Final = 120_000
 MAX_PLAYROOM_BYTES: Final = 200_000
 MAX_ROOM_PREFS_BYTES: Final = 20_000

@@ -14,11 +14,12 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
-from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.event import async_call_later, async_track_time_change
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import funplay
+from . import funplay, planfiles
+from .collab import PlanHub
 from .const import (
     BOARD_SLOTS,
     DEFAULT_KID_FEATURES,
@@ -120,6 +121,8 @@ class Family:
         self.roomba: RoombaRooms
         self.robot_queue: RobotQueue
         self.listeners: list[Callable[[str, dict[str, Any]], None]] = []
+        self.hub = PlanHub(hass, self)
+        self._img_timer: CALLBACK_TYPE | None = None
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -139,6 +142,10 @@ class Family:
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
+        self.hub.async_stop()
+        if self._img_timer is not None:
+            self._img_timer()
+            self._img_timer = None
         await self._store.async_save(self.data)
 
     async def async_remove(self) -> None:
@@ -180,6 +187,30 @@ class Family:
     def _changed(self) -> None:
         self._store.async_delay_save(lambda: self.data, SAVE_DELAY)
         async_dispatcher_send(self.hass, self.signal)
+
+    @callback
+    def save_quietly(self) -> None:
+        """Save without redrawing every panel: the plans are sent to the open panels by the hub (collab.py)."""
+        self._store.async_delay_save(lambda: self.data, SAVE_DELAY)
+
+    @callback
+    def planner_images_changed(self) -> None:
+        """A plan's pictures may have changed: the unused ones are removed a little later."""
+        if self._img_timer is not None:
+            return
+
+        @callback
+        def run(_now: Any) -> None:
+            self._img_timer = None
+            keep = planfiles.used_images(self.data["planner"]["plans"])
+            self.hass.async_add_executor_job(planfiles.cleanup, self.hass, keep)
+
+        self._img_timer = async_call_later(self.hass, 60, run)
+
+    @staticmethod
+    def validate_products(products: dict[str, Any]) -> dict[str, Any]:
+        clean: dict[str, Any] = validate_section("planner", {"plans": [], "products": products})["products"]
+        return clean
 
     # ------------------------------------------------------------------ members
 
@@ -762,7 +793,7 @@ class Family:
             "husfront": self.data["husfront"],
             "model3d": self.data["model3d"],
             "model3d_undo": bool(self.data["model3d_undo"]),
-            "planner": self.data["planner"],
+            "planner": self.hub.visible(user),
             "points": self.data["points"],
             "game": self.data["game"],
             "gamecfg": self.gamecfg(),
@@ -787,22 +818,14 @@ class Family:
         clean = validate_section("planner", {"plans": [*planner["plans"], plan], "products": planner["products"]})
         self.data["planner"] = clean
         self._changed()
+        self.hub.add_from_action(next(p for p in clean["plans"] if p["id"] == plan["id"]))
         return str(plan["id"])
 
-    async def async_planner_check(self, user: User | None, plan_id: str, item_id: str, done: bool) -> None:
-        """Tick an item of a plan (a to-do, a thing to buy or pack). Every member may; editing is for grown-ups."""
-        if self.member_for_user(user) is None and not (user and user.is_admin):
-            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_allowed")
-        for plan in self.data["planner"]["plans"]:
-            if plan["id"] != plan_id:
-                continue
-            for block in plan["blocks"]:
-                for item in block["items"]:
-                    if item["id"] == item_id:
-                        item["done"] = bool(done)
-                        self._changed()
-                        return
-        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unknown_item")
+    async def async_planner_check(
+        self, user: User | None, plan_id: str, item_id: str, done: bool, client: str = ""
+    ) -> None:
+        """Tick an item of a plan (a to-do, a thing to buy or pack): everybody who may see the plan."""
+        await self.hub.async_check(user, plan_id, item_id, done, client)
 
     def subscribe(self, listener: Callable[[], None]) -> CALLBACK_TYPE:
         return async_dispatcher_connect(self.hass, self.signal, listener)

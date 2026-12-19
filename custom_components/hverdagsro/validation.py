@@ -39,6 +39,7 @@ from .const import (
     MODULES,
     PET_KINDS,
     PLAN_BLOCKS,
+    PLAN_UNITS,
     QUICK_THEN,
     ROLES,
     SKIN_MODES,
@@ -1109,6 +1110,102 @@ def _product(value: Any) -> dict[str, Any] | None:
     }
 
 
+_URL = re.compile(r"^https?://[^\s\"'<>`\\]{3,490}$", re.IGNORECASE)
+
+
+def _link(value: Any) -> str:
+    """A web address on a line or a link block: http(s) only, no spaces or quotes."""
+    url = str(value or "").strip()
+    if not url:
+        return ""
+    if not _URL.match(url):
+        raise vol.Invalid("expected a web address")
+    return url
+
+
+def _alt(value: Any) -> dict[str, Any] | None:
+    """A budget line's second choice: a short text and a price."""
+    if value in (None, "", {}):
+        return None
+    if not isinstance(value, dict):
+        raise vol.Invalid("expected a choice")
+    return {"text": text(120)(value.get("text", "")), "price": _num_or_none(value.get("price"), 0, 10_000_000)}
+
+
+def _budget(value: Any) -> dict[str, Any] | None:
+    """A budget block's people, days and (optional) limit; without them the plan's own count is used."""
+    if value in (None, "", {}):
+        return None
+    if not isinstance(value, dict):
+        raise vol.Invalid("expected a budget")
+
+    def count(v: Any, high: int) -> int | None:
+        if v in (None, ""):
+            return None
+        n = int(_num(v, 1, high, 0))
+        return n
+
+    return {
+        "people": count(value.get("people"), 100),
+        "days": count(value.get("days"), 366),
+        "limit": _num_or_none(value.get("limit"), 0, 100_000_000),
+    }
+
+
+def _table(value: Any) -> dict[str, Any] | None:
+    """A small table: rows of cells (up to 30 rows and 8 columns), the first row is the heading."""
+    if value in (None, "", {}):
+        return None
+    if not isinstance(value, dict):
+        raise vol.Invalid("expected a table")
+    rows = [
+        [text(200)(str(cell if cell is not None else "")) for cell in list(row)[:8]]
+        for row in list(value.get("rows") or [])[:30]
+        if isinstance(row, list | tuple)
+    ]
+    width = max((len(r) for r in rows), default=0)
+    return {"rows": [r + [""] * (width - len(r)) for r in rows]}
+
+
+_IMAGE_ID = re.compile(r"^[a-f0-9]{20,40}$")
+
+
+def _image(value: Any) -> dict[str, Any] | None:
+    """A picture in a plan: the id of its private file and a caption."""
+    if value in (None, "", {}):
+        return None
+    if not isinstance(value, dict) or not _IMAGE_ID.match(str(value.get("id", ""))):
+        raise vol.Invalid("expected a picture")
+    ratio = value.get("ratio")
+    return {
+        "id": str(value["id"]),
+        "caption": text(200)(value.get("caption", "")),
+        "ratio": _num(ratio, 0.1, 10, 3) if ratio not in (None, "") else None,
+    }
+
+
+def _linkcard(value: Any) -> dict[str, Any] | None:
+    """A link block: the address, its title and site."""
+    if value in (None, "", {}):
+        return None
+    if not isinstance(value, dict):
+        raise vol.Invalid("expected a link")
+    return {
+        "url": _link(value.get("url", "")),
+        "title": text(200)(value.get("title", "")),
+        "site": text(80)(value.get("site", "")),
+    }
+
+
+def _edited(value: Any) -> dict[str, Any] | None:
+    """Who changed the plan last, and when."""
+    if value in (None, "", {}):
+        return None
+    if not isinstance(value, dict):
+        raise vol.Invalid("expected who and when")
+    return {"by": text(60)(value.get("by", "")), "at": text(40)(value.get("at", ""))}
+
+
 PL_ITEM = vol.Schema(
     {
         vol.Required("id"): ident,
@@ -1123,6 +1220,15 @@ PL_ITEM = vol.Schema(
         vol.Optional("time", default=None): vol.Any(None, hhmm),
         vol.Optional("list", default=None): vol.Any(None, ident),
         vol.Optional("value", default=""): text(40),
+        # A time plan's line can be the day before (-1) or after (1) its day.
+        vol.Optional("offset", default=0): vol.All(vol.Coerce(int), vol.Range(min=-7, max=7)),
+        # Budget: the price is for all, per person, per day or per person per day; optional lines don't count; a
+        # line may have a second choice (B) with its own price.
+        vol.Optional("unit", default="total"): vol.In(PLAN_UNITS),
+        vol.Optional("opt", default=False): cv.boolean,
+        vol.Optional("link", default=""): _link,
+        vol.Optional("alt", default=None): _alt,
+        vol.Optional("pick", default="a"): vol.In(("a", "b")),
     }
 )
 PL_LIST = vol.Schema(
@@ -1190,6 +1296,10 @@ PL_BLOCK = vol.Schema(
         vol.Optional("items", default=[]): vol.All(cv.ensure_list, [PL_ITEM], vol.Length(max=400), _unique_ids),
         vol.Optional("lists", default=[]): vol.All(cv.ensure_list, [PL_LIST], vol.Length(max=20), _unique_ids),
         vol.Optional("drive", default=None): _drive,
+        vol.Optional("budget", default=None): _budget,
+        vol.Optional("table", default=None): _table,
+        vol.Optional("image", default=None): _image,
+        vol.Optional("link", default=None): _linkcard,
     }
 )
 PL_DAY = vol.Schema(
@@ -1212,10 +1322,20 @@ PL_PLAN = vol.Schema(
         vol.Optional("kind", default="plan"): vol.In(("plan", "template")),
         vol.Optional("archived", default=False): cv.boolean,
         vol.Optional("created", default=None): vol.Any(None, iso_date),
+        # Whose plan: none is the family's; a member's own plan is seen by them and the members it is shared with.
+        vol.Optional("owner", default=None): vol.Any(None, ident),
+        vol.Optional("shared", default=[]): vol.All(cv.ensure_list, [ident], vol.Length(max=20)),
+        vol.Optional("edited", default=None): _edited,
         vol.Optional("days", default=[]): vol.All(cv.ensure_list, [PL_DAY], vol.Length(max=20), _unique_ids),
         vol.Optional("blocks", default=[]): vol.All(cv.ensure_list, [PL_BLOCK], vol.Length(max=150), _unique_ids),
     }
 )
+
+
+def validate_plan(value: Any) -> dict[str, Any]:
+    """One plan (an edit or a new plan from the panel)."""
+    result: dict[str, Any] = PL_PLAN(value)
+    return result
 
 
 def _planner(value: Any) -> dict[str, Any]:

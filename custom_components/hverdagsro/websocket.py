@@ -15,7 +15,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
-from . import funplay, model3d, trips
+from . import funplay, model3d, planfiles, trips
 from .appicons import app_icons
 from .const import BOARD_SLOTS, DOMAIN, ROLE_PARENT, SECTIONS, SKIN_MODES, SKINS
 from .family import MAX_UNLOCK, Family
@@ -98,7 +98,11 @@ async def ws_save(
 ) -> None:
     _require_manager(connection, family)
     children = [(m["id"], m["name"]) for m in family.children]
-    value = await family.async_save_section(msg["section"], msg["value"])
+    incoming = msg["value"]
+    if msg["section"] == "planner":
+        # a panel only has the plans its user may see: the others are kept as they are
+        incoming = family.hub.merge_saved(connection.user, incoming)
+    value = await family.async_save_section(msg["section"], incoming)
     if msg["section"] == "family" and children != [(m["id"], m["name"]) for m in family.children]:
         # New, renamed or removed children get or lose their entities.
         hass.config_entries.async_schedule_reload(family.entry.entry_id)
@@ -893,6 +897,7 @@ async def ws_roomba_queue(
         vol.Required("plan"): vol.All(cv.string, vol.Length(min=1, max=48)),
         vol.Required("item"): vol.All(cv.string, vol.Length(min=1, max=48)),
         vol.Required("done"): cv.boolean,
+        vol.Optional("client", default=""): vol.All(cv.string, vol.Length(max=40)),
     }
 )
 @websocket_api.async_response
@@ -901,7 +906,7 @@ async def ws_planner_check(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
 ) -> None:
     """Planlæggeren: tick an item (every member; the rest of a plan is edited by grown-ups with save)."""
-    await family.async_planner_check(connection.user, msg["plan"], msg["item"], msg["done"])
+    await family.async_planner_check(connection.user, msg["plan"], msg["item"], msg["done"], msg["client"])
     connection.send_result(msg["id"], {"done": msg["done"]})
 
 
@@ -909,6 +914,8 @@ async def ws_planner_check(
     {
         vol.Required("type"): "hverdagsro/planner/route",
         vol.Required("to"): vol.All(cv.string, vol.Length(min=2, max=200)),
+        vol.Optional("lat"): vol.All(vol.Coerce(float), vol.Range(min=-90, max=90)),
+        vol.Optional("lon"): vol.All(vol.Coerce(float), vol.Range(min=-180, max=180)),
     }
 )
 @websocket_api.async_response
@@ -916,14 +923,164 @@ async def ws_planner_check(
 async def ws_planner_route(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
 ) -> None:
-    """Planlæggeren's Kørsel: the route from home to a place and the fast chargers along it (grown-ups only)."""
-    _require_manager(connection, family)
+    """Planlæggeren's Kørsel: the route from home to a place and the fast chargers along it (members)."""
+    _require_member(connection, family)
+    dest = (msg["lat"], msg["lon"]) if "lat" in msg and "lon" in msg else None
     try:
-        found = await trips.find_route(hass, msg["to"])
+        found = await trips.find_route(hass, msg["to"], dest)
     except trips.TripError as err:
         connection.send_error(msg["id"], "no_route", str(err))
         return
     connection.send_result(msg["id"], found)
+
+
+def _require_member(connection: websocket_api.ActiveConnection, family: Family) -> None:
+    """A member of the family (or an administrator)."""
+    if family.member_for_user(connection.user) is None and not family.can_manage(connection.user):
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_allowed")
+
+
+_CLIENT = vol.All(cv.string, vol.Length(min=4, max=40))
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "hverdagsro/planner/subscribe", vol.Required("client"): _CLIENT}
+)
+@websocket_api.async_response
+@_with_family
+async def ws_planner_subscribe(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Planlæggeren live: the plans as they are changed, and who is in which plan."""
+
+    @callback
+    def send(payload: dict[str, Any]) -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], payload))
+
+    connection.send_result(msg["id"])
+    connection.subscriptions[msg["id"]] = family.hub.subscribe(connection.user, msg["client"], send)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/planner/ops",
+        vol.Required("plan"): cv.string,
+        vol.Required("ops"): vol.All(cv.ensure_list, [dict], vol.Length(max=200)),
+        vol.Optional("client", default=""): vol.All(cv.string, vol.Length(max=40)),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_planner_ops(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Small edits of a plan (a line's text, a new line, a moved block …) by those who may edit it."""
+    result = await family.hub.async_ops(connection.user, msg["plan"], msg["ops"], msg["client"])
+    connection.send_result(msg["id"], {"edited": result["plan"].get("edited")})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/planner/create",
+        vol.Required("plan"): dict,
+        vol.Optional("client", default=""): vol.All(cv.string, vol.Length(max=40)),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_planner_create(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """A new plan: the family's (grown-ups) or a member's own."""
+    result = await family.hub.async_create(connection.user, msg["plan"], msg["client"])
+    connection.send_result(msg["id"], {"id": result["plan"]["id"]})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "hverdagsro/planner/delete", vol.Required("plan"): cv.string})
+@websocket_api.async_response
+@_with_family
+async def ws_planner_delete(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    await family.hub.async_delete(connection.user, msg["plan"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/planner/product",
+        vol.Required("word"): vol.All(cv.string, vol.Length(min=1, max=80)),
+        vol.Optional("product"): vol.Any(None, dict),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_planner_product(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """The product chosen for a word, remembered for the next time it is written."""
+    await family.hub.async_product(connection.user, msg["word"], msg.get("product"))
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/planner/presence",
+        vol.Required("client"): _CLIENT,
+        vol.Optional("plan"): vol.Any(None, vol.All(cv.string, vol.Length(max=48))),
+        vol.Optional("line"): vol.Any(None, vol.All(cv.string, vol.Length(max=48))),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_planner_presence(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Where the user is: which plan, which line (shown to the others in the plan)."""
+    family.hub.set_presence(connection.user, msg["client"], msg.get("plan"), msg.get("line"))
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/planner/places",
+        vol.Required("q"): vol.All(cv.string, vol.Length(min=2, max=120)),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_planner_places(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Hvorhen?: places for what is typed so far."""
+    _require_member(connection, family)
+    try:
+        found = await trips.places(hass, msg["q"])
+    except trips.TripError as err:
+        connection.send_error(msg["id"], "no_places", str(err))
+        return
+    connection.send_result(msg["id"], found)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/planner/link",
+        vol.Required("url"): vol.All(cv.string, vol.Length(min=8, max=500)),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_planner_link(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """A link block: the page's title and site."""
+    _require_member(connection, family)
+    try:
+        card = await planfiles.link_card(hass, msg["url"])
+    except planfiles.LinkError as err:
+        connection.send_error(msg["id"], "no_link", str(err))
+        return
+    connection.send_result(msg["id"], card)
 
 
 @callback
@@ -971,5 +1128,13 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_roomba_queue,
         ws_planner_check,
         ws_planner_route,
+        ws_planner_subscribe,
+        ws_planner_ops,
+        ws_planner_create,
+        ws_planner_delete,
+        ws_planner_product,
+        ws_planner_presence,
+        ws_planner_places,
+        ws_planner_link,
     ):
         websocket_api.async_register_command(hass, command)

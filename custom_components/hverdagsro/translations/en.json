@@ -145,6 +145,12 @@
     },
     "invalid_plan": {
       "message": "A plan must end after it starts and lie within the next 36 hours."
+    },
+    "bad_plan": {
+      "message": "The plan could not be saved: {error}"
+    },
+    "too_large": {
+      "message": "The plans are too large to save."
     }
   },
   "services": {

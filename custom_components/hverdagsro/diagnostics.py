@@ -51,6 +51,9 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Hverdag
             "plans": len(data.get("planner", {}).get("plans", [])),
             "blocks": sum(len(p.get("blocks", [])) for p in data.get("planner", {}).get("plans", [])),
             "products": len(data.get("planner", {}).get("products", {})),
+            "own": sum(1 for p in data.get("planner", {}).get("plans", []) if p.get("owner")),
+            "shared": sum(1 for p in data.get("planner", {}).get("plans", []) if p.get("shared")),
+            "open_now": len(entry.runtime_data.hub.presence),
         },
         # The picture of the house (0.34.0): whether it is there and how much is mapped; not the addresses.
         "husbillede": {
