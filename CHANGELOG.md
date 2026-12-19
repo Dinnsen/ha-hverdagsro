@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.71.1
+
+- Kørsel: the charger search asks Overpass the simplest question (charging stations in small boxes; the fast ones are
+  picked out in Home Assistant), tries each server by POST and by GET, and asks more servers.
+
 ## 0.71.0
 
 - Kørsel: the chargers along the route are found again. The charger search asked one large question that the public
