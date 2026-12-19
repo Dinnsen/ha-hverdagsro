@@ -1355,7 +1355,8 @@ button.pn-prod { font-size: 12.5px; font-weight: 700; color: var(--muted); } but
 .pn-ins .pn-styles { background: var(--surface-2); border-radius: 18px; padding: 4px; }
 .pn-ins .pn-st { background: transparent; height: 44px; } .pn-st-t { font: 800 19px var(--display, inherit); }
 .pn-lsts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; } .pn-lsts button { min-height: 52px; border: 0; border-radius: 14px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 11.5px; font-weight: 800; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; } .pn-lsts svg { width: 20px; height: 20px; }
-.pn-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+/* the insert sheet's tiles (.pn-tiles is the map's picture layer) */
+.pn-tgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .pn-tile { min-height: 76px; border: 0; border-radius: 18px; background: var(--surface-2); color: var(--ink); font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; padding: 6px; } .pn-tile span { color: var(--bc); } .pn-tile svg { width: 22px; height: 22px; } .pn-tile b { font-size: 12px; text-align: center; line-height: 1.2; }
 .pn-share .pn-k { margin-top: 4px; }
 .pn-cwho { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; opacity: .92; }
@@ -1364,6 +1365,42 @@ button.pn-prod { font-size: 12.5px; font-weight: 700; color: var(--muted); } but
 .pn-from { margin: 2px 2px 8px; font-size: 12.5px; font-weight: 800; color: var(--muted); }
 .pn-from.warn { color: var(--warn, #E8A33D); }
 .pn-sug .pn-from { margin: 6px 12px 4px; }
+/* 0.69.2: the plan is one note, as in the design (round 13): text, headings and lines, no boxes.
+   Kørsel and Budget stay cards. Handles, menus and "who and when" show where you work. */
+.pn-note .pn-blk:not(.pn-b-budget):not(.pn-b-drive) { background: transparent; padding: 0 2px; border-radius: 0; box-shadow: none; }
+.pn-note .pn-blk:not(.pn-b-budget):not(.pn-b-drive) .pn-bic { display: none; }
+.pn-note .pn-b-budget .pn-bic { background: none; width: 24px; }
+.pn-note .pn-body { gap: 22px; }
+.pn-note .pn-bt { font-size: 22px; }
+.pn-note .pn-bh { min-height: 34px; }
+.pn-note .pn-bh .pn-mini { opacity: 0; pointer-events: none; transition: opacity .15s; }
+.pn-note .pn-blk:focus-within .pn-bh .pn-mini { opacity: 1; pointer-events: auto; }
+.pn-note .pn-dh { display: none; }
+.pn-note .pn-b-time .pn-dh, .pn-note .pn-row:focus-within .pn-dh, .pn-note .pn-row.lift .pn-dh { display: grid; }
+.pn-note .pn-noone { visibility: hidden; }
+.pn-note .pn-row:focus-within .pn-noone { visibility: visible; }
+@media (hover: hover) and (pointer: fine) {
+  .pn-note .pn-blk:hover .pn-bh .pn-mini { opacity: 1; pointer-events: auto; }
+  .pn-note .pn-row:hover .pn-dh { display: grid; }
+  .pn-note .pn-row:hover .pn-noone { visibility: visible; }
+}
+.pn-note .pn-row { border-bottom-color: color-mix(in srgb, var(--line) 80%, transparent); }
+/* Indkøb: "2 stk" under the price; the stepper only on the line you work on */
+.pn-note .pn-srow .pn-step { display: none; }
+.pn-note .pn-srow .pn-qtyt { display: block; }
+.pn-note .pn-srow:focus-within .pn-step, .pn-note .pn-srow.exp .pn-step { display: inline-flex; }
+.pn-note .pn-srow:focus-within .pn-qtyt, .pn-note .pn-srow.exp .pn-qtyt { display: none; }
+.pn-qtyt { display: none; color: var(--muted); font-size: 12.5px; font-weight: 700; }
+/* the days in the note: headings with their date, no boxes */
+.pn-note .pn-days { gap: 0; }
+.pn-note .pn-day { background: transparent; border-radius: 0; padding: 0 2px; border-top: 1px solid var(--line); }
+.pn-note .pn-days .pn-day:last-child { border-bottom: 1px solid var(--line); }
+.pn-note .pn-dhead b { font-size: 22px; }
+.pn-bars.one { grid-auto-flow: row; grid-auto-columns: auto; }
+.pn-bars.one small { margin-top: 6px; }
+/* the bar over the keyboard is placed from the top (JS); the bottom is only the start */
+.pn-kb { bottom: auto; top: calc(100vh - 64px); top: calc(100dvh - 64px); }
+@media (pointer: fine) and (min-width: 900px) { .pn-kb { top: auto; bottom: 12px; } }
 @media print { .pn-kb, .pn-top, .pn-nav, .pn-ghost, .pn-newl, .pn-add, .pn-send, .pn-dacts, .pn-dh { display: none !important; } }
 
 `;
@@ -1403,7 +1440,7 @@ const en = {
   "Kopiér planen": "Copy the plan", "Gem som skabelon": "Save as template", "Tag ud af arkivet": "Take out of the archive", Arkivér: "Archive", Farve: "Colour", "Slet planen": "Delete the plan", "{t} (kopi)": "{t} (copy)", "Gemt som skabelon": "Saved as a template", "Planen er tilbage": "The plan is back", "Planen er arkiveret": "The plan is archived",
   "Slet planen?": "Delete the plan?", "»{t}« slettes med alt i den. Aftaler i kalenderen bliver.": "»{t}« is deleted with everything in it. Events in the calendar stay.", "Tilføjet til {w}": "Added to {w}", "Om {n} dage": "In {n} days", "{n} mangler en: {t}": "{n} nobody yet: {t}", "{n} ting at købe": "{n} things to buy",
   "Fra planer": "From plans", "{n} åbne": "{n} open", "{t} · Indkøb": "{t} · Shopping", "Åbn planen": "Open the plan", "Det må kun far eller mor": "Only a parent can", "Det blev ikke gemt": "It was not saved", "Eller et navn": "Or a name", "Fx Fælles, Mad eller Bilen": "E.g. Shared, Food or The car",
-  "{n} varer er på REMA-listen": "{n} items are on the REMA list", "{n} varer er sendt til {s}": "{n} items are sent to {s}", "{n} varer er sendt til butikken": "{n} items are sent to the shop", "Til {s} · {n} varer": "To {s} · {n} items", "Til butikkens liste · {n} varer": "To the shop's list · {n} items", "Fra {s}": "From {s}", "{w} svarer ikke – varerne er fra {s}": "{w} is not answering – the products are from {s}", "Vælg varer først": "Choose products first", "Vælg en indkøbsliste under Lister først": "Choose a shopping list under Lists first", "{n} ting er på {list}": "{n} things are on {list}", "Skriv hvorhen først": "Write where to first", "Finder ruten …": "Finding the route …", "Ruten kunne ikke findes": "The route could not be found",
+  "{n} varer er på REMA-listen": "{n} items are on the REMA list", "{n} varer er sendt til {s}": "{n} items are sent to {s}", "{n} varer er sendt til butikken": "{n} items are sent to the shop", "Skriv …": "Write …", "Ret dagen": "Edit the day", "Til {s} · {n} varer": "To {s} · {n} items", "Til butikkens liste · {n} varer": "To the shop's list · {n} items", "Fra {s}": "From {s}", "{w} svarer ikke – varerne er fra {s}": "{w} is not answering – the products are from {s}", "Vælg varer først": "Choose products first", "Vælg en indkøbsliste under Lister først": "Choose a shopping list under Lists first", "{n} ting er på {list}": "{n} things are on {list}", "Skriv hvorhen først": "Write where to first", "Finder ruten …": "Finding the route …", "Ruten kunne ikke findes": "The route could not be found",
   "{car} er klar med {p} % {d} kl. {t}": "{car} is ready with {p} % {d} at {t}", Planer: "Plans", "Slet blokken?": "Delete the block?", "Alt i blokken slettes.": "Everything in the block is deleted.",
   "Ruten findes med OpenStreetMap: stedet I skriver og husets placering sendes til OpenStreetMaps tjenester, når I trykker Find ruten. Hurtigladere langs ruten findes samme sted.": "The route comes from OpenStreetMap: the place you type and the home's position are sent to OpenStreetMap's services when you press Find the route. Fast chargers along it come from the same place.",
   "Ladestop regnes ud fra bilens batteri og et forbrug, der passer til årstiden. Bilen planlægges aldrig under 12 %, og der lades til højst 80 % på vejen.": "Charging stops come from the car's battery and a use that fits the season. The car is never planned below 12 %, and it charges to at most 80 % on the way.",
