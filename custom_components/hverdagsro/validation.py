@@ -1139,16 +1139,24 @@ def _budget(value: Any) -> dict[str, Any] | None:
     if not isinstance(value, dict):
         raise vol.Invalid("expected a budget")
 
+    def money(v: Any) -> float | None:
+        # "8.000" and "8.000,50" are Danish thousands
+        if isinstance(v, str) and re.fullmatch(r"\s*\d{1,3}(\.\d{3})+(,\d+)?\s*", v):
+            v = v.replace(".", "")
+        return _num_or_none(v, 0, 100_000_000)
+
     def count(v: Any, high: int) -> int | None:
-        if v in (None, ""):
+        n = money(v)
+        if n is None:
             return None
-        n = int(_num(v, 1, high, 0))
-        return n
+        if not 1 <= n <= high:
+            raise vol.Invalid("number out of range")
+        return round(n)
 
     return {
         "people": count(value.get("people"), 100),
         "days": count(value.get("days"), 366),
-        "limit": _num_or_none(value.get("limit"), 0, 100_000_000),
+        "limit": money(value.get("limit")),
     }
 
 
@@ -1255,6 +1263,8 @@ def _drive(value: Any) -> dict[str, Any] | None:
         "depart": hhmm(value.get("depart")),
         "car": text(80)(value.get("car", "")),
         "back": iso_date(value.get("back")),
+        # charging at the place before the way home
+        "charge": bool(value.get("charge")),
         "route": None,
     }
     route = value.get("route")

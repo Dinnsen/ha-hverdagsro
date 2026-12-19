@@ -174,6 +174,16 @@ async def test_own_and_shared(
     assert family.data["planner"]["plans"] == []
 
 
+async def _answer(ws: Any, msg_id: int, events: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """The answer to a command; events that come before it are kept."""
+    while True:
+        msg = await ws.receive_json()
+        if msg.get("type") == "result" and msg.get("id") == msg_id:
+            return dict(msg)
+        if events is not None and msg.get("type") == "event":
+            events.append(msg["event"])
+
+
 async def test_live(
     hass: HomeAssistant,
     init_integration: MockConfigEntry,
@@ -184,9 +194,10 @@ async def test_live(
     anna = await hass_ws_client(hass)
     ida = await hass_ws_client(hass, hass_read_only_access_token)
     await anna.send_json({"id": 1, "type": "hverdagsro/planner/create", "plan": {**BASE}, "client": "annaclient"})
-    assert (await anna.receive_json())["success"]
+    assert (await _answer(anna, 1))["success"]
+    events: list[dict[str, Any]] = []
     await ida.send_json({"id": 2, "type": "hverdagsro/planner/subscribe", "client": "idaclient"})
-    assert (await ida.receive_json())["success"]
+    assert (await _answer(ida, 2))["success"]
     hello = (await ida.receive_json())["event"]
     assert hello["t"] == "hello" and [p["id"] for p in hello["planner"]["plans"]] == ["p1"]
     # Anna edits: Ida gets the plan as it is now
@@ -199,7 +210,7 @@ async def test_live(
             "ops": [{"op": "item", "block": "b1", "item": {"id": "i1", "text": "Kage med is"}}],
         }
     )
-    assert (await anna.receive_json())["success"]
+    assert (await _answer(anna, 3))["success"]
     event = (await ida.receive_json())["event"]
     assert event["t"] == "plan" and event["by"] == "anna" and event["client"] == "annaclient"
     assert event["plan"]["blocks"][0]["items"][0]["text"] == "Kage med is"
@@ -207,17 +218,17 @@ async def test_live(
     await ida.send_json(
         {"id": 4, "type": "hverdagsro/planner/presence", "client": "idaclient", "plan": "p1", "line": "i1"}
     )
-    assert (await ida.receive_json())["success"]
-    event = (await ida.receive_json())["event"]
-    assert event["t"] == "presence" and event["people"][0]["member"] == "ida" and event["people"][0]["line"] == "i1"
+    assert (await _answer(ida, 4, events))["success"]
+    seen = [e for e in events if e["t"] == "presence"]
+    assert seen and seen[-1]["people"][0]["member"] == "ida" and seen[-1]["people"][0]["line"] == "i1"
     assert family.hub.present("p1") == {"ida"}
     await ida.send_json({"id": 5, "type": "hverdagsro/planner/check", "plan": "p1", "item": "i2", "done": True})
-    assert (await ida.receive_json())["success"]
+    assert (await _answer(ida, 5, events))["success"]
     # Ida can't edit the family's plan
     await ida.send_json(
         {"id": 6, "type": "hverdagsro/planner/ops", "plan": "p1", "ops": [{"op": "plan", "set": {"title": "x"}}]}
     )
-    assert (await ida.receive_json())["error"]["code"] == "not_allowed"
+    assert (await _answer(ida, 6, events))["error"]["code"] == "not_allowed"
 
 
 async def test_places_and_links(

@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Callable
 import copy
 from dataclasses import dataclass, field
+import functools
 import logging
 import secrets
 from typing import TYPE_CHECKING, Any
@@ -604,7 +605,11 @@ class PlanHub:
             if news.timer:
                 news.timer()
             wait = min(PLAN_NOTIFY_WAIT, max(1, NOTIFY_MAX_WAIT - (dt_util.utcnow().timestamp() - news.first)))
-            news.timer = async_call_later(self.hass, wait, lambda _now, k=key: self._flush(k))
+            news.timer = async_call_later(self.hass, wait, functools.partial(self._flush_later, key))
+
+    @callback
+    def _flush_later(self, key: tuple[str, str], _now: Any) -> None:
+        self._flush(key)
 
     @callback
     def _flush(self, key: tuple[str, str]) -> None:
