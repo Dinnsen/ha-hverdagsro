@@ -2,6 +2,12 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.69.7
+
+- The home-screen app notices a new Hverdagsro: when Home Assistant is back after a restart, or the app comes to the
+  front again, it asks which version is installed and loads the page again if it is another one. Until now it ran
+  the old code until it was closed for good.
+
 ## 0.69.6
 
 - iPhone: holding a finger no longer selects words or opens the copy menu anywhere in the app (only fields you write
