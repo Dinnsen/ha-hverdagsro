@@ -258,8 +258,11 @@ async def test_route_from_via_and_servers(
         "https://router.project-osrm.org/route/v1/driving/9.5,55.5;9.8,55.8",
         json={"routes": [{"distance": 42000, "duration": 2700, "geometry": {"coordinates": line}}]},
     )
+    page = '<html><body><p><strong style="color:#FF0000">Error</strong>: runtime error: too <em>busy</em></p></body></html>'
     for url in trips.OVERPASS_ALL:
-        aioclient_mock.post(url, status=504)
-        aioclient_mock.get(url, text="<html>busy</html>")
-    way = await trips.find_route(hass, "Stranden", (55.8, 9.8))
+        aioclient_mock.post(url, status=504, text="At capacity")
+        aioclient_mock.get(url, text=page)
+    with patch.object(trips, "RETRY_S", 0):
+        way = await trips.find_route(hass, "Stranden", (55.8, 9.8))
     assert way["chargers"] == [] and way["nochg"] and "back" not in way and "legs" not in way
+    assert trips._why(page) == "runtime error: too busy" and trips._why("x" * 400) == "x" * 300

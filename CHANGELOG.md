@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.71.2
+
+- Kørsel: the charger search asks the main Overpass server once more after a short wait when it is full, asks one
+  more server, and logs what a server answered when it was not data (debug).
+
 ## 0.71.1
 
 - Kørsel: the charger search asks Overpass the simplest question (charging stations in small boxes; the fast ones are

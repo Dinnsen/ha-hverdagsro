@@ -1,6 +1,13 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-19 (0.71.1).
+Last updated: 2026-12-19 (0.71.2).
+
+## 0.71.2 – charger search, third try
+0.71.1 on his HA at 22:13: overpass-api.de "502 … at capacity, all query workers are busy"; kumi and private.coffee
+answered 200 with Overpass's XHTML error page (the text was cut off). The OVERPASS_ALL edit in 0.71.1 had not
+applied (ruff had wrapped the tuple) – maps.mail.ru is in now. _why() logs the page's Error line; the main server
+gets one retry after RETRY_S. If it still fails: read "Charger search at" lines at debug and decide (Overpass is
+the only keyless charger source; Open Charge Map needs a key).
 
 ## 0.71.1 – charger search, second try
 On his HA after 0.71.0: overpass-api.de 502/timeout, kumi and private.coffee answered 200 with something not JSON in
