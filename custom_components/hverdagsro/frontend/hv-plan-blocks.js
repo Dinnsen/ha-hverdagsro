@@ -276,7 +276,8 @@ export function kwhPrice(ctx) {
 export function driveCost(ctx, p) {
   const d = (p.blocks || []).find((b) => b.type === "drive" && b.drive?.route);
   if (!d) return null;
-  const kwh = Math.round(((d.drive.route.km * 2) * USE()) / 100);
+  const r = d.drive.route, km = r.km + (d.drive.round === false ? 0 : (r.back?.km ?? r.km));
+  const kwh = Math.round((km * USE()) / 100);
   const price = kwhPrice(ctx);
   return { kwh, kr: price != null ? Math.round(kwh * price) : null };
 }
@@ -420,9 +421,11 @@ export function driveCalc(ctx, dr, car, startSoc) {
   const stopMin = out.stops.reduce((s, x) => s + x.minutes + 5, 0);
   const total = r.minutes + stopMin;
   const backStart = dr.charge ? Math.max(out.arrive, CHARGE_TO) : out.arrive;
-  const back = planStops(r.km, (r.chargers || []).map((c) => ({ ...c, km: r.km - c.km })), cap, backStart, USE());
-  const backTotal = r.minutes + back.stops.reduce((s, x) => s + x.minutes + 5, 0);
-  return { out, back, total, backTotal, backStart };
+  // the way back: found on its own when there are stops on the way out, else the same way back
+  const rb = r.back || { km: r.km, minutes: r.minutes, chargers: (r.chargers || []).map((c) => ({ ...c, km: r.km - c.km })) };
+  const back = planStops(rb.km, rb.chargers || [], cap, backStart, USE());
+  const backTotal = rb.minutes + back.stops.reduce((s, x) => s + x.minutes + 5, 0);
+  return { out, back, total, backTotal, backStart, rb };
 }
 
 /* A real map (OpenStreetMap tiles drawn by CARTO) under the route: tiles at the zoom that fits the route. */
@@ -432,7 +435,7 @@ const lat2y = (lat, z) => {
   const r = (lat * Math.PI) / 180;
   return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * TILE * 2 ** z;
 };
-export function mapHtml(ctx, r, stops, label) {
+export function mapHtml(ctx, r, stops, label, via = []) {
   const pts = r.line || [];
   if (pts.length < 2) return "";
   const W = 360, H = 300, padd = 34;
@@ -460,57 +463,94 @@ export function mapHtml(ctx, r, stops, label) {
   const chg = (r.chargers || []).filter((c) => !stops.some((s) => s.lat === c.lat && s.lon === c.lon)).slice(0, 30).map((c) => `<circle cx="${X([c.lon, c.lat])}" cy="${Y([c.lon, c.lat])}" r="4.5" class="ch"/>`).join("");
   const st = stops.map((s) => `<g transform="translate(${X([s.lon, s.lat])} ${Y([s.lon, s.lat])})"><circle r="11" class="st"/><path d="M1 -6l-5 7h4l-1 5 5-7h-4z" class="stb"/></g>`).join("");
   const a = pts[0], b = pts[pts.length - 1];
-  return `<div class="pn-map" role="img" aria-label="${esc(label)}"><div class="pn-tiles">${tiles.join("")}</div><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" class="bgl"/><path d="${d}" class="fgl"/>${chg}${st}<circle cx="${X(a)}" cy="${Y(a)}" r="8" class="a"/><g transform="translate(${X(b)} ${Y(b)})"><path d="M0 0c-8 -10 -13 -14 -13 -21a13 13 0 0 1 26 0c0 7 -5 11 -13 21z" class="b"/><circle cy="-21" r="4.5" class="bi"/></g></svg><span class="pn-attr">© OpenStreetMap · © CARTO</span></div>`;
+  const vs = via.map((v, i) => `<g transform="translate(${X([v.lon, v.lat])} ${Y([v.lon, v.lat])})"><circle r="9" class="vi"/><text y="3.6" class="vt">${i + 1}</text></g>`).join("");
+  return `<div class="pn-map" role="img" aria-label="${esc(label)}"><div class="pn-tiles">${tiles.join("")}</div><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" class="bgl"/><path d="${d}" class="fgl"/>${chg}${st}${vs}<circle cx="${X(a)}" cy="${Y(a)}" r="8" class="a"/><g transform="translate(${X(b)} ${Y(b)})"><path d="M0 0c-8 -10 -13 -14 -13 -21a13 13 0 0 1 26 0c0 7 -5 11 -13 21z" class="b"/><circle cy="-21" r="4.5" class="bi"/></g></svg><span class="pn-attr">© OpenStreetMap · © CARTO</span></div>`;
 }
 function node(ctx, icon, cls, t, title, sub, pct, last = false) {
   if (pct != null) pct = Math.max(0, Math.round(pct));
   const col = pct >= 20 ? "ok" : "low";
   return `<div class="pn-node ${cls}${last ? " last" : ""}"><span class="pn-ni">${svg(icon)}</span><span class="pn-col"><span class="pn-nr"><b>${esc(title)}</b><b>${esc(t)}</b></span><span class="pn-nr"><small>${esc(sub)}</small>${pct != null ? `<span class="pn-soc ${col}"><span><i style="width:${Math.max(3, Math.min(100, pct))}%"></i></span>${esc(String(pct))} %</span>` : ""}</span></span></div>`;
 }
+/* The battery at km on the way out, from the start and the charging stops before it. */
+function levelAt(stops, start, km, cap) {
+  const per = USE() / cap;
+  let level = start, pos = 0;
+  for (const s of stops) {
+    if (s.km > km) break;
+    level = s.to;
+    pos = s.km;
+  }
+  return Math.round(level - (km - pos) * per);
+}
 export function driveHtml(ctx, p, b, edit, day) {
   const dr = b.drive || {};
   const r = dr.route;
   const help = `<button class="pn-q" data-act="pn-drivehelp" aria-label="${esc(T(ctx, "Om kørsel"))}">?</button>`;
-  const to = `<div class="pn-dto-w">${edit ? `<label class="pn-add pn-dto">${svg("search")}<input data-pn-dto="${esc(b.id)}" data-plan="${esc(p.id)}" value="${esc(dr.to || "")}" placeholder="${esc(T(ctx, "Hvorhen?"))}" aria-label="${esc(T(ctx, "Hvorhen?"))}" autocomplete="off" enterkeyhint="search"></label><div class="pn-sug" data-dsug="${esc(b.id)}" hidden></div>` : ""}</div>`;
+  // 0.71.0: from (home unless another place is chosen), stops on the way, and where to – each found while typing
+  const via = dr.via || [];
+  const field = (role, value, ph, icon) =>
+    edit
+      ? `<div class="pn-dto-w pn-dpl-${role}"><label class="pn-add pn-dto">${svg(icon)}<input data-pn-dto="${esc(b.id)}" data-role="${role}" data-plan="${esc(p.id)}" value="${esc(value || "")}" placeholder="${esc(ph)}" aria-label="${esc(ph)}" autocomplete="off" enterkeyhint="search"></label><div class="pn-sug" data-dsug="${esc(b.id)}" hidden></div></div>`
+      : value
+        ? `<div class="pn-dplace">${svg(icon)}<span>${esc(value)}</span></div>`
+        : "";
+  const to = `<div class="pn-rte">${field("from", dr.from?.name || "", T(ctx, "Fra: Hjem"), "home")}${via
+    .map((v, i) => `<div class="pn-dvia"><span class="pn-dvn">${i + 1}</span><b>${esc(v.name)}</b>${edit ? `<button class="pn-ib pn-dvx" data-pn-viadel="${i}" data-plan="${esc(p.id)}" data-id="${esc(b.id)}" aria-label="${esc(T(ctx, "Fjern stoppet"))}">${svg("x")}</button>` : ""}</div>`)
+    .join("")}${edit && via.length < 8 ? field("via", "", T(ctx, "Stop undervejs"), "plus") : ""}${field("to", dr.to || "", T(ctx, "Hvorhen?"), "search")}</div>`;
   if (!r) return `${blockHead(ctx, p, b, edit, help)}${to}<p class="t-sub pn-dnote">${esc(T(ctx, "Skriv hvorhen, så kommer ruten, hvilken bil der rækker, og ladestop ud og hjem."))}</p>`;
+  const round = dr.round !== false;
+  const fromName = dr.from?.name || T(ctx, "Hjem");
   const cars = carsFor(ctx);
   const car = cars.find((c) => c.key === dr.car) || cars[0] || null;
   const date = dr.date || day?.date || null;
   const soon = !date || daysTo(date) <= 0;
-  const startOf = (c) => (soon ? c.soc : Math.max(c.soc, c.target || 80));
+  const own = dr.soc != null && dr.soc !== "" && Number.isFinite(+dr.soc) ? Math.max(1, Math.min(100, +dr.soc)) : null;
+  const autoOf = (c) => (soon ? c.soc : Math.max(c.soc, c.target || 80));
+  const startOf = (c) => own ?? autoOf(c);
   const startSoc = car ? startOf(car) : 80;
-  const calc = car ? driveCalc(ctx, dr, car, startSoc) : driveCalc(ctx, dr, { capacity: 60 }, 80);
+  const calc = car ? driveCalc(ctx, dr, car, startSoc) : driveCalc(ctx, dr, { capacity: 60 }, own ?? 80);
   const arriveMin = hmToMin(dr.arrive);
   const departMin = arriveMin != null ? arriveMin - calc.total - 10 : null;
   const outNodes = [];
   let t = departMin;
   const step = (km) => (r.km ? (r.minutes * km) / r.km : 0);
-  outNodes.push(node(ctx, "home", "home", t != null ? minToHm(t).replace(":", ".") : "", T(ctx, "Hjem"), car?.name || "", Math.round(startSoc)));
+  outNodes.push(node(ctx, dr.from ? "pin" : "home", "home", t != null ? minToHm(t).replace(":", ".") : "", fromName, car?.name || "", Math.round(startSoc)));
   let pos = 0;
-  for (const s of calc.out.stops) {
+  // the stops on the way and the charging stops, in the order they come
+  const legs = (r.legs || []).map((l, i) => ({ ...l, via: true, n: i + 1 }));
+  const cap = car?.capacity || 60;
+  const along = [...calc.out.stops, ...legs].sort((a, b2) => a.km - b2.km);
+  for (const s of along) {
     if (t != null) t += step(s.km - pos);
-    outNodes.push(node(ctx, "bolt", "stop", t != null ? minToHm(t).replace(":", ".") : "", s.name || T(ctx, "Lynlader"), T(ctx, "Lad {m} min til {p} %", { m: s.minutes, p: s.to }), s.arrive));
-    if (t != null) t += s.minutes + 5;
+    if (s.via) {
+      const lvl = levelAt(calc.out.stops, startSoc, s.km, cap);
+      outNodes.push(node(ctx, "pin", "via", t != null ? minToHm(t).replace(":", ".") : "", s.name || T(ctx, "Stop {n}", { n: s.n }), T(ctx, "Stop {n} · {km} km", { n: s.n, km: Math.round(s.km) }), lvl));
+    } else {
+      outNodes.push(node(ctx, "bolt", "stop", t != null ? minToHm(t).replace(":", ".") : "", s.name || T(ctx, "Lynlader"), T(ctx, "Lad {m} min til {p} %", { m: s.minutes, p: s.to }), s.arrive));
+      if (t != null) t += s.minutes + 5;
+    }
     pos = s.km;
   }
   outNodes.push(node(ctx, "flag", "end", dr.arrive ? dr.arrive.replace(":", ".") : "", r.to || dr.to || "", calc.out.stops.length ? T(ctx, "{n} ladestop", { n: calc.out.stops.length }) : T(ctx, "Ingen ladestop"), calc.out.arrive, true));
   // the way home
+  const rb = calc.rb;
+  const stepB = (km) => (rb.km ? (rb.minutes * km) / rb.km : 0);
   const backDep = hmToMin(dr.depart) ?? 11 * 60;
   let tb = backDep;
   const backNodes = [node(ctx, "flag", "end", minToHm(tb).replace(":", "."), r.to || dr.to || "", dr.charge ? T(ctx, "Ladet op på stedet") : T(ctx, "Uden at lade derude"), Math.round(calc.backStart))];
   pos = 0;
   for (const s of calc.back.stops) {
-    tb += step(s.km - pos);
+    tb += stepB(s.km - pos);
     backNodes.push(node(ctx, "bolt", "stop", minToHm(tb).replace(":", "."), s.name || T(ctx, "Lynlader"), T(ctx, "Lad {m} min til {p} %", { m: s.minutes, p: s.to }), s.arrive));
     tb += s.minutes + 5;
     pos = s.km;
   }
-  tb += step(r.km - pos);
-  backNodes.push(node(ctx, "home", "home", minToHm(tb).replace(":", "."), T(ctx, "Hjem"), T(ctx, "Lad videre hjemme"), calc.back.arrive, true));
+  tb += stepB(rb.km - pos);
+  backNodes.push(node(ctx, dr.from ? "pin" : "home", "home", minToHm(tb).replace(":", "."), fromName, dr.from ? (r.back ? T(ctx, "Direkte tilbage · {km} km", { km: Math.round(rb.km) }) : "") : T(ctx, "Lad videre hjemme"), calc.back.arrive, true));
   const carTile = (c) => {
     const x = driveCalc(ctx, dr, c, startOf(c));
     const line = x.out.stops.length ? T(ctx, "{n} ladestop · {m} min", { n: x.out.stops.length, m: x.out.stops.reduce((s, q) => s + q.minutes, 0) }) : T(ctx, "Fremme med ca. {p} %", { p: x.out.arrive });
-    return `<button class="pn-car" data-act="pn-car" data-plan="${esc(p.id)}" data-id="${esc(b.id)}" data-car="${esc(c.key)}" aria-pressed="${car?.key === c.key}"${edit ? "" : " disabled"}><b>${esc(c.name)}</b><span class="pn-bar"><i style="width:${Math.max(4, Math.min(100, x.out.stops.length ? 100 : x.out.arrive))}%;background:${x.out.ok ? (x.out.stops.length ? "#F6C243" : "#3CCB83") : "#FF8E70"}"></i></span><small>${esc(x.out.ok ? line : T(ctx, "Ingen lader inden for rækkevidde"))}</small></button>`;
+    return `<button class="pn-car" data-act="pn-car" data-plan="${esc(p.id)}" data-id="${esc(b.id)}" data-car="${esc(c.key)}" aria-pressed="${car?.key === c.key}"${edit ? "" : " disabled"}><b>${esc(c.name)}</b><span class="pn-bar"><i style="width:${Math.max(4, Math.min(100, x.out.stops.length ? 100 : x.out.arrive))}%;background:${x.out.ok || r.nochg ? (x.out.stops.length ? "#F6C243" : "#3CCB83") : "#FF8E70"}"></i></span><small>${esc(x.out.ok || r.nochg ? line : T(ctx, "Ingen lader inden for rækkevidde"))}</small></button>`;
   };
   const need = car ? Math.min(100, Math.max(car.target || 80, Math.round(RESERVE + (r.km * USE()) / (car.capacity || 60) + 8))) : null;
   const evOk = !!(car?.vehicleId && evDomain(ctx));
@@ -523,19 +563,30 @@ export function driveHtml(ctx, p, b, edit, day) {
   const acts = [];
   if (edit && evOk && departMin != null && date && !soon) acts.push(`<button class="pn-dact" data-act="pn-evtrip" data-plan="${esc(p.id)}" data-id="${esc(b.id)}" data-car="${esc(car.key)}" data-target="${Math.min(need, 100)}" data-time="${minToHm(departMin - 15)}" data-date="${esc(date)}">${svg("bolt")}<span>${esc(T(ctx, "Lad i EV Planner"))}</span></button>`);
   if (edit && departMin != null && date) acts.push(`<button class="pn-dact" data-act="pn-drivecal" data-plan="${esc(p.id)}" data-id="${esc(b.id)}" data-start="${minToHm(departMin)}" data-end="${esc(dr.arrive)}" data-date="${esc(date)}">${svg("cal")}<span>${esc(T(ctx, "Læg i kalenderen"))}</span></button>`);
-  acts.push(`<a class="pn-dact" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(r.to || dr.to || "")}" target="_blank" rel="noopener">${svg("map")}<span>${esc(T(ctx, "Åbn i Kort"))}</span></a>`);
-  return `<div class="pn-dhero">${mapHtml(ctx, r, calc.out.stops, T(ctx, "Ruten til {to}", { to: r.to }))}<div class="pn-dtop"><span class="pn-dtag">${svg("route")}${esc(b.title || T(ctx, "Kørsel"))}</span>${edit ? `<button class="pn-mini on-map" data-act="pn-bmenu" data-plan="${esc(p.id)}" data-blk="${esc(b.id)}" aria-label="${esc(T(ctx, "Blokkens menu"))}">${svg("more")}</button>` : ""}</div></div>
+  const gm = new URLSearchParams({ api: "1", destination: dr.dest ? `${dr.dest.lat},${dr.dest.lon}` : r.to || dr.to || "" });
+  if (dr.from) gm.set("origin", `${dr.from.lat},${dr.from.lon}`);
+  if (via.length) gm.set("waypoints", via.map((v) => `${v.lat},${v.lon}`).join("|"));
+  acts.push(`<a class="pn-dact" href="https://www.google.com/maps/dir/?${esc(gm.toString())}" target="_blank" rel="noopener">${svg("map")}<span>${esc(T(ctx, "Åbn i Kort"))}</span></a>`);
+  const socChip = edit
+    ? `<label class="pn-dchip pn-dsoc" title="${esc(T(ctx, "Batteri ved afgang"))}">${svg("battery")}<input type="number" inputmode="numeric" min="1" max="100" step="1" data-pn-drive="soc" data-plan="${esc(p.id)}" data-id="${esc(b.id)}" value="${own != null ? Math.round(own) : ""}" placeholder="${car ? Math.round(autoOf(car)) : 80}" aria-label="${esc(T(ctx, "Batteri ved afgang"))}"><span>%</span></label>`
+    : own != null
+      ? `<span class="pn-dchip">${svg("battery")}<b>${Math.round(own)} %</b></span>`
+      : "";
+  const noChargers = r.nochg ? `<p class="pn-warn soft">${esc(T(ctx, "Ladestederne kunne ikke hentes lige nu."))} ${edit ? `<button class="lnk" data-pn-reroute="${esc(b.id)}" data-plan="${esc(p.id)}">${esc(T(ctx, "Prøv igen"))}</button>` : ""}</p>` : "";
+  return `<div class="pn-dhero">${mapHtml(ctx, r, calc.out.stops, T(ctx, "Ruten til {to}", { to: r.to }), via)}<div class="pn-dtop"><span class="pn-dtag">${svg("route")}${esc(b.title || T(ctx, "Kørsel"))}</span>${edit ? `<button class="pn-mini on-map" data-act="pn-bmenu" data-plan="${esc(p.id)}" data-blk="${esc(b.id)}" aria-label="${esc(T(ctx, "Blokkens menu"))}">${svg("more")}</button>` : ""}</div></div>
     <div class="pn-dbody">
     ${to}
     <div class="pn-dhead"><h3>${esc(r.to || dr.to || "")}</h3><small>${esc([`${Math.round(r.km)} km`, durTxt(ctx, calc.total)].join(" · "))}</small></div>
     <div class="pn-drow"><span class="pn-dl">${esc(T(ctx, "Fremme"))}</span>${inp("date", "date", dr.date || day?.date || "", T(ctx, "Dato"), "cal")}${inp("arrive", "time", dr.arrive, T(ctx, "Fremme kl."), "clock")}${departMin != null ? `<b class="pn-dgo">${esc(T(ctx, "kør {t}", { t: minToHm(departMin).replace(":", ".") }))}</b>` : ""}</div>
-    <span class="pn-k">${esc(T(ctx, "Ud"))}</span><div class="pn-tl2">${outNodes.join("")}</div>
-    ${!calc.out.ok ? `<p class="pn-warn">${esc(T(ctx, "Der er ingen hurtiglader inden for rækkevidde et sted på ruten. Lad mere hjemme, eller vælg den anden bil."))}</p>` : ""}
+    <div class="pn-drow pn-dudr"><span class="pn-k">${esc(T(ctx, "Ud"))}</span>${socChip}${own == null && socChip ? `<small class="pn-dauto">${esc(T(ctx, "fra bilen"))}</small>` : ""}</div><div class="pn-tl2">${outNodes.join("")}</div>
+    ${noChargers}
+    ${!calc.out.ok && !r.nochg ? `<p class="pn-warn">${esc(T(ctx, "Der er ingen hurtiglader inden for rækkevidde et sted på ruten. Lad mere hjemme, eller vælg den anden bil."))}</p>` : ""}
     ${cars.length ? `<span class="pn-k">${esc(T(ctx, "Bil"))}</span><div class="pn-cars">${cars.map(carTile).join("")}</div>` : ""}
+    <label class="pn-sw sm"><input type="checkbox" data-pn-round="${esc(b.id)}" data-plan="${esc(p.id)}"${round ? " checked" : ""}${edit ? "" : " disabled"}><span>${esc(T(ctx, "Tur-retur"))}</span></label>
     </div>
-    <div class="pn-dback"><div class="pn-dbh"><h3>${esc(T(ctx, "Hjemturen"))}</h3><span class="pn-drow">${inp("back", "date", dr.back, T(ctx, "Hjem dato"), "cal")}${inp("depart", "time", dr.depart || "11:00", T(ctx, "Kør hjem kl."), "clock")}</span></div>
+    ${round ? `<div class="pn-dback"><div class="pn-dbh"><h3>${esc(T(ctx, "Hjemturen"))}</h3><span class="pn-drow">${inp("back", "date", dr.back, T(ctx, "Hjem dato"), "cal")}${inp("depart", "time", dr.depart || "11:00", T(ctx, "Kør hjem kl."), "clock")}</span></div>
       <div class="pn-tl2">${backNodes.join("")}</div>
-      ${!calc.back.ok ? `<p class="pn-warn">${esc(T(ctx, "Lad op derude, før I kører hjem."))}</p>` : ""}
-      <label class="pn-sw sm"><input type="checkbox" data-pn-charge="${esc(b.id)}" data-plan="${esc(p.id)}"${dr.charge ? " checked" : ""}${edit ? "" : " disabled"}><span>${esc(T(ctx, "Vi lader på stedet"))}</span></label></div>
+      ${!calc.back.ok && !r.nochg ? `<p class="pn-warn">${esc(T(ctx, "Lad op derude, før I kører hjem."))}</p>` : ""}
+      <label class="pn-sw sm"><input type="checkbox" data-pn-charge="${esc(b.id)}" data-plan="${esc(p.id)}"${dr.charge ? " checked" : ""}${edit ? "" : " disabled"}><span>${esc(T(ctx, "Vi lader på stedet"))}</span></label></div>` : ""}
     <div class="pn-dacts">${acts.join("")}</div>`;
 }

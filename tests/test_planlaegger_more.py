@@ -204,3 +204,61 @@ async def test_map_errors(
     aioclient_mock.get("https://router.project-osrm.org/route/v1/driving/9.5,55.5;9.8,55.8", json={"routes": []})
     with pytest.raises(trips.TripError):
         await trips.route(hass, (55.5, 9.5), (55.8, 9.8))
+
+
+async def test_route_from_via_and_servers(
+    hass: HomeAssistant, init_integration: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """0.71.0: another start, a stop on the way (and the way back found too), a busy Overpass server skipped."""
+    hass.config.latitude, hass.config.longitude = 55.5, 9.5
+    out_line = [[9.0 + n * 0.02, 56.0 + n * 0.01] for n in range(40)]
+    aioclient_mock.get(
+        "https://router.project-osrm.org/route/v1/driving/9.0,56.0;9.4,56.2;9.8,56.4",
+        json={
+            "routes": [
+                {
+                    "distance": 90000,
+                    "duration": 4800,
+                    "geometry": {"coordinates": out_line},
+                    "legs": [{"distance": 40000, "duration": 2000}, {"distance": 50000, "duration": 2800}],
+                }
+            ]
+        },
+    )
+    aioclient_mock.get(
+        "https://router.project-osrm.org/route/v1/driving/9.8,56.4;9.0,56.0",
+        json={"routes": [{"distance": 85000, "duration": 4500, "geometry": {"coordinates": list(reversed(out_line))}}]},
+    )
+    aioclient_mock.post(trips.OVERPASS, exc=TimeoutError())
+    aioclient_mock.post(
+        trips.OVERPASS_ALL[1],
+        json={
+            "elements": [
+                {"lat": 56.1, "lon": 9.2, "tags": {"name": "Ladepark", "socket:type2_combo:output": "150 kW"}},
+                {"lat": 57.5, "lon": 11.0, "tags": {"name": "Langt væk", "socket:type2_combo": "2"}},
+            ]
+        },
+    )
+    way = await trips.find_route(
+        hass,
+        "Målet",
+        (56.4, 9.8),
+        {"name": "Sommerhuset", "lat": 56.0, "lon": 9.0},
+        [{"name": "Mormor", "lat": 56.2, "lon": 9.4}],
+    )
+    assert way["from"] == "Sommerhuset" and way["km"] == 90.0 and not way["nochg"]
+    assert way["legs"] == [{"name": "Mormor", "km": 40.0, "minutes": 33}]
+    assert [c["name"] for c in way["chargers"]] == ["Ladepark"]
+    assert way["back"]["km"] == 85.0 and [c["name"] for c in way["back"]["chargers"]] == ["Ladepark"]
+
+    # no Overpass server answers: the route comes without chargers, and says so
+    aioclient_mock.clear_requests()
+    line = [[9.5 + n * 0.01, 55.5 + n * 0.01] for n in range(30)]
+    aioclient_mock.get(
+        "https://router.project-osrm.org/route/v1/driving/9.5,55.5;9.8,55.8",
+        json={"routes": [{"distance": 42000, "duration": 2700, "geometry": {"coordinates": line}}]},
+    )
+    for url in trips.OVERPASS_ALL:
+        aioclient_mock.post(url, status=504)
+    way = await trips.find_route(hass, "Stranden", (55.8, 9.8))
+    assert way["chargers"] == [] and way["nochg"] and "back" not in way and "legs" not in way

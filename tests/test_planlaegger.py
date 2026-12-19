@@ -60,6 +60,47 @@ def test_validation() -> None:
     assert shop[0]["product"] == {"id": "42", "name": "Pølser 1 kg", "price": 39.95, "image": None}
     assert shop[1]["price"] == 20 and shop[1]["qty"] == 1
     assert plan["blocks"][5]["drive"]["to"] == "Stranden" and plan["blocks"][5]["drive"]["route"] is None
+    drive = validate_section(
+        "planner",
+        {
+            "plans": [
+                {
+                    "id": "p2",
+                    "blocks": [
+                        {
+                            "id": "d",
+                            "type": "drive",
+                            "drive": {
+                                "to": "Målet",
+                                "from": {"name": "Sommerhuset", "lat": 56.0, "lon": 9.0},
+                                "via": [{"name": "Mormor", "lat": 56.2, "lon": 9.4}, {"name": "Uden punkt"}],
+                                "dest": {"name": "Målet", "lat": 56.4, "lon": 9.8},
+                                "round": False,
+                                "soc": "64",
+                                "route": {
+                                    "to": "Målet",
+                                    "km": 90,
+                                    "minutes": 80,
+                                    "line": [],
+                                    "chargers": [],
+                                    "nochg": True,
+                                    "legs": [{"name": "Mormor", "km": 40, "minutes": 33}],
+                                    "back": {
+                                        "km": 85,
+                                        "minutes": 75,
+                                        "chargers": [{"name": "L", "km": 20, "kw": 150, "lat": 56.1, "lon": 9.2}],
+                                    },
+                                },
+                            },
+                        }
+                    ],
+                }
+            ]
+        },
+    )["plans"][0]["blocks"][0]["drive"]
+    assert drive["from"]["name"] == "Sommerhuset" and [v["name"] for v in drive["via"]] == ["Mormor"]
+    assert drive["round"] is False and drive["soc"] == 64 and drive["dest"]["lat"] == 56.4
+    assert drive["route"]["nochg"] and drive["route"]["legs"][0]["km"] == 40 and drive["route"]["back"]["km"] == 85
     assert out["products"] == {"pølser": {"id": "42", "name": "Pølser 1 kg", "price": None, "image": None}}
     # an unknown block, a picture that is not a web address, a duplicate id
     with pytest.raises(vol.Invalid):

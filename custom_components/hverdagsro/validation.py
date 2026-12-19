@@ -1273,6 +1273,13 @@ def _drive(value: Any) -> dict[str, Any] | None:
         "back": iso_date(value.get("back")),
         # charging at the place before the way home
         "charge": bool(value.get("charge")),
+        # 0.71.0: another start than home, stops on the way, the place's point, there and back (or one way), and the
+        # battery to start with when it is set by hand
+        "from": _place(value.get("from")),
+        "via": [p for p in (_place(v) for v in (value.get("via") or [])[:8]) if p],
+        "dest": _place(value.get("dest")),
+        "round": value.get("round") is not False,
+        "soc": _soc(value.get("soc")),
         "route": None,
     }
     route = value.get("route")
@@ -1300,8 +1307,58 @@ def _drive(value: Any) -> dict[str, Any] | None:
                 if isinstance(c, dict)
             ],
             "at": text(40)(route.get("at", "")),
+            "nochg": bool(route.get("nochg")),
+            "from": text(200)(route.get("from", "")),
+            "legs": [
+                {
+                    "name": text(120)(leg.get("name", "")),
+                    "km": _num(leg.get("km", 0), 0, 20_000, 1),
+                    "minutes": _num(leg.get("minutes", 0), 0, 100_000, 0),
+                }
+                for leg in (route.get("legs") or [])[:8]
+                if isinstance(leg, dict)
+            ],
+            "back": _back(route.get("back")),
         }
     return out
+
+
+def _soc(value: Any) -> int | None:
+    number = _num_or_none(value, 1, 100)
+    return None if number is None else round(number)
+
+
+def _place(value: Any) -> dict[str, Any] | None:
+    """A place on the map: a name and its point (None when it has no point)."""
+    if not isinstance(value, dict):
+        return None
+    try:
+        lat, lon = _num(value.get("lat"), -90, 90, 5), _num(value.get("lon"), -180, 180, 5)
+    except vol.Invalid:
+        return None
+    return {"name": text(200)(value.get("name", "")), "lat": lat, "lon": lon}
+
+
+def _back(value: Any) -> dict[str, Any] | None:
+    """The way back when it is not the same way (stops on the way out): km, minutes and the chargers along it."""
+    if not isinstance(value, dict):
+        return None
+    return {
+        "km": _num(value.get("km", 0), 0, 20_000, 1),
+        "minutes": _num(value.get("minutes", 0), 0, 100_000, 0),
+        "chargers": [
+            {
+                "name": text(120)(c.get("name", "")),
+                "operator": text(80)(c.get("operator", "")),
+                "km": _num(c.get("km", 0), 0, 20_000, 1),
+                "kw": _num(c.get("kw", 0), 0, 1000, 0),
+                "lat": _num(c.get("lat", 0), -90, 90, 5),
+                "lon": _num(c.get("lon", 0), -180, 180, 5),
+            }
+            for c in (value.get("chargers") or [])[:60]
+            if isinstance(c, dict)
+        ],
+    }
 
 
 PL_BLOCK = vol.Schema(

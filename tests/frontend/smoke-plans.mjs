@@ -195,9 +195,10 @@ const DRIVE_RUN = `(async () => { ${SETUP}
   ctx.go('plan:' + plan.id + '/' + plan.days[1].id); await wait(600);
   root.querySelector('[data-act="pn-ghost"]').click(); await wait(400);
   await type('/kørsel'); await wait(300); await key('Enter'); await wait(800);
-  const inp = await until(() => root.querySelector('input[data-pn-dto]')); must(inp, 'no Hvorhen field');
+  const inp = await until(() => root.querySelector('input[data-pn-dto][data-role="to"]')); must(inp, 'no Hvorhen field');
+  must(focused() === inp, 'Hvorhen does not have the caret');
   inp.focus(); await type('lego'); await wait(900);
-  const sug = root.querySelector('[data-dsug]'); must(sug && !sug.hidden && /Lego Feriepark/.test(sug.textContent), 'no places: ' + sug?.textContent);
+  const sug = inp.closest('.pn-dto-w').querySelector('[data-dsug]'); must(sug && !sug.hidden && /Lego Feriepark/.test(sug.textContent), 'no places: ' + sug?.textContent);
   sug.querySelector('[data-place="0"]').click(); await wait(1200);
   const blk = await until(() => root.querySelector('.pn-drive .pn-map')); must(blk, 'no map');
   must(root.querySelector('.pn-drive .pn-map img[src*="basemaps.cartocdn.com"]'), 'no map tiles');
@@ -210,7 +211,24 @@ const DRIVE_RUN = `(async () => { ${SETUP}
   const ev = root.querySelector('[data-act="pn-evtrip"]'); must(ev, 'no EV Planner button');
   ev.click(); await wait(500);
   must(window.__ev.length === 1 && window.__ev[0].kind === 'once', 'EV Planner: ' + JSON.stringify(window.__ev));
-  return 'a drive with places, a map and charging stops'; })()`;
+  // 0.71.0: the battery at the start by hand, a stop on the way, another start, one way only
+  const drv = () => fresh().blocks.find((b) => b.type === 'drive').drive;
+  const soc = root.querySelector('input[data-pn-drive="soc"]'); must(soc, 'no battery at the start');
+  soc.value = '55'; soc.dispatchEvent(new Event('change', { bubbles: true })); await wait(700);
+  must(String(drv().soc) === '55' && /55 %/.test(root.querySelector('.pn-node.home')?.textContent || ''), 'the start battery was not used: ' + root.querySelector('.pn-node.home')?.textContent);
+  const vin = root.querySelector('input[data-pn-dto][data-role="via"]'); must(vin, 'no stop on the way');
+  vin.focus(); await type('ribe'); await wait(900);
+  vin.closest('.pn-dto-w').querySelector('[data-place="0"]').click(); await wait(1200);
+  must(globalThis.__routeAsked?.via?.length === 1 && root.querySelector('.pn-dvia') && root.querySelector('.pn-node.via'), 'the stop was not on the route: ' + JSON.stringify(globalThis.__routeAsked));
+  const fin = root.querySelector('input[data-pn-dto][data-role="from"]'); fin.focus(); await type('sommer'); await wait(900);
+  fin.closest('.pn-dto-w').querySelector('[data-place="0"]').click(); await wait(1200);
+  must(globalThis.__routeAsked?.from?.name && /Sommer/.test(root.querySelector('.pn-node.home')?.textContent || ''), 'another start was not used');
+  must(/380 km/.test(root.querySelector('.pn-dback')?.textContent || '') || root.querySelector('.pn-dback'), 'no way back');
+  const rnd = root.querySelector('input[data-pn-round]'); rnd.click(); await wait(700);
+  must(drv().round === false && !root.querySelector('.pn-dback'), 'one way still shows the way home');
+  root.querySelector('[data-pn-viadel="0"]').click(); await wait(1200);
+  must(!drv().via.length && !globalThis.__routeAsked.via, 'the stop was not removed');
+  return 'a drive with places, a map, charging stops, a stop on the way, another start and one way'; })()`;
 
 // Sharing: own plan, choose who sees it; out of Hverdagsro as text. Someone else editing: their face shows, and the
 // line I am typing in stays as it is.

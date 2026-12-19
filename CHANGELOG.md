@@ -2,6 +2,16 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.71.0
+
+- Kørsel: the chargers along the route are found again. The charger search asked one large question that the public
+  Overpass server gave up on, so long routes came without chargers. It now asks in small boxes along the route and
+  tries other Overpass servers when one is busy. When none answer, the drive says so (with Try again) instead of
+  warning that no charger is in reach.
+- Kørsel: another start than home, stops on the way (up to eight, each found while typing; the way back is found
+  straight back to the start), there and back as a choice (one way leaves out the way home and halves the power in
+  the budget), and the battery at the start set by hand (empty: the car's own, as before).
+
 ## 0.70.0
 
 - Sikkerhed, the house in 3D: two fingers zoom (pinch), move and turn (twist) the house, all at once.

@@ -26,7 +26,17 @@ _LOGGER = logging.getLogger(__name__)
 
 NOMINATIM = "https://nominatim.openstreetmap.org/search"
 OSRM = "https://router.project-osrm.org/route/v1/driving/{a};{b}"
+OSRM_MANY = "https://router.project-osrm.org/route/v1/driving/{points}"
 OVERPASS = "https://overpass-api.de/api/interpreter"
+# The public Overpass servers are often busy: the others are asked when one does not answer in time.
+OVERPASS_ALL = (
+    OVERPASS,
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+)
+CHARGER_TIMEOUT = aiohttp.ClientTimeout(total=18)
+# The route is cut into pieces this long for the charger search (one small box each, which Overpass answers fast).
+PIECE_KM = 40.0
 # Photon (OpenStreetMap data) is made for search while typing; Nominatim is not to be used that way.
 PHOTON = "https://photon.komoot.io/api/"
 PLACES_TIMEOUT = aiohttp.ClientTimeout(total=8)
@@ -85,8 +95,16 @@ async def geocode(hass: HomeAssistant, place: str) -> tuple[float, float, str]:
 
 
 async def route(hass: HomeAssistant, start: tuple[float, float], end: tuple[float, float]) -> dict[str, Any]:
+    return await route_via(hass, [start, end])
+
+
+async def route_via(hass: HomeAssistant, points: list[tuple[float, float]]) -> dict[str, Any]:
+    """The route through the points in order (start, stops on the way, end); legs: km and minutes of each part."""
     session = async_get_clientsession(hass)
-    url = OSRM.format(a=f"{start[1]},{start[0]}", b=f"{end[1]},{end[0]}")
+    if len(points) == 2:
+        url = OSRM.format(a=f"{points[0][1]},{points[0][0]}", b=f"{points[1][1]},{points[1][0]}")
+    else:
+        url = OSRM_MANY.format(points=";".join(f"{p[1]},{p[0]}" for p in points))
     try:
         async with session.get(
             url, params={"overview": "full", "geometries": "geojson"}, headers=_headers(), timeout=TIMEOUT
@@ -101,7 +119,11 @@ async def route(hass: HomeAssistant, start: tuple[float, float], end: tuple[floa
         raise TripError("Der er ingen vej dertil")
     best = routes[0]
     line = [(float(p[1]), float(p[0])) for p in best["geometry"]["coordinates"]]
-    return {"km": float(best["distance"]) / 1000, "minutes": float(best["duration"]) / 60, "line": line}
+    legs = [
+        {"km": float(leg.get("distance", 0)) / 1000, "minutes": float(leg.get("duration", 0)) / 60}
+        for leg in best.get("legs") or []
+    ]
+    return {"km": float(best["distance"]) / 1000, "minutes": float(best["duration"]) / 60, "line": line, "legs": legs}
 
 
 def _haversine(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -169,32 +191,79 @@ def _fast(tags: dict[str, str], kw: float) -> bool:
     return kw >= MIN_FAST_KW or (dc and kw == 0)
 
 
-async def chargers(hass: HomeAssistant, line: list[tuple[float, float]]) -> list[Charger]:
-    """Fast chargers near the route, each with its km from the start."""
-    points = sample(line)
-    if len(points) < 2:
+def _boxes(line: list[tuple[float, float]]) -> list[tuple[float, float, float, float]]:
+    """Small boxes (south, west, north, east) along the line, each widened by NEAR_M."""
+    kms = along(line)
+    out: list[tuple[float, float, float, float]] = []
+    piece: list[tuple[float, float]] = []
+    start = 0.0
+    for point, km in zip(line, kms, strict=False):
+        piece.append(point)
+        if km - start >= PIECE_KM:
+            out.append(_box(piece))
+            piece, start = [point], km
+    if len(piece) > 1 or not out:
+        out.append(_box(piece))
+    return out
+
+
+def _box(points: list[tuple[float, float]]) -> tuple[float, float, float, float]:
+    lat_pad = NEAR_M / 111_000
+    mid = sum(p[0] for p in points) / len(points)
+    lon_pad = lat_pad / max(0.2, math.cos(math.radians(mid)))
+    return (
+        min(p[0] for p in points) - lat_pad,
+        min(p[1] for p in points) - lon_pad,
+        max(p[0] for p in points) + lat_pad,
+        max(p[1] for p in points) + lon_pad,
+    )
+
+
+class ChargersUnavailable(Exception):
+    """No Overpass server answered: the route is shown without chargers, and the panel says so."""
+
+
+async def fetch_chargers(hass: HomeAssistant, lines: list[list[tuple[float, float]]]) -> list[dict[str, Any]]:
+    """The fast chargers in small boxes along the lines (one question for all of them)."""
+    boxes = [box for line in lines if len(line) > 1 for box in _boxes(line)]
+    if not boxes:
         return []
-    path = ",".join(f"{lat:.4f},{lon:.4f}" for lat, lon in points)
-    query = f'[out:json][timeout:25];(node["amenity"="charging_station"](around:{NEAR_M},{path}););out body 400;'
+    sockets = '[~"^socket:(type2_combo|chademo|tesla_supercharger)"~"."]'
+    parts = "".join(
+        f'node["amenity"="charging_station"]{sockets}({s:.4f},{w:.4f},{n:.4f},{e:.4f});' for s, w, n, e in boxes
+    )
+    query = f"[out:json][timeout:15];({parts});out body 1500;"
     session = async_get_clientsession(hass)
-    try:
-        async with session.post(OVERPASS, data={"data": query}, headers=_headers(), timeout=TIMEOUT) as resp:
-            resp.raise_for_status()
-            data = await resp.json(content_type=None)
-    except (aiohttp.ClientError, TimeoutError, ValueError) as err:
-        _LOGGER.debug("Charger search failed: %s", err)
+    for url in OVERPASS_ALL:
+        try:
+            async with session.post(url, data={"data": query}, headers=_headers(), timeout=CHARGER_TIMEOUT) as resp:
+                resp.raise_for_status()
+                data = await resp.json(content_type=None)
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+            _LOGGER.debug("Charger search at %s failed: %r", url, err)
+            continue
+        return [e for e in data.get("elements") or [] if "lat" in e and "lon" in e]
+    raise ChargersUnavailable
+
+
+def chargers_along(line: list[tuple[float, float]], found: list[dict[str, Any]]) -> list[Charger]:
+    """Of the chargers found, the fast ones near this line, each with its km from the line's start."""
+    if len(line) < 2:
         return []
     kms = along(line)
     stride = max(1, len(line) // 400)
     idx = list(range(0, len(line), stride))
+    near_km = NEAR_M / 1000
     out: list[Charger] = []
-    for node in data.get("elements") or []:
+    for node in found:
         tags = {str(k): str(v) for k, v in (node.get("tags") or {}).items()}
         kw = _kw(tags)
         if not _fast(tags, kw):
             continue
         pos = (float(node["lat"]), float(node["lon"]))
         near = min(idx, key=lambda i: _haversine(pos, line[i]))
+        if _haversine(pos, line[near]) > near_km * 1.6:
+            continue
         out.append(
             Charger(
                 name=tags.get("name") or tags.get("operator") or tags.get("brand") or "Lader",
@@ -315,24 +384,59 @@ async def places(hass: HomeAssistant, query: str) -> list[dict[str, Any]]:
     return out[:6]
 
 
-async def find_route(hass: HomeAssistant, place: str, dest: tuple[float, float] | None = None) -> dict[str, Any]:
-    """The route from home to the place (or to the point picked among the places), with the fast chargers along it."""
-    home = (float(hass.config.latitude), float(hass.config.longitude))
+async def find_route(
+    hass: HomeAssistant,
+    place: str,
+    dest: tuple[float, float] | None = None,
+    start: dict[str, Any] | None = None,
+    via: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """The route from home (or start) through the stops (via) to the place (or the point picked among the places),
+    with the fast chargers along it. With stops on the way, the way back is found too (straight back to the start)."""
+    origin = (
+        (float(start["lat"]), float(start["lon"]))
+        if start
+        else (float(hass.config.latitude), float(hass.config.longitude))
+    )
     if dest is not None:
         lat, lon, label = dest[0], dest[1], place
     else:
         lat, lon, label = await geocode(hass, place)
-    way = await route(hass, home, (lat, lon))
+    stops = [(float(v["lat"]), float(v["lon"])) for v in via or []]
+    way = await route_via(hass, [origin, *stops, (lat, lon)])
+    back = await route_via(hass, [(lat, lon), origin]) if stops else None
+    lines = [way["line"], *([back["line"]] if back else [])]
+    nochg = False
     try:
-        found = await chargers(hass, way["line"])
+        found = await fetch_chargers(hass, lines)
+    except ChargersUnavailable:
+        found, nochg = [], True
     except Exception:  # the route is worth having without chargers
         _LOGGER.debug("No chargers for the route", exc_info=True)
-        found = []
+        found, nochg = [], True
     await asyncio.sleep(0)
-    return {
+    out: dict[str, Any] = {
         "to": label,
         "km": round(way["km"], 1),
         "minutes": round(way["minutes"]),
         "line": thin(way["line"]),
-        "chargers": [c.__dict__ for c in found],
+        "chargers": [c.__dict__ for c in chargers_along(way["line"], found)],
+        "nochg": nochg,
     }
+    if start:
+        out["from"] = str(start.get("name") or "")[:200]
+    if stops:
+        km = minutes = 0.0
+        legs = []
+        for v, leg in zip(via or [], way.get("legs") or [], strict=False):
+            km += leg["km"]
+            minutes += leg["minutes"]
+            legs.append({"name": str(v.get("name") or "")[:120], "km": round(km, 1), "minutes": round(minutes)})
+        out["legs"] = legs
+    if back:
+        out["back"] = {
+            "km": round(back["km"], 1),
+            "minutes": round(back["minutes"]),
+            "chargers": [c.__dict__ for c in chargers_along(back["line"], found)],
+        }
+    return out
