@@ -49,6 +49,8 @@ import {
   myId,
   planText,
   cap,
+  prodOf,
+  fromLine,
 } from "./hv-plan-util.js";
 
 const PLAIN = (() => {
@@ -795,7 +797,7 @@ export async function searchProducts(ctx, q) {
   }
   return PRODUCTS.q[q];
 }
-const shortName = (h) => ({ id: String(h.id), name: h.name, price: h.price ?? null, image: h.image || null });
+const shortName = prodOf;
 function fillChooser(ctx) {
   const box = noteRoot(ctx)?.querySelector("[data-pch]");
   if (!box) return;
@@ -825,7 +827,7 @@ async function suggest(ctx, input) {
   if (seq !== sugSeq || !input.isConnected) return;
   box._hits = hits;
   box._qty = qty;
-  box.innerHTML = `${hits
+  box.innerHTML = `${fromLine(ctx, hits)}${hits
     .slice(0, 5)
     .map((h, n) => `<button class="pn-sugi" data-sugpick="${n}"><span class="pn-pic">${h.image ? `<img src="${esc(h.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<b>${esc(h.name.slice(0, 2).toUpperCase())}</b>`}</span><span class="pn-col"><b>${esc(h.name)}</b><small>${esc(h.underline || "")}</small></span>${h.offer ? `<span class="pn-offer">${esc(T(ctx, "Tilbud"))}</span>` : ""}<b>${h.price != null ? esc(String(h.price.toFixed(2)).replace(".", ",")) : ""}</b></button>`)
     .join("")}${add}`;

@@ -2,6 +2,14 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.69.1
+
+- Shopping in plans shows which shop the products are from (from Middagsro), on the product cards, in the line and on
+  the send button. When the shop chosen in Middagsro is not working, it says so (e.g. "Shop A is not answering – the
+  products are from Shop B").
+- A product is sent to the shop it was found in, not to whichever shop answers at that moment.
+- Needs Middagsro 3.1.5 or newer for the shop names; with older versions nothing changes.
+
 ## 0.69.0
 
 - Plans are written like a note: type straight into the plan – a title, headings, text, checklists, bullet and numbered

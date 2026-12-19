@@ -72,6 +72,8 @@ import {
   ownerOf,
   myId,
   UNITS,
+  prodOf,
+  fromLine,
 } from "./hv-plan-util.js";
 
 const commit = (ctx, fn) => L.commit(ctx, fn);
@@ -410,7 +412,7 @@ function productSheet(ctx, pid, iid) {
   const box = s.el.querySelector(".pn-hits"), use = s.el.querySelector(".pn-use");
   const paint = () => {
     box.innerHTML = hits.length
-      ? hits
+      ? fromLine(ctx, hits) + hits
           .slice(0, 8)
           .map((h, i) => `<button class="pn-hit" data-i="${i}" aria-pressed="${String(chosen?.id) === String(h.id)}"><span class="pn-pic">${h.image ? `<img src="${esc(h.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</span><span><b>${esc(h.name)}</b><small>${esc([h.underline, h.offer ? T(ctx, "tilbud") : ""].filter(Boolean).join(" · "))}</small></span><b>${h.price != null ? kr(h.price) : ""}</b></button>`)
           .join("")
@@ -435,7 +437,7 @@ function productSheet(ctx, pid, iid) {
   box.addEventListener("click", (e) => {
     const h = hits[+e.target.closest("[data-i]")?.dataset.i];
     if (!h) return;
-    chosen = { id: String(h.id), name: h.name, price: h.price ?? null, image: h.image || null };
+    chosen = prodOf(h);
     paint();
   });
   s.el.querySelector("[data-rem]").addEventListener("change", (e) => (remember = e.target.checked));
@@ -924,13 +926,15 @@ const acts = {
     if (hasMr(ctx)) {
       for (const i of open.filter((x) => x.product)) {
         try {
-          await mrCall(ctx, "middagsro/list/add", { product_id: Number(i.product.id), amount: Math.max(1, Math.round(i.qty || 1)) });
+          // to the shop (account) the product was found in, not whichever shop answers now
+          await mrCall(ctx, "middagsro/list/add", { product_id: Number(i.product.id), amount: Math.max(1, Math.round(i.qty || 1)), ...(i.product.entry ? { entry_id: i.product.entry } : {}) });
           n++;
         } catch (err) {
           console.error("Hverdagsro:", err);
         }
       }
-      return ctx.toast(n ? T(ctx, "{n} varer er på REMA-listen", { n }) : T(ctx, "Vælg varer først"));
+      const shop = open.find((x) => x.product?.store)?.product.store;
+      return ctx.toast(n ? (shop ? T(ctx, "{n} varer er sendt til {s}", { n, s: shop }) : T(ctx, "{n} varer er sendt til butikken", { n })) : T(ctx, "Vælg varer først"));
     }
     const shop = (ctx.data.settings.todo || []).find((id) => /indk|shop|handle|grocer/i.test(`${id} ${ctx.name(id)}`)) || (ctx.data.settings.todo || [])[0];
     if (!shop) return ctx.toast(T(ctx, "Vælg en indkøbsliste under Lister først"));
@@ -1356,6 +1360,10 @@ button.pn-prod { font-size: 12.5px; font-weight: 700; color: var(--muted); } but
 .pn-share .pn-k { margin-top: 4px; }
 .pn-cwho { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; opacity: .92; }
 .pn-cown { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border-radius: 13px; background: rgba(0,0,0,.22); } .pn-cown svg { width: 13px; height: 13px; } .pn-cown .av { width: 20px; height: 20px; font-size: 9px; margin-left: -4px; box-shadow: 0 0 0 1.5px rgba(0,0,0,.3); }
+/* 0.69.1: which shop the products are from */
+.pn-from { margin: 2px 2px 8px; font-size: 12.5px; font-weight: 800; color: var(--muted); }
+.pn-from.warn { color: var(--warn, #E8A33D); }
+.pn-sug .pn-from { margin: 6px 12px 4px; }
 @media print { .pn-kb, .pn-top, .pn-nav, .pn-ghost, .pn-newl, .pn-add, .pn-send, .pn-dacts, .pn-dh { display: none !important; } }
 
 `;
@@ -1395,7 +1403,7 @@ const en = {
   "Kopiér planen": "Copy the plan", "Gem som skabelon": "Save as template", "Tag ud af arkivet": "Take out of the archive", Arkivér: "Archive", Farve: "Colour", "Slet planen": "Delete the plan", "{t} (kopi)": "{t} (copy)", "Gemt som skabelon": "Saved as a template", "Planen er tilbage": "The plan is back", "Planen er arkiveret": "The plan is archived",
   "Slet planen?": "Delete the plan?", "»{t}« slettes med alt i den. Aftaler i kalenderen bliver.": "»{t}« is deleted with everything in it. Events in the calendar stay.", "Tilføjet til {w}": "Added to {w}", "Om {n} dage": "In {n} days", "{n} mangler en: {t}": "{n} nobody yet: {t}", "{n} ting at købe": "{n} things to buy",
   "Fra planer": "From plans", "{n} åbne": "{n} open", "{t} · Indkøb": "{t} · Shopping", "Åbn planen": "Open the plan", "Det må kun far eller mor": "Only a parent can", "Det blev ikke gemt": "It was not saved", "Eller et navn": "Or a name", "Fx Fælles, Mad eller Bilen": "E.g. Shared, Food or The car",
-  "{n} varer er på REMA-listen": "{n} items are on the REMA list", "Vælg varer først": "Choose products first", "Vælg en indkøbsliste under Lister først": "Choose a shopping list under Lists first", "{n} ting er på {list}": "{n} things are on {list}", "Skriv hvorhen først": "Write where to first", "Finder ruten …": "Finding the route …", "Ruten kunne ikke findes": "The route could not be found",
+  "{n} varer er på REMA-listen": "{n} items are on the REMA list", "{n} varer er sendt til {s}": "{n} items are sent to {s}", "{n} varer er sendt til butikken": "{n} items are sent to the shop", "Til {s} · {n} varer": "To {s} · {n} items", "Til butikkens liste · {n} varer": "To the shop's list · {n} items", "Fra {s}": "From {s}", "{w} svarer ikke – varerne er fra {s}": "{w} is not answering – the products are from {s}", "Vælg varer først": "Choose products first", "Vælg en indkøbsliste under Lister først": "Choose a shopping list under Lists first", "{n} ting er på {list}": "{n} things are on {list}", "Skriv hvorhen først": "Write where to first", "Finder ruten …": "Finding the route …", "Ruten kunne ikke findes": "The route could not be found",
   "{car} er klar med {p} % {d} kl. {t}": "{car} is ready with {p} % {d} at {t}", Planer: "Plans", "Slet blokken?": "Delete the block?", "Alt i blokken slettes.": "Everything in the block is deleted.",
   "Ruten findes med OpenStreetMap: stedet I skriver og husets placering sendes til OpenStreetMaps tjenester, når I trykker Find ruten. Hurtigladere langs ruten findes samme sted.": "The route comes from OpenStreetMap: the place you type and the home's position are sent to OpenStreetMap's services when you press Find the route. Fast chargers along it come from the same place.",
   "Ladestop regnes ud fra bilens batteri og et forbrug, der passer til årstiden. Bilen planlægges aldrig under 12 %, og der lades til højst 80 % på vejen.": "Charging stops come from the car's battery and a use that fits the season. The car is never planned below 12 %, and it charges to at most 80 % on the way.",

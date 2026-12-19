@@ -1107,6 +1107,8 @@ def _product(value: Any) -> dict[str, Any] | None:
         "name": text(120, 1)(value.get("name", "")),
         "price": _num_or_none(value.get("price"), 0, 100_000),
         "image": image or None,
+        "store": text(40)(str(value.get("store") or "")) or None,
+        "entry": text(40)(str(value.get("entry") or value.get("entry_id") or "")) or None,
     }
 
 

@@ -1,6 +1,12 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-19 (0.69.0).
+Last updated: 2026-12-19 (0.69.1).
+
+## 0.69.1 – which shop
+Middagsro 3.1.5+ search results carry store (shop name), entry_id (account) and wanted (the chosen shop when it is not
+working). Hverdagsro keeps store/entry on the product (validation._product), shows fromLine() over cards/suggestions,
+the shop on the line and the send button, and sends middagsro/list/add with the product's entry_id.
+Note: REMA 1000's login got a bot check on 2026-12-19 (HTTP 202 page); Middagsro 3.1.6 says so plainly.
 
 ## 0.69.0 – Planlæggeren som note, live (design round 13, canvas "Hverdagsro – runde 13: Planlæggeren som note",
 slug 6d651b46-1076-47e2-99e5-c86e5bc2cac1; generator scripts were in the sandbox only)
