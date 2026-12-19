@@ -121,7 +121,7 @@ export function planView(ctx) {
   })();
   // the note shows only its date; the Opgaver tab shows how far the tasks are (design round 13)
   const bars = filter === "opgaver" && s.todo[1] ? [[T(ctx, "Opgaver {a}/{b}", { a: s.todo[0], b: s.todo[1] }), s.todo[0] / s.todo[1], "#8C6CFF"]] : [];
-  const head = `<div class="pn-top"><button class="pn-ib" data-go="planer" aria-label="${esc(T(ctx, "Til Planer"))}">${svg("back")}</button><span class="pn-sp"></span>${presenceAvatars(ctx, p.id)}
+  const head = `<div class="pn-top"><button class="pn-ib" data-go="planer" aria-label="${esc(T(ctx, "Til Planer"))}">${svg("back")}</button><span class="pn-sp"></span>${presenceAvatars(ctx, p.id)}${edit ? `<button class="pn-ib pn-hist" data-hist="undo" aria-label="${esc(T(ctx, "Fortryd"))}"${L.HISTORY.undo.length ? "" : " disabled"}>${svg("undo")}</button><button class="pn-ib pn-hist" data-hist="redo" aria-label="${esc(T(ctx, "Gendan"))}"${L.HISTORY.redo.length ? "" : " disabled"}>${svg("redo")}</button>` : ""}
     <button class="pn-ib" data-act="pn-share" data-id="${esc(p.id)}" aria-label="${esc(T(ctx, "Del"))}">${svg("share")}</button><button class="pn-ib" data-act="pn-more" data-id="${esc(p.id)}" aria-label="${esc(T(ctx, "Mere"))}">${svg("more")}</button></div>
     <div class="pn-ed pn-title" ${edit ? CE : ""} data-plan="${esc(p.id)}" data-line="${esc(p.id)}-title" data-kind="ptitle" data-ph="${esc(T(ctx, "Planens navn"))}" role="heading" aria-level="1">${esc(p.title || "")}</div>
     <div class="pn-meta">${range && filter === "alt" ? `<span class="pn-range">${svg("cal")}${esc(range)}</span>` : ""}${whoSees(ctx, p)}${editedLine(ctx, p)}${p.kind === "template" ? `<span class="pn-tag">${esc(T(ctx, "Skabelon"))}</span>` : inArchive(p) ? `<span class="pn-tag">${esc(T(ctx, "Arkiveret"))}</span>` : ""}</div>
@@ -197,10 +197,71 @@ function placeBar(root) {
   const h = kb.offsetHeight || 56;
   kb.style.top = `${Math.round(vv.offsetTop + vv.height - h - 8)}px`;
 }
+/* Fortryd / Gendan: the buttons follow the history; typing not sent yet is sent first; the line with the caret
+   gets its text from the plan (a redraw leaves that line alone). */
+function syncHistory(ctx) {
+  const note = noteRoot(ctx);
+  if (!note) return;
+  for (const b of note.querySelectorAll("[data-hist]")) b.disabled = !L.HISTORY[b.dataset.hist].length;
+}
+function doHistory(ctx, which) {
+  for (const id of [...DIRTY]) {
+    const el = noteRoot(ctx)?.querySelector(`[data-line="${CSS.escape(id)}"]`);
+    if (el) sendLine(ctx, el, { now: true });
+  }
+  const pid = which === "undo" ? L.undo(ctx) : L.redo(ctx);
+  if (!pid) return;
+  requestAnimationFrame(() => {
+    const a = ctx.root.activeElement;
+    const line = a?.closest?.("[data-line]");
+    if (!line || !line.isContentEditable) return;
+    const want = textOf(ctx, lineInfo(line));
+    if (want != null && want !== getText(line)) {
+      line.textContent = want;
+      caretEnd(line);
+    }
+  });
+}
+function caretEnd(el) {
+  const r = document.createRange();
+  r.selectNodeContents(el);
+  r.collapse(false);
+  const s = getSelection();
+  s.removeAllRanges();
+  s.addRange(r);
+}
+/* The text a line has in the plan now. */
+function textOf(ctx, info) {
+  const p = plan(ctx, info.pid);
+  if (!p) return null;
+  if (info.kind === "ptitle") return p.title || "";
+  const b = blk(p, info.blk);
+  if (!b) return null;
+  if (info.kind === "text") return b.text || "";
+  if (info.kind === "btitle") return b.title || "";
+  if (info.kind === "item") return itm(b, info.line)?.text ?? null;
+  if (info.kind === "cell") return b.table?.rows?.[+info.r]?.[+info.c] ?? "";
+  if (info.kind === "cap") return b.image?.caption || "";
+  return null;
+}
+
+/* The bar shows while a writing line has the caret – decided in one place, and asked again on every
+   focus change, caret move, redraw and keyboard move (iPhone does not always tell all of them). */
+function syncBar(ctx) {
+  const note = noteRoot(ctx);
+  const kb = note?.querySelector(".pn-kb");
+  if (!kb) return;
+  const a = ctx.root.activeElement;
+  const line = a && note.contains(a) ? a.closest?.("[data-line]") : null;
+  const on = !!line && line.isContentEditable;
+  if (on && (!CUR || CUR.line !== line.dataset.line)) CUR = lineInfo(line);
+  if (kb.hidden === on) kb.hidden = !on;
+  if (on) placeBar(note);
+}
 let follow = 0;
 /* While the keyboard slides up (and the page scrolls to the line), keep the bar with it. */
 function followBar(root) {
-  const until = performance.now() + 1600;
+  const until = performance.now() + 3000;
   cancelAnimationFrame(follow);
   const step = () => {
     placeBar(root);
@@ -236,8 +297,8 @@ function after(ctx) {
   }
   const pch = root.querySelector("[data-pch]");
   if (pch && !PRODUCTS.q[pch.dataset.q]) searchProducts(ctx, pch.dataset.q).then(() => fillChooser(ctx));
-  const kb = root.querySelector(".pn-kb");
-  if (kb) kb.hidden = !(CUR && CUR.pid === pid && root.contains(ctx.root.activeElement));
+  syncBar(ctx);
+  syncHistory(ctx);
   placeBar(root);
 }
 const noteRoot = (ctx) => ctx.$("main")?.querySelector(".pn-note");
@@ -403,7 +464,7 @@ function sendLine(ctx, el, { now = false } = {}) {
   delete TYPING[info.line];
   if (!DIRTY.has(info.line)) return;
   DIRTY.delete(info.line);
-  L.op(ctx, info.pid, textOps(ctx, info, getText(el)), { quiet: true, now });
+  L.op(ctx, info.pid, textOps(ctx, info, getText(el)), { quiet: true, now, group: `t:${info.line}` });
 }
 /* Leaving a line: a to-do learns its person and date ("@Anna fre"), a time plan line its time. */
 function commitLine(ctx, el) {
@@ -1155,7 +1216,7 @@ export function initNote(ctx) {
       CUR = lineInfo(line);
       L.presence(ctx, CUR.pid, CUR.line);
       if (kb) {
-        kb.hidden = false;
+        syncBar(ctx);
         followBar(inNote(el));
       }
     } else if (el.matches?.("input")) {
@@ -1170,11 +1231,9 @@ export function initNote(ctx) {
     setTimeout(() => {
       const a = ctx.root.activeElement;
       const note = noteRoot(ctx);
+      if (!note?.querySelector(".pn-kb:hover")) syncBar(ctx);
+      setTimeout(() => syncBar(ctx), 200);
       if (!note || !note.contains(a) || !a?.matches?.("[data-line], input")) {
-        if (!note?.querySelector(".pn-kb:hover")) {
-          const kb = note?.querySelector(".pn-kb");
-          if (kb && !(a && a.closest?.(".pn-kb"))) kb.hidden = true;
-        }
         if (!note || !note.contains(a)) {
           L.presence(ctx, note?.dataset.plan || null, null);
           closeSlash(note);
@@ -1258,6 +1317,12 @@ export function initNote(ctx) {
       SHIFT = e.shiftKey;
       const el = e.target;
       if (!inNote(el)) return;
+      // Fortryd / Gendan: ⌘Z / Ctrl+Z, ⇧⌘Z / Ctrl+Y
+      const k = e.key?.toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && (k === "z" || k === "y")) {
+        e.preventDefault();
+        return doHistory(ctx, k === "y" || e.shiftKey ? "redo" : "undo");
+      }
       // the block's fields: Enter adds
       if (e.key === "Enter" && !e.isComposing && el.matches?.("input[data-pn-add]")) {
         e.preventDefault();
@@ -1322,7 +1387,7 @@ export function initNote(ctx) {
   root.addEventListener(
     "pointerdown",
     (e) => {
-      if (e.target.closest?.(".pn-kb button, .pn-slash button")) e.preventDefault();
+      if (e.target.closest?.(".pn-kb button, .pn-slash button, .pn-hist, .pn-bh .pn-mini")) e.preventDefault();
       const h = e.target.closest?.(".pn-dh");
       if (h && inNote(h)) return startDrag(ctx, e, h);
       if (inNote(e.target)) swipeStart(e);
@@ -1335,6 +1400,8 @@ export function initNote(ctx) {
   root.addEventListener("click", (e) => {
     const note = inNote(e.target);
     if (!note) return;
+    const hb = e.target.closest("[data-hist]");
+    if (hb) return doHistory(ctx, hb.dataset.hist);
     const kbBtn = e.target.closest(".pn-kb [data-kb]");
     if (kbBtn) {
       const k = kbBtn.dataset.kb;
@@ -1432,12 +1499,17 @@ export function initNote(ctx) {
       L.op(ctx, p.id, [{ op: "block", block: { id: b.id, drive: { ...(b.drive || {}), charge: el.checked } } }]);
     }
   });
+  document.addEventListener("selectionchange", () => {
+    if (noteRoot(ctx)) syncBar(ctx);
+  });
+  L.setHistoryHook(() => syncHistory(ctx));
   const vv = window.visualViewport;
   if (vv) {
     const re = () => placeBar(noteRoot(ctx));
     vv.addEventListener("resize", re);
     vv.addEventListener("scroll", re);
     window.addEventListener("scroll", re, { passive: true });
+    vv.addEventListener("resize", () => syncBar(ctx));
   }
 }
 const UNITS_T = { total: "i alt", person: "pr. person", day: "pr. dag", person_day: "pr. person pr. dag" };
