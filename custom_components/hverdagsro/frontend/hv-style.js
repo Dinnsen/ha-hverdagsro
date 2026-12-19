@@ -125,6 +125,10 @@ export default `
 :host([data-skin="rummet"]) { --violet: #A78BFA; --bg: #0B0D1E; --surface: #14172E; --surface-2: #1B1F3A; --line: #272C4D; --ink: #EEF0FF; --muted: #A3A8C9; --petrol: #2CC4B8; --good: #3CCB83; --warn: #F0A93A; --bad: #F06A5E; --gold: #F6C243; --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 28px rgba(0,0,0,.35); color-scheme: dark; }
 * { box-sizing: border-box; }
 :host { display: block; position: relative; height: 100%; overflow: hidden auto; -webkit-overflow-scrolling: touch; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+/* 0.69.6: an app, not a page – a held finger does not select words or open the iPhone callout (it stopped holds,
+   swipes, handles and slides); only what is written in can be selected. */
+:host { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, select, [contenteditable="true"], .selectable { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; border-radius: 8px; }

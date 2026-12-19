@@ -1049,6 +1049,7 @@ function pasteNote(ctx, el, text) {
 }
 
 /* ---------------------------------------------------------------- moving and swiping lines */
+let DRAG = null; // a line being moved by its handle: { id, move, end }
 function startDrag(ctx, e, handleEl) {
   const rowEl = handleEl.closest(".pn-row");
   const list = rowEl?.parentElement;
@@ -1058,7 +1059,13 @@ function startDrag(ctx, e, handleEl) {
   const rows = () => [...list.querySelectorAll(`:scope > .pn-row[data-blk="${CSS.escape(bid)}"]`)];
   const y0 = e.clientY;
   rowEl.classList.add("lift");
-  handleEl.setPointerCapture?.(e.pointerId);
+  if (typeof e.pointerId === "number") {
+    try {
+      handleEl.setPointerCapture?.(e.pointerId);
+    } catch (err) {
+      /* not capturable */
+    }
+  }
   let target = null;
   const move = (ev) => {
     const dy = ev.clientY - y0;
@@ -1078,9 +1085,7 @@ function startDrag(ctx, e, handleEl) {
     else list.classList.remove("drop-end");
   };
   const end = () => {
-    handleEl.removeEventListener("pointermove", move);
-    handleEl.removeEventListener("pointerup", end);
-    handleEl.removeEventListener("pointercancel", end);
+    DRAG = null;
     rowEl.classList.remove("lift");
     rowEl.style.transform = "";
     list.classList.remove("drop-end");
@@ -1103,9 +1108,7 @@ function startDrag(ctx, e, handleEl) {
     }
     L.op(ctx, pid, ops);
   };
-  handleEl.addEventListener("pointermove", move);
-  handleEl.addEventListener("pointerup", end);
-  handleEl.addEventListener("pointercancel", end);
+  DRAG = { id: e.pointerId, move, end };
 }
 /* ---------------------------------------------------------------- swipe and hold on a line (like Påmindelser)
    Left: Slet (all the way deletes at once). Right: Færdig / Jeg tager den (all the way does it at once).
@@ -1113,6 +1116,7 @@ function startDrag(ctx, e, handleEl) {
    line, also on a name or a chip; the tap that ends it is not a tap. */
 let SW = null;
 let NOCLICK = 0; // a swipe or a hold just ended: the click that follows is swallowed
+let HELD = null; // the finger whose hold opened the sheet
 const OPEN = 88, HOLD_MS = 480;
 function closeSwipes(except) {
   for (const r of noteRoot(CTX)?.querySelectorAll(".pn-row.pn-ol, .pn-row.pn-or") || []) if (r !== except) r.classList.remove("pn-ol", "pn-or");
@@ -1133,11 +1137,18 @@ function swipeStart(e) {
     SW.lp = setTimeout(() => {
       if (SW !== me || me.on) return;
       SW = null;
+      HELD = me.id;
       NOCLICK = performance.now();
       getSelection()?.removeAllRanges();
       navigator.vibrate?.(12);
       rowEl.classList.add("pn-hold");
-      setTimeout(() => rowEl.classList.remove("pn-hold"), 350);
+      // the held line is no place to write for a moment, so iPhone does not select a word under the finger
+      const eds = [...rowEl.querySelectorAll('[contenteditable="true"]')];
+      for (const x of eds) x.setAttribute("contenteditable", "false");
+      setTimeout(() => {
+        rowEl.classList.remove("pn-hold");
+        for (const x of eds) if (x.isConnected) x.setAttribute("contenteditable", "true");
+      }, 700);
       rowMenu(CTX, rowEl);
     }, HOLD_MS);
   }
@@ -1522,15 +1533,81 @@ export function initNote(ctx) {
     "pointerdown",
     (e) => {
       if (e.target.closest?.(".pn-kb button, .pn-slash button, .pn-hist, .pn-bh .pn-mini")) e.preventDefault();
+      if (e.pointerType === "touch") return; // a finger goes by its touch events below
       const h = e.target.closest?.(".pn-dh");
       if (h && inNote(h)) return startDrag(ctx, e, h);
       if (inNote(e.target)) swipeStart(e);
     },
     true
   );
-  root.addEventListener("pointermove", swipeMove, { capture: true, passive: false });
-  root.addEventListener("pointerup", swipeEnd, true);
-  root.addEventListener("pointercancel", swipeEnd, true);
+  const pMove = (e) => {
+    if (e.pointerType === "touch") return;
+    if (DRAG && DRAG.id === e.pointerId) DRAG.move(e);
+    else swipeMove(e);
+  };
+  const pEnd = (e) => {
+    if (e.pointerType === "touch") return;
+    if (DRAG && DRAG.id === e.pointerId) DRAG.end(e);
+    else swipeEnd(e);
+  };
+  root.addEventListener("pointermove", pMove, { capture: true, passive: false });
+  root.addEventListener("pointerup", pEnd, true);
+  root.addEventListener("pointercancel", pEnd, true);
+  /* Fingers: in the Home Assistant app the page takes a finger's pointer events (pointercancel) before a swipe, a
+     hold or a handle gets them – the same as the record player's knob (0.63.8) – so a finger is followed by its touch
+     events. */
+  const asPointer = (e, t, type) => ({
+    type,
+    target: e.target,
+    clientX: t.clientX,
+    clientY: t.clientY,
+    pointerId: `t${t.identifier}`,
+    pointerType: "touch",
+    button: 0,
+    preventDefault: () => e.cancelable && e.preventDefault(),
+  });
+  root.addEventListener(
+    "touchstart",
+    (e) => {
+      if (e.touches.length !== 1) return;
+      const t = e.changedTouches[0], f = asPointer(e, t, "pointerdown");
+      const h = e.target.closest?.(".pn-dh");
+      if (h && inNote(h)) return startDrag(ctx, f, h);
+      if (inNote(e.target)) swipeStart(f);
+    },
+    { capture: true, passive: false }
+  );
+  const ours = (e) => [...e.changedTouches].find((t) => (DRAG && DRAG.id === `t${t.identifier}`) || (SW && SW.id === `t${t.identifier}`) || HELD === `t${t.identifier}`);
+  root.addEventListener(
+    "touchmove",
+    (e) => {
+      const t = ours(e);
+      if (!t || HELD === `t${t.identifier}`) return;
+      const f = asPointer(e, t, "pointermove");
+      if (DRAG && DRAG.id === f.pointerId) {
+        f.preventDefault();
+        DRAG.move(f);
+      } else swipeMove(f);
+    },
+    { capture: true, passive: false }
+  );
+  const tEnd = (e) => {
+    const t = ours(e);
+    if (!t) return;
+    const f = asPointer(e, t, e.type === "touchcancel" ? "pointercancel" : "pointerup");
+    if (HELD === f.pointerId) {
+      HELD = null;
+      return f.preventDefault(); // the hold opened the sheet: no tap on the line too
+    }
+    if (DRAG && DRAG.id === f.pointerId) DRAG.end(f);
+    else {
+      const swiped = SW?.on;
+      swipeEnd(f);
+      if (swiped) f.preventDefault(); // no tap after a swipe
+    }
+  };
+  root.addEventListener("touchend", tEnd, true);
+  root.addEventListener("touchcancel", tEnd, true);
   root.addEventListener(
     "click",
     (e) => {

@@ -779,57 +779,51 @@ const SLID = new WeakSet();
 const OVER = 0.85;
 let SLIDE = null, NOTAP = 0;
 function bindSlide(root) {
-  root.addEventListener(
-    "pointerdown",
-    (e) => {
-      const knob = e.target.closest?.(".hf-car .hf-cl, .hf-car .hf-cg");
-      if (!knob || e.button > 0) return;
-      const car = knob.closest(".hf-car"), k = carAt(knob), lock = knob.classList.contains("hf-cl");
-      const id = lock ? k?.cfg.lock : k?.cfg.garage;
-      if (!id || !id.startsWith(lock ? "lock." : "cover.")) return;
-      SLIDE = { knob, car, k, lock, id, x: e.clientX, y: e.clientY, pid: e.pointerId, max: Math.max(1, car.clientWidth - knob.offsetWidth - 6), on: false, p: 0, over: false };
-    },
-    true
-  );
-  root.addEventListener(
-    "pointermove",
-    (e) => {
-      const S = SLIDE;
-      if (!S || e.pointerId !== S.pid) return;
-      const dx = (e.clientX - S.x) * (S.lock ? 1 : -1), dy = e.clientY - S.y;
-      if (!S.on) {
-        if (dx > 10 && dx > Math.abs(dy) * 1.3) {
-          S.on = true;
-          FRONT.slide = true;
-          const ctx = FRONT.ctx;
-          const [hint, col] = S.lock ? (S.k.locked ? ["Lås op", "#F59E0B"] : ["Lås", "#EDE7BE"]) : S.k.open ? ["Luk", "rgba(255,255,255,.55)"] : ["Åbn", "#FFD58A"];
-          S.car.dataset.hint = `${S.lock ? "" : "‹ "}${ctx.t(hint)}${S.lock ? " ›" : ""}`;
-          S.car.style.setProperty("--sc", col);
-          S.car.classList.add("hf-sliding", S.lock ? "hf-sl-l" : "hf-sl-r");
-        } else if (Math.abs(dy) > 12 || dx < -10) {
-          SLIDE = null;
-          return;
-        } else return;
-      }
-      e.preventDefault();
-      const d = Math.max(0, Math.min(S.max, dx));
-      S.p = d / S.max;
-      S.knob.style.transform = `translateX(${S.lock ? d : -d}px)`;
-      S.car.style.setProperty("--hp", S.p.toFixed(3));
-      const over = S.p >= OVER;
-      if (over !== S.over) {
-        S.over = over;
-        S.car.classList.toggle("hf-over", over);
-        if (over) navigator.vibrate?.(15);
-      }
-    },
-    { capture: true, passive: false }
-  );
+  // e: a pointer event, or a finger's touch event made to look like one (see below)
+  const down = (e) => {
+    const knob = e.target.closest?.(".hf-car .hf-cl, .hf-car .hf-cg");
+    if (!knob || e.button > 0) return;
+    const car = knob.closest(".hf-car"), k = carAt(knob), lock = knob.classList.contains("hf-cl");
+    const id = lock ? k?.cfg.lock : k?.cfg.garage;
+    if (!id || !id.startsWith(lock ? "lock." : "cover.")) return;
+    SLIDE = { knob, car, k, lock, id, x: e.clientX, y: e.clientY, pid: e.pointerId, max: Math.max(1, car.clientWidth - knob.offsetWidth - 6), on: false, p: 0, over: false };
+  };
+  const move = (e) => {
+    const S = SLIDE;
+    if (!S || e.pointerId !== S.pid) return;
+    const dx = (e.clientX - S.x) * (S.lock ? 1 : -1), dy = e.clientY - S.y;
+    if (!S.on) {
+      if (dx > 10 && dx > Math.abs(dy) * 1.3) {
+        S.on = true;
+        FRONT.slide = true;
+        const ctx = FRONT.ctx;
+        const [hint, col] = S.lock ? (S.k.locked ? ["Lås op", "#F59E0B"] : ["Lås", "#EDE7BE"]) : S.k.open ? ["Luk", "rgba(255,255,255,.55)"] : ["Åbn", "#FFD58A"];
+        S.car.dataset.hint = `${S.lock ? "" : "‹ "}${ctx.t(hint)}${S.lock ? " ›" : ""}`;
+        S.car.style.setProperty("--sc", col);
+        S.car.classList.add("hf-sliding", S.lock ? "hf-sl-l" : "hf-sl-r");
+      } else if (Math.abs(dy) > 12 || dx < -10) {
+        SLIDE = null;
+        return;
+      } else return;
+    }
+    e.preventDefault();
+    const d = Math.max(0, Math.min(S.max, dx));
+    S.p = d / S.max;
+    S.knob.style.transform = `translateX(${S.lock ? d : -d}px)`;
+    S.car.style.setProperty("--hp", S.p.toFixed(3));
+    const over = S.p >= OVER;
+    if (over !== S.over) {
+      S.over = over;
+      S.car.classList.toggle("hf-over", over);
+      if (over) navigator.vibrate?.(15);
+    }
+  };
   const end = (e) => {
     const S = SLIDE;
     if (!S || e.pointerId !== S.pid) return;
     SLIDE = null;
     if (!S.on) return;
+    e.preventDefault(); // a finger: no tap after the slide
     NOTAP = performance.now();
     FRONT.slide = false;
     S.knob.style.transition = "transform .25s ease";
@@ -845,8 +839,23 @@ function bindSlide(root) {
     }
     FRONT.panel?._header?.();
   };
-  root.addEventListener("pointerup", end, true);
-  root.addEventListener("pointercancel", end, true);
+  // a mouse or a pen
+  const mouse = (fn) => (e) => e.pointerType !== "touch" && fn(e);
+  root.addEventListener("pointerdown", mouse(down), true);
+  root.addEventListener("pointermove", mouse(move), { capture: true, passive: false });
+  root.addEventListener("pointerup", mouse(end), true);
+  root.addEventListener("pointercancel", mouse(end), true);
+  /* A finger by its touch events: in the Home Assistant app the page takes a finger's pointer events (pointercancel)
+     before the knob moves – the same as the record player's knob (0.63.8). */
+  const finger = (fn, type) => (e) => {
+    const t = SLIDE && type !== "pointerdown" ? [...e.changedTouches].find((x) => `t${x.identifier}` === SLIDE.pid) : e.changedTouches[0];
+    if (!t || (type === "pointerdown" && e.touches.length !== 1)) return;
+    fn({ type, target: e.target, clientX: t.clientX, clientY: t.clientY, pointerId: `t${t.identifier}`, button: 0, preventDefault: () => e.cancelable && e.preventDefault() });
+  };
+  root.addEventListener("touchstart", finger(down, "pointerdown"), { capture: true, passive: true });
+  root.addEventListener("touchmove", finger(move, "pointermove"), { capture: true, passive: false });
+  root.addEventListener("touchend", finger(end, "pointerup"), { capture: true, passive: false });
+  root.addEventListener("touchcancel", finger(end, "pointercancel"), true);
   root.addEventListener(
     "click",
     (e) => {

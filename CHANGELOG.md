@@ -2,6 +2,15 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.69.6
+
+- iPhone: holding a finger no longer selects words or opens the copy menu anywhere in the app (only fields you write
+  in can be selected). That selection took over holds, swipes, handles and slides.
+- Swipes and holds on plan lines, moving lines by their handle, and sliding the lock and garage on the car cards now
+  follow the finger by its touch events, as the record player's knob does. In the Home Assistant app the page took
+  the finger's pointer events before they moved anything.
+- Holding a line you can write in no longer selects a word under the finger before the sheet opens.
+
 ## 0.69.5
 
 - One tap on "Write something …" opens the keyboard on iPhone (it took two taps), and the field has the same type as

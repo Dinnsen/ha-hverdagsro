@@ -358,7 +358,9 @@ const LIST_RUN = `(async () => { ${SETUP}
 const SWIPE_RUN = `(async () => { ${SETUP}
   ctx.go('plan:' + plan.id + '/' + plan.days[0].id); await wait(700);
   const rowOf = (t) => [...root.querySelectorAll('.pn-row')].find((r) => (r.querySelector('.pn-ed')?.textContent || '') === t);
-  const ev = (el, type, x, y) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, composed: true, cancelable: true, clientX: x, clientY: y, pointerId: 7, isPrimary: true, button: 0, pointerType: 'touch' }));
+  // a finger, as the Home Assistant app gives it: touch events (its pointer events are taken by the page)
+  const TT = { pointerdown: 'touchstart', pointermove: 'touchmove', pointerup: 'touchend' };
+  const ev = (el, type, x, y) => { const t = new Touch({ identifier: 7, target: el, clientX: x, clientY: y }); el.dispatchEvent(new TouchEvent(TT[type], { bubbles: true, composed: true, cancelable: true, touches: type === 'pointerup' ? [] : [t], targetTouches: type === 'pointerup' ? [] : [t], changedTouches: [t] })); };
   const swipe = async (el, dx) => { const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; ev(el, 'pointerdown', x, y); for (let k = 1; k <= 8; k++) { ev(el, 'pointermove', x + dx * k / 8, y); await wait(16); } ev(el, 'pointerup', x + dx, y); };
   const sw = rowOf('Saftevand'); must(sw, 'no bring line');
   const chip = sw.querySelector('.pn-whos'); await swipe(chip, -90); await wait(100);
@@ -388,6 +390,11 @@ const SWIPE_RUN = `(async () => { ${SETUP}
   (await until(() => root.querySelector('.pn-sh [data-a="day"]'))).click(); await wait(400);
   (await until(() => root.querySelector('.pn-sh [data-d="' + plan.days[1].id + '"]'))).click(); await wait(600);
   must(find('bring', plan.days[1].id).items.some((i) => i.text === 'Salat'), 'Flyt til en anden dag did not move it');
+  ctx.go('plan:' + plan.id + '/' + plan.days[0].id); await wait(600);
+  const order = () => find('time', plan.days[0].id).items.map((i) => i.text).join();
+  const o0 = order(), first = [...root.querySelectorAll('.pn-b-time .pn-row')][0], h = first?.querySelector('.pn-dh');
+  must(h, 'no handle on a time line'); { const hr = h.getBoundingClientRect(), x = hr.x + hr.width / 2, y = hr.y + hr.height / 2; ev(h, 'pointerdown', x, y); for (let k = 1; k <= 8; k++) { ev(h, 'pointermove', x, y + 120 * k / 8); await wait(16); } ev(h, 'pointerup', x, y + 120); await wait(600);
+    must(order() !== o0, 'the handle did not move a line with a finger: ' + order()); }
   return 'swipe left from a chip, full swipe right ticks, hold: duplicate and move to a day'; })()`;
 
 export const runs = [
