@@ -1102,14 +1102,18 @@ def _product(value: Any) -> dict[str, Any] | None:
     image = str(value.get("image") or "").strip()
     if image and (not image.startswith(("https://", "/")) or len(image) > 400 or re.search(r"[\s\"'<>()\\`]", image)):
         image = ""
-    return {
+    product: dict[str, Any] = {
         "id": text(40, 1)(str(value.get("id", ""))),
         "name": text(120, 1)(value.get("name", "")),
         "price": _num_or_none(value.get("price"), 0, 100_000),
         "image": image or None,
-        "store": text(40)(str(value.get("store") or "")) or None,
-        "entry": text(40)(str(value.get("entry") or value.get("entry_id") or "")) or None,
     }
+    # the shop it was found in (Middagsro 3.1.5+), kept only when known
+    if store := text(40)(str(value.get("store") or "")):
+        product["store"] = store
+    if entry := text(40)(str(value.get("entry") or value.get("entry_id") or "")):
+        product["entry"] = entry
+    return product
 
 
 _URL = re.compile(r"^https?://[^\s\"'<>`\\]{3,490}$", re.IGNORECASE)
