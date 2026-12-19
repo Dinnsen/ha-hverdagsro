@@ -39,10 +39,12 @@ const MSGS = {
     ["pickup", "Hvem henter i dag", "car-child-seat", "#3B6BF5", "Kl. 07 og 30 min før", "Hent og bring i dag", "Du bringer Ida kl. 07:45", "07:00"],
     ["waste", "Skrald skal stilles ud", "delete", "#2E9E55", "Kl. 19 dagen før", "Skrald", "Restaffald bliver tømt i morgen. Husk at stille den ud.", "19:00"],
     ["appliance", "Kør billigst – når et apparat skal startes", "bell", "#F08A3A", "Når strømmen er billigst", "Kør billigst", "Start opvaskemaskinen nu (Eco 50°)", "02:15"],
+    ["plan", "Delte planer", "notebook-edit", "#8C6CFF", "Når der deles og ændres", "Sommerferie", "Mads tilføjede Is og Badetøj", "10:20"],
   ],
   kid: [
     ["points", "Mine point", "star", "#6E4AFF", "Når det sker", "Dine point", "+10 point · du har 110", "17:05"],
     ["pin", "Besked fra far eller mor", "message-text", "#11A39A", "Når det sker", "Besked fra far eller mor", "Husk regntøj", "07:30"],
+    ["plan", "Delte planer", "notebook-edit", "#8C6CFF", "Når der deles og ændres", "Sommerferie", "Mads tilføjede Is og Badetøj", "10:20"],
   ],
 };
 const MSG_ICONS = ["home-heart", "cart", "flag-checkered", "trophy", "star", "car-child-seat", "delete", "message-text", "bell", "calendar", "heart", "weather-night"];
@@ -1766,6 +1768,10 @@ const css = `
 
 const en = {
   "Når det sker": "When it happens",
+  "Delte planer": "Shared plans",
+  "Når der deles og ændres": "When shared and changed",
+  "Sommerferie": "Summer holiday",
+  "Mads tilføjede Is og Badetøj": "Mads added Ice cream and Swimwear",
   "Kl. 07 og 30 min før": "At 07 and 30 min before",
   "Kl. 19 dagen før": "At 19 the day before",
   "Ida vil købe Vælg aftenens film for 40 point": "Ida wants to buy Pick tonight's film for 40 points",

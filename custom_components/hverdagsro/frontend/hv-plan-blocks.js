@@ -185,7 +185,10 @@ function shopHtml(ctx, p, b, edit) {
 
 /* ---------------------------------------------------------------- Tidsplan: grouped by the day before, the day, after */
 export const hmToMin = (t) => (t ? +t.slice(0, 2) * 60 + +t.slice(3, 5) : null);
-export const minToHm = (m) => `${pad(Math.floor((((m % 1440) + 1440) % 1440) / 60))}:${pad(((m % 60) + 60) % 60)}`;
+export const minToHm = (x) => {
+  const m = ((Math.round(x) % 1440) + 1440) % 1440;
+  return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+};
 const OFFNAME = { "-2": "To dage før", "-1": "Dagen før", 0: "", 1: "Dagen efter", 2: "To dage efter" };
 function timeHtml(ctx, p, b, edit, day) {
   const items = b.items || [];
@@ -202,7 +205,7 @@ function timeHtml(ctx, p, b, edit, day) {
   };
   const r = (i) => {
     const open = UI.timeEd === i.id && edit;
-    const line = row(ctx, p, b, i, `<button class="pn-tchip${open ? " on" : ""}${nextT === i ? " now" : ""}" data-act="pn-time" data-plan="${esc(p.id)}" data-id="${esc(i.id)}"${edit ? "" : " disabled"}>${esc((i.time || "–").replace(":", "."))}</button>${itemEd(ctx, p, b, i, edit)}${i.who?.length ? `<span class="pn-whos">${whoChips(ctx, i.who, false)}</span>` : ""}`, { edit, cls: "pn-trow" });
+    const line = row(ctx, p, b, i, `<button class="pn-tchip${open ? " on" : ""}${nextT === i ? " now" : ""}" data-act="pn-time" data-plan="${esc(p.id)}" data-id="${esc(i.id)}"${edit ? "" : " disabled"}>${esc((i.time || "–").replace(":", "."))}</button>${itemEd(ctx, p, b, i, edit)}${i.who?.length ? `<span class="pn-whos">${whoChips(ctx, i.who, false)}</span>` : ""}`, { edit, cls: "pn-tirow" });
     if (!open) return line;
     const off = i.offset || 0;
     return `${line}<div class="pn-ted" data-ted="${esc(i.id)}">
@@ -440,6 +443,7 @@ export function mapHtml(ctx, r, stops, label) {
   return `<div class="pn-map" role="img" aria-label="${esc(label)}"><div class="pn-tiles">${tiles.join("")}</div><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" class="bgl"/><path d="${d}" class="fgl"/>${chg}${st}<circle cx="${X(a)}" cy="${Y(a)}" r="8" class="a"/><g transform="translate(${X(b)} ${Y(b)})"><path d="M0 0c-8 -10 -13 -14 -13 -21a13 13 0 0 1 26 0c0 7 -5 11 -13 21z" class="b"/><circle cy="-21" r="4.5" class="bi"/></g></svg><span class="pn-attr">© OpenStreetMap · © CARTO</span></div>`;
 }
 function node(ctx, icon, cls, t, title, sub, pct, last = false) {
+  if (pct != null) pct = Math.max(0, Math.round(pct));
   const col = pct >= 20 ? "ok" : "low";
   return `<div class="pn-node ${cls}${last ? " last" : ""}"><span class="pn-ni">${svg(icon)}</span><span class="pn-col"><span class="pn-nr"><b>${esc(title)}</b><b>${esc(t)}</b></span><span class="pn-nr"><small>${esc(sub)}</small>${pct != null ? `<span class="pn-soc ${col}"><span><i style="width:${Math.max(3, Math.min(100, pct))}%"></i></span>${esc(String(pct))} %</span>` : ""}</span></span></div>`;
 }

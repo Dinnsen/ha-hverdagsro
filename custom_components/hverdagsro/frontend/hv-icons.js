@@ -95,6 +95,7 @@ export const P = {
   insert: '<path d="M4 4h16v16H4zM12 8v8M8 12h8"/>',
   num: '<path d="M10 6h10M10 12h10M10 18h10M4 5h1v4M4 9h2M4 15h2l-2 3h2"/>',
   keyboard: '<path d="M3 6h18v10H3zM7 10h.01M11 10h.01M15 10h.01M8 13h8M9 20l3-2 3 2"/>',
+  enter: '<path d="M20 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4"/>',
   aa: '<path d="M4 18l5-12 5 12M5.8 14h6.4M15 18v-6a3 3 0 0 1 6 0v6M15 14h6"/>',
   route: '<path d="M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 17h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7"/>',
   wrench: '<path d="M14.5 5.5a4 4 0 0 0 4.9 5.2l-8.6 8.6a2 2 0 0 1-2.8-2.8l8.6-8.6a4 4 0 0 1-5.2-4.9l2.6 2.6 2.4-.5.5-2.4z"/>',

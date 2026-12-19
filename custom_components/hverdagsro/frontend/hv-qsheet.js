@@ -27,7 +27,7 @@ import { rights } from "./hv-parent.js";
 import { cleanRooms, roomsFor } from "./hv-roomba.js";
 import { createRows } from "./hv-opret.js";
 import * as RP from "./hv-rplus.js";
-import { quickRows as planRows } from "./hv-plans.js";
+import { quickRows as planRows, quickShop } from "./hv-plans.js";
 
 const REMA_ID = "11deC"; // Middagsro's id for REMA 1000 (its purchases are booked on it)
 const LS_USE = "hverdagsro-qs-use";
@@ -324,7 +324,18 @@ function results(ctx, raw, X) {
   const roomsOk = kid ? (R.light && !(R.kids_off || []).includes(ctx.me?.id) && myRoom ? [myRoom] : []) : allRooms;
   const room = roomsOk.find((r) => r.stems.some((st) => hitWord(p.w, st)));
   // Planlæggeren (0.68.0): "jul fløde 2", "julefrokost Mormor tager rejer" – a plan's or a day's name first.
-  if (!kid && ctx.on("lists")) planRows(ctx, raw).forEach(add);
+  if (ctx.on("lists")) planRows(ctx, raw).forEach(add);
+  // 0.69.0: shopping for a plan shows the shop's products too, and which day it goes on ("jul kartofler")
+  const ps = ctx.on("lists") ? quickShop(ctx, raw, S.planDay) : null;
+  if (ps) {
+    if (ps.days.length > 1) add({ k: "pnday", icon: IC.cart, color: ps.plan.color, title: ps.where, sub: "Vælg dagen", passive: true, run: () => false, chips: ps.days.map((d) => ({ t: d.name, on: d.id === ps.day, run: () => ((S.planDay = d.id), false) })) });
+    if (X.mr && ps.text.length >= 2) {
+      groceries(ctx, ps.text);
+      const hits = S.gr.q === ps.text ? S.gr.hits || [] : [];
+      hits.slice(0, 4).forEach((h, i) => add({ k: `pg${i}`, art: h.image ? `<img src="${esc(h.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : "", icon: IC.cart, color: "#ffffff", title: `${ps.qty > 1 ? `${ps.qty}× ` : ""}${cleanItem(h.name)}`, sub: [h.price ? `${fmt(h.price, 2)} kr.` : "", h.underline, h.is_advertised ? "tilbud" : "", ps.where].filter(Boolean).join(" · "), run: () => ps.add({ id: String(h.id), name: h.name, price: h.price ?? null, image: h.image || null }) }));
+      if (S.gr.busy && S.gr.q === ps.text && !hits.length) add({ k: "pgbusy", icon: IC.search, color: "rgba(255,255,255,.16)", title: "Søger i butikken …", sub: ps.text, info: true, run: () => false });
+    }
+  }
 
   // An amount is booked on Middagsro's week.
   if (p.amount && X.mr) {

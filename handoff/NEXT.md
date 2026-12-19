@@ -1,6 +1,21 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-18 (0.68.0).
+Last updated: 2026-12-19 (0.69.0).
+
+## 0.69.0 – Planlæggeren som note, live (design round 13, canvas "Hverdagsro – runde 13: Planlæggeren som note",
+slug 6d651b46-1076-47e2-99e5-c86e5bc2cac1; generator scripts were in the sandbox only)
+Backend: collab.py (apply_ops pure; PlanHub: visibility owner/shared, ops, create/delete, product, presence, batched
+change messages PLAN_NOTIFY_WAIT, kind "plan"), planfiles.py (plan pictures under .storage/hverdagsro/planner via auth
+views; link cards with an SSRF guard), trips.places (Photon). ws: planner/subscribe|ops|create|delete|product|presence|
+places|link (+ check takes client, route takes lat/lon). panel_state planner is filtered per user; ws_save merges hidden
+plans. Plans without owner = family plans (as before).
+Frontend: hv-plan-util.js (helpers/parsers), hv-plan-live.js (ops queue, diffPlan/commit, subscribe), hv-plan-blocks.js
+(block HTML), hv-plan-note.js (the note editor: contenteditable lines, beforeinput Enter/Backspace, slash menu,
+toolbar, morphKeyed keeps the focused line on remote updates, share sheet), hv-plans.js (overview, acts, css, en).
+Tests: tests/test_planlaegger_live.py; smoke part plans rewritten (run.mjs got window.__type/__press and blocks map
+tiles); mock-hass knows the new commands (mockApplyOps).
+Not from the design: B/I/S formatting (plain text model); "Påmind ved afgang" became "Læg i kalenderen".
+Ideas next: rich text, pictures for Husbillede in the same private store, comments per line.
 
 ## 0.68.0 – Planlæggeren (design round 12, canvas "Hverdagsro – runde 12: Planlæggeren")
 Frontend hv-plans.js (module "plans"; views planer and plan:<id>[/<day>|/opgaver]). Data: section "planner" =

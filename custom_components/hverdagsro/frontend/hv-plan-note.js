@@ -1,0 +1,1435 @@
+/* Hverdagsro – a plan is a note (0.69.0, design round 13 "Planlæggeren som note").
+
+   You open a plan and write. No Skriv button, no popups for a line: every line is written where it is. Enter makes a
+   new line of the same kind (a new checklist line, a new paragraph); Enter on an empty list line goes back to text;
+   Backspace at the start of a line joins it to the one above. The bar over the keyboard has Aa (Titel, Overskrift,
+   Underoverskrift, Brødtekst), tjekliste, lister, tabel, billede/link and Indsæt (the smart blocks). "/" in a line
+   inserts too ("/budget"). A note pasted from Notes becomes headings, checklists, times and shopping by itself.
+
+   Several people can be in the plan at once (hv-plan-live.js): what the others write comes in within a second,
+   without ever touching the line you are writing in, and you see who is where. */
+import { esc } from "./hv-core.js";
+import { svg } from "./hv-icons.js";
+import * as L from "./hv-plan-live.js";
+import { UI, blockHtml, todoRowsOnly, addField, productCards, PRODUCTS, loadImage, IMAGES, hmToMin, minToHm } from "./hv-plan-blocks.js";
+import {
+  T,
+  BLOCKS,
+  TEXTS,
+  LISTS,
+  nid,
+  isoDay,
+  dayOf,
+  daysTo,
+  clean,
+  norm,
+  hasMr,
+  PLR,
+  planOf,
+  firstDay,
+  lastDay,
+  inArchive,
+  blank,
+  item,
+  memberOf,
+  memberByName,
+  parseShop,
+  parseBring,
+  parseTodo,
+  parseNote,
+  parseTime,
+  parseBudget,
+  money,
+  stats,
+  dayLine,
+  dateTile,
+  canEdit,
+  canShare,
+  ownerOf,
+  myId,
+  planText,
+  cap,
+} from "./hv-plan-util.js";
+
+const PLAIN = (() => {
+  try {
+    const d = document.createElement("div");
+    d.contentEditable = "plaintext-only";
+    return d.contentEditable === "plaintext-only";
+  } catch (err) {
+    return false;
+  }
+})();
+const CE = PLAIN ? 'contenteditable="plaintext-only"' : 'contenteditable="true"';
+let CTX = null;
+let CUR = null; // the line in focus: { pid, line, kind, blk }
+const TYPING = {}; // line id → timer (text sent shortly after typing)
+const DIRTY = new Set(); // lines typed in and not sent yet
+
+export function parsePath(ctx) {
+  const [pid, dayId] = String(ctx.arg || "").split("/");
+  return { pid, dayId: dayId || "" };
+}
+
+/* ---------------------------------------------------------------- the page */
+function presenceAvatars(ctx, pid) {
+  const people = L.PRESENCE[pid] || [];
+  const seen = new Set();
+  const av = people
+    .filter((x) => x.member && !seen.has(x.member) && seen.add(x.member))
+    .map((x) => `<span class="pn-pav" title="${esc(ctx.member(x.member)?.name || "")}">${ctx.avatar(x.member, "xs")}</span>`)
+    .join("");
+  return av ? `<span class="pn-here" aria-label="${esc(T(ctx, "Også her nu"))}">${av}</span>` : "";
+}
+function editedLine(ctx, p) {
+  const e = p.edited;
+  if (!e?.at || !e.by || e.by === myId(ctx)) return "";
+  const m = ctx.member(e.by);
+  if (!m) return "";
+  const at = new Date(e.at);
+  const mins = Math.round((Date.now() - at) / 60000);
+  const when = mins < 1 ? T(ctx, "lige nu") : mins < 60 ? T(ctx, "for {n} min siden", { n: mins }) : daysTo(isoDay(at)) === 0 ? T(ctx, "kl. {t}", { t: ctx.fmt.time(at) }) : ctx.fmt.date(at, { day: "numeric", month: "short" });
+  return `<span class="pn-edited">${ctx.avatar(m.id, "xs")}${esc(T(ctx, "{n} ændrede {w}", { n: m.name.split(" ")[0], w: when }))}</span>`;
+}
+function whoSees(ctx, p) {
+  const owner = ownerOf(ctx, p);
+  if (!owner) return "";
+  const others = (p.shared || []).filter((id) => ctx.member(id) && id !== owner);
+  const me = myId(ctx);
+  const names = [owner, ...others].filter((id) => id !== me).map((id) => ctx.member(id)?.name.split(" ")[0]).filter(Boolean);
+  const txt = !names.length ? T(ctx, "Kun dig") : owner === me ? T(ctx, "Delt med {n}", { n: names.join(", ") }) : T(ctx, "Delt af {n}", { n: ctx.member(owner)?.name.split(" ")[0] || "" });
+  return `<button class="pn-sees" data-act="pn-share" data-id="${esc(p.id)}">${svg(names.length ? "people" : "lock")}${esc(txt)}</button>`;
+}
+export function planView(ctx) {
+  CTX = ctx;
+  const { pid, dayId } = parsePath(ctx);
+  const p = planOf(ctx, pid);
+  if (!p) return `<section class="card"><p>${esc(T(ctx, "Planen findes ikke længere."))}</p><button class="btn" data-go="planer">${esc(T(ctx, "Til Planer"))}</button></section>`;
+  const edit = canEdit(ctx, p);
+  const s = stats(p);
+  const days = [...(p.days || [])].sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
+  const day = days.find((d) => d.id === dayId);
+  const filter = day ? day.id : dayId === "opgaver" ? "opgaver" : "alt";
+  const range = (() => {
+    const f = firstDay(p), l = lastDay(p);
+    if (!f) return days.length ? T(ctx, "{n} dage", { n: days.length }) : "";
+    const a = dayOf(f), b = dayOf(l);
+    const txt = f === l ? `${a.getDate()}. ${ctx.fmt.date(a, { month: "long" })}` : `${a.getDate()}.–${b.getDate()}. ${ctx.fmt.date(b, { month: "long" })}`;
+    return [txt, days.length > 1 ? T(ctx, "{n} dage", { n: days.length }) : ""].filter(Boolean).join(" · ");
+  })();
+  const bars = [
+    s.todo[1] ? [T(ctx, "Opgaver {a}/{b}", { a: s.todo[0], b: s.todo[1] }), s.todo[0] / s.todo[1], "#8C6CFF"] : null,
+    s.shop[1] ? [T(ctx, "Indkøbt {a}/{b}", { a: s.shop[0], b: s.shop[1] }), s.shop[0] / s.shop[1], "#3CCB83"] : null,
+    s.bring[1] ? [T(ctx, "Hvem tager hvad {a}/{b}", { a: s.bring[0], b: s.bring[1] }), s.bring[0] / s.bring[1], "#F6C243"] : null,
+    s.pack[1] ? [T(ctx, "Pakket {a}/{b}", { a: s.pack[0], b: s.pack[1] }), s.pack[0] / s.pack[1], "#3CCB83"] : null,
+  ].filter(Boolean);
+  const head = `<div class="pn-top"><button class="pn-ib" data-go="planer" aria-label="${esc(T(ctx, "Til Planer"))}">${svg("back")}</button><span class="pn-sp"></span>${presenceAvatars(ctx, p.id)}
+    <button class="pn-ib" data-act="pn-share" data-id="${esc(p.id)}" aria-label="${esc(T(ctx, "Del"))}">${svg("share")}</button><button class="pn-ib" data-act="pn-more" data-id="${esc(p.id)}" aria-label="${esc(T(ctx, "Mere"))}">${svg("more")}</button></div>
+    <div class="pn-ed pn-title" ${edit ? CE : ""} data-plan="${esc(p.id)}" data-line="${esc(p.id)}-title" data-kind="ptitle" data-ph="${esc(T(ctx, "Planens navn"))}" role="heading" aria-level="1">${esc(p.title || "")}</div>
+    <div class="pn-meta">${range ? `<span class="pn-range">${svg("cal")}${esc(range)}</span>` : ""}${whoSees(ctx, p)}${editedLine(ctx, p)}${p.kind === "template" ? `<span class="pn-tag">${esc(T(ctx, "Skabelon"))}</span>` : inArchive(p) ? `<span class="pn-tag">${esc(T(ctx, "Arkiveret"))}</span>` : ""}</div>
+    ${bars.length ? `<div class="pn-bars">${bars.map(([l, f, c]) => `<div><span class="pn-bar"><i style="width:${Math.round(f * 100)}%;background:${c}"></i></span><small>${esc(l)}</small></div>`).join("")}</div>` : ""}`;
+  const hasTodo = (p.blocks || []).some((b) => b.type === "todo");
+  const nav = `<nav class="pn-nav" aria-label="${esc(T(ctx, "Planens dele"))}"><div class="pn-navs">
+      <button data-go="plan:${esc(p.id)}" aria-current="${filter === "alt"}">${esc(T(ctx, "Alt"))}</button>
+      ${hasTodo || days.length ? `<button data-go="plan:${esc(p.id)}/opgaver" aria-current="${filter === "opgaver"}">${esc(T(ctx, "Opgaver"))}</button>` : ""}
+      ${days.map((d) => `<button data-go="plan:${esc(p.id)}/${esc(d.id)}" aria-current="${filter === d.id}">${esc(d.name || T(ctx, "Dag"))}</button>`).join("")}</div>
+      ${edit ? `<button class="pn-addday" data-act="pn-day" data-id="${esc(p.id)}" aria-label="${esc(T(ctx, "Ny dag"))}">${svg("plus")}</button>` : ""}</nav>`;
+  let body = "";
+  if (filter === "opgaver") body = tasksByDay(ctx, p, days, edit);
+  else if (day) {
+    body = `<section class="pn-dayhead" style="--pc:${esc(p.color)}">${dateTile(day, p.color)}<div><h2>${esc(day.name || T(ctx, "Dag"))}</h2><small>${esc(dayLine(ctx, day) || T(ctx, "Ingen dato"))}</small></div>${edit ? `<button class="pn-ib" data-act="pn-day" data-id="${esc(p.id)}" data-day="${esc(day.id)}" aria-label="${esc(T(ctx, "Ret dagen"))}">${svg("edit")}</button>` : ""}</section>
+      ${(p.blocks || []).filter((b) => b.day === day.id).map((b) => blockHtml(ctx, p, b, edit, day)).join("")}${edit ? ghost(ctx, p, day.id) : ""}`;
+  } else {
+    const general = (p.blocks || []).filter((b) => !b.day || !days.some((d) => d.id === b.day));
+    body = `${general.map((b) => blockHtml(ctx, p, b, edit, null)).join("")}${edit ? ghost(ctx, p, "") : ""}<div class="pn-days">${days.map((d) => dayCard(ctx, p, d)).join("")}</div>`;
+  }
+  return `<div class="pn pn-plan pn-note" data-plan="${esc(p.id)}" data-filter="${esc(filter)}" style="--pc:${esc(p.color)}">${head}${nav}<div class="pn-body">${body}</div>${edit ? toolbar(ctx) : ""}<div class="pn-slash" hidden></div></div>`;
+}
+const ghost = (ctx, p, day) => `<button class="pn-ghost" data-act="pn-ghost" data-plan="${esc(p.id)}" data-day="${esc(day)}">${esc(T(ctx, "Skriv noget …"))}</button>`;
+
+function dayCard(ctx, p, d) {
+  const bl = (p.blocks || []).filter((b) => b.day === d.id);
+  const sum = [];
+  for (const b of bl) {
+    const n = (b.items || []).length;
+    if (b.type === "bring" && n) sum.push(T(ctx, "{n} retter", { n }) + (b.items.some((i) => !i.who?.length) ? ` · ${T(ctx, "{n} mangler en", { n: b.items.filter((i) => !i.who?.length).length })}` : ""));
+    if (b.type === "shop" && n) sum.push(T(ctx, "{n} indkøb", { n: b.items.filter((i) => !i.done).length }));
+    if (b.type === "time" && n) sum.push(T(ctx, "tidsplan"));
+    if (b.type === "counts" && n) sum.push(b.items.map((i) => `${i.value} ${i.text.toLowerCase()}`).join(" · "));
+    if (b.type === "drive" && b.drive?.route) sum.push(`${Math.round(b.drive.route.km)} km`);
+  }
+  return `<section class="pn-day" style="--pc:${esc(p.color)}"><button class="pn-dhead" data-go="plan:${esc(p.id)}/${esc(d.id)}">${dateTile(d, p.color)}<span><b>${esc(d.name || T(ctx, "Dag"))}</b><small>${esc([dayLine(ctx, d), sum.join(" · ")].filter(Boolean).join(" · ") || T(ctx, "Tom dag"))}</small></span>${svg("chev", "ic pn-chev")}</button></section>`;
+}
+
+/* Opgaver by day: the plan's own (before the first day) and each day's, each with its own field. */
+function tasksByDay(ctx, p, days, edit) {
+  const general = (p.blocks || []).filter((b) => b.type === "todo" && (!b.day || !days.some((d) => d.id === b.day)));
+  const first = days.find((d) => d.date) || days[0];
+  const sec = (title, badge, blocks, dayId, ph) => {
+    const n = blocks.reduce((s, b) => s + (b.items || []).length, 0);
+    const rows = blocks.map((b) => todoRowsOnly(ctx, p, b, edit)).join("");
+    return `<section class="pn-tday"><div class="pn-tdh">${badge}<h2>${esc(title)}</h2><span class="pn-hint">${esc(T(ctx, "{n} opgaver", { n }))}</span></div>${rows}${edit ? `<label class="pn-add">${svg("plus")}<input data-pn-task="${esc(dayId)}" data-plan="${esc(p.id)}" placeholder="${esc(ph)}" aria-label="${esc(ph)}" enterkeyhint="done" autocomplete="off"></label>` : ""}</section>`;
+  };
+  const out = [sec(first ? T(ctx, "Før {d}", { d: (first.name || "").toLowerCase() }) : T(ctx, "Opgaver"), `<span class="pn-tdb">${svg("tasks")}</span>`, general, "", T(ctx, "Ny opgave"))];
+  for (const d of days) out.push(sec(d.name || T(ctx, "Dag"), dateTile(d, p.color), (p.blocks || []).filter((b) => b.type === "todo" && b.day === d.id), d.id, T(ctx, "Ny opgave til {d}", { d: (d.name || "").toLowerCase() })));
+  return out.join("");
+}
+
+/* ---------------------------------------------------------------- the bar over the keyboard */
+function toolbar(ctx) {
+  const b = (act, ic, label) => `<button data-kb="${act}" aria-label="${esc(label)}">${svg(ic)}</button>`;
+  return `<div class="pn-kb" role="toolbar" aria-label="${esc(T(ctx, "Skriv"))}" hidden>${b("aa", "aa", T(ctx, "Tekst"))}${b("check", "check", T(ctx, "Tjekliste"))}${b("lists", "list", T(ctx, "Lister"))}${b("table", "table", T(ctx, "Tabel"))}${b("clip", "clip", T(ctx, "Billede eller link"))}${b("insert", "insert", T(ctx, "Indsæt"))}<button class="ok" data-kb="ok" aria-label="${esc(T(ctx, "Færdig"))}">${svg("check")}</button></div>`;
+}
+function placeBar(root) {
+  const kb = root?.querySelector(".pn-kb");
+  if (!kb) return;
+  const vv = window.visualViewport;
+  const gap = vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0;
+  kb.style.setProperty("--kb", `${gap + 8}px`);
+}
+
+/* ---------------------------------------------------------------- after drawing: presence, pictures, products */
+function after(ctx) {
+  const root = noteRoot(ctx);
+  if (!root) return;
+  const pid = root.dataset.plan;
+  for (const x of root.querySelectorAll(".pn-by")) {
+    x.classList.remove("pn-by");
+    x.removeAttribute("data-by");
+    x.style.removeProperty("--by");
+  }
+  for (const who of L.PRESENCE[pid] || []) {
+    if (!who.line || !who.member) continue;
+    const el = root.querySelector(`[data-line="${CSS.escape(who.line)}"]`);
+    const box = el?.closest(".pn-row, .pn-blk, .pn-td") || el;
+    if (box) {
+      box.classList.add("pn-by");
+      box.dataset.by = ctx.member(who.member)?.name.split(" ")[0] || "";
+      box.style.setProperty("--by", ctx.color(who.member));
+    }
+  }
+  for (const ph of root.querySelectorAll("[data-img]")) {
+    const id = ph.dataset.img;
+    if (!id || IMAGES[id]) continue;
+    loadImage(ctx, id).then(() => ctx.render(true));
+  }
+  const pch = root.querySelector("[data-pch]");
+  if (pch && !PRODUCTS.q[pch.dataset.q]) searchProducts(ctx, pch.dataset.q).then(() => fillChooser(ctx));
+  const kb = root.querySelector(".pn-kb");
+  if (kb) kb.hidden = !(CUR && CUR.pid === pid && root.contains(ctx.root.activeElement));
+  placeBar(root);
+}
+const noteRoot = (ctx) => ctx.$("main")?.querySelector(".pn-note");
+
+/* ---------------------------------------------------------------- live redraws: never under the cursor */
+function morphKeyed(a, b, keep) {
+  if (a === keep) {
+    // the line being written: its words stay; its other attributes follow
+    for (const { name, value } of [...b.attributes]) if (name !== "contenteditable" && a.getAttribute(name) !== value) a.setAttribute(name, value);
+    return;
+  }
+  if (a.nodeType === 3 || b.nodeType === 3) {
+    if (a.nodeType === b.nodeType) {
+      if (a.data !== b.data) a.data = b.data;
+    } else a.replaceWith(b);
+    return;
+  }
+  if (a.nodeName !== b.nodeName) {
+    if (keep && a.contains(keep)) return;
+    a.replaceWith(b);
+    return;
+  }
+  const holds = keep && a.contains(keep);
+  if (!holds && a.isEqualNode(b)) return;
+  const focusedInput = a === a.getRootNode?.().activeElement && (a.tagName === "INPUT" || a.tagName === "TEXTAREA");
+  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
+  for (const { name, value } of [...b.attributes]) {
+    if (a.getAttribute(name) === value) continue;
+    if (focusedInput && name === "value") continue;
+    a.setAttribute(name, value);
+    if (name === "value" && "value" in a && !focusedInput) a.value = value;
+  }
+  if (focusedInput) return;
+  if (a.tagName === "INPUT" && "value" in a && a.value !== (b.getAttribute("value") || "") && a.type !== "checkbox") a.value = b.getAttribute("value") || "";
+  if (a.tagName === "INPUT" && a.type === "checkbox") a.checked = b.hasAttribute("checked");
+  const key = (n) => (n.nodeType === 1 ? n.getAttribute("data-block") || n.getAttribute("data-item") || n.getAttribute("data-line") || n.getAttribute("data-pch") || n.getAttribute("data-ted") : null);
+  const want = [...b.childNodes];
+  const have = [...a.childNodes];
+  const byKey = new Map();
+  for (const n of have) {
+    const k = key(n);
+    if (k) byKey.set(k, n);
+  }
+  let i = 0;
+  for (const n of want) {
+    const k = key(n);
+    let o = k ? byKey.get(k) : null;
+    if (!o) {
+      const cand = a.childNodes[i];
+      if (cand && !key(cand) && cand.nodeName === n.nodeName && cand.nodeType === n.nodeType) o = cand;
+    }
+    if (o) {
+      if (a.childNodes[i] !== o) a.insertBefore(o, a.childNodes[i] || null);
+      morphKeyed(o, n, keep);
+    } else a.insertBefore(n, a.childNodes[i] || null);
+    i++;
+  }
+  while (a.childNodes.length > want.length) {
+    const last = a.childNodes[a.childNodes.length - 1];
+    if (keep && last.contains(keep)) {
+      // the line being written was removed by someone else: let it go
+      CUR = null;
+    }
+    last.remove();
+  }
+}
+export function updatePlan(ctx) {
+  const root = noteRoot(ctx);
+  if (!root || root.dataset.plan !== parsePath(ctx).pid) return void ctx.render(true);
+  const active = ctx.root.activeElement;
+  const keep = active && root.contains(active) && active.matches?.("[data-line]") ? active : null;
+  const tpl = document.createElement("template");
+  tpl.innerHTML = planView(ctx);
+  const fresh = tpl.content.firstElementChild;
+  if (!fresh) return;
+  morphKeyed(root, fresh, keep);
+  if (keep && ctx.root.activeElement !== keep && keep.isConnected) keep.focus({ preventScroll: true });
+  after(ctx);
+}
+
+/* ---------------------------------------------------------------- editing helpers */
+const getText = (el) => {
+  let t = el.innerText ?? el.textContent ?? "";
+  if (t === "\n") t = "";
+  return t.replace(/\u00a0/g, " ").replace(/\n$/, "");
+};
+function caretOffset(el, range) {
+  try {
+    const r = document.createRange();
+    r.setStart(el, 0);
+    r.setEnd(range.startContainer, range.startOffset);
+    return r.toString().length;
+  } catch (err) {
+    return getText(el).length;
+  }
+}
+function focusLine(ctx, lineId, at = "end") {
+  requestAnimationFrame(() => {
+    const el = noteRoot(ctx)?.querySelector(`[data-line="${CSS.escape(lineId)}"]`);
+    if (!el) return;
+    el.focus({ preventScroll: false });
+    try {
+      const sel = document.getSelection();
+      const r = document.createRange();
+      const len = getText(el).length;
+      const pos = at === "start" ? 0 : typeof at === "number" ? Math.min(at, len) : len;
+      let node = el.firstChild;
+      if (!node) {
+        r.setStart(el, 0);
+      } else {
+        // a plain text line: one text node (and maybe a <br>)
+        let left = pos;
+        let n = el.firstChild;
+        while (n && n.nodeType === 3 && left > n.data.length && n.nextSibling) {
+          left -= n.data.length;
+          n = n.nextSibling;
+        }
+        if (n && n.nodeType === 3) r.setStart(n, Math.min(left, n.data.length));
+        else r.setStart(el, el.childNodes.length);
+        node = n;
+      }
+      r.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(r);
+    } catch (err) {
+      /* the browser places the caret */
+    }
+    el.scrollIntoView?.({ block: "nearest" });
+  });
+}
+const plan = (ctx, pid) => planOf(ctx, pid);
+const blk = (p, bid) => (p?.blocks || []).find((b) => b.id === bid);
+const itm = (b, iid) => (b?.items || []).find((i) => i.id === iid);
+function lineInfo(el) {
+  return { pid: el.dataset.plan, line: el.dataset.line, kind: el.dataset.kind, blk: el.dataset.blk || null, r: el.dataset.r, c: el.dataset.c };
+}
+/* What a line's words are saved as (an op). */
+function textOps(ctx, info, text) {
+  const p = plan(ctx, info.pid);
+  if (!p) return [];
+  if (info.kind === "ptitle") return [{ op: "plan", set: { title: text.slice(0, 120) } }];
+  if (info.kind === "text") return [{ op: "block", block: { id: info.blk, text: text.slice(0, 4000) } }];
+  if (info.kind === "btitle") return [{ op: "block", block: { id: info.blk, title: clean(text).slice(0, 80) } }];
+  if (info.kind === "item") return [{ op: "item", block: info.blk, item: { id: info.line, text: text.replace(/\n/g, " ").slice(0, 300) } }];
+  if (info.kind === "cap") {
+    const b = blk(p, info.blk);
+    return [{ op: "block", block: { id: info.blk, image: { ...(b?.image || {}), caption: text.slice(0, 200) } } }];
+  }
+  if (info.kind === "cell") {
+    const b = blk(p, info.blk);
+    const rows = JSON.parse(JSON.stringify(b?.table?.rows || [["", ""], ["", ""]]));
+    const r = +info.r, c = +info.c;
+    while (rows.length <= r) rows.push(Array(rows[0]?.length || 2).fill(""));
+    while (rows[r].length <= c) rows[r].push("");
+    rows[r][c] = text.replace(/\n/g, " ").slice(0, 200);
+    return [{ op: "block", block: { id: info.blk, table: { rows } } }];
+  }
+  return [];
+}
+function sendLine(ctx, el, { now = false } = {}) {
+  const info = lineInfo(el);
+  clearTimeout(TYPING[info.line]);
+  delete TYPING[info.line];
+  if (!DIRTY.has(info.line)) return;
+  DIRTY.delete(info.line);
+  L.op(ctx, info.pid, textOps(ctx, info, getText(el)), { quiet: true, now });
+}
+/* Leaving a line: a to-do learns its person and date ("@Anna fre"), a time plan line its time. */
+function commitLine(ctx, el) {
+  sendLine(ctx, el, { now: true });
+  const info = lineInfo(el);
+  if (info.kind !== "item") return;
+  const p = plan(ctx, info.pid), b = blk(p, info.blk), it = itm(b, info.line);
+  if (!b || !it) return;
+  const text = getText(el);
+  if (b.type === "todo" && (/@\S/.test(text) || / (i dag|i morgen|man|tir|ons|tor|fre|lør|søn)[a-zæøå]*$| \d{1,2}[/.]\d{1,2}$/i.test(text))) {
+    const x = parseTodo(ctx, text);
+    if (x.text && (x.who.length || x.due)) L.op(ctx, info.pid, [{ op: "item", block: b.id, item: { id: it.id, text: x.text, who: x.who.length ? x.who : it.who, due: x.due || it.due } }]);
+  }
+  if (b.type === "time" && /^(dagen|aftenen|kl\.?\s*)?\s*\d{1,2}([.:]\d{2})?\s/i.test(text)) {
+    const x = parseTime(text);
+    if (x.time) L.op(ctx, info.pid, [{ op: "item", block: b.id, item: { id: it.id, text: x.text, time: x.time, offset: x.offset } }]);
+  }
+}
+
+/* ---------------------------------------------------------------- Enter and Backspace */
+function afterBlockId(p, bid) {
+  return bid;
+}
+function splitLine(ctx, el, offset) {
+  const info = lineInfo(el);
+  const p = plan(ctx, info.pid);
+  if (!p) return;
+  const text = getText(el);
+  const before = text.slice(0, offset), rest = text.slice(offset);
+  sendLine(ctx, el);
+  if (info.kind === "ptitle") {
+    const first = (p.blocks || []).find((b) => !b.day);
+    if (first && TEXTS[first.type]) return focusLine(ctx, first.id, "start");
+    const nb = blank("p", null, { text: rest });
+    L.op(ctx, p.id, [{ op: "plan", set: { title: before } }, { op: "block", block: nb, after: "" }]);
+    return focusLine(ctx, nb.id, "start");
+  }
+  if (info.kind === "btitle") {
+    const b = blk(p, info.blk);
+    const firstItem = (b?.items || [])[0];
+    if (firstItem) return focusLine(ctx, firstItem.id, "start");
+    const add = noteRoot(ctx)?.querySelector(`[data-block="${CSS.escape(info.blk)}"] input[data-pn-add]`);
+    if (add) return add.focus();
+    if (b && ["list", "todo", "bullet", "num", "counts", "pack"].includes(b.type)) return newItem(ctx, p, b, null);
+    return;
+  }
+  if (info.kind === "text") {
+    const b = blk(p, info.blk);
+    const nb = blank("p", b?.day || null, { text: rest });
+    L.op(ctx, p.id, [{ op: "block", block: { id: info.blk, text: before } }, { op: "block", block: nb, after: info.blk }]);
+    el.textContent = before;
+    return focusLine(ctx, nb.id, "start");
+  }
+  if (info.kind === "cell") {
+    const b = blk(p, info.blk);
+    const rows = JSON.parse(JSON.stringify(b?.table?.rows || []));
+    const r = +info.r + 1;
+    if (r >= rows.length && rows.length < 30) {
+      rows.push(Array(rows[0]?.length || 2).fill(""));
+      L.op(ctx, p.id, [{ op: "block", block: { id: b.id, table: { rows } } }]);
+    }
+    return focusLine(ctx, `${info.blk}-${Math.min(r, 29)}-${info.c}`, "end");
+  }
+  if (info.kind === "cap") return el.blur();
+  if (info.kind === "item") {
+    const b = blk(p, info.blk), it = itm(b, info.line);
+    if (!b || !it) return;
+    // shop, time, bring, budget: Enter goes to the block's field, where a new line is written
+    if (["shop", "time", "bring", "budget"].includes(b.type)) {
+      commitLine(ctx, el);
+      const add = noteRoot(ctx)?.querySelector(`[data-block="${CSS.escape(b.id)}"] input[data-pn-add]`);
+      return add?.focus();
+    }
+    if (!text.trim()) {
+      // an empty list line: out of the list, to text
+      const ops = [{ op: "item_del", block: b.id, id: it.id }];
+      const left = (b.items || []).filter((x) => x.id !== it.id);
+      const nb = blank("p", b.day || null);
+      if (!left.length && !b.title) ops.push({ op: "block_del", id: b.id });
+      ops.push({ op: "block", block: nb, after: left.length || b.title ? b.id : (p.blocks[p.blocks.findIndex((x) => x.id === b.id) - 1]?.id ?? "") });
+      L.op(ctx, p.id, ops);
+      return focusLine(ctx, nb.id, "start");
+    }
+    commitLine(ctx, el);
+    el.textContent = before;
+    const ni = item({ text: rest, ...(b.type === "pack" ? { list: it.list } : {}) });
+    L.op(ctx, p.id, [{ op: "item", block: b.id, item: { id: it.id, text: before } }, { op: "item", block: b.id, item: ni, after: it.id }]);
+    return focusLine(ctx, ni.id, "start");
+  }
+}
+function newItem(ctx, p, b, after, list = null) {
+  const ni = item(list ? { list } : {});
+  L.op(ctx, p.id, [{ op: "item", block: b.id, item: ni, after: after ?? (b.items || []).slice(-1)[0]?.id ?? "" }]);
+  focusLine(ctx, ni.id, "start");
+}
+/* The line before this one, for Backspace: [line id, element] */
+function prevLine(ctx, el) {
+  const root = noteRoot(ctx);
+  const all = [...root.querySelectorAll('.pn-body [data-line][contenteditable], .pn-title[contenteditable]')];
+  const i = all.indexOf(el);
+  return i > 0 ? all[i - 1] : null;
+}
+function backspace(ctx, el) {
+  const info = lineInfo(el);
+  const p = plan(ctx, info.pid);
+  if (!p || info.kind === "ptitle" || info.kind === "cell" || info.kind === "cap" || info.kind === "btitle") return false;
+  const text = getText(el);
+  const prev = prevLine(ctx, el);
+  const pinfo = prev ? lineInfo(prev) : null;
+  if (info.kind === "item") {
+    const b = blk(p, info.blk), it = itm(b, info.line);
+    if (!b || !it) return false;
+    if (!text) {
+      L.op(ctx, p.id, [{ op: "item_del", block: b.id, id: it.id }]);
+      if (prev) focusLine(ctx, pinfo.line, "end");
+      return true;
+    }
+    if (pinfo?.kind === "item" && pinfo.blk === b.id) {
+      const pt = getText(prev);
+      sendLine(ctx, el);
+      L.op(ctx, p.id, [{ op: "item", block: b.id, item: { id: pinfo.line, text: pt + text } }, { op: "item_del", block: b.id, id: it.id }]);
+      focusLine(ctx, pinfo.line, pt.length);
+      return true;
+    }
+    // the first line of a plain list: it becomes text
+    if (["list", "bullet", "num"].includes(b.type) && (b.items || [])[0]?.id === it.id) {
+      const nb = blank("p", b.day || null, { text });
+      const ops = [{ op: "item_del", block: b.id, id: it.id }, { op: "block", block: nb, after: p.blocks[p.blocks.findIndex((x) => x.id === b.id) - 1]?.id ?? "" }];
+      if ((b.items || []).length === 1 && !b.title) ops.push({ op: "block_del", id: b.id });
+      L.op(ctx, p.id, ops);
+      focusLine(ctx, nb.id, "start");
+      return true;
+    }
+    return false;
+  }
+  if (info.kind === "text") {
+    if (!text) {
+      const ops = [{ op: "block_del", id: info.blk }];
+      L.op(ctx, p.id, ops);
+      if (prev) focusLine(ctx, pinfo.line, "end");
+      return true;
+    }
+    if (pinfo?.kind === "text") {
+      const pt = getText(prev);
+      sendLine(ctx, el);
+      L.op(ctx, p.id, [{ op: "block", block: { id: pinfo.blk, text: pt + text } }, { op: "block_del", id: info.blk }]);
+      focusLine(ctx, pinfo.line, pt.length);
+      return true;
+    }
+  }
+  return false;
+}
+
+/* ---------------------------------------------------------------- turning a line into another kind */
+function convert(ctx, to) {
+  const c = CUR;
+  if (!c) return insertAt(ctx, to);
+  const p = plan(ctx, c.pid);
+  if (!p) return;
+  const el = noteRoot(ctx)?.querySelector(`[data-line="${CSS.escape(c.line)}"]`);
+  if (el) sendLine(ctx, el, { now: true });
+  const b = blk(p, c.blk);
+  if (c.kind === "text" && b) {
+    if (TEXTS[to]) return L.op(ctx, p.id, [{ op: "block", block: { id: b.id, type: to } }]), focusLine(ctx, b.id);
+    if (LISTS[to]) {
+      const ni = item({ text: b.text || "" });
+      L.op(ctx, p.id, [{ op: "block", block: { id: b.id, type: to, text: "" } }, { op: "item", block: b.id, item: ni }]);
+      return focusLine(ctx, ni.id);
+    }
+  }
+  if (c.kind === "item" && b && LISTS[b.type]) {
+    if (LISTS[to]) return L.op(ctx, p.id, [{ op: "block", block: { id: b.id, type: to } }]), focusLine(ctx, c.line);
+    if (TEXTS[to]) {
+      const it = itm(b, c.line);
+      const nb = blank(to, b.day || null, { text: it?.text || "" });
+      const ops = [{ op: "item_del", block: b.id, id: c.line }, { op: "block", block: nb, after: b.id }];
+      if ((b.items || []).length === 1 && !b.title) ops.push({ op: "block_del", id: b.id });
+      L.op(ctx, p.id, ops);
+      return focusLine(ctx, nb.id);
+    }
+  }
+  // an empty text line becomes the new block (the line is not left behind)
+  const nb = insertAt(ctx, to);
+  if (nb && c.kind === "text" && b && TEXTS[b.type] && el && !getText(el).trim()) L.op(ctx, p.id, [{ op: "block_del", id: b.id }]);
+  return nb;
+}
+/* A new block after the line in focus (or at the end of what is shown). */
+export function insertAt(ctx, type, opts = {}) {
+  const root = noteRoot(ctx);
+  const pid = CUR?.pid || root?.dataset.plan;
+  const p = plan(ctx, pid);
+  if (!p || !canEdit(ctx, p)) return;
+  const filter = root?.dataset.filter || "alt";
+  const dayId = (p.days || []).some((d) => d.id === filter) ? filter : null;
+  const cur = CUR?.blk ? blk(p, CUR.blk) : null;
+  const shown = (p.blocks || []).filter((b) => (dayId ? b.day === dayId : !b.day || !(p.days || []).some((d) => d.id === b.day)));
+  const after = cur?.id || shown.slice(-1)[0]?.id || (p.blocks || []).slice(-1)[0]?.id || "";
+  const day = cur ? cur.day || null : dayId;
+  const b = blank(type, day);
+  if (type === "pack") b.lists = [{ id: nid("l"), name: T(ctx, "Fælles"), member: null }, ...ctx.members().map((m) => ({ id: nid("l"), name: m.name.split(" ")[0], member: m.id }))];
+  if (type === "drive") b.drive = { to: "", date: (p.days || []).find((d) => d.id === day)?.date || null, arrive: null, depart: null, car: "", back: null, charge: false, route: null };
+  if (type === "budget") b.budget = { people: null, days: null, limit: null };
+  if (type === "table") b.table = { rows: [["", ""], ["", ""]] };
+  if (opts.image) b.image = opts.image;
+  if (opts.link) b.link = opts.link;
+  const first = ["list", "bullet", "num", "counts", "todo"].includes(type) ? item() : null;
+  if (first) b.items = [first];
+  if (TEXTS[type] && opts.text) b.text = opts.text;
+  L.op(ctx, p.id, [{ op: "block", block: b, after }]);
+  if (first) focusLine(ctx, first.id, "start");
+  else if (TEXTS[type]) focusLine(ctx, b.id);
+  else if (type === "table") focusLine(ctx, `${b.id}-0-0`);
+  else if (type === "drive") requestAnimationFrame(() => noteRoot(ctx)?.querySelector(`[data-pn-dto="${CSS.escape(b.id)}"]`)?.focus());
+  else if (["shop", "time", "bring", "budget"].includes(type)) requestAnimationFrame(() => noteRoot(ctx)?.querySelector(`[data-block="${CSS.escape(b.id)}"] input[data-pn-add]`)?.focus());
+  return b.id;
+}
+
+/* ---------------------------------------------------------------- Aa and Indsæt */
+const SLASH = [
+  ["t", "Titel", ["titel"]],
+  ["h1", "Overskrift", ["overskrift", "h1"]],
+  ["h2", "Underoverskrift", ["underoverskrift", "h2"]],
+  ["p", "Brødtekst", ["tekst", "brødtekst"]],
+  ["list", "Tjekliste", ["tjek", "liste", "check"]],
+  ["bullet", "Punktliste", ["punkt"]],
+  ["num", "Nummereret", ["nummer", "nr"]],
+  ["counts", "Antal", ["antal", "tal"]],
+  ["table", "Tabel", ["tabel"]],
+  ["image", "Billede", ["billede", "foto"]],
+  ["link", "Link", ["link"]],
+  ["shop", "Indkøb", ["indkøb", "handle", "køb"]],
+  ["todo", "Opgaver", ["opgave", "todo"]],
+  ["bring", "Hvem tager hvad", ["hvem", "tager"]],
+  ["time", "Tidsplan", ["tid", "tidsplan"]],
+  ["pack", "Pakkeliste", ["pak", "pakkeliste"]],
+  ["budget", "Budget", ["budget", "pris"]],
+  ["drive", "Kørsel", ["kørsel", "rute", "køre"]],
+];
+function pick(ctx, k) {
+  if (k === "image") return pickImage(ctx);
+  if (k === "link") return linkSheet(ctx);
+  return convert(ctx, k);
+}
+function insertSheet(ctx, focus = "all") {
+  const tile = (k, label, ic, col) => `<button class="pn-tile" data-k="${k}"><span style="--bc:${col}">${svg(ic)}</span><b>${esc(T(ctx, label))}</b></button>`;
+  const s = ctx.sheet(`<div class="pn-sh pn-ins"><h2>${esc(T(ctx, "Tekst"))}</h2>
+    <div class="pn-styles">${Object.entries(TEXTS).map(([k, l]) => `<button class="pn-st pn-st-${k}" data-k="${k}">${esc(T(ctx, l))}</button>`).join("")}</div>
+    <div class="pn-lsts">${Object.entries(LISTS).map(([k, l]) => `<button data-k="${k}" aria-label="${esc(T(ctx, l))}">${svg(BLOCKS[k][1])}<span>${esc(T(ctx, l))}</span></button>`).join("")}</div>
+    <span class="pn-k">${esc(T(ctx, "Indsæt"))}</span>
+    <div class="pn-tiles">${tile("table", "Tabel", "table", "#C3B4FF")}${tile("image", "Billede", "image", "#C3B4FF")}${tile("link", "Link", "link", "#C3B4FF")}</div>
+    <span class="pn-k">${esc(T(ctx, "Smart"))}</span>
+    <div class="pn-tiles">${["shop", "todo", "bring", "time", "pack", "budget", "drive"].map((k) => tile(k, BLOCKS[k][0], BLOCKS[k][1], BLOCKS[k][2])).join("")}${tile("day", "Dag", "cal", "#FFC2A6")}</div></div>`, { cls: "pn-inssheet" });
+  s.el.addEventListener("click", (e) => {
+    const k = e.target.closest("[data-k]")?.dataset.k;
+    if (!k) return;
+    s.close();
+    if (k === "day") return dayFrom(ctx);
+    pick(ctx, k);
+  });
+}
+function dayFrom(ctx) {
+  const pid = noteRoot(ctx)?.dataset.plan;
+  if (pid) ctx.host.dispatchEvent(new CustomEvent("pn-day", { detail: pid }));
+}
+function listPop(ctx) {
+  popover(ctx, Object.entries(LISTS).map(([k, l]) => [k, T(ctx, l), BLOCKS[k][1]]), (k) => convert(ctx, k));
+}
+function clipPop(ctx) {
+  popover(ctx, [["image", T(ctx, "Billede"), "image"], ["link", T(ctx, "Link"), "link"]], (k) => pick(ctx, k));
+}
+function popover(ctx, items, run) {
+  const root = noteRoot(ctx);
+  const box = root?.querySelector(".pn-slash");
+  if (!box) return;
+  box.innerHTML = items.map(([k, l, ic]) => `<button data-slash="${k}">${svg(ic)}<span>${esc(l)}</span></button>`).join("");
+  box.hidden = false;
+  box.classList.add("pop");
+  box._run = run;
+  const kb = root.querySelector(".pn-kb");
+  if (kb && !kb.hidden) {
+    box.style.top = "";
+    box.style.bottom = `calc(var(--kb, 8px) + 64px)`;
+    box.classList.add("fixed");
+  }
+}
+function closeSlash(root) {
+  const box = root?.querySelector(".pn-slash");
+  if (!box || box.hidden) return;
+  box.hidden = true;
+  box.classList.remove("pop", "fixed");
+  box._run = null;
+  box.innerHTML = "";
+}
+function slashMenu(ctx, el) {
+  const root = noteRoot(ctx);
+  const box = root?.querySelector(".pn-slash");
+  if (!box) return;
+  const q = norm(getText(el).slice(1));
+  const hits = SLASH.filter(([k, l, words]) => !q || norm(T(ctx, l)).startsWith(q) || words.some((w) => w.startsWith(q))).slice(0, 8);
+  if (!hits.length) return closeSlash(root);
+  box.innerHTML = hits.map(([k, l]) => `<button data-slash="${k}">${svg(BLOCKS[k]?.[1] || "aa")}<span>${esc(T(ctx, l))}</span></button>`).join("");
+  box.hidden = false;
+  box.classList.remove("fixed");
+  box.classList.add("pop");
+  const r = el.getBoundingClientRect(), rr = root.getBoundingClientRect();
+  box.style.bottom = "";
+  box.style.top = `${r.bottom - rr.top + 6}px`;
+  box._run = (k) => {
+    el.textContent = "";
+    DIRTY.add(el.dataset.line);
+    sendLine(ctx, el, { now: true });
+    pick(ctx, k);
+  };
+}
+
+/* ---------------------------------------------------------------- pictures and links */
+async function shrink(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, bad) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = bad;
+      i.src = url;
+    });
+    const max = 1600, s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.round(img.naturalWidth * s), h = Math.round(img.naturalHeight * s);
+    const cv = document.createElement("canvas");
+    cv.width = w;
+    cv.height = h;
+    cv.getContext("2d").drawImage(img, 0, 0, w, h);
+    const blob = await new Promise((ok) => cv.toBlob(ok, "image/jpeg", 0.85));
+    return { blob: blob || file, ratio: w && h ? +(w / h).toFixed(3) : null };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+function pickImage(ctx) {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = "image/*";
+  input.style.display = "none";
+  ctx.root.appendChild(input);
+  input.addEventListener("change", async () => {
+    const f = input.files?.[0];
+    input.remove();
+    if (!f) return;
+    ctx.toast(T(ctx, "Billedet lægges ind …"));
+    try {
+      const { blob, ratio } = await shrink(f);
+      const res = await ctx.hass.fetchWithAuth("/api/hverdagsro/planner/image", { method: "POST", body: blob, headers: { "Content-Type": blob.type || "image/jpeg" } });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error || res.status);
+      const { id } = await res.json();
+      IMAGES[id] = URL.createObjectURL(blob);
+      insertAt(ctx, "image", { image: { id, caption: "", ratio } });
+    } catch (err) {
+      ctx.toast(T(ctx, "Billedet kom ikke med: {e}", { e: err?.message || err }));
+    }
+  });
+  input.click();
+}
+async function linkCard(ctx, url) {
+  try {
+    const c = await ctx.ws("planner/link", { url });
+    return { url, title: c?.title || "", site: c?.site || "" };
+  } catch (err) {
+    let host = "";
+    try {
+      host = new URL(url).hostname.replace(/^www\./, "");
+    } catch (e) {
+      host = "";
+    }
+    return { url, title: "", site: host };
+  }
+}
+function linkSheet(ctx) {
+  const s = ctx.sheet(`<form class="pn-sh"><h2>${esc(T(ctx, "Link"))}</h2><label class="pn-fl"><span>${esc(T(ctx, "Webadresse"))}</span><input name="url" type="url" inputmode="url" placeholder="https://" required></label><div class="sheet-actions"><button class="btn">${esc(T(ctx, "Indsæt"))}</button></div></form>`);
+  s.el.querySelector("input").focus();
+  s.el.querySelector("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    let url = clean(new FormData(e.target).get("url"));
+    if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+    s.close();
+    insertAt(ctx, "link", { link: await linkCard(ctx, url) });
+  });
+}
+
+/* ---------------------------------------------------------------- products while typing */
+let MR_ENTRY;
+async function mr(ctx, type, data = {}) {
+  if (MR_ENTRY === undefined) {
+    try {
+      MR_ENTRY = (await ctx.hass.callWS({ type: "middagsro/state" }))?.entry_id || null;
+    } catch (err) {
+      MR_ENTRY = null;
+    }
+  }
+  return ctx.hass.callWS({ type, ...(MR_ENTRY ? { entry_id: MR_ENTRY } : {}), ...data });
+}
+/* The shop's products for a word. Answers that come late for an older word are thrown away. */
+export async function searchProducts(ctx, q) {
+  q = norm(q);
+  if (q.length < 2 || !hasMr(ctx)) return [];
+  if (PRODUCTS.q[q]) return PRODUCTS.q[q];
+  try {
+    const found = await mr(ctx, "middagsro/search", { query: q });
+    PRODUCTS.q[q] = (Array.isArray(found) ? found : found?.results || []).map((h) => ({ ...h, offer: h.is_advertised || h.is_campaign }));
+  } catch (err) {
+    PRODUCTS.q[q] = [];
+  }
+  return PRODUCTS.q[q];
+}
+const shortName = (h) => ({ id: String(h.id), name: h.name, price: h.price ?? null, image: h.image || null });
+function fillChooser(ctx) {
+  const box = noteRoot(ctx)?.querySelector("[data-pch]");
+  if (!box) return;
+  const p = plan(ctx, box.dataset.plan);
+  const b = (p?.blocks || []).find((x) => (x.items || []).some((i) => i.id === box.dataset.pch));
+  const it = itm(b, box.dataset.pch);
+  box.querySelector(".pn-pcs").innerHTML = productCards(ctx, PRODUCTS.q[box.dataset.q], it?.product);
+}
+let sugSeq = 0;
+async function suggest(ctx, input) {
+  const box = input.closest(".pn-blk")?.querySelector(`[data-sug]`);
+  if (!box) return;
+  const raw = input.value;
+  const { text, qty } = parseShop(raw);
+  const q = norm(text);
+  const seq = ++sugSeq;
+  if (q.length < 2) {
+    box.hidden = true;
+    box.innerHTML = "";
+    return;
+  }
+  const add = `<button class="pn-sugtxt" data-sugtext="1">${svg("enter")}<span>${esc(T(ctx, "Tilføj »{t}« uden vare", { t: raw.trim() }))}</span></button>`;
+  if (!hasMr(ctx)) return;
+  box.hidden = false;
+  if (!PRODUCTS.q[q]) box.innerHTML = `<div class="pn-sugbusy">${svg("search")}${esc(T(ctx, "Søger …"))}</div>${add}`;
+  const hits = await searchProducts(ctx, q);
+  if (seq !== sugSeq || !input.isConnected) return;
+  box._hits = hits;
+  box._qty = qty;
+  box.innerHTML = `${hits
+    .slice(0, 5)
+    .map((h, n) => `<button class="pn-sugi" data-sugpick="${n}"><span class="pn-pic">${h.image ? `<img src="${esc(h.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<b>${esc(h.name.slice(0, 2).toUpperCase())}</b>`}</span><span class="pn-col"><b>${esc(h.name)}</b><small>${esc(h.underline || "")}</small></span>${h.offer ? `<span class="pn-offer">${esc(T(ctx, "Tilbud"))}</span>` : ""}<b>${h.price != null ? esc(String(h.price.toFixed(2)).replace(".", ",")) : ""}</b></button>`)
+    .join("")}${add}`;
+}
+let placeSeq = 0;
+async function places(ctx, input) {
+  const box = input.closest(".pn-dto-w")?.querySelector("[data-dsug]");
+  if (!box) return;
+  const q = clean(input.value);
+  const seq = ++placeSeq;
+  if (q.length < 2) {
+    box.hidden = true;
+    return;
+  }
+  const zones = Object.values(ctx.hass.states)
+    .filter((s) => s.entity_id.startsWith("zone.") && s.entity_id !== "zone.home" && norm(s.attributes.friendly_name || "").includes(norm(q)))
+    .slice(0, 3)
+    .map((s) => ({ name: s.attributes.friendly_name, sub: T(ctx, "Fra Home Assistant"), lat: s.attributes.latitude, lon: s.attributes.longitude, zone: true }));
+  let found = [];
+  try {
+    found = await ctx.ws("planner/places", { q });
+  } catch (err) {
+    found = [];
+  }
+  if (seq !== placeSeq || !input.isConnected) return;
+  const all = [...found.map((x) => ({ ...x, sub: [x.sub, x.km != null ? `${x.km} km` : ""].filter(Boolean).join(" · ") })), ...zones];
+  box._hits = all;
+  box.hidden = !all.length;
+  box.innerHTML = `${found.length ? `<span class="pn-k">${esc(T(ctx, "Steder"))}</span>` : ""}${found.map((x, n) => placeRow(x, n)).join("")}${zones.length ? `<span class="pn-k">${esc(T(ctx, "Dine steder"))}</span>${zones.map((x, n) => placeRow(x, found.length + n)).join("")}` : ""}`;
+}
+const placeRow = (x, n) => `<button class="pn-sugi" data-place="${n}"><span class="pn-pic pl">${svg(x.zone ? "home" : "pin")}</span><span class="pn-col"><b>${esc(x.name)}</b><small>${esc(x.sub || "")}</small></span></button>`;
+async function findRoute(ctx, pid, bid, to, lat, lon) {
+  const p = plan(ctx, pid);
+  const b = blk(p, bid);
+  if (!b) return;
+  L.op(ctx, pid, [{ op: "block", block: { id: bid, drive: { ...(b.drive || {}), to } } }], { now: true });
+  ctx.toast(T(ctx, "Finder ruten …"));
+  try {
+    const r = await ctx.ws("planner/route", { to, ...(lat != null && lon != null ? { lat, lon } : {}) });
+    const cur = blk(plan(ctx, pid), bid);
+    L.op(ctx, pid, [{ op: "block", block: { id: bid, drive: { ...(cur?.drive || {}), to, route: { ...r, to: r.to || to, at: new Date().toISOString().slice(0, 16) } } } }], { now: true });
+  } catch (err) {
+    ctx.toast(err?.message || T(ctx, "Ruten kunne ikke findes"));
+  }
+}
+
+/* ---------------------------------------------------------------- adding from a block's field */
+export async function addFromField(ctx, pid, bid, raw, extra = {}) {
+  const p = plan(ctx, pid), b = blk(p, bid);
+  if (!b || !clean(raw)) return false;
+  let fields;
+  if (b.type === "shop") fields = parseShop(raw);
+  else if (b.type === "bring") fields = parseBring(ctx, raw);
+  else if (b.type === "todo") fields = parseTodo(ctx, raw);
+  else if (b.type === "time") fields = parseTime(raw);
+  else if (b.type === "budget") fields = parseBudget(raw);
+  else if (b.type === "counts") {
+    const m = clean(raw).match(/^(.+?)[:\s]+(\d+)$/);
+    fields = m ? { text: m[1], value: m[2] } : { text: clean(raw), value: "" };
+  } else fields = { text: clean(raw) };
+  if (!fields.text) return false;
+  const it = item({ ...fields, ...extra });
+  const known = PLR(ctx).products || {};
+  if (b.type === "shop" && !it.product && known[norm(it.text)]) it.product = known[norm(it.text)];
+  L.op(ctx, pid, [{ op: "item", block: bid, item: it }]);
+  return true;
+}
+async function addTask(ctx, pid, dayId, raw) {
+  const p = plan(ctx, pid);
+  if (!p) return;
+  let b = (p.blocks || []).find((x) => x.type === "todo" && (x.day || "") === dayId);
+  const ops = [];
+  if (!b) {
+    b = blank("todo", dayId || null);
+    const last = [...(p.blocks || [])].reverse().find((x) => (x.day || "") === dayId);
+    ops.push({ op: "block", block: b, after: last?.id ?? null });
+  }
+  const x = parseTodo(ctx, raw);
+  if (!x.text) return;
+  ops.push({ op: "item", block: b.id, item: item(x) });
+  L.op(ctx, pid, ops);
+}
+
+/* ---------------------------------------------------------------- pasting a note */
+function pasteNote(ctx, el, text) {
+  const info = lineInfo(el);
+  const p = plan(ctx, info.pid);
+  if (!p) return;
+  const parsed = parseNote(ctx, `x\n${text}`);
+  const b = blk(p, info.blk);
+  let after = info.kind === "ptitle" ? "" : b?.id || null;
+  const day = b?.day || null;
+  const ops = [];
+  for (const d of parsed.days) ops.push({ op: "day", day: d });
+  const known = PLR(ctx).products || {};
+  for (const nb of parsed.blocks) {
+    if (!nb.day && day) nb.day = day;
+    if (nb.type === "shop") for (const i of nb.items) if (!i.product && known[norm(i.text)]) i.product = known[norm(i.text)];
+    ops.push({ op: "block", block: nb, after });
+    after = nb.id;
+  }
+  if (info.kind === "text" && !getText(el).trim()) ops.push({ op: "block_del", id: info.blk });
+  L.op(ctx, p.id, ops);
+  ctx.toast(T(ctx, "Noten er sat ind"));
+}
+
+/* ---------------------------------------------------------------- moving and swiping lines */
+function startDrag(ctx, e, handleEl) {
+  const rowEl = handleEl.closest(".pn-row");
+  const list = rowEl?.parentElement;
+  if (!rowEl || !list) return;
+  e.preventDefault();
+  const bid = rowEl.dataset.blk;
+  const rows = () => [...list.querySelectorAll(`:scope > .pn-row[data-blk="${CSS.escape(bid)}"]`)];
+  const y0 = e.clientY;
+  rowEl.classList.add("lift");
+  handleEl.setPointerCapture?.(e.pointerId);
+  let target = null;
+  const move = (ev) => {
+    const dy = ev.clientY - y0;
+    rowEl.style.transform = `translateY(${dy}px)`;
+    const mid = rowEl.getBoundingClientRect().top + rowEl.offsetHeight / 2;
+    target = null;
+    for (const r of rows()) {
+      if (r === rowEl) continue;
+      const rr = r.getBoundingClientRect();
+      if (mid < rr.top + rr.height / 2) {
+        target = r;
+        break;
+      }
+    }
+    for (const r of rows()) r.classList.toggle("drop-before", r === target);
+    if (!target) list.classList.add("drop-end");
+    else list.classList.remove("drop-end");
+  };
+  const end = () => {
+    handleEl.removeEventListener("pointermove", move);
+    handleEl.removeEventListener("pointerup", end);
+    handleEl.removeEventListener("pointercancel", end);
+    rowEl.classList.remove("lift");
+    rowEl.style.transform = "";
+    list.classList.remove("drop-end");
+    for (const r of rows()) r.classList.remove("drop-before");
+    const all = rows().filter((r) => r !== rowEl);
+    const idx = target ? all.indexOf(target) : all.length;
+    const prev = idx > 0 ? all[idx - 1] : null;
+    const pid = rowEl.closest("[data-plan]")?.dataset.plan || noteRoot(ctx)?.dataset.plan;
+    const p = plan(ctx, pid), b = blk(p, bid);
+    if (!b) return;
+    const iid = rowEl.dataset.item;
+    const ops = [{ op: "item_move", block: bid, id: iid, after: prev ? prev.dataset.item : "" }];
+    if (b.type === "time") {
+      // a time plan is in time order: the line gets a time between its new neighbours
+      const it = itm(b, iid);
+      const pv = prev ? itm(b, prev.dataset.item) : null, nx = target ? itm(b, target.dataset.item) : null;
+      const a = hmToMin(pv?.time), c = hmToMin(nx?.time);
+      let t = a != null && c != null ? Math.round((a + c) / 2 / 5) * 5 : a != null ? a + 15 : c != null ? c - 15 : hmToMin(it?.time);
+      if (t != null) ops.push({ op: "item", block: bid, item: { id: iid, time: minToHm(t), offset: pv?.offset ?? nx?.offset ?? it.offset ?? 0 } });
+    }
+    L.op(ctx, pid, ops);
+  };
+  handleEl.addEventListener("pointermove", move);
+  handleEl.addEventListener("pointerup", end);
+  handleEl.addEventListener("pointercancel", end);
+}
+let SW = null;
+function swipeStart(e) {
+  const rowEl = e.target.closest?.(".pn-row");
+  if (!rowEl || !rowEl.querySelector(".pn-swdel") || e.target.closest(".pn-dh, button, input, a, .pn-swdel")) return;
+  document.querySelectorAll?.(".pn-row.sw");
+  for (const r of rowEl.parentElement.querySelectorAll(".pn-row.sw")) if (r !== rowEl) r.classList.remove("sw");
+  SW = { row: rowEl, x: e.clientX, y: e.clientY, on: false, id: e.pointerId };
+}
+function swipeMove(e) {
+  if (!SW || e.pointerId !== SW.id) return;
+  const dx = e.clientX - SW.x, dy = e.clientY - SW.y;
+  if (!SW.on) {
+    if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      SW.on = true;
+      SW.row.classList.add("swiping");
+    } else if (Math.abs(dy) > 12) {
+      SW = null;
+      return;
+    } else return;
+  }
+  e.preventDefault();
+  const base = SW.row.classList.contains("sw") ? -88 : 0;
+  SW.row.style.setProperty("--sx", `${Math.min(0, Math.max(-120, base + dx))}px`);
+}
+function swipeEnd(e) {
+  if (!SW) return;
+  const r = SW.row, dx = e.clientX - SW.x;
+  if (SW.on) {
+    const base = r.classList.contains("sw") ? -88 : 0;
+    r.classList.toggle("sw", base + dx < -50);
+    r.classList.remove("swiping");
+    r.style.removeProperty("--sx");
+  }
+  SW = null;
+}
+
+/* ---------------------------------------------------------------- the share sheet (Del) */
+export function shareSheet(ctx, pid) {
+  const p = plan(ctx, pid);
+  if (!p) return;
+  const me = myId(ctx);
+  const owner = ownerOf(ctx, p);
+  const may = canShare(ctx, p);
+  const people = ctx.members().filter((m) => m.id !== (owner || me));
+  const chosen = new Set(owner ? p.shared || [] : []);
+  let family = !owner;
+  const draw = () => `<div class="pn-sh pn-share"><h2>${esc(T(ctx, "Del »{t}«", { t: p.title || T(ctx, "planen") }))}</h2>
+    <span class="pn-k">${esc(T(ctx, "I Hverdagsro"))}</span>
+    ${may ? `<div class="pn-seg big"><button data-who="fam" aria-pressed="${family}"${ctx.isParent ? "" : " disabled"}>${svg("home")}${esc(T(ctx, "Hele familien"))}</button><button data-who="own" aria-pressed="${!family}"${me ? "" : " disabled"}>${svg("lock")}${esc(T(ctx, "Kun dem jeg vælger"))}</button></div>
+      ${family ? `<p class="t-sub">${esc(T(ctx, "Alle i familien ser planen. Far og mor kan rette, alle kan sætte kryds."))}</p>` : `<div class="pn-whopick">${people.map((m) => `<button type="button" data-m="${esc(m.id)}" aria-pressed="${chosen.has(m.id)}">${ctx.avatar(m.id, "xs")}${esc(m.name.split(" ")[0])}</button>`).join("")}</div><p class="t-sub">${esc(chosen.size ? T(ctx, "De får en besked nu, og når der ændres noget.") : T(ctx, "Kun du ser planen."))}</p>`}
+      <button class="btn pn-use" data-save>${esc(T(ctx, "Gem"))}</button>` : `<p class="t-sub">${esc(owner ? T(ctx, "{n} har delt planen med dig.", { n: ctx.member(owner)?.name.split(" ")[0] || "" }) : T(ctx, "Familiens plan. Far eller mor bestemmer, hvem der ser den."))}</p>`}
+    <span class="pn-k">${esc(T(ctx, "Ud af Hverdagsro"))}</span>
+    <div class="pn-more">
+      <button data-out="share">${svg("share")}${esc(T(ctx, "Del som note"))}</button>
+      <button data-out="copy">${svg("copy")}${esc(T(ctx, "Kopiér som tekst"))}</button>
+      <button data-out="print">${svg("note")}${esc(T(ctx, "Udskriv eller gem som PDF"))}</button>
+    </div></div>`;
+  const s = ctx.sheet(draw());
+  const redraw = () => (s.el.innerHTML = draw());
+  s.el.addEventListener("click", async (e) => {
+    const w = e.target.closest("[data-who]")?.dataset.who;
+    if (w) {
+      family = w === "fam";
+      return redraw();
+    }
+    const m = e.target.closest("[data-m]")?.dataset.m;
+    if (m) {
+      if (chosen.has(m)) chosen.delete(m);
+      else chosen.add(m);
+      return redraw();
+    }
+    if (e.target.closest("[data-save]")) {
+      s.close();
+      const set = family ? { owner: null, shared: [] } : { owner: owner || me, shared: [...chosen] };
+      L.op(ctx, pid, [{ op: "plan", set }], { now: true });
+      return ctx.toast(family ? T(ctx, "Hele familien ser planen") : chosen.size ? T(ctx, "Planen er delt") : T(ctx, "Kun du ser planen"));
+    }
+    const out = e.target.closest("[data-out]")?.dataset.out;
+    if (out) {
+      s.close();
+      shareOut(ctx, p, null, out);
+    }
+  });
+}
+export async function shareOut(ctx, p, block, how) {
+  const text = planText(ctx, p, block);
+  const title = block ? `${p.title} · ${block.title || T(ctx, BLOCKS[block.type]?.[0] || "")}` : p.title;
+  if (how === "share" && navigator.share) {
+    try {
+      await navigator.share({ title, text });
+      return;
+    } catch (err) {
+      if (err?.name === "AbortError") return;
+    }
+  }
+  if (how === "print") {
+    const w = window.open("", "_blank");
+    if (w) {
+      w.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(title)}</title><style>body{font:15px/1.5 -apple-system,system-ui,sans-serif;max-width:680px;margin:32px auto;padding:0 16px;white-space:pre-wrap}</style><body>${esc(text)}</body>`);
+      w.document.close();
+      w.focus();
+      setTimeout(() => w.print(), 300);
+      return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    ctx.toast(T(ctx, "Kopieret – sæt det ind i Noter eller en besked"));
+  } catch (err) {
+    ctx.toast(T(ctx, "Kunne ikke kopiere"));
+  }
+}
+
+/* ---------------------------------------------------------------- listening */
+export function initNote(ctx) {
+  CTX = ctx;
+  const root = ctx.root;
+  L.setRemoteHook((c, pid, what) => {
+    if (c.view === "plan") return c.render(true);
+    if (what === "presence") return;
+    c.render();
+  });
+  const inNote = (el) => el?.closest?.(".pn-note");
+  root.addEventListener("focusin", (e) => {
+    const el = e.target;
+    if (!inNote(el)) return;
+    const line = el.closest?.("[data-line]");
+    const kb = inNote(el).querySelector(".pn-kb");
+    if (line && line.isContentEditable) {
+      CUR = lineInfo(line);
+      L.presence(ctx, CUR.pid, CUR.line);
+      if (kb) {
+        kb.hidden = false;
+        placeBar(inNote(el));
+      }
+    } else if (el.matches?.("input")) {
+      const pid = inNote(el).dataset.plan;
+      L.presence(ctx, pid, el.closest("[data-block]")?.dataset.block || null);
+    }
+  });
+  root.addEventListener("focusout", (e) => {
+    const el = e.target;
+    if (!inNote(el)) return;
+    if (el.matches?.("[data-line]") && el.isContentEditable) commitLine(ctx, el);
+    setTimeout(() => {
+      const a = ctx.root.activeElement;
+      const note = noteRoot(ctx);
+      if (!note || !note.contains(a) || !a?.matches?.("[data-line], input")) {
+        if (!note?.querySelector(".pn-kb:hover")) {
+          const kb = note?.querySelector(".pn-kb");
+          if (kb && !(a && a.closest?.(".pn-kb"))) kb.hidden = true;
+        }
+        if (!note || !note.contains(a)) {
+          L.presence(ctx, note?.dataset.plan || null, null);
+          closeSlash(note);
+          L.flush(ctx);
+        }
+      }
+    }, 120);
+  });
+  root.addEventListener("input", (e) => {
+    const el = e.target;
+    if (!inNote(el)) return;
+    if (el.matches?.("[data-line]") && el.isContentEditable) {
+      const id = el.dataset.line;
+      DIRTY.add(id);
+      clearTimeout(TYPING[id]);
+      TYPING[id] = setTimeout(() => sendLine(ctx, el), 400);
+      if (el.dataset.kind === "text" && getText(el).startsWith("/")) slashMenu(ctx, el);
+      else closeSlash(inNote(el));
+      // the shop line open for choosing: the products follow the words
+      if (el.dataset.kind === "item" && UI.exp === id) {
+        clearTimeout(el._pq);
+        el._pq = setTimeout(async () => {
+          const q = norm(getText(el));
+          const box = inNote(el)?.querySelector("[data-pch]");
+          if (!box) return;
+          box.dataset.q = q;
+          await searchProducts(ctx, q);
+          if (box.dataset.q === q) fillChooser(ctx);
+        }, 300);
+      }
+      return;
+    }
+    if (el.matches?.("input[data-pn-add][data-shop]")) {
+      clearTimeout(el._t);
+      el._t = setTimeout(() => suggest(ctx, el), 250);
+    } else if (el.matches?.("input[data-pn-add][data-budget]")) {
+      const prev = inNote(el).querySelector(`[data-bprev="${CSS.escape(el.dataset.pnAdd)}"]`);
+      const x = parseBudget(el.value);
+      if (prev) prev.innerHTML = el.value.trim() && x.price != null ? `${svg("enter")}<span>${esc(x.text)} · ${esc(T(ctx, UNITS_T[x.unit]))}${x.opt ? ` · ${esc(T(ctx, "valgfri"))}` : ""} · <b>${esc(String(x.price).replace(".", ","))} kr</b></span>` : "";
+    } else if (el.matches?.("input[data-pn-dto]")) {
+      clearTimeout(el._t);
+      el._t = setTimeout(() => places(ctx, el), 300);
+    }
+  });
+  root.addEventListener(
+    "beforeinput",
+    (e) => {
+      const el = e.target?.closest?.("[data-line]");
+      if (!el || !el.isContentEditable || !inNote(el)) return;
+      const t = e.inputType;
+      if (t === "insertParagraph" || (t === "insertLineBreak" && !(el.dataset.kind === "text" && SHIFT))) {
+        e.preventDefault();
+        const box = inNote(el).querySelector(".pn-slash");
+        if (box && !box.hidden && box._run) {
+          const first = box.querySelector("[data-slash]")?.dataset.slash;
+          if (first) {
+            const run = box._run;
+            closeSlash(inNote(el));
+            return run(first);
+          }
+        }
+        const r = e.getTargetRanges?.()[0];
+        splitLine(ctx, el, r ? caretOffset(el, r) : getText(el).length);
+      } else if (t === "deleteContentBackward") {
+        const r = e.getTargetRanges?.()[0];
+        const off = r ? caretOffset(el, r) : null;
+        const empty = !getText(el).length;
+        const collapsedAtStart = r && r.collapsed !== false && off === 0 && r.startOffset === r.endOffset;
+        // at the very start (the range is the character before, so an empty range or an empty line)
+        if (empty || (r && r.endOffset === 0 && caretOffset(el, { startContainer: r.endContainer, startOffset: r.endOffset }) === 0) || collapsedAtStart) {
+          if (backspace(ctx, el)) e.preventDefault();
+        }
+      }
+    },
+    true
+  );
+  let SHIFT = false;
+  root.addEventListener(
+    "keydown",
+    (e) => {
+      SHIFT = e.shiftKey;
+      const el = e.target;
+      if (!inNote(el)) return;
+      // the block's fields: Enter adds
+      if (e.key === "Enter" && !e.isComposing && el.matches?.("input[data-pn-add]")) {
+        e.preventDefault();
+        const v = el.value;
+        if (!clean(v)) return;
+        el.value = "";
+        const sug = inNote(el).querySelector(`[data-sug="${CSS.escape(el.dataset.pnAdd)}"]`);
+        if (sug) {
+          sug.hidden = true;
+          sug.innerHTML = "";
+        }
+        const prev = inNote(el).querySelector(`[data-bprev="${CSS.escape(el.dataset.pnAdd)}"]`);
+        if (prev) prev.innerHTML = "";
+        addFromField(ctx, el.dataset.plan, el.dataset.pnAdd, v, el.dataset.list ? { list: el.dataset.list } : {});
+        requestAnimationFrame(() => noteRoot(ctx)?.querySelector(`input[data-pn-add="${CSS.escape(el.dataset.pnAdd)}"]`)?.focus());
+        return;
+      }
+      if (e.key === "Enter" && !e.isComposing && el.matches?.("input[data-pn-task]")) {
+        e.preventDefault();
+        const v = el.value;
+        if (!clean(v)) return;
+        el.value = "";
+        addTask(ctx, el.dataset.plan, el.dataset.pnTask, v);
+        requestAnimationFrame(() => noteRoot(ctx)?.querySelector(`input[data-pn-task="${CSS.escape(el.dataset.pnTask)}"]`)?.focus());
+        return;
+      }
+      if (e.key === "Enter" && !e.isComposing && el.matches?.("input[data-pn-dto]")) {
+        e.preventDefault();
+        const box = inNote(el).querySelector(`[data-dsug="${CSS.escape(el.dataset.pnDto)}"]`);
+        const first = box?._hits?.[0];
+        if (box) box.hidden = true;
+        if (first) findRoute(ctx, el.dataset.plan, el.dataset.pnDto, first.name, first.lat, first.lon);
+        else if (clean(el.value)) findRoute(ctx, el.dataset.plan, el.dataset.pnDto, clean(el.value));
+        el.blur();
+        return;
+      }
+      if (e.key === "Escape") closeSlash(inNote(el));
+    },
+    true
+  );
+  root.addEventListener(
+    "paste",
+    (e) => {
+      const el = e.target?.closest?.("[data-line]");
+      if (!el || !el.isContentEditable || !inNote(el)) return;
+      const text = e.clipboardData?.getData("text/plain") || "";
+      if (!text) return;
+      e.preventDefault();
+      if (/^https?:\/\/\S+$/.test(text.trim()) && el.dataset.kind === "text" && !getText(el).trim()) {
+        linkCard(ctx, text.trim()).then((link) => {
+          const info = lineInfo(el);
+          L.op(ctx, info.pid, [{ op: "block", block: { id: info.blk, type: "link", text: "", link } }]);
+        });
+        return;
+      }
+      if (text.includes("\n") && ["text", "item", "ptitle"].includes(el.dataset.kind)) return pasteNote(ctx, el, text);
+      document.execCommand?.("insertText", false, text.replace(/\s*\n\s*/g, " "));
+    },
+    true
+  );
+  // the toolbar keeps the line in focus
+  root.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (e.target.closest?.(".pn-kb button, .pn-slash button")) e.preventDefault();
+      const h = e.target.closest?.(".pn-dh");
+      if (h && inNote(h)) return startDrag(ctx, e, h);
+      if (inNote(e.target)) swipeStart(e);
+    },
+    true
+  );
+  root.addEventListener("pointermove", swipeMove, { capture: true, passive: false });
+  root.addEventListener("pointerup", swipeEnd, true);
+  root.addEventListener("pointercancel", swipeEnd, true);
+  root.addEventListener("click", (e) => {
+    const note = inNote(e.target);
+    if (!note) return;
+    const kbBtn = e.target.closest(".pn-kb [data-kb]");
+    if (kbBtn) {
+      const k = kbBtn.dataset.kb;
+      if (k === "ok") return ctx.root.activeElement?.blur?.();
+      if (k === "aa" || k === "insert") return insertSheet(ctx, k);
+      if (k === "check") return convert(ctx, "list");
+      if (k === "lists") return listPop(ctx);
+      if (k === "table") return insertAt(ctx, "table");
+      if (k === "clip") return clipPop(ctx);
+      return;
+    }
+    const sl = e.target.closest(".pn-slash [data-slash]");
+    if (sl) {
+      const box = note.querySelector(".pn-slash");
+      const run = box._run;
+      closeSlash(note);
+      return run?.(sl.dataset.slash);
+    }
+    const sp = e.target.closest("[data-sugpick]");
+    if (sp) {
+      const box = sp.closest("[data-sug]");
+      const h = box._hits?.[+sp.dataset.sugpick];
+      const input = box.parentElement.querySelector("input[data-pn-add]");
+      if (!h || !input) return;
+      const bid = box.dataset.sug, pid = input.dataset.plan;
+      const words = parseShop(input.value).text;
+      input.value = "";
+      box.hidden = true;
+      box.innerHTML = "";
+      addFromField(ctx, pid, bid, words || h.name, { product: shortName(h), qty: box._qty || 1 });
+      if (words) L.commit(ctx, (n) => (n.products[norm(words)] = shortName(h)));
+      requestAnimationFrame(() => noteRoot(ctx)?.querySelector(`input[data-pn-add="${CSS.escape(bid)}"]`)?.focus());
+      return;
+    }
+    const st = e.target.closest("[data-sugtext]");
+    if (st) {
+      const box = st.closest("[data-sug]");
+      const input = box.parentElement.querySelector("input[data-pn-add]");
+      const v = input.value;
+      input.value = "";
+      box.hidden = true;
+      addFromField(ctx, input.dataset.plan, box.dataset.sug, v);
+      return;
+    }
+    const pl = e.target.closest("[data-place]");
+    if (pl) {
+      const box = pl.closest("[data-dsug]");
+      const h = box._hits?.[+pl.dataset.place];
+      const input = box.parentElement.querySelector("input[data-pn-dto]");
+      box.hidden = true;
+      if (h && input) {
+        input.value = h.name;
+        findRoute(ctx, input.dataset.plan, input.dataset.pnDto, h.name, h.lat, h.lon);
+      }
+      return;
+    }
+    const pc = e.target.closest("[data-pick]");
+    if (pc) {
+      const box = pc.closest("[data-pch]");
+      const h = PRODUCTS.q[box.dataset.q]?.[+pc.dataset.pick];
+      const p = plan(ctx, box.dataset.plan);
+      const b = (p?.blocks || []).find((x) => (x.items || []).some((i) => i.id === box.dataset.pch));
+      const it = itm(b, box.dataset.pch);
+      if (!h || !it) return;
+      const remember = box.querySelector("[data-pn-remember]")?.checked;
+      UI.exp = null;
+      L.op(ctx, p.id, [{ op: "item", block: b.id, item: { id: it.id, product: shortName(h) } }]);
+      if (remember && it.text) L.commit(ctx, (n) => (n.products[norm(it.text)] = shortName(h)));
+      return;
+    }
+    if (!e.target.closest(".pn-row")) for (const r of note.querySelectorAll(".pn-row.sw")) r.classList.remove("sw");
+    if (!e.target.closest(".pn-slash, .pn-kb, [data-line]")) closeSlash(note);
+    if (!e.target.closest(".pn-sug, input[data-pn-add], input[data-pn-dto]")) for (const s of note.querySelectorAll(".pn-sug")) s.hidden = true;
+  });
+  root.addEventListener("change", (e) => {
+    const el = e.target;
+    if (!inNote(el)) return;
+    if (el.matches("input[data-pn-val]")) {
+      L.op(ctx, el.dataset.plan, [{ op: "item", block: el.dataset.blk, item: { id: el.dataset.pnVal, value: clean(el.value).slice(0, 40) } }]);
+    } else if (el.matches("input[data-pn-time]")) {
+      timeChange(ctx, el.dataset.plan, el.dataset.pnTime, el.value || null);
+    } else if (el.matches("input[data-pn-shift]")) UI.shift = el.checked;
+    else if (el.matches("input[data-pn-budget]")) {
+      const p = plan(ctx, el.dataset.plan), b = blk(p, el.dataset.blk);
+      const v = money(el.value);
+      L.op(ctx, p.id, [{ op: "block", block: { id: b.id, budget: { ...(b.budget || {}), [el.dataset.pnBudget]: v } } }]);
+    } else if (el.matches("input[data-pn-price]")) {
+      const p = plan(ctx, el.dataset.plan);
+      L.op(ctx, p.id, [{ op: "item", block: el.dataset.blk, item: { id: el.dataset.pnPrice, price: money(el.value) } }]);
+    } else if (el.matches("input[data-pn-drive]")) {
+      const p = plan(ctx, el.dataset.plan), b = blk(p, el.dataset.id);
+      L.op(ctx, p.id, [{ op: "block", block: { id: b.id, drive: { ...(b.drive || {}), [el.dataset.pnDrive]: el.value || null } } }]);
+    } else if (el.matches("input[data-pn-charge]")) {
+      const p = plan(ctx, el.dataset.plan), b = blk(p, el.dataset.pnCharge);
+      L.op(ctx, p.id, [{ op: "block", block: { id: b.id, drive: { ...(b.drive || {}), charge: el.checked } } }]);
+    }
+  });
+  const vv = window.visualViewport;
+  if (vv) {
+    const re = () => placeBar(noteRoot(ctx));
+    vv.addEventListener("resize", re);
+    vv.addEventListener("scroll", re);
+  }
+}
+const UNITS_T = { total: "i alt", person: "pr. person", day: "pr. dag", person_day: "pr. person pr. dag" };
+
+/* A time changed: the line moves, and with "Ryk de næste" the later lines move as much. */
+export function timeChange(ctx, pid, iid, to, offset = undefined) {
+  const p = plan(ctx, pid);
+  const b = (p?.blocks || []).find((x) => (x.items || []).some((i) => i.id === iid));
+  const it = itm(b, iid);
+  if (!it) return;
+  const ops = [{ op: "item", block: b.id, item: { id: iid, time: to, ...(offset !== undefined ? { offset } : {}) } }];
+  const a = hmToMin(it.time), c = hmToMin(to);
+  if (UI.shift && a != null && c != null && offset === undefined && c !== a) {
+    const d = c - a;
+    for (const x of b.items) if (x.id !== iid && (x.offset || 0) === (it.offset || 0) && hmToMin(x.time) != null && hmToMin(x.time) > a) ops.push({ op: "item", block: b.id, item: { id: x.id, time: minToHm(hmToMin(x.time) + d) } });
+  }
+  L.op(ctx, pid, ops);
+}
+
+export const noteView = {
+  module: "lists",
+  keep: true,
+  title: (ctx) => planOf(ctx, parsePath(ctx).pid)?.title || ctx.t("Plan"),
+  render: (ctx) => planView(ctx),
+  update: (ctx) => updatePlan(ctx),
+  after: (ctx) => after(ctx),
+};
+export { insertSheet, CUR };

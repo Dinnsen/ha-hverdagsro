@@ -1,20 +1,20 @@
-/* Hverdagsro – Planlæggeren (0.68.0, design round 12).
-   A plan is a document like a note in iOS Notes: a title, days (juleaften, julefrokost, nytår – each may be an event in
-   the calendar) and blocks. Text blocks (overskrift, underoverskrift, brødtekst) and smart blocks:
-     todo   Opgaver – with or without a person and a deadline; they show in Opgaver
-     shop   Indkøb – things to buy, linked to real products from the shop (Middagsro's search), sent to the shopping list
-     bring  Hvem tager hvad – a dish or a thing and who brings it ("Mangler en" when nobody does)
-     time   Tidsplan – times of the day
-     pack   Pakkeliste – one list per person (Fælles, Mad …)
-     num    Nummereret liste (pakkelegsgaver 1–8), list (a plain checklist), counts (Voksne 10 · Børn 3)
-     drive  Kørsel – the route, which car reaches, charging stops on the way and a charge at home in EV Planner
-   Plans live in Hverdagsro's storage (section "planner"); grown-ups edit them, everybody may tick items off.
+/* Hverdagsro – Planlæggeren (0.68.0 design round 12, 0.69.0 round 13 "Planlæggeren som note").
+   The overview (Planer), the sheets (a day, a person and date, a product, new plans, more) and what other pages show
+   (Hjem, Opgaver, Lister, the + field). A plan itself is a note: hv-plan-note.js; its blocks: hv-plan-blocks.js; the
+   live connection (several people at once, presence): hv-plan-live.js; shared helpers: hv-plan-util.js.
 
-   Exports for other pages: homeCard (Hjem), tasksCard (Opgaver), shopLists / shopCard (Lister), quickRows (+ field). */
+   A plan is the family's (grown-ups edit, everybody ticks) or a member's own, shared with whom they choose; Home
+   Assistant only sends the plans the user may see, and tells those it is shared with when it changes.
+
+   Exports for other pages: homeCard (Hjem), tasksCard (Opgaver), shopLists / shopCard (Lister), quickRows and
+   quickShop (+ field). */
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { own } from "./hv-text.js";
-import { evCars, evDomain } from "./hv-energy.js";
+import { evDomain } from "./hv-energy.js";
+import * as L from "./hv-plan-live.js";
+import { noteView, initNote, shareSheet, shareOut, insertSheet, timeChange, searchProducts, addFromField } from "./hv-plan-note.js";
+import { UI, blockHtml, checkBtn, carsFor, productCards, PRODUCTS, dueText, minToHm, hmToMin } from "./hv-plan-blocks.js";
 
 import {
   T,
@@ -40,7 +40,6 @@ import {
   isOver,
   inArchive,
   activePlans,
-  commit,
   findIn,
   blockOf,
   itemOf,
@@ -68,13 +67,20 @@ import {
   cap,
   MON,
   dateTile,
+  canEdit,
+  canShare,
+  ownerOf,
+  myId,
+  UNITS,
 } from "./hv-plan-util.js";
+
+const commit = (ctx, fn) => L.commit(ctx, fn);
 
 /* ---------------------------------------------------------------- module state */
 let TAB = "aktive"; // overview: aktive | skabeloner | arkiv
-let EDIT = null; // the plan in Skriv mode
-const OPEN = {}; // block id → the done items shown
-const PACK = {}; // pack block id → the chosen list
+let MINE = null; // a new plan: the family's (false) or my own (true); null: kids their own, grown-ups the family's
+const OPEN = UI.open;
+const PACK = UI.pack;
 
 /* ---------------------------------------------------------------- the overview (Planer) */
 function planCard(ctx, p) {
@@ -93,8 +99,26 @@ function planCard(ctx, p) {
     ${packOnly ? `<span class="pn-bar"><i style="width:${s.pack[1] ? Math.round((s.pack[0] / s.pack[1]) * 100) : 0}%"></i></span><span class="pn-csub">${esc(T(ctx, "{a} af {b} pakket", { a: s.pack[0], b: s.pack[1] }))}</span>` : ""}
     ${tiles.length ? `<span class="pn-ctiles">${tiles.map(([v, l]) => `<span><b>${esc(v)}</b><small>${esc(l)}</small></span>`).join("")}</span>` : ""}
     ${nxt ? `<span class="pn-cnext">${svg("bell")}${esc(T(ctx, "Næste: {t}", { t: nxt.text }))}${nxt.who?.length ? ` · ${esc(whoName(ctx, nxt.who[0]))}` : ""}</span>` : ""}
+    ${cardWho(ctx, p)}
   </button>`;
 }
+/* Whose plan, who it is shared with, and who changed it last. */
+function cardWho(ctx, p) {
+  const owner = ownerOf(ctx, p);
+  const me = myId(ctx);
+  const bits = [];
+  if (owner) {
+    const others = [owner, ...(p.shared || [])].filter((id, i, a) => ctx.member(id) && id !== me && a.indexOf(id) === i);
+    bits.push(`<span class="pn-cown">${svg(others.length ? "people" : "lock")}${others.length ? others.map((id) => ctx.avatar(id, "xs")).join("") : esc(T(ctx, "Kun dig"))}</span>`);
+  }
+  const e = p.edited;
+  if (e?.by && e.by !== me && ctx.member(e.by) && e.at) {
+    const mins = Math.round((Date.now() - new Date(e.at)) / 60000);
+    if (mins < 60 * 24) bits.push(`<span class="pn-cedit">${esc(T(ctx, "{n} ændrede {w}", { n: ctx.member(e.by).name.split(" ")[0], w: mins < 1 ? T(ctx, "lige nu") : mins < 60 ? T(ctx, "for {n} min siden", { n: mins }) : T(ctx, "kl. {t}", { t: ctx.fmt.time(new Date(e.at)) }) }))}</span>`);
+  }
+  return bits.length ? `<span class="pn-cwho">${bits.join("")}</span>` : "";
+}
+const mineDefault = (ctx) => (MINE == null ? !ctx.isParent : MINE);
 const pOverview = own("plans", (ctx) => {
   const plans = allPlans(ctx);
   const active = activePlans(ctx).sort((a, b) => (firstDay(a) || "9999").localeCompare(firstDay(b) || "9999"));
@@ -115,8 +139,11 @@ const pOverview = own("plans", (ctx) => {
   } else {
     body = active.length ? `<div class="pn-grid">${active.map((p) => planCard(ctx, p)).join("")}</div>` : `<p class="t-sub pn-empty">${esc(T(ctx, "Ingen planer endnu. Start en herunder."))}</p>`;
   }
-  const starts = ctx.isParent
-    ? `<div class="pn-starts"><span class="pn-k">${esc(T(ctx, "Start en ny plan"))}</span><div class="pn-sgrid">
+  const mine = mineDefault(ctx);
+  const starts = ctx.isParent || myId(ctx)
+    ? `<div class="pn-starts"><span class="pn-k">${esc(T(ctx, "Start en ny plan"))}</span>
+      ${ctx.isParent && myId(ctx) ? `<div class="pn-seg pn-whose"><button data-act="pn-mine" data-v="0" aria-pressed="${!mine}">${svg("home")}${esc(T(ctx, "Familiens"))}</button><button data-act="pn-mine" data-v="1" aria-pressed="${mine}">${svg("lock")}${esc(T(ctx, "Kun min"))}</button></div>` : ""}
+      <div class="pn-sgrid">
       <button data-act="pn-new" data-how="cal">${svg("cal")}${esc(T(ctx, "Fra kalenderen"))}</button>
       <button data-act="pn-new" data-how="temp">${svg("copy")}${esc(T(ctx, "Fra skabelon"))}</button>
       <button data-act="pn-new" data-how="note">${svg("note")}${esc(T(ctx, "Indsæt fra Noter"))}</button>
@@ -191,346 +218,6 @@ function copyOf(p, fresh) {
     };
   });
   return { id: nid("p"), title: p.title, color: p.color || COLORS[0], kind: "plan", archived: false, created: isoDay(new Date()), days, blocks };
-}
-
-/* ---------------------------------------------------------------- one plan */
-function parsePath(ctx) {
-  const [pid, dayId] = String(ctx.arg || "").split("/");
-  return { pid, dayId: dayId || "" };
-}
-const pPlan = own("plans", (ctx) => {
-  const { pid, dayId } = parsePath(ctx);
-  const p = planOf(ctx, pid);
-  if (!p) return `<section class="card"><p>${esc(T(ctx, "Planen findes ikke længere."))}</p><button class="btn" data-go="planer">${esc(T(ctx, "Til Planer"))}</button></section>`;
-  const edit = EDIT === p.id && ctx.isParent;
-  const s = stats(p);
-  const days = [...(p.days || [])].sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
-  const day = days.find((d) => d.id === dayId);
-  const filter = day ? day.id : dayId === "opgaver" ? "opgaver" : "alt";
-  const range = (() => {
-    const f = firstDay(p), l = lastDay(p);
-    if (!f) return days.length ? T(ctx, "{n} dage", { n: days.length }) : "";
-    const a = dayOf(f), b = dayOf(l);
-    const txt = f === l ? `${a.getDate()}. ${ctx.fmt.date(a, { month: "long" })}` : `${a.getDate()}.–${b.getDate()}. ${ctx.fmt.date(b, { month: "long" })}`;
-    const inCal = days.filter((d) => d.uid).length;
-    return [txt, days.length > 1 ? T(ctx, "{n} dage", { n: days.length }) : "", inCal ? T(ctx, "{n} i kalenderen", { n: inCal }) : ""].filter(Boolean).join(" · ");
-  })();
-  const bars = [
-    s.todo[1] ? [T(ctx, "Opgaver {a}/{b}", { a: s.todo[0], b: s.todo[1] }), s.todo[0] / s.todo[1], "#8C6CFF"] : null,
-    s.shop[1] ? [T(ctx, "Indkøbt {a}/{b}", { a: s.shop[0], b: s.shop[1] }), s.shop[0] / s.shop[1], "#3CCB83"] : null,
-    s.bring[1] ? [T(ctx, "Hvem tager hvad {a}/{b}", { a: s.bring[0], b: s.bring[1] }), s.bring[0] / s.bring[1], "#F6C243"] : null,
-    s.pack[1] ? [T(ctx, "Pakket {a}/{b}", { a: s.pack[0], b: s.pack[1] }), s.pack[0] / s.pack[1], "#3CCB83"] : null,
-  ].filter(Boolean);
-  const head = `<div class="pn-top"><button class="pn-ib" data-go="planer" aria-label="${esc(T(ctx, "Til Planer"))}">${svg("back")}</button><span class="pn-sp"></span>
-    ${ctx.isParent ? `<button class="pn-ib${edit ? " on" : ""}" data-act="pn-edit" data-id="${esc(p.id)}" aria-pressed="${edit}" aria-label="${esc(T(ctx, "Skriv"))}">${svg("aa")}</button><button class="pn-ib" data-act="pn-more" data-id="${esc(p.id)}" aria-label="${esc(T(ctx, "Mere"))}">${svg("more")}</button>` : ""}</div>
-    ${edit ? `<input class="pn-tin" data-pn-title="${esc(p.id)}" value="${esc(p.title)}" aria-label="${esc(T(ctx, "Planens navn"))}">` : `<h1 class="pn-title">${esc(p.title || T(ctx, "Uden navn"))}</h1>`}
-    ${range ? `<div class="pn-range">${svg("cal")}<span>${esc(range)}</span></div>` : ""}
-    ${p.kind === "template" ? `<div class="pn-tag">${esc(T(ctx, "Skabelon"))}</div>` : inArchive(p) ? `<div class="pn-tag">${esc(T(ctx, "Arkiveret"))}</div>` : ""}
-    ${bars.length ? `<div class="pn-bars">${bars.map(([l, f, c]) => `<div><span class="pn-bar"><i style="width:${Math.round(f * 100)}%;background:${c}"></i></span><small>${esc(l)}</small></div>`).join("")}</div>` : ""}`;
-  const hasTodo = (p.blocks || []).some((b) => b.type === "todo");
-  const nav = days.length || hasTodo || ctx.isParent
-    ? `<nav class="pn-nav" aria-label="${esc(T(ctx, "Planens dele"))}">
-      <button data-go="plan:${esc(p.id)}" aria-current="${filter === "alt"}">${esc(T(ctx, "Alt"))}</button>
-      ${hasTodo ? `<button data-go="plan:${esc(p.id)}/opgaver" aria-current="${filter === "opgaver"}">${esc(T(ctx, "Opgaver"))}</button>` : ""}
-      ${days.map((d) => `<button data-go="plan:${esc(p.id)}/${esc(d.id)}" aria-current="${filter === d.id}">${esc(d.name || T(ctx, "Dag"))}</button>`).join("")}
-      ${ctx.isParent ? `<button class="add" data-act="pn-day" data-id="${esc(p.id)}">${svg("plus")}${esc(T(ctx, "Dag"))}</button>` : ""}</nav>`
-    : "";
-  let body = "";
-  if (filter === "opgaver") {
-    body = (p.blocks || []).filter((b) => b.type === "todo").map((b) => blockHtml(ctx, p, b, edit, (p.days || []).find((d) => d.id === b.day))).join("");
-  } else if (day) {
-    body = `<section class="pn-dayhead" style="--pc:${esc(p.color)}">${dateTile(day, p.color)}<div><h2>${esc(day.name || T(ctx, "Dag"))}</h2><small>${esc(dayLine(ctx, day) || T(ctx, "Ingen dato"))}</small></div>${ctx.isParent ? `<button class="pn-ib" data-act="pn-day" data-id="${esc(p.id)}" data-day="${esc(day.id)}" aria-label="${esc(T(ctx, "Ret dagen"))}">${svg("edit")}</button>` : ""}</section>
-      ${(p.blocks || []).filter((b) => b.day === day.id).map((b) => blockHtml(ctx, p, b, edit, day)).join("") || `<p class="t-sub pn-empty">${esc(T(ctx, "Tom dag. Tilføj en blok."))}</p>`}
-      ${ctx.isParent ? addBar(ctx, p, day.id) : ""}`;
-  } else {
-    const general = (p.blocks || []).filter((b) => !b.day || !days.some((d) => d.id === b.day));
-    body = `${general.map((b) => blockHtml(ctx, p, b, edit, null)).join("")}${ctx.isParent && (edit || !general.length) ? addBar(ctx, p, "") : ""}
-      <div class="pn-days">${days.map((d) => dayCard(ctx, p, d)).join("")}</div>`;
-  }
-  return `<div class="pn pn-plan" style="--pc:${esc(p.color)}">${head}${nav}<div class="pn-body">${body}</div>${edit ? editBar(ctx, p, filter) : ""}</div>`;
-});
-
-function dayCard(ctx, p, d) {
-  const bl = (p.blocks || []).filter((b) => b.day === d.id);
-  const sum = [];
-  for (const b of bl) {
-    const n = (b.items || []).length;
-    if (b.type === "bring" && n) sum.push(T(ctx, "{n} retter", { n }) + (b.items.some((i) => !i.who?.length) ? ` · ${T(ctx, "{n} mangler en", { n: b.items.filter((i) => !i.who?.length).length })}` : ""));
-    if (b.type === "shop" && n) sum.push(T(ctx, "{n} indkøb", { n: b.items.filter((i) => !i.done).length }));
-    if (b.type === "time" && n) sum.push(T(ctx, "tidsplan"));
-    if (b.type === "counts" && n) sum.push(b.items.map((i) => `${i.value} ${i.text.toLowerCase()}`).join(" · "));
-    if (b.type === "drive" && b.drive?.route) sum.push(`${Math.round(b.drive.route.km)} km`);
-  }
-  const prev = bl.find((b) => ["bring", "time", "shop", "todo"].includes(b.type) && (b.items || []).length);
-  const rows = prev
-    ? prev.items
-        .filter((i) => !i.done)
-        .slice(0, 5)
-        .map((i) => `<div class="pn-prow"><span>${esc(prev.type === "time" ? `${(i.time || "").replace(":", ".")} ${i.text}` : i.text)}</span>${prev.type === "bring" ? `<span class="pn-whos">${whoChips(ctx, i.who)}</span>` : ""}</div>`)
-        .join("")
-    : "";
-  return `<section class="pn-day" style="--pc:${esc(p.color)}"><button class="pn-dhead" data-go="plan:${esc(p.id)}/${esc(d.id)}">${dateTile(d, p.color)}<span><b>${esc(d.name || T(ctx, "Dag"))}</b><small>${esc([dayLine(ctx, d), sum.join(" · ")].filter(Boolean).join(" · ") || T(ctx, "Tom dag"))}</small></span>${svg("chev", "ic pn-chev")}</button>
-    ${rows ? `<div class="pn-prev"><span class="pn-k">${esc(prev.title || T(ctx, BLOCKS[prev.type][0]))}</span>${rows}</div>` : ""}</section>`;
-}
-
-/* ---------------------------------------------------------------- blocks */
-function blockHead(ctx, p, b, edit, right = "") {
-  const name = b.title || T(ctx, BLOCKS[b.type]?.[0] || "");
-  const ctl = edit ? blockCtl(ctx, p, b) : "";
-  return `<div class="pn-bh">${edit ? `<input class="pn-btin" data-pn-btitle="${esc(b.id)}" data-plan="${esc(p.id)}" value="${esc(b.title)}" placeholder="${esc(T(ctx, BLOCKS[b.type]?.[0] || ""))}">` : `<h3>${esc(name)}</h3>`}<span class="pn-bhr">${right}${ctl}</span></div>`;
-}
-function blockCtl(ctx, p, b) {
-  const a = (act, ic, label) => `<button class="pn-mini" data-act="${act}" data-plan="${esc(p.id)}" data-id="${esc(b.id)}" aria-label="${esc(label)}">${svg(ic)}</button>`;
-  return `<span class="pn-ctl">${a("pn-bup", "up", T(ctx, "Flyt op"))}${a("pn-bdown", "down", T(ctx, "Flyt ned"))}${a("pn-bdel", "trash", T(ctx, "Slet blokken"))}</span>`;
-}
-function addField(ctx, p, b, ph, extra = "") {
-  if (!ctx.isParent) return "";
-  return `<label class="pn-add">${svg("plus")}<input data-pn-add="${esc(b.id)}" data-plan="${esc(p.id)}" ${extra} placeholder="${esc(ph)}" aria-label="${esc(ph)}" enterkeyhint="done"></label>`;
-}
-const check = (p, i, kind = "") => `<button class="pn-cb${i.done ? " on" : ""}" data-act="pn-check" data-plan="${esc(p.id)}" data-id="${esc(i.id)}" aria-pressed="${!!i.done}" aria-label="${esc(i.text)}${kind}">${i.done ? svg("check") : ""}</button>`;
-function itemBtn(p, i, html, cls = "") {
-  return `<button class="pn-it ${cls}" data-act="pn-item" data-plan="${esc(p.id)}" data-id="${esc(i.id)}">${html}</button>`;
-}
-function doneFold(ctx, p, b, done, render) {
-  if (!done.length) return "";
-  const open = OPEN[b.id];
-  return `<button class="pn-fold" data-act="pn-fold" data-id="${esc(b.id)}" aria-expanded="${!!open}">${svg("check")}<span>${esc(T(ctx, "{n} klaret", { n: done.length }))}${open ? "" : ` · ${esc(done.slice(0, 3).map((i) => i.text).join(", "))}${done.length > 3 ? " …" : ""}`}</span>${svg(open ? "up" : "down")}</button>${open ? done.map(render).join("") : ""}`;
-}
-
-function blockHtml(ctx, p, b, edit, day) {
-  const kind = b.type;
-  const wrap = (inner, cls = "") => `<section class="pn-block pn-${kind} ${cls}" data-block="${esc(b.id)}">${inner}</section>`;
-  if (TEXTS[kind]) {
-    if (edit) return wrap(`<div class="pn-bh"><span class="pn-k">${esc(T(ctx, TEXTS[kind]))}</span><span class="pn-bhr">${blockCtl(ctx, p, b)}</span></div><textarea class="pn-ta pn-ta-${kind}" data-pn-text="${esc(b.id)}" data-plan="${esc(p.id)}" rows="${kind === "p" ? 3 : 1}">${esc(b.text)}</textarea>`, "edit");
-    if (!b.text) return "";
-    if (kind === "h1") return wrap(`<h2 class="pn-h1">${esc(b.text)}</h2>`);
-    if (kind === "h2") return wrap(`<h3 class="pn-h2">${esc(b.text)}</h3>`);
-    return wrap(`<p class="pn-p">${esc(b.text).replace(/\n/g, "<br>")}</p>`);
-  }
-  const items = b.items || [];
-  if (kind === "todo" || kind === "list") {
-    const row = (i) =>
-      `<div class="pn-row${i.done ? " done" : ""}">${check(p, i)}${itemBtn(p, i, `<span class="pn-tx">${esc(i.text)}</span>`)}${i.due ? `<span class="pn-due${daysTo(i.due) <= 0 && !i.done ? " late" : ""}">${esc(dueText(ctx, i.due))}</span>` : ""}${kind === "todo" ? `<span class="pn-whos">${whoChips(ctx, i.who, false)}</span>` : ""}</div>`;
-    const right = kind === "todo" && items.length ? `<span class="pn-hint">${svg("tasks")}${esc(T(ctx, "står i Opgaver"))}</span>` : "";
-    return wrap(`${blockHead(ctx, p, b, edit, right)}${items.filter((i) => !i.done).map(row).join("")}${doneFold(ctx, p, b, items.filter((i) => i.done), row)}${addField(ctx, p, b, kind === "todo" ? T(ctx, "Ny opgave, fx »gøre rent @{name} fre«", { name: (ctx.parents()[0]?.name || "").split(" ")[0] }) : T(ctx, "Tilføj"))}`);
-  }
-  if (kind === "shop") {
-    const open = items.filter((i) => !i.done), done = items.filter((i) => i.done);
-    const sum = open.reduce((s, i) => s + (lineSum(i) || 0), 0);
-    const linked = open.filter((i) => i.product).length;
-    const row = (i) => {
-      const pr = i.product;
-      const pic = pr?.image ? `<img src="${esc(pr.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<b>${esc(i.text.slice(0, 2).toUpperCase())}</b>`;
-      const sub = pr ? `<small class="pn-prod">${svg("tag")}${esc(pr.name)}${pr.price != null ? ` · ${kr(pr.price)} kr` : ""}</small>` : ctx.isParent && hasMr(ctx) ? `<small class="pn-pick">${esc(T(ctx, "Vælg vare ›"))}</small>` : i.price != null ? `<small>${esc(kr(i.price))} kr</small>` : "";
-      const ls = lineSum(i);
-      return `<div class="pn-row pn-srow${i.done ? " done" : ""}">${check(p, i)}<span class="pn-pic">${pic}</span>${itemBtn(p, i, `<span class="pn-tx">${esc(i.text)}</span>${sub}`, "col")}<span class="pn-qp"><b>${ls != null ? kr(ls) : ""}</b>${ctx.isParent && !i.done ? `<span class="pn-qty"><button data-act="pn-qty" data-plan="${esc(p.id)}" data-id="${esc(i.id)}" data-d="-1" aria-label="${esc(T(ctx, "Færre"))}">−</button><i>${esc(String(i.qty || 1).replace(".", ","))}</i><button data-act="pn-qty" data-plan="${esc(p.id)}" data-id="${esc(i.id)}" data-d="1" aria-label="${esc(T(ctx, "Flere"))}">+</button></span>` : `<small>${esc(T(ctx, "{n} stk", { n: i.qty || 1 }))}</small>`}</span></div>`;
-    };
-    const right = `<span class="pn-sum"><b>${sum ? `${kr(sum)} kr` : ""}</b><small>${esc(T(ctx, "{a} tilbage · {b} købt", { a: open.length, b: done.length }))}</small></span>`;
-    const send = ctx.isParent && open.length
-      ? `<button class="pn-send" data-act="pn-send" data-plan="${esc(p.id)}" data-id="${esc(b.id)}">${svg("send")}<span>${esc(hasMr(ctx) ? T(ctx, "Til REMA-listen · {n} varer", { n: linked || open.length }) : T(ctx, "Til indkøbslisten · {n} varer", { n: open.length }))}</span>${hasMr(ctx) && open.length - linked ? `<small>${esc(T(ctx, "{n} mangler en vare", { n: open.length - linked }))}</small>` : ""}</button>`
-      : "";
-    return wrap(`${blockHead(ctx, p, b, edit, right)}${open.map(row).join("")}${doneFold(ctx, p, b, done, row)}${addField(ctx, p, b, T(ctx, "Tilføj vare, fx »fløde 2«"))}${send}`);
-  }
-  if (kind === "bring") {
-    const miss = items.filter((i) => !i.who?.length).length;
-    const row = (i) => `<div class="pn-row pn-brow">${itemBtn(p, i, `<span class="pn-tx">${esc(i.text)}</span><span class="pn-whos">${whoChips(ctx, i.who)}</span>`, "spread")}</div>`;
-    return wrap(`${blockHead(ctx, p, b, edit, `<span class="pn-hint">${esc(miss ? T(ctx, "{n} af {m} mangler en", { n: miss, m: items.length }) : T(ctx, "{n} i alt", { n: items.length }))}</span>`)}${items.map(row).join("")}${addField(ctx, p, b, T(ctx, "Fx »Rejer: Mormor« eller »Mormor tager rejer«"))}`);
-  }
-  if (kind === "time") {
-    const sorted = [...items].sort((a, c) => (a.time || "99").localeCompare(c.time || "99"));
-    const isToday = day?.date && daysTo(day.date) === 0;
-    const nowHM = `${pad(new Date().getHours())}:${pad(new Date().getMinutes())}`;
-    const nextT = isToday ? sorted.find((i) => (i.time || "") >= nowHM) : null;
-    const row = (i, k) => `<div class="pn-trow${nextT === i ? " now" : ""}"><b>${esc((i.time || "–").replace(":", "."))}</b><i class="pn-dot${k === sorted.length - 1 ? " last" : ""}"></i>${itemBtn(p, i, `<span class="pn-tx">${esc(i.text)}</span>`)}</div>`;
-    return wrap(`${blockHead(ctx, p, b, edit)}<div class="pn-tl">${sorted.map(row).join("")}</div>${addField(ctx, p, b, T(ctx, "Fx »17.00 Spise«"))}`);
-  }
-  if (kind === "num") {
-    const row = (i, k) => `<div class="pn-row pn-nrow"><b class="pn-n">${k + 1}.</b>${itemBtn(p, i, i.text ? `<span class="pn-tx">${esc(i.text)}</span>` : `<span class="pn-miss">${esc(T(ctx, "Mangler"))}</span>`)}</div>`;
-    return wrap(`${blockHead(ctx, p, b, edit)}${items.map(row).join("")}${addField(ctx, p, b, T(ctx, "Tilføj"))}`);
-  }
-  if (kind === "counts") {
-    return wrap(`${blockHead(ctx, p, b, edit)}<div class="pn-counts">${items.map((i) => itemBtn(p, i, `<b>${esc(i.value || "–")}</b><small>${esc(i.text)}</small>`, "pn-count")).join("")}</div>${addField(ctx, p, b, T(ctx, "Fx »Voksne 10«"))}`);
-  }
-  if (kind === "pack") return wrap(packHtml(ctx, p, b, edit));
-  if (kind === "drive") return wrap(driveHtml(ctx, p, b, edit, day));
-  return "";
-}
-function dueText(ctx, iso) {
-  const n = daysTo(iso);
-  if (n === 0) return T(ctx, "i dag");
-  if (n === 1) return T(ctx, "i morgen");
-  const d = dayOf(iso);
-  return `${ctx.fmt.short(d)} ${d.getDate()}/${d.getMonth() + 1}`;
-}
-
-/* Pakkeliste: a ring per person (or Fælles, Mad), the chosen one's list. */
-function packHtml(ctx, p, b, edit) {
-  const lists = b.lists || [];
-  const sel = lists.find((l) => l.id === PACK[b.id]) || lists[0];
-  const ring = (l) => {
-    const its = b.items.filter((i) => i.list === l.id), d = its.filter((i) => i.done).length, f = its.length ? d / its.length : 0;
-    const C = 2 * Math.PI * 20, col = l.member ? ctx.color(l.member) : "#C3B4FF";
-    return `<button class="pn-pt" data-act="pn-plist" data-id="${esc(b.id)}" data-list="${esc(l.id)}" aria-pressed="${sel?.id === l.id}" style="--lc:${esc(col)}"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" class="bg"/><circle cx="24" cy="24" r="20" class="fg" stroke-dasharray="${(C * f).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 24 24)"/><text x="24" y="28.5">${esc((l.name || "?").charAt(0).toUpperCase())}</text></svg><b>${esc(l.name)}</b><small>${d}/${its.length}</small></button>`;
-  };
-  const mine = sel ? b.items.filter((i) => i.list === sel.id) : [];
-  const row = (i) => `<div class="pn-row${i.done ? " done" : ""}">${check(p, i)}${itemBtn(p, i, `<span class="pn-tx">${esc(i.text)}</span>`)}</div>`;
-  const all = b.items.length, packed = b.items.filter((i) => i.done).length;
-  return `${blockHead(ctx, p, b, edit, `<span class="pn-hint">${esc(T(ctx, "{a} af {b} pakket", { a: packed, b: all }))}</span>`)}
-    <div class="pn-pts">${lists.map(ring).join("")}${ctx.isParent ? `<button class="pn-pt add" data-act="pn-plistnew" data-plan="${esc(p.id)}" data-id="${esc(b.id)}" aria-label="${esc(T(ctx, "Ny liste i pakkelisten"))}">${svg("plus")}<b>${esc(T(ctx, "Person"))}</b></button>` : ""}</div>
-    ${sel ? `<div class="pn-plh"><h4>${esc(sel.name)}</h4><small>${esc(T(ctx, "{n} mangler", { n: mine.filter((i) => !i.done).length }))}</small></div>${mine.filter((i) => !i.done).map(row).join("")}${doneFold(ctx, p, { id: `${b.id}-${sel.id}` }, mine.filter((i) => i.done), row)}${addField(ctx, p, b, T(ctx, "Tilføj til {name}", { name: sel.name }), `data-list="${esc(sel.id)}"`)}` : `<p class="t-sub">${esc(T(ctx, "Tilføj en person eller en fælles liste."))}</p>`}`;
-}
-
-/* ---------------------------------------------------------------- Kørsel: route, car and charging stops */
-const USE = () => {
-  const m = new Date().getMonth();
-  return m >= 10 || m <= 2 ? 20 : m === 3 || m === 9 ? 17 : 16; // kWh per 100 km, a cold winter uses more
-};
-const RESERVE = 12, CHARGE_TO = 80;
-/* The same rules as trips.py plan_stops: the fastest charger in the last 60 km before the car must stop, to at most
-   80 %, so it gets there with the reserve left. */
-export function planStops(kmTotal, found, capacity, soc, use, carKw = 150) {
-  capacity = Math.max(10, +capacity || 60);
-  use = Math.max(5, +use || 18);
-  const per = use / capacity;
-  let pos = 0, level = +soc, ok = true;
-  const stops = [];
-  let left = [...(found || [])].filter((c) => c.km > 0 && c.km < kmTotal).sort((a, b) => a.km - b.km);
-  for (let n = 0; n < 8; n++) {
-    if (level - (kmTotal - pos) * per >= RESERVE) break;
-    const reach = pos + Math.max(0, level - RESERVE) / per;
-    const inReach = left.filter((c) => c.km > pos && c.km <= reach);
-    if (!inReach.length) {
-      ok = false;
-      break;
-    }
-    const late = inReach.filter((c) => c.km >= reach - 60);
-    const pool = late.length ? late : inReach;
-    const pick = pool.reduce((a, c) => (Math.min(c.kw, carKw) > Math.min(a.kw, carKw) || (Math.min(c.kw, carKw) === Math.min(a.kw, carKw) && c.km > a.km) ? c : a));
-    const arrive = level - (pick.km - pos) * per;
-    const rest = (kmTotal - pick.km) * per;
-    const to = Math.min(CHARGE_TO, Math.max(arrive + 10, RESERVE + rest + 3));
-    const power = Math.max(20, Math.min(pick.kw, carKw)) * 0.8;
-    stops.push({ ...pick, arrive: Math.round(arrive), to: Math.round(to), minutes: Math.max(5, Math.ceil((((to - arrive) / 100) * capacity) / power * 60)) });
-    pos = pick.km;
-    level = to;
-    left = left.filter((c) => c.km > pick.km);
-  }
-  const arriveEnd = level - (kmTotal - pos) * per;
-  return { stops, arrive: Math.round(arriveEnd), ok: ok && arriveEnd >= RESERVE - 0.5 };
-}
-const hmToMin = (t) => (t ? +t.slice(0, 2) * 60 + +t.slice(3, 5) : null);
-const minToHm = (m) => `${pad(Math.floor(((m % 1440) + 1440) % 1440 / 60))}:${pad(((m % 60) + 60) % 60)}`;
-const durTxt = (ctx, min) => {
-  const h = Math.floor(min / 60), m = Math.round(min % 60);
-  return h ? T(ctx, "{h} t {m} min", { h, m: pad(m) }) : T(ctx, "{m} min", { m });
-};
-function carsFor(ctx) {
-  try {
-    return evCars(ctx).filter((c) => c.soc != null);
-  } catch (err) {
-    return [];
-  }
-}
-function driveCalc(ctx, dr, car, startSoc) {
-  const r = dr.route;
-  const cap = car?.capacity || 60;
-  const out = planStops(r.km, r.chargers || [], cap, startSoc, USE());
-  const stopMin = out.stops.reduce((s, x) => s + x.minutes + 5, 0);
-  const total = r.minutes + stopMin;
-  const back = planStops(r.km, (r.chargers || []).map((c) => ({ ...c, km: r.km - c.km })), cap, out.arrive, USE());
-  return { out, back, total };
-}
-function driveHtml(ctx, p, b, edit, day) {
-  const dr = b.drive || {};
-  const r = dr.route;
-  const parent = ctx.isParent;
-  const form = parent
-    ? `<div class="pn-dform"><label class="pn-fl wide"><span>${esc(T(ctx, "Hvorhen"))}</span><input data-pn-drive="to" data-plan="${esc(p.id)}" data-id="${esc(b.id)}" value="${esc(dr.to || "")}" placeholder="${esc(T(ctx, "Fx Legoland"))}"></label>
-      <label class="pn-fl"><span>${esc(T(ctx, "Dato"))}</span><input type="date" data-pn-drive="date" data-plan="${esc(p.id)}" data-id="${esc(b.id)}" value="${esc(dr.date || day?.date || "")}"></label>
-      <label class="pn-fl"><span>${esc(T(ctx, "Fremme kl."))}</span><input type="time" data-pn-drive="arrive" data-plan="${esc(p.id)}" data-id="${esc(b.id)}" value="${esc(dr.arrive || "")}"></label>
-      <button class="btn pn-route" data-act="pn-route" data-plan="${esc(p.id)}" data-id="${esc(b.id)}">${svg("route")}${esc(r ? T(ctx, "Find ruten igen") : T(ctx, "Find ruten"))}</button></div>`
-    : "";
-  const help = `<button class="pn-q" data-act="pn-drivehelp" aria-label="${esc(T(ctx, "Om kørsel"))}">?</button>`;
-  if (!r) return `${blockHead(ctx, p, b, edit, help)}<p class="t-sub pn-dnote">${esc(T(ctx, "Ruten, hvilken bil der rækker, ladestop og opladning hjemme."))}</p>${form}`;
-  const cars = carsFor(ctx);
-  const car = cars.find((c) => c.key === dr.car) || cars[0] || null;
-  const date = dr.date || day?.date || null;
-  const soon = !date || daysTo(date) <= 0;
-  // Before a trip some hours away the car can be charged at home to its target; on the day it starts where it is.
-  const startOf = (c) => (soon ? c.soc : Math.max(c.soc, c.target || 80));
-  const calc = car ? driveCalc(ctx, dr, car, startOf(car)) : driveCalc(ctx, dr, { capacity: 60 }, 80);
-  const arriveMin = hmToMin(dr.arrive);
-  const departMin = arriveMin != null ? arriveMin - calc.total - 10 : null;
-  // the line, drawn in its own box
-  const pts = r.line || [];
-  const lat0 = pts.length ? pts.reduce((s, q) => s + q[1], 0) / pts.length : 56;
-  const k = Math.cos((lat0 * Math.PI) / 180);
-  const xs = pts.map((q) => q[0] * k), ys = pts.map((q) => -q[1]);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const W = 320, H = 150, padd = 16, sc = Math.min((W - 2 * padd) / Math.max(1e-6, x1 - x0), (H - 2 * padd) / Math.max(1e-6, y1 - y0));
-  const X = (q) => padd + (q[0] * k - x0) * sc + (W - 2 * padd - (x1 - x0) * sc) / 2, Y = (q) => padd + (-q[1] - y0) * sc + (H - 2 * padd - (y1 - y0) * sc) / 2;
-  const d = pts.map((q, i) => `${i ? "L" : "M"}${X(q).toFixed(1)} ${Y(q).toFixed(1)}`).join("");
-  const stopDots = calc.out.stops.map((s) => `<circle cx="${X([s.lon, s.lat]).toFixed(1)}" cy="${Y([s.lon, s.lat]).toFixed(1)}" r="6" class="st"/>`).join("");
-  const map = pts.length > 1 ? `<svg class="pn-map" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(T(ctx, "Ruten til {to}", { to: r.to }))}"><path d="${d}" class="bgl"/><path d="${d}" class="fgl"/>${stopDots}<circle cx="${X(pts[0]).toFixed(1)}" cy="${Y(pts[0]).toFixed(1)}" r="7" class="a"/><circle cx="${X(pts[pts.length - 1]).toFixed(1)}" cy="${Y(pts[pts.length - 1]).toFixed(1)}" r="7" class="b"/></svg>` : "";
-  const stat = (v, l) => `<div><b>${esc(v)}</b><small>${esc(l)}</small></div>`;
-  const carTile = (c) => {
-    const x = driveCalc(ctx, dr, c, startOf(c));
-    const line = x.out.stops.length ? T(ctx, "{n} ladestop · {m} min", { n: x.out.stops.length, m: x.out.stops.reduce((s, q) => s + q.minutes, 0) }) : T(ctx, "Fremme med ca. {p} %", { p: x.out.arrive });
-    return `<button class="pn-car" data-act="pn-car" data-plan="${esc(p.id)}" data-id="${esc(b.id)}" data-car="${esc(c.key)}" aria-pressed="${car?.key === c.key}"${parent ? "" : " disabled"}><b>${esc(c.name)}</b><span class="pn-bar"><i style="width:${Math.max(4, Math.min(100, x.out.stops.length ? 100 : x.out.arrive))}%;background:${x.out.ok ? (x.out.stops.length ? "#F6C243" : "#3CCB83") : "#FF8E70"}"></i></span><small>${esc(x.out.ok ? line : T(ctx, "Ingen lader inden for rækkevidde"))}</small></button>`;
-  };
-  const stopRow = (s) => `<div class="pn-stop">${svg("bolt")}<div><b>${esc(s.name)}</b><small>${esc([s.operator, T(ctx, "efter {km} km", { km: Math.round(s.km) }), `${s.kw} kW`].filter(Boolean).join(" · "))}</small></div><span><b>${s.arrive} → ${s.to} %</b><small>${esc(T(ctx, "ca. {m} min", { m: s.minutes }))}</small></span></div>`;
-  const need = car ? Math.min(100, Math.max(car.target || 80, Math.round(RESERVE + (r.km * USE()) / (car.capacity || 60) + 8))) : null;
-  const evOk = !!(car?.vehicleId && evDomain(ctx));
-  const home = car && !soon
-    ? `<section class="pn-charge">${svg("bolt")}<div><b>${esc(T(ctx, "Lad til {p} % inden afgang", { p: Math.min(need, calc.out.stops.length ? 90 : need) }))}</b><small>${esc(T(ctx, "{car} har {p} % nu", { car: car.name, p: car.soc }))}</small></div>${parent && evOk && departMin != null && date ? `<button class="btn sm" data-act="pn-evtrip" data-plan="${esc(p.id)}" data-id="${esc(b.id)}" data-car="${esc(car.key)}" data-target="${Math.min(need, 100)}" data-time="${minToHm(departMin - 15)}" data-date="${esc(date)}">${esc(T(ctx, "Sæt i EV Planner"))}</button>` : ""}</section>`
-    : "";
-  const backLine = !calc.back.ok
-    ? `<section class="pn-backw">${svg("flag")}<div><b>${esc(T(ctx, "Hjemturen: lad op derude først"))}</b><small>${esc(T(ctx, "Bilen er fremme med ca. {p} %. Lad den op på stedet eller på en lader tæt på, før I kører hjem.", { p: Math.max(0, calc.out.arrive) }))}</small></div></section>`
-    : calc.back.stops.length
-    ? `<section class="pn-backw">${svg("flag")}<div><b>${esc(T(ctx, "Hjemturen: lad undervejs"))}</b><small>${esc(T(ctx, "Fremme med {p} % · {stops}", { p: calc.out.arrive, stops: calc.back.stops.map((s) => `${s.name} ${s.arrive}→${s.to} %`).join(", ") }))}</small></div></section>`
-    : `<section class="pn-backw ok">${svg("check")}<div><b>${esc(T(ctx, "Hjemturen rækker"))}</b><small>${esc(T(ctx, "Hjemme igen med ca. {p} %", { p: calc.back.arrive }))}</small></div></section>`;
-  return `${blockHead(ctx, p, b, edit, `<a class="pn-hint lnk" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(r.to || dr.to || "")}" target="_blank" rel="noopener">${esc(T(ctx, "Åbn i kort"))}</a>`)}
-    ${map}
-    <div class="pn-dstats">${stat(`${Math.round(r.km)} km`, T(ctx, "hver vej"))}${stat(durTxt(ctx, calc.total), calc.out.stops.length ? T(ctx, "med ladestop") : T(ctx, "køretid"))}${stat(departMin != null ? minToHm(departMin).replace(":", ".") : "–", T(ctx, "afgang"))}</div>
-    ${arriveMin != null ? `<p class="pn-dline">${esc(T(ctx, "Kør {d} for at være fremme {a}", { d: minToHm(departMin).replace(":", "."), a: dr.arrive.replace(":", ".") }))}</p>` : ""}
-    ${cars.length ? `<span class="pn-k">${esc(T(ctx, "Hvilken bil"))}</span><div class="pn-cars">${cars.map(carTile).join("")}</div>` : ""}
-    ${calc.out.stops.length ? `<span class="pn-k">${esc(T(ctx, "Ladestop på vejen"))}</span>${calc.out.stops.map(stopRow).join("")}` : ""}
-    ${!calc.out.ok ? `<p class="pn-warn">${esc(T(ctx, "Der er ingen hurtiglader inden for rækkevidde et sted på ruten. Lad mere hjemme, eller vælg den anden bil."))}</p>` : ""}
-    ${home}${backLine}${form}`;
-}
-
-/* ---------------------------------------------------------------- the edit bar (Skriv) and adding blocks */
-function addBar(ctx, p, day) {
-  return `<div class="pn-addbar"><button class="pn-addb" data-act="pn-blocks" data-plan="${esc(p.id)}" data-day="${esc(day)}">${svg("plus")}${esc(T(ctx, "Tilføj blok"))}</button></div>`;
-}
-function editBar(ctx, p, filter) {
-  const day = (p.days || []).some((d) => d.id === filter) ? filter : "";
-  return `<div class="pn-ebar"><div class="pn-styles">${Object.entries(TEXTS)
-    .map(([k, l]) => `<button class="pn-st pn-st-${k}" data-act="pn-addtext" data-plan="${esc(p.id)}" data-day="${esc(day)}" data-kind="${k}">${esc(T(ctx, l))}</button>`)
-    .join("")}</div><div class="pn-ebtns"><button data-act="pn-blocks" data-plan="${esc(p.id)}" data-day="${esc(day)}">${svg("plus")}${esc(T(ctx, "Blok"))}</button><button data-act="pn-paste" data-plan="${esc(p.id)}">${svg("note")}${esc(T(ctx, "Fra Noter"))}</button><button class="done" data-act="pn-edit" data-id="${esc(p.id)}">${esc(T(ctx, "Færdig"))}</button></div></div>`;
-}
-function blocksSheet(ctx, pid, day) {
-  const s = ctx.sheet(`<div class="pn-sh"><h2>${esc(T(ctx, "Tilføj blok"))}</h2>
-    <div class="pn-styles">${Object.entries(TEXTS).map(([k, l]) => `<button class="pn-st pn-st-${k}" data-k="${k}">${esc(T(ctx, l))}</button>`).join("")}</div>
-    <span class="pn-k">${esc(T(ctx, "Smarte blokke"))}</span>
-    <div class="pn-bgrid">${SMART.map((k) => `<button data-k="${k}"><span style="--bc:${BLOCKS[k][2]}">${svg(BLOCKS[k][1])}</span><b>${esc(T(ctx, BLOCKS[k][0]))}</b><small>${esc(T(ctx, BLOCKS[k][3]))}</small></button>`).join("")}</div></div>`);
-  s.el.addEventListener("click", async (e) => {
-    const k = e.target.closest("[data-k]")?.dataset.k;
-    if (!k) return;
-    s.close();
-    if (TEXTS[k]) EDIT = pid; // a text block is written in Skriv
-    await addBlock(ctx, pid, day || null, k);
-  });
-}
-async function addBlock(ctx, pid, day, k) {
-  await commit(ctx, (n) => {
-    const p = findIn(n, pid);
-    if (!p) return;
-    const b = blank(k, day || null);
-    if (k === "pack") b.lists = [{ id: nid("l"), name: T(ctx, "Fælles"), member: null }, ...ctx.members().map((m) => ({ id: nid("l"), name: m.name.split(" ")[0], member: m.id }))];
-    if (k === "drive") b.drive = { to: "", date: (p.days || []).find((d) => d.id === day)?.date || null, arrive: null, depart: null, car: "", back: null, route: null };
-    p.blocks.push(b);
-  });
 }
 
 /* ---------------------------------------------------------------- sheets: a day, an item, a product, new plans */
@@ -731,14 +418,14 @@ function productSheet(ctx, pid, iid) {
     use.disabled = !chosen;
     use.textContent = chosen ? T(ctx, "Brug {n}", { n: chosen.name }) + (chosen.price != null ? ` · ${kr(chosen.price)} kr` : "") : T(ctx, "Vælg en vare");
   };
+  let seq = 0;
   const search = async (q) => {
     if (clean(q).length < 2) return;
-    try {
-      const found = await mrCall(ctx, "middagsro/search", { query: clean(q) });
-      hits = Array.isArray(found) ? found : found?.results || [];
-    } catch (err) {
-      hits = [];
-    }
+    // an answer for an older word, coming late, is thrown away (it used to overwrite the newer one)
+    const mine = ++seq;
+    const found = await searchProducts(ctx, q);
+    if (mine !== seq) return;
+    hits = found || [];
     paint();
   };
   s.el.querySelector(".pn-search input").addEventListener("input", (e) => {
@@ -811,13 +498,15 @@ async function fromCalendar(ctx) {
   });
 }
 async function createPlan(ctx, plan) {
-  await commit(ctx, (n) => n.plans.push(plan));
-  EDIT = plan.blocks.length ? null : plan.id;
-  ctx.go(`plan:${plan.id}`);
+  const mine = mineDefault(ctx) && myId(ctx);
+  plan = { ...plan, owner: plan.owner !== undefined ? plan.owner : mine ? myId(ctx) : null, shared: plan.shared || [] };
+  if (!plan.owner && !ctx.isParent) plan.owner = myId(ctx);
+  const id = await L.createPlan(ctx, plan);
+  if (id) ctx.go(`plan:${id}`);
 }
 function noteSheet(ctx, pid = null) {
   const s = ctx.sheet(`<div class="pn-sh"><h2>${esc(pid ? T(ctx, "Indsæt fra Noter") : T(ctx, "Ny plan fra Noter"))}</h2><p class="t-sub">${esc(T(ctx, "Kopiér en note og sæt den ind. Overskrifter, tjeklister, »Ret: person« og tider bliver til blokke."))}</p>
-    <textarea class="pn-note" rows="10" placeholder="${esc(T(ctx, "Jul og nytår\n\nTodos:\n- [ ] Handle ind\n\nJuleaften\nAnd: Mormor og morfar\n17:00: Spise"))}"></textarea>
+    <textarea class="pn-notein" rows="10" placeholder="${esc(T(ctx, "Jul og nytår\n\nTodos:\n- [ ] Handle ind\n\nJuleaften\nAnd: Mormor og morfar\n17:00: Spise"))}"></textarea>
     <p class="pn-preview t-sub"></p><button class="btn pn-use" disabled>${esc(T(ctx, "Lav planen"))}</button></div>`);
   const ta = s.el.querySelector("textarea"), pv = s.el.querySelector(".pn-preview"), btn = s.el.querySelector(".pn-use");
   let parsed = null;
@@ -868,13 +557,14 @@ async function useTemplate(ctx, t) {
 function moreSheet(ctx, pid) {
   const p = planOf(ctx, pid);
   if (!p) return;
+  const edit = canEdit(ctx, p);
   const s = ctx.sheet(`<div class="pn-sh"><h2>${esc(p.title)}</h2><div class="pn-more">
+    <button data-a="share">${svg("share")}${esc(T(ctx, "Del"))}</button>
     <button data-a="copy">${svg("copy")}${esc(T(ctx, "Kopiér planen"))}</button>
-    ${p.kind === "template" ? "" : `<button data-a="temp">${svg("star")}${esc(T(ctx, "Gem som skabelon"))}</button>`}
-    ${p.kind === "template" ? "" : `<button data-a="arch">${svg("archive")}${esc(p.archived ? T(ctx, "Tag ud af arkivet") : T(ctx, "Arkivér"))}</button>`}
-    <button data-a="note">${svg("note")}${esc(T(ctx, "Indsæt fra Noter"))}</button>
-    <div class="pn-colors">${COLORS.map((c) => `<button data-c="${c}" style="background:${c}" aria-label="${esc(T(ctx, "Farve"))}" aria-pressed="${p.color === c}"></button>`).join("")}</div>
-    <button data-a="del" class="danger">${svg("trash")}${esc(T(ctx, "Slet planen"))}</button></div></div>`);
+    ${p.kind === "template" || !edit ? "" : `<button data-a="temp">${svg("star")}${esc(T(ctx, "Gem som skabelon"))}</button>`}
+    ${p.kind === "template" || !edit ? "" : `<button data-a="arch">${svg("archive")}${esc(p.archived ? T(ctx, "Tag ud af arkivet") : T(ctx, "Arkivér"))}</button>`}
+    ${edit ? `<div class="pn-colors">${COLORS.map((c) => `<button data-c="${c}" style="background:${c}" aria-label="${esc(T(ctx, "Farve"))}" aria-pressed="${p.color === c}"></button>`).join("")}</div>` : ""}
+    ${canShare(ctx, p) ? `<button data-a="del" class="danger">${svg("trash")}${esc(T(ctx, "Slet planen"))}</button>` : ""}</div></div>`);
   s.el.addEventListener("click", async (e) => {
     const c = e.target.closest("[data-c]")?.dataset.c;
     if (c) {
@@ -884,38 +574,27 @@ function moreSheet(ctx, pid) {
     const a = e.target.closest("[data-a]")?.dataset.a;
     if (!a) return;
     s.close();
+    if (a === "share") return shareSheet(ctx, pid);
     if (a === "copy") return createPlan(ctx, { ...copyOf(p, false), title: T(ctx, "{t} (kopi)", { t: p.title }) });
     if (a === "temp") {
-      await commit(ctx, (n) => n.plans.push({ ...copyOf(p, true), kind: "template" }));
+      await commit(ctx, (n) => n.plans.push({ ...copyOf(p, true), kind: "template", owner: ownerOf(ctx, p), shared: p.shared || [] }));
       return ctx.toast(T(ctx, "Gemt som skabelon"));
     }
     if (a === "arch") {
       await commit(ctx, (n) => (findIn(n, pid).archived = !p.archived));
       return ctx.toast(p.archived ? T(ctx, "Planen er tilbage") : T(ctx, "Planen er arkiveret"));
     }
-    if (a === "note") return noteSheet(ctx, pid);
     if (a === "del")
       ctx.confirm(T(ctx, "Slet planen?"), T(ctx, "»{t}« slettes med alt i den. Aftaler i kalenderen bliver.", { t: p.title }), T(ctx, "Slet"), async () => {
-        await commit(ctx, (n) => (n.plans = n.plans.filter((x) => x.id !== pid)));
+        await L.deletePlan(ctx, pid);
         ctx.go("planer");
       });
   });
 }
 
 /* ---------------------------------------------------------------- adding from a field (in a block, or the + field) */
-async function addTo(ctx, pid, bid, raw, listId = null) {
-  const p = planOf(ctx, pid), b = blockOf(p, bid);
-  if (!b || !clean(raw)) return false;
-  const parsed = parseFor(ctx, b.type, raw);
-  if (!parsed?.text && b.type !== "num") return false;
-  const known = PLR(ctx).products || {};
-  await commit(ctx, (n) => {
-    const bb = blockOf(findIn(n, pid), bid);
-    const it = item({ ...parsed, ...(listId ? { list: listId } : {}) });
-    if (b.type === "shop" && !it.product && known[norm(it.text)]) it.product = known[norm(it.text)];
-    bb.items.push(it);
-  });
-  return true;
+async function addTo(ctx, pid, bid, raw, listId = null, extra = {}) {
+  return addFromField(ctx, pid, bid, raw, { ...(listId ? { list: listId } : {}), ...extra });
 }
 
 /* The + field (hv-qsheet): "jul fløde 2", "julefrokost Mormor tager rejer", "strand Ida badetøj". */
@@ -932,10 +611,9 @@ function keysOf(p) {
   return out.sort((a, b) => b.k.length - a.k.length);
 }
 export const quickRows = own("plans", (ctx, raw) => {
-  if (!ctx.isParent) return [];
   const said = norm(raw);
   const rows = [];
-  for (const p of activePlans(ctx)) {
+  for (const p of activePlans(ctx).filter((x) => canEdit(ctx, x))) {
     const hit = keysOf(p).find((x) => said === x.k || said.startsWith(`${x.k} `) || said.startsWith(`${x.k}:`));
     if (!hit) continue;
     const rest = clean(raw.slice(hit.k.length).replace(/^\s*:?\s*/, ""));
@@ -997,9 +675,43 @@ async function ensureBlock(ctx, pid, day, type, list) {
   const found = (p.blocks || []).find((b) => b.type === type && (b.day || null) === (day || null)) || (type === "pack" && (p.blocks || []).find((b) => b.type === "pack"));
   if (found) return found.id;
   const b = blank(type, day || null);
-  await commit(ctx, (n) => findIn(n, pid).blocks.push(b));
+  const last = [...(p.blocks || [])].reverse().find((x) => (x.day || null) === (day || null));
+  L.op(ctx, pid, [{ op: "block", block: b, after: last?.id ?? null }], { quiet: true });
   return b.id;
 }
+
+/* The + field's shopping for a plan ("jul kartofler"): where it goes, so hv-qsheet can show the shop's products. */
+export const quickShop = own("plans", (ctx, raw, dayPick = null) => {
+  const said = norm(raw);
+  for (const p of activePlans(ctx).filter((x) => canEdit(ctx, x))) {
+    const hit = keysOf(p).find((x) => said.startsWith(`${x.k} `) || said.startsWith(`${x.k}:`));
+    if (!hit) continue;
+    const rest = clean(raw.slice(hit.k.length).replace(/^\s*:?\s*/, ""));
+    if (!rest) continue;
+    const target = guessTarget(ctx, p, hit.day, rest);
+    if (target?.type !== "shop") continue;
+    const shopDays = (p.days || []).filter((d) => (p.blocks || []).some((b) => b.type === "shop" && b.day === d.id));
+    const days = shopDays.length ? shopDays : p.days || [];
+    const day = dayPick && days.some((d) => d.id === dayPick) ? dayPick : target.day || days[0]?.id || null;
+    const { text, qty } = parseShop(target.text);
+    return {
+      plan: p,
+      days,
+      day,
+      text,
+      qty,
+      where: [T(ctx, "Indkøb"), days.find((d) => d.id === day)?.name, p.title].filter(Boolean).join(" · "),
+      add: async (product = null) => {
+        const bid = await ensureBlock(ctx, p.id, day, "shop");
+        await addTo(ctx, p.id, bid, `${qty > 1 ? `${qty} ` : ""}${text}`, null, product ? { product } : {});
+        if (product) L.commit(ctx, (n) => (n.products[norm(text)] = product));
+        ctx.toast(T(ctx, "Tilføjet til {w}", { w: [T(ctx, "Indkøb"), days.find((d) => d.id === day)?.name, p.title].filter(Boolean).join(" · ") }));
+        return true;
+      },
+    };
+  }
+  return null;
+});
 
 /* ---------------------------------------------------------------- Hjem, Opgaver and Lister */
 export const homeCard = own("plans", (ctx) => {
@@ -1027,7 +739,7 @@ export const tasksCard = own("plans", (ctx, member = null) => {
   rows.sort((a, b) => (a[1].due || "9999").localeCompare(b[1].due || "9999"));
   return `<section class="card pn-tasks"><div class="card-head"><h2>${esc(T(ctx, "Fra planer"))}</h2><span class="meta">${esc(T(ctx, "{n} åbne", { n: rows.length }))}</span></div>${rows
     .slice(0, 12)
-    .map(([p, i]) => `<div class="pn-row">${check(p, i)}<button class="pn-it col" data-go="plan:${esc(p.id)}/opgaver"><span class="pn-tx">${esc(i.text)}</span><small class="pn-ptag" style="--pc:${esc(p.color)}">${esc(p.title)}${i.due ? ` · ${esc(dueText(ctx, i.due))}` : ""}</small></button><span class="pn-whos">${whoChips(ctx, i.who, false)}</span></div>`)
+    .map(([p, i]) => `<div class="pn-row">${checkBtn(p, i)}<button class="pn-it col" data-go="plan:${esc(p.id)}/opgaver"><span class="pn-tx">${esc(i.text)}</span><small class="pn-ptag" style="--pc:${esc(p.color)}">${esc(p.title)}${i.due ? ` · ${esc(dueText(ctx, i.due))}` : ""}</small></button><span class="pn-whos">${whoChips(ctx, i.who, false)}</span></div>`)
     .join("")}</section>`;
 });
 export const shopLists = own("plans", (ctx) =>
@@ -1043,15 +755,22 @@ export const shopCard = own("plans", (ctx, id) => {
   return `<section class="card pn-lcard"><div class="card-head"><h2>${esc(T(ctx, "{t} · Indkøb", { t: p.title }))}</h2><button class="btn soft sm" data-go="plan:${esc(p.id)}">${esc(T(ctx, "Åbn planen"))}</button></div>${blocks
     .map((b) => {
       const d = days.find((x) => x.id === b.day);
-      return `<div class="pn-lsec"><span class="pn-k">${esc([d?.name, b.title].filter(Boolean).join(" · ") || T(ctx, "Indkøb"))} · ${b.items.filter((i) => !i.done).length}</span>${blockHtml(ctx, p, { ...b, title: " " }, false, d).replace(/<div class="pn-bh">[\s\S]*?<\/div>/, "")}</div>`;
+      return `<div class="pn-lsec"><span class="pn-k">${esc([d?.name, b.title].filter(Boolean).join(" · ") || T(ctx, "Indkøb"))} · ${b.items.filter((i) => !i.done).length}</span>${blockHtml(ctx, p, b, false, d).replace(/<div class="pn-bh">[\s\S]*?<\/span><\/div>/, "")}</div>`;
     })
     .join("")}</section>`;
 });
 
 /* ---------------------------------------------------------------- acts */
+const P = (ctx, id) => planOf(ctx, id);
+const B = (p, bid) => (p?.blocks || []).find((b) => b.id === bid);
+const I = (b, iid) => (b?.items || []).find((i) => i.id === iid);
 const acts = {
   "pn-tab"(el, e, ctx) {
     TAB = el.dataset.id;
+    ctx.render(true);
+  },
+  "pn-mine"(el, e, ctx) {
+    MINE = el.dataset.v === "1";
     ctx.render(true);
   },
   "pn-new"(el, e, ctx) {
@@ -1059,58 +778,47 @@ const acts = {
     if (how === "cal") return fromCalendar(ctx);
     if (how === "temp") return templateSheet(ctx);
     if (how === "note") return noteSheet(ctx);
-    createPlan(ctx, { id: nid("p"), title: T(ctx, "Ny plan"), color: COLORS[allPlans(ctx).length % COLORS.length], kind: "plan", archived: false, created: isoDay(new Date()), days: [], blocks: [blank("todo")] });
+    createPlan(ctx, { id: nid("p"), title: "", color: COLORS[allPlans(ctx).length % COLORS.length], kind: "plan", archived: false, created: isoDay(new Date()), days: [], blocks: [blank("p")] });
   },
   "pn-use"(el, e, ctx) {
     const t = [...allPlans(ctx), ...STARTERS(ctx)].find((x) => x.id === el.dataset.id);
     if (t) useTemplate(ctx, t);
   },
   "pn-open"(el, e, ctx) {
-    EDIT = el.dataset.id;
     ctx.go(`plan:${el.dataset.id}`);
   },
   "pn-copy"(el, e, ctx) {
     const p = planOf(ctx, el.dataset.id);
     if (p) createPlan(ctx, { ...copyOf(p, true), title: p.title });
   },
-  "pn-edit"(el, e, ctx) {
-    EDIT = EDIT === el.dataset.id ? null : el.dataset.id;
-    ctx.render(true);
-  },
   "pn-more"(el, e, ctx) {
     moreSheet(ctx, el.dataset.id);
+  },
+  "pn-share"(el, e, ctx) {
+    shareSheet(ctx, el.dataset.id);
   },
   "pn-day"(el, e, ctx) {
     daySheet(ctx, el.dataset.id, el.dataset.day);
   },
-  async "pn-check"(el, e, ctx) {
-    const pid = el.dataset.plan, iid = el.dataset.id;
-    const p = planOf(ctx, pid);
-    const [, it] = itemOf(p, iid);
-    if (!it) return;
-    it.done = !it.done; // at once; the saved state follows
-    ctx.render(true);
-    try {
-      await ctx.ws("planner/check", { plan: pid, item: iid, done: it.done });
-    } catch (err) {
-      it.done = !it.done;
-      ctx.toast(T(ctx, "Det blev ikke gemt"));
-      ctx.render(true);
-    }
+  "pn-check"(el, e, ctx) {
+    const p = P(ctx, el.dataset.plan);
+    const [, it] = itemOf(p, el.dataset.id);
+    if (it) L.check(ctx, p.id, it.id, !it.done);
   },
-  "pn-item"(el, e, ctx) {
-    if (!ctx.isParent) return;
-    const p = planOf(ctx, el.dataset.plan);
-    const [b, it] = itemOf(p, el.dataset.id);
-    if (b?.type === "shop" && !it.product && hasMr(ctx) && e.target.closest(".pn-pick")) return productSheet(ctx, p.id, it.id);
-    itemSheet(ctx, el.dataset.plan, el.dataset.id);
+  "pn-who"(el, e, ctx) {
+    const p = P(ctx, el.dataset.plan);
+    if (canEdit(ctx, p)) itemSheet(ctx, el.dataset.plan, el.dataset.id);
   },
   "pn-qty"(el, e, ctx) {
-    const d = +el.dataset.d;
-    commit(ctx, (n) => {
-      const [, x] = itemOf(findIn(n, el.dataset.plan), el.dataset.id);
-      if (x) x.qty = Math.max(1, Math.min(99, Math.round((x.qty || 1) + d)));
-    });
+    const p = P(ctx, el.dataset.plan);
+    const [b, it] = itemOf(p, el.dataset.id);
+    if (it) L.op(ctx, p.id, [{ op: "item", block: b.id, item: { id: it.id, qty: Math.max(1, Math.min(99, Math.round((it.qty || 1) + +el.dataset.d))) } }]);
+  },
+  "pn-val"(el, e, ctx) {
+    const p = P(ctx, el.dataset.plan), b = B(p, el.dataset.blk), it = I(b, el.dataset.id);
+    if (!it) return;
+    const n = Math.max(0, (parseInt(it.value, 10) || 0) + +el.dataset.d);
+    L.op(ctx, p.id, [{ op: "item", block: b.id, item: { id: it.id, value: String(n) } }]);
   },
   "pn-fold"(el, e, ctx) {
     OPEN[el.dataset.id] = !OPEN[el.dataset.id];
@@ -1128,8 +836,8 @@ const acts = {
     const add = async (name, member) => {
       s.close();
       const id = nid("l");
-      await commit(ctx, (n) => blockOf(findIn(n, pid), bid).lists.push({ id, name: clean(name).slice(0, 40), member }));
       PACK[bid] = id;
+      L.op(ctx, pid, [{ op: "block", block: { id: bid, lists: [...(b.lists || []), { id, name: clean(name).slice(0, 40), member }] } }]);
     };
     s.el.querySelectorAll("[data-m]").forEach((x) => x.addEventListener("click", () => add(ctx.member(x.dataset.m).name.split(" ")[0], x.dataset.m)));
     s.el.querySelector("form").addEventListener("submit", (ev) => {
@@ -1138,23 +846,75 @@ const acts = {
       if (nm) add(nm, memberByName(ctx, nm)?.id || null);
     });
   },
-  "pn-blocks"(el, e, ctx) {
-    blocksSheet(ctx, el.dataset.plan, el.dataset.day);
+  "pn-newline"(el, e, ctx) {
+    const p = P(ctx, el.dataset.plan), b = B(p, el.dataset.blk);
+    if (!b) return;
+    const ni = item(el.dataset.list ? { list: el.dataset.list } : {});
+    L.op(ctx, p.id, [{ op: "item", block: b.id, item: ni }]);
+    focusLater(ctx, ni.id);
   },
-  "pn-addtext"(el, e, ctx) {
-    commit(ctx, (n) => findIn(n, el.dataset.plan).blocks.push(blank(el.dataset.kind, el.dataset.day || null)));
+  "pn-ghost"(el, e, ctx) {
+    const p = P(ctx, el.dataset.plan);
+    if (!p) return;
+    const day = el.dataset.day || null;
+    const last = [...(p.blocks || [])].reverse().find((x) => (day ? x.day === day : !x.day || !(p.days || []).some((d) => d.id === x.day)));
+    if (last && TEXTS[last.type] && !clean(last.text)) return focusLater(ctx, last.id);
+    const nb = blank("p", day);
+    L.op(ctx, p.id, [{ op: "block", block: nb, after: last?.id ?? null }]);
+    focusLater(ctx, nb.id);
   },
-  "pn-paste"(el, e, ctx) {
-    noteSheet(ctx, el.dataset.plan);
+  "pn-idel"(el, e, ctx) {
+    L.op(ctx, el.dataset.plan, [{ op: "item_del", block: el.dataset.blk, id: el.dataset.id }]);
   },
-  "pn-bup"(el, e, ctx) {
-    moveBlock(ctx, el.dataset.plan, el.dataset.id, -1);
+  "pn-pexp"(el, e, ctx) {
+    const p = P(ctx, el.dataset.plan);
+    if (!canEdit(ctx, p) || !hasMr(ctx)) return;
+    UI.exp = UI.exp === el.dataset.id ? null : el.dataset.id;
+    ctx.render(true);
   },
-  "pn-bdown"(el, e, ctx) {
-    moveBlock(ctx, el.dataset.plan, el.dataset.id, 1);
+  "pn-time"(el, e, ctx) {
+    UI.timeEd = UI.timeEd === el.dataset.id ? null : el.dataset.id;
+    ctx.render(true);
   },
-  "pn-bdel"(el, e, ctx) {
-    ctx.confirm(T(ctx, "Slet blokken?"), T(ctx, "Alt i blokken slettes."), T(ctx, "Slet"), () => commit(ctx, (n) => (findIn(n, el.dataset.plan).blocks = findIn(n, el.dataset.plan).blocks.filter((b) => b.id !== el.dataset.id))));
+  "pn-tstep"(el, e, ctx) {
+    const p = P(ctx, el.dataset.plan);
+    const [, it] = itemOf(p, el.dataset.id);
+    const t = hmToMin(it?.time) ?? 12 * 60;
+    timeChange(ctx, p.id, it.id, minToHm(t + +el.dataset.d));
+  },
+  "pn-toff"(el, e, ctx) {
+    const p = P(ctx, el.dataset.plan);
+    const [, it] = itemOf(p, el.dataset.id);
+    if (it) timeChange(ctx, p.id, it.id, it.time || null, +el.dataset.o);
+  },
+  "pn-unit"(el, e, ctx) {
+    const p = P(ctx, el.dataset.plan), b = B(p, el.dataset.blk), it = I(b, el.dataset.id);
+    if (!it) return;
+    const order = ["total", "person", "day", "person_day", "opt"];
+    const cur = it.opt ? "opt" : it.unit || "total";
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    L.op(ctx, p.id, [{ op: "item", block: b.id, item: { id: it.id, ...(next === "opt" ? { opt: true } : { opt: false, unit: next }) } }]);
+  },
+  "pn-pick"(el, e, ctx) {
+    L.op(ctx, el.dataset.plan, [{ op: "item", block: el.dataset.blk, item: { id: el.dataset.id, pick: el.dataset.v } }]);
+  },
+  "pn-trow"(el, e, ctx) {
+    const p = P(ctx, el.dataset.plan), b = B(p, el.dataset.blk);
+    const rows = JSON.parse(JSON.stringify(b?.table?.rows || [["", ""], ["", ""]]));
+    if (+el.dataset.d > 0 && rows.length < 30) rows.push(Array(rows[0]?.length || 2).fill(""));
+    else if (+el.dataset.d < 0 && rows.length > 1) rows.pop();
+    L.op(ctx, p.id, [{ op: "block", block: { id: b.id, table: { rows } } }]);
+  },
+  "pn-tcol"(el, e, ctx) {
+    const p = P(ctx, el.dataset.plan), b = B(p, el.dataset.blk);
+    let rows = JSON.parse(JSON.stringify(b?.table?.rows || [["", ""], ["", ""]]));
+    const cols = Math.max(...rows.map((r) => r.length));
+    if (+el.dataset.d > 0 && cols < 8) rows = rows.map((r) => [...r, ""]);
+    else if (+el.dataset.d < 0 && cols > 1) rows = rows.map((r) => r.slice(0, cols - 1));
+    L.op(ctx, p.id, [{ op: "block", block: { id: b.id, table: { rows } } }]);
+  },
+  "pn-bmenu"(el, e, ctx) {
+    blockMenu(ctx, el.dataset.plan, el.dataset.blk);
   },
   async "pn-send"(el, e, ctx) {
     const p = planOf(ctx, el.dataset.plan), b = blockOf(p, el.dataset.id);
@@ -1184,30 +944,9 @@ const acts = {
     }
     ctx.toast(T(ctx, "{n} ting er på {list}", { n, list: ctx.name(shop) }));
   },
-  async "pn-route"(el, e, ctx) {
-    const pid = el.dataset.plan, bid = el.dataset.id;
-    const box = el.closest(".pn-block");
-    const to = clean(box?.querySelector('[data-pn-drive="to"]')?.value) || blockOf(planOf(ctx, pid), bid)?.drive?.to;
-    if (!to) return ctx.toast(T(ctx, "Skriv hvorhen først"));
-    el.disabled = true;
-    el.textContent = T(ctx, "Finder ruten …");
-    try {
-      const r = await ctx.ws("planner/route", { to });
-      await commit(ctx, (n) => {
-        const b = blockOf(findIn(n, pid), bid);
-        b.drive = { ...(b.drive || {}), to, route: { ...r, at: new Date().toISOString().slice(0, 16) } };
-      });
-    } catch (err) {
-      el.disabled = false;
-      ctx.toast(err?.message || T(ctx, "Ruten kunne ikke findes"));
-      ctx.render(true);
-    }
-  },
   "pn-car"(el, e, ctx) {
-    commit(ctx, (n) => {
-      const b = blockOf(findIn(n, el.dataset.plan), el.dataset.id);
-      b.drive = { ...(b.drive || {}), car: el.dataset.car };
-    });
+    const p = P(ctx, el.dataset.plan), b = B(p, el.dataset.id);
+    if (b) L.op(ctx, p.id, [{ op: "block", block: { id: b.id, drive: { ...(b.drive || {}), car: el.dataset.car } } }]);
   },
   async "pn-evtrip"(el, e, ctx) {
     const c = carsFor(ctx).find((x) => x.key === el.dataset.car);
@@ -1219,66 +958,62 @@ const acts = {
       ctx.toast(String(err?.message || err));
     }
   },
+  async "pn-drivecal"(el, e, ctx) {
+    const p = P(ctx, el.dataset.plan), b = B(p, el.dataset.id);
+    const cal = (p.days || []).find((d) => d.cal)?.cal || calendarsFor(ctx)[0];
+    if (!cal) return ctx.toast(T(ctx, "Vælg en kalender under Kalender først"));
+    try {
+      await ctx.hass.callService("calendar", "create_event", { entity_id: cal, summary: T(ctx, "Kørsel til {to}", { to: b?.drive?.route?.to || b?.drive?.to || "" }), start_date_time: `${el.dataset.date} ${el.dataset.start}:00`, end_date_time: `${el.dataset.date} ${el.dataset.end}:00` });
+      ctx.toast(T(ctx, "Kørslen er i kalenderen"));
+    } catch (err) {
+      ctx.toast(T(ctx, "Aftalen kom ikke i kalenderen: {e}", { e: err?.message || err }));
+    }
+  },
   "pn-drivehelp"(el, e, ctx) {
-    ctx.sheet(`<div class="pn-sh"><h2>${esc(T(ctx, "Kørsel"))}</h2><p>${esc(T(ctx, "Ruten findes med OpenStreetMap: stedet I skriver og husets placering sendes til OpenStreetMaps tjenester, når I trykker Find ruten. Hurtigladere langs ruten findes samme sted."))}</p><p>${esc(T(ctx, "Ladestop regnes ud fra bilens batteri og et forbrug, der passer til årstiden. Bilen planlægges aldrig under 12 %, og der lades til højst 80 % på vejen."))}</p><p>${esc(T(ctx, "Med EV Planner kan bilen lades hjemme til de billigste timer, så den er klar til afgang."))}</p></div>`);
+    ctx.sheet(`<div class="pn-sh"><h2>${esc(T(ctx, "Kørsel"))}</h2><p>${esc(T(ctx, "Stederne og ruten findes med OpenStreetMap: det I skriver og husets placering sendes til OpenStreetMaps tjenester (Photon, OSRM, Overpass), og kortet hentes fra CARTO."))}</p><p>${esc(T(ctx, "Ladestop regnes ud fra bilens batteri og et forbrug, der passer til årstiden. Bilen planlægges aldrig under 12 %, og der lades til højst 80 % på vejen."))}</p><p>${esc(T(ctx, "Med EV Planner kan bilen lades hjemme til de billigste timer, så den er klar til afgang."))}</p></div>`);
   },
 };
-function moveBlock(ctx, pid, bid, dir) {
-  commit(ctx, (n) => {
-    const p = findIn(n, pid);
-    const i = p.blocks.findIndex((b) => b.id === bid);
-    const b = p.blocks[i];
-    // the next block in the same section (general, or the same day)
-    let j = i + dir;
-    while (j >= 0 && j < p.blocks.length && (p.blocks[j].day || null) !== (b.day || null)) j += dir;
-    if (j < 0 || j >= p.blocks.length) return;
-    [p.blocks[i], p.blocks[j]] = [p.blocks[j], p.blocks[i]];
+function focusLater(ctx, id) {
+  requestAnimationFrame(() => requestAnimationFrame(() => ctx.$("main")?.querySelector(`[data-line="${CSS.escape(id)}"]`)?.focus()));
+}
+/* A block's menu: move it, share just it, or delete it. */
+function blockMenu(ctx, pid, bid) {
+  const p = planOf(ctx, pid), b = blockOf(p, bid);
+  if (!b) return;
+  const name = b.title || T(ctx, BLOCKS[b.type]?.[0] || TEXTS[b.type] || "");
+  const s = ctx.sheet(`<div class="pn-sh"><h2>${esc(name)}</h2><div class="pn-more">
+    <button data-a="up">${svg("up")}${esc(T(ctx, "Flyt op"))}</button>
+    <button data-a="down">${svg("down")}${esc(T(ctx, "Flyt ned"))}</button>
+    ${(b.items || []).length ? `<button data-a="share">${svg("share")}${esc(T(ctx, "Del {n} som note", { n: name.toLowerCase() }))}</button>` : ""}
+    <button data-a="del" class="danger">${svg("trash")}${esc(T(ctx, "Slet blokken"))}</button></div></div>`);
+  s.el.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-a]")?.dataset.a;
+    if (!a) return;
+    s.close();
+    if (a === "up" || a === "down") return moveBlock(ctx, pid, bid, a === "up" ? -1 : 1);
+    if (a === "share") return shareOut(ctx, p, b, "share");
+    if (a === "del") ctx.confirm(T(ctx, "Slet blokken?"), T(ctx, "Alt i blokken slettes."), T(ctx, "Slet"), () => L.op(ctx, pid, [{ op: "block_del", id: bid }]));
   });
 }
+function moveBlock(ctx, pid, bid, dir) {
+  const p = planOf(ctx, pid);
+  const list = p.blocks || [];
+  const i = list.findIndex((b) => b.id === bid);
+  const b = list[i];
+  let j = i + dir;
+  while (j >= 0 && j < list.length && (list[j].day || null) !== (b.day || null)) j += dir;
+  if (j < 0 || j >= list.length) return;
+  // after the block before its new place
+  const order = list.filter((x) => x.id !== bid);
+  const at = order.findIndex((x) => x.id === list[j].id);
+  const after = dir < 0 ? (at > 0 ? order[at - 1].id : "") : order[at].id;
+  L.op(ctx, pid, [{ op: "block_move", id: bid, after }]);
+}
 
-/* Typing: titles and text blocks are saved when the field is left (not on every key); Enter in an add field adds. */
 function init(ctx) {
-  const root = ctx.root;
-  root.addEventListener(
-    "keydown",
-    (e) => {
-      const el = e.target;
-      if (e.key !== "Enter" || !el?.matches?.("input[data-pn-add]") || e.isComposing) return;
-      e.preventDefault();
-      const v = el.value;
-      if (!clean(v)) return;
-      el.value = "";
-      withPlans(ctx, () => addTo(ctx, el.dataset.plan, el.dataset.pnAdd, v, el.dataset.list || null)).then(() => {
-        // keep typing: the field is drawn again, focus the new one
-        requestAnimationFrame(() => root.querySelector(`input[data-pn-add="${CSS.escape(el.dataset.pnAdd)}"]`)?.focus());
-      });
-    },
-    true
-  );
-  root.addEventListener(
-    "change",
-    (e) => {
-      const el = e.target;
-      if (el?.matches?.("[data-pn-title]")) withPlans(ctx, () => commit(ctx, (n) => (findIn(n, el.dataset.pnTitle).title = clean(el.value).slice(0, 120))));
-      else if (el?.matches?.("[data-pn-text]")) withPlans(ctx, () => commit(ctx, (n) => (blockOf(findIn(n, el.dataset.plan), el.dataset.pnText).text = String(el.value).slice(0, 4000))));
-      else if (el?.matches?.("[data-pn-btitle]")) withPlans(ctx, () => commit(ctx, (n) => (blockOf(findIn(n, el.dataset.plan), el.dataset.pnBtitle).title = clean(el.value).slice(0, 80))));
-      else if (el?.matches?.("[data-pn-drive]") && el.dataset.pnDrive !== "to")
-        withPlans(ctx, () =>
-          commit(ctx, (n) => {
-            const b = blockOf(findIn(n, el.dataset.plan), el.dataset.id);
-            b.drive = { ...(b.drive || {}), [el.dataset.pnDrive]: el.value || null };
-          })
-        );
-      else if (el?.matches?.('[data-pn-drive="to"]'))
-        withPlans(ctx, () =>
-          commit(ctx, (n) => {
-            const b = blockOf(findIn(n, el.dataset.plan), el.dataset.id);
-            b.drive = { ...(b.drive || {}), to: clean(el.value).slice(0, 200) };
-          })
-        );
-    },
-    true
-  );
+  initNote(ctx);
+  ctx.host.addEventListener("pn-day", (e) => daySheet(ctx, e.detail));
+  if (ctx.on?.("lists") !== false) L.startLive(ctx);
 }
 const withPlans = (ctx, fn) => own("plans", fn)();
 
@@ -1444,7 +1179,7 @@ const css = `
 .pn-ev { display: flex; align-items: center; gap: 12px; min-height: 62px; border: 0; border-radius: 16px; background: var(--surface-2); color: var(--ink); font: inherit; text-align: left; padding: 6px 12px; cursor: pointer; }
 .pn-ev > span:nth-child(2) { flex: 1; min-width: 0; } .pn-ev b { display: block; } .pn-ev small { color: var(--muted); font-size: 12.5px; font-weight: 700; } .pn-ev[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--violet); }
 .pn-ev .pn-dt { --pc: var(--violet); width: 44px; height: 48px; }
-.pn-note { width: 100%; box-sizing: border-box; min-height: 200px; border: 0; border-radius: 14px; background: var(--surface-2); color: var(--ink); font: 15px/1.45 ui-monospace, Menlo, monospace; padding: 12px; }
+.pn-notein { width: 100%; box-sizing: border-box; min-height: 200px; border: 0; border-radius: 14px; background: var(--surface-2); color: var(--ink); font: 15px/1.45 ui-monospace, Menlo, monospace; padding: 12px; }
 .pn-tlist { display: flex; flex-direction: column; gap: 6px; } .pn-tlist button { display: flex; align-items: center; gap: 12px; min-height: 62px; border: 0; border-radius: 16px; background: var(--surface-2); color: var(--ink); font: inherit; text-align: left; padding: 6px 12px; cursor: pointer; }
 .pn-tlist i { width: 12px; height: 12px; border-radius: 6px; background: var(--pc); flex: none; } .pn-tlist span { flex: 1; } .pn-tlist b { display: block; } .pn-tlist small { color: var(--muted); font-size: 12.5px; } .pn-tlist .ic { width: 16px; height: 16px; transform: rotate(-90deg); }
 .pn-more { display: flex; flex-direction: column; gap: 6px; } .pn-more > button { display: flex; align-items: center; gap: 12px; min-height: 52px; border: 0; border-radius: 14px; background: var(--surface-2); color: var(--ink); font: inherit; font-weight: 700; padding: 0 14px; cursor: pointer; } .pn-more svg { width: 20px; height: 20px; }
@@ -1457,6 +1192,172 @@ const css = `
 .pn-hl { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; opacity: .95; } .pn-hl svg { width: 18px; height: 18px; flex: none; } .pn-hl .av { width: 24px; height: 24px; font-size: 10px; } .pn-hl.warn { color: #FFD0C4; }
 .pn-ptag { font-size: 12px; font-weight: 800; color: color-mix(in srgb, var(--pc) 60%, var(--ink)); }
 .pn-lcard .pn-block { padding: 0; background: transparent; } .pn-lsec { margin-top: 10px; }
+/* ===== 0.69.0 – the plan is a note (design round 13) ===== */
+.pn-note { padding-bottom: 96px; }
+.pn-ed { outline: none; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; -webkit-user-select: text; user-select: text; }
+.pn-ed:empty::before { content: attr(data-ph); color: color-mix(in srgb, var(--muted) 75%, transparent); pointer-events: none; }
+.pn-bt.pn-ed:empty::before { color: var(--ink); }
+.pn-ed:not([contenteditable]) { cursor: default; }
+.pn-ed[contenteditable]:focus { caret-color: var(--violet); }
+.pn-title { font-family: var(--display, inherit); font-size: 34px; font-weight: 800; line-height: 1.08; padding: 2px 0; }
+.pn-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: var(--muted); font-size: 13px; font-weight: 700; }
+.pn-meta .pn-range { font-size: 13px; }
+.pn-edited { display: inline-flex; align-items: center; gap: 6px; } .pn-edited .av { width: 20px; height: 20px; font-size: 9px; }
+.pn-sees { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; border-radius: 15px; background: var(--surface); color: var(--ink); font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; } .pn-sees svg { width: 14px; height: 14px; color: var(--violet); }
+.pn-here { display: inline-flex; align-items: center; margin-right: 2px; } .pn-pav { margin-left: -6px; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg, #12101F); position: relative; } .pn-pav::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 8px; height: 8px; border-radius: 4px; background: #3CCB83; box-shadow: 0 0 0 2px var(--bg, #12101F); }
+.pn-pav .av { width: 30px; height: 30px; font-size: 12px; }
+.pn-nav { display: flex; align-items: center; gap: 6px; overflow: visible; }
+.pn-navs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); padding-right: 18px; }
+.pn-navs::-webkit-scrollbar { display: none; }
+.pn-addday { flex: none; width: 40px; height: 40px; padding: 0 !important; border: 1.5px dashed color-mix(in srgb, var(--violet) 55%, var(--line)) !important; border-radius: 20px !important; background: var(--bg, transparent) !important; color: var(--violet) !important; display: grid !important; place-items: center; }
+.pn-addday svg { width: 18px; height: 18px; }
+.pn-blk { position: relative; display: flex; flex-direction: column; border-radius: 22px; background: var(--surface); padding: 12px 16px 14px; }
+.pn-blk.pn-txt, .pn-blk.pn-lst { background: transparent; padding: 0 2px; border-radius: 0; }
+.pn-body { gap: 10px; }
+.pn-tx-t { font-family: var(--display, inherit); font-size: 30px; font-weight: 800; line-height: 1.1; padding: 6px 0 2px; }
+.pn-tx-h1 { font-family: var(--display, inherit); font-size: 23px; font-weight: 800; line-height: 1.2; padding: 8px 0 2px; }
+.pn-tx-h2 { font-size: 12.5px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--violet); padding: 8px 0 2px; }
+.pn-tx-p { font-size: 16px; line-height: 1.55; padding: 3px 0; min-height: 26px; }
+.pn-lt { margin: 6px 0 0; font-family: var(--display, inherit); font-size: 20px; }
+.pn-bh { min-height: 40px; }
+.pn-bic { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--bc) 18%, transparent); color: var(--bc); flex: none; } .pn-bic svg { width: 17px; height: 17px; }
+.pn-bt { flex: 1; min-width: 0; margin: 0; font-family: var(--display, inherit); font-size: 21px; font-weight: 800; }
+.pn-row { position: relative; gap: 10px; min-height: 48px; touch-action: pan-y; }
+.pn-row > :not(.pn-swdel) { transform: translateX(var(--sx, 0)); transition: transform .18s ease; }
+.pn-row.swiping > :not(.pn-swdel) { transition: none; }
+.pn-row.sw > :not(.pn-swdel) { transform: translateX(var(--sx, -88px)); }
+.pn-swdel { position: absolute; right: 0; top: 1px; bottom: 1px; width: 84px; border: 0; border-radius: 12px; background: #E0705F; color: #fff; font: inherit; font-weight: 800; font-size: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; opacity: 0; pointer-events: none; cursor: pointer; }
+.pn-swdel svg { width: 18px; height: 18px; } .pn-row.sw .pn-swdel, .pn-row.swiping .pn-swdel { opacity: 1; pointer-events: auto; }
+.pn-dh { width: 22px; height: 40px; flex: none; display: grid; place-items: center; color: color-mix(in srgb, var(--muted) 70%, transparent); cursor: grab; touch-action: none; margin-left: -4px; }
+.pn-dh svg { width: 18px; height: 18px; fill: currentColor; stroke: none; }
+.pn-row.lift { z-index: 5; background: var(--surface-2); border-radius: 14px; box-shadow: 0 10px 26px rgba(0,0,0,.4); border-bottom-color: transparent; }
+.pn-row.drop-before { box-shadow: 0 -2px 0 var(--violet); } .drop-end > .pn-row:last-of-type { box-shadow: 0 2px 0 var(--violet); }
+.pn-row .pn-ed { flex: 1; font-size: 16px; font-weight: 600; padding: 12px 0; }
+.pn-row.done > .pn-ed, .pn-row.done .pn-col > .pn-ed { color: var(--muted); text-decoration: line-through; }
+.pn-bul { width: 18px; flex: none; text-align: center; font-size: 20px; color: var(--violet); }
+.pn-newl, .pn-ghost { display: flex; align-items: center; gap: 12px; min-height: 46px; border: 0; background: transparent; color: color-mix(in srgb, var(--muted) 80%, transparent); font: inherit; font-size: 15.5px; font-weight: 600; text-align: left; padding: 0 0 0 26px; cursor: text; }
+.pn-newi { width: 24px; height: 24px; border-radius: 8px; border: 2px dashed var(--line); display: grid; place-items: center; } .pn-newi svg { width: 12px; height: 12px; }
+.pn-ghost { padding-left: 2px; min-height: 52px; }
+.pn-noone { width: 28px; height: 28px; border-radius: 14px; box-shadow: inset 0 0 0 1.5px var(--line); display: grid; place-items: center; color: var(--muted); } .pn-noone svg { width: 13px; height: 13px; }
+button.pn-whos { border: 0; background: transparent; padding: 0; color: inherit; font: inherit; cursor: pointer; min-height: 44px; align-items: center; } button.pn-whos:disabled { cursor: default; }
+.pn-step { display: inline-flex; align-items: center; height: 40px; border-radius: 14px; background: var(--surface-2); flex: none; }
+.pn-step button { width: 40px; height: 40px; border: 0; background: transparent; color: var(--ink); display: grid; place-items: center; cursor: pointer; } .pn-step button svg { width: 16px; height: 16px; }
+.pn-step input { width: 40px; border: 0; background: transparent; text-align: center; font: 800 16px inherit; font-family: inherit; color: var(--ink); outline: none; }
+.pn-step.sm { height: 32px; } .pn-step.sm button { width: 30px; height: 32px; } .pn-step.sm i { font-style: normal; font-weight: 800; font-size: 13px; min-width: 16px; text-align: center; }
+.pn-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; } .pn-col > .pn-ed { padding: 8px 0 2px; }
+.pn-pic.sm { width: 42px; height: 42px; border: 0; padding: 0; cursor: pointer; } .pn-pic.sm:disabled { cursor: default; }
+button.pn-prod, button.pn-pick { border: 0; background: transparent; padding: 0 0 8px; font: inherit; text-align: left; cursor: pointer; min-height: 22px; }
+button.pn-prod { font-size: 12.5px; font-weight: 700; color: var(--muted); } button.pn-pick { font-size: 12.5px; font-weight: 800; color: var(--gold, #E0A008); }
+.pn-srow.exp { border-bottom-color: transparent; }
+.pn-pch { margin: 0 -8px 8px; padding: 10px 8px; border-radius: 18px; background: var(--surface-2); display: flex; flex-direction: column; gap: 10px; }
+.pn-pcs { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; } .pn-pcs::-webkit-scrollbar { display: none; }
+.pn-pc { flex: none; width: 136px; border: 0; border-radius: 16px; background: var(--surface); color: var(--ink); font: inherit; text-align: left; padding: 10px; display: flex; flex-direction: column; gap: 5px; cursor: pointer; box-shadow: inset 0 0 0 1px var(--line); }
+.pn-pc.on { box-shadow: inset 0 0 0 2px var(--violet); } .pn-pc b { font-size: 13.5px; line-height: 1.25; } .pn-pc small { color: var(--muted); font-size: 11.5px; font-weight: 700; }
+.pn-pc .pn-pic { width: 44px; height: 44px; } .pn-pp { display: flex; align-items: baseline; gap: 6px; } .pn-pp b { font-size: 15px; } .pn-pp s { color: var(--muted); font-size: 12px; font-weight: 700; }
+.pn-offer { display: inline-flex; align-items: center; align-self: flex-start; height: 20px; padding: 0 7px; border-radius: 10px; background: color-mix(in srgb, var(--gold, #E0A008) 24%, transparent); color: var(--gold, #E0A008); font-size: 11px; font-weight: 800; flex: none; }
+.pn-pskel { display: flex; gap: 8px; } .pn-pskel i { width: 136px; height: 150px; border-radius: 16px; background: var(--surface); animation: pnpulse 1.2s ease-in-out infinite; }
+@keyframes pnpulse { 50% { opacity: .5; } } @media (prefers-reduced-motion: reduce) { .pn-pskel i { animation: none; } }
+.pn-sw.sm { min-height: 36px; font-size: 13.5px; font-weight: 700; } .pn-sw.sm input { width: 20px; height: 20px; }
+.pn-sug { margin-top: 6px; border-radius: 18px; background: var(--surface-2); padding: 6px; display: flex; flex-direction: column; } .pn-sug[hidden] { display: none; }
+.pn-sug .pn-k { padding: 8px 10px 4px; }
+.pn-sugi, .pn-sugtxt { display: flex; align-items: center; gap: 10px; min-height: 56px; border: 0; border-radius: 12px; background: transparent; color: var(--ink); font: inherit; text-align: left; padding: 4px 8px; cursor: pointer; }
+.pn-sugi:first-of-type { background: color-mix(in srgb, var(--ink) 6%, transparent); } .pn-sugi .pn-pic { width: 40px; height: 40px; } .pn-sugi .pn-pic.pl { background: var(--surface); color: var(--coral); } .pn-sugi .pn-pic.pl svg { width: 20px; height: 20px; }
+.pn-sugi .pn-col b { font-size: 14.5px; } .pn-sugi .pn-col small { color: var(--muted); font-size: 12px; font-weight: 700; } .pn-sugi > b { font-size: 14.5px; }
+.pn-sugtxt { min-height: 46px; color: var(--violet); font-weight: 800; } .pn-sugtxt svg, .pn-sugbusy svg { width: 18px; height: 18px; flex: none; }
+.pn-sugbusy { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 10px; color: var(--muted); font-weight: 700; }
+.pn-tg { display: flex; align-items: baseline; gap: 8px; margin-top: 10px; } .pn-tg .pn-k { color: var(--violet); } .pn-tg small { color: var(--muted); font-size: 12.5px; font-weight: 700; }
+.pn-tchip { flex: none; min-width: 62px; height: 34px; padding: 0 10px; border: 0; border-radius: 12px; background: var(--surface-2); color: var(--ink); font: inherit; font-weight: 800; font-size: 15px; cursor: pointer; }
+.pn-tchip.on { background: color-mix(in srgb, var(--violet) 26%, var(--surface-2)); color: var(--violet); } .pn-tchip.now { box-shadow: inset 0 0 0 2px var(--coral); } .pn-tchip:disabled { cursor: default; }
+.pn-ted { margin: 2px 0 8px 32px; padding: 12px; border-radius: 18px; background: var(--surface-2); display: flex; flex-direction: column; gap: 10px; }
+.pn-tedr { display: flex; gap: 8px; } .pn-tedr button { height: 44px; padding: 0 12px; border: 0; border-radius: 14px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 800; cursor: pointer; }
+.pn-tedr input { flex: 1; min-width: 0; height: 44px; border: 0; border-radius: 14px; background: var(--bg, #12101F); color: var(--ink); text-align: center; font: 800 20px var(--display, inherit); }
+.pn-seg { display: flex; gap: 3px; padding: 3px; border-radius: 14px; background: var(--surface); }
+.pn-seg button { flex: 1; min-height: 38px; border: 0; border-radius: 11px; background: transparent; color: var(--ink); font: inherit; font-weight: 700; font-size: 13.5px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.pn-seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg, #12101F); font-weight: 800; } .pn-seg button svg { width: 16px; height: 16px; } .pn-seg button:disabled { opacity: .45; cursor: default; }
+.pn-seg.big button { min-height: 48px; font-size: 14.5px; }
+.pn-whose { background: var(--surface); margin-bottom: 4px; }
+.pn-bchips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 8px; }
+.pn-bchip { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px; border-radius: 18px; background: var(--surface-2); font-weight: 800; font-size: 13px; color: var(--ink); } .pn-bchip svg { width: 15px; height: 15px; color: var(--violet); }
+.pn-bchip input { width: 56px; border: 0; background: transparent; color: var(--ink); font: 800 14px inherit; font-family: inherit; outline: none; } .pn-bu { color: var(--muted); font-weight: 700; font-size: 12.5px; margin: 0 4px 0 -2px; }
+.pn-btot { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; } .pn-btot b { font-family: var(--display, inherit); font-size: 38px; line-height: 1; } .pn-btot span { font-weight: 800; font-size: 14px; } .pn-btot .ok { color: #3CCB83; } .pn-btot .over { color: var(--coral); }
+.pn-bbar { display: flex; height: 10px; border-radius: 5px; background: var(--surface-2); overflow: hidden; margin-top: 10px; } .pn-bbar i { display: block; height: 100%; background: #3CCB83; } .pn-bbar i.lt { background: #2E7A57; }
+.pn-blegend { display: flex; gap: 14px; margin-top: 8px; color: var(--muted); font-size: 12.5px; font-weight: 700; } .pn-blegend span { display: inline-flex; align-items: center; gap: 6px; } .pn-blegend i { width: 10px; height: 10px; border-radius: 3px; background: #3CCB83; } .pn-blegend i.lt { background: #2E7A57; }
+.pn-bstats { display: flex; gap: 8px; margin: 10px 0 4px; } .pn-bstats div { flex: 1; border-radius: 16px; background: var(--surface-2); padding: 10px 12px; } .pn-bstats b { display: block; font-family: var(--display, inherit); font-size: 19px; } .pn-bstats small { color: var(--muted); font-size: 12px; font-weight: 700; }
+.pn-budrow { min-height: 62px; } .pn-budrow.opt > :not(.pn-swdel) { opacity: .75; } .pn-budrow.auto .pn-ed { padding: 8px 0 2px; font-size: 16px; font-weight: 600; }
+.pn-bmeta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 8px; } .pn-bmeta small { color: var(--muted); font-size: 12.5px; font-weight: 700; }
+.pn-uchip, .pn-lchip, .pn-achip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border: 0; border-radius: 12px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 11.5px; font-weight: 800; cursor: pointer; text-decoration: none; }
+.pn-lchip { color: var(--violet); } .pn-lchip svg, .pn-achip svg { width: 12px; height: 12px; } .pn-achip { background: color-mix(in srgb, #3CCB83 18%, transparent); color: #7FE3B0; cursor: default; }
+.pn-ab { display: inline-flex; padding: 2px; border-radius: 10px; background: var(--surface-2); } .pn-ab button { height: 22px; padding: 0 9px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 11.5px; font-weight: 800; cursor: pointer; } .pn-ab button[aria-pressed="true"] { background: var(--ink); color: var(--bg, #12101F); }
+.pn-bsum { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; } .pn-bsum b { font-size: 16px; }
+.pn-bprice { width: 84px; height: 30px; border: 0; border-radius: 10px; background: var(--surface-2); color: var(--ink); text-align: right; padding: 0 8px; font: 700 13px inherit; font-family: inherit; }
+.pn-cb.ghost { visibility: hidden; }
+.pn-bprev { display: flex; align-items: center; gap: 8px; min-height: 0; padding: 6px 4px 0; color: var(--muted); font-size: 13px; font-weight: 700; } .pn-bprev:empty { display: none; } .pn-bprev svg { width: 16px; height: 16px; color: var(--violet); } .pn-bprev b { color: var(--ink); }
+.pn-tbl { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); border-radius: 14px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); margin-top: 4px; }
+.pn-td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); min-width: 0; } .pn-td .pn-ed { padding: 10px; font-size: 14.5px; font-weight: 600; min-height: 22px; }
+.pn-td.th .pn-ed { font-size: 11.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--violet); }
+.pn-tbtn { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; } .pn-tbtn .chip { height: 36px; border: 0; cursor: pointer; } .pn-tbtn svg { width: 14px; height: 14px; }
+.pn-blk.pn-b-table { background: transparent; padding: 0 2px; }
+.pn-img { background: transparent; padding: 0; } .pn-fig { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.pn-ph { width: 100%; border-radius: 18px; overflow: hidden; background: var(--surface); display: grid; place-items: center; } .pn-ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pn-imgx { display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--muted); font-weight: 700; font-size: 13px; } .pn-imgx svg { width: 30px; height: 30px; }
+.pn-fig figcaption .pn-ed { color: var(--muted); font-size: 13px; font-weight: 600; }
+.pn-blk.pn-b-link { background: transparent; padding: 0; }
+.pn-link { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 18px; background: var(--surface); color: var(--ink); text-decoration: none; }
+.pn-licon { width: 52px; height: 52px; border-radius: 14px; background: color-mix(in srgb, var(--violet) 18%, var(--surface-2)); display: grid; place-items: center; color: var(--violet); flex: none; } .pn-licon svg { width: 22px; height: 22px; }
+.pn-link b { font-size: 15px; } .pn-link small { color: var(--muted); font-size: 12.5px; font-weight: 700; } .pn-link .ic { width: 16px; height: 16px; color: var(--muted); transform: rotate(-90deg); }
+.pn-drive { padding: 0; overflow: hidden; }
+.pn-dhero { position: relative; }
+.pn-map { position: relative; width: 100%; aspect-ratio: 360 / 300; margin: 0; border-radius: 0; overflow: hidden; background: color-mix(in srgb, var(--surface-2) 80%, #1A2230); }
+.pn-tiles { position: absolute; inset: 0; } .pn-tiles img { position: absolute; display: block; max-width: none; }
+.pn-map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pn-map .bgl { fill: none; stroke: rgba(10,8,20,.6); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; } .pn-map .fgl { fill: none; stroke: #8C6CFF; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.pn-map .ch { fill: #1F3A33; stroke: #3CCB83; stroke-width: 2; } .pn-map .st { fill: #3CCB83; stroke: #12101F; stroke-width: 3; } .pn-map .stb { fill: #12101F; }
+.pn-map .a { fill: #F1EFFA; stroke: #12101F; stroke-width: 3; } .pn-map .b { fill: #FF8E70; stroke: #12101F; stroke-width: 2.5; } .pn-map .bi { fill: #12101F; }
+.pn-attr { position: absolute; right: 8px; bottom: 6px; font-size: 9.5px; font-weight: 700; color: rgba(255,255,255,.75); text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+.pn-dtop { position: absolute; left: 12px; right: 12px; top: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.pn-dtag { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: 20px; background: rgba(18,16,31,.88); color: #F1EFFA; font-weight: 800; font-size: 14px; } .pn-dtag svg { width: 16px; height: 16px; color: #9FD3FF; }
+.pn-mini.on-map { width: 40px; height: 40px; border-radius: 20px; background: rgba(18,16,31,.88); color: #F1EFFA; }
+.pn-dbody { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+.pn-dto-w { position: relative; } .pn-dto { margin-top: 0; }
+.pn-dhead h3 { margin: 0; font-family: var(--display, inherit); font-size: 24px; } .pn-dhead small { color: var(--muted); font-weight: 700; font-size: 13.5px; }
+.pn-drow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .pn-dl { font-weight: 700; font-size: 14px; color: var(--ink); }
+.pn-dchip { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 10px; border-radius: 20px; background: var(--surface-2); color: var(--ink); font-weight: 800; font-size: 14px; } .pn-dchip svg { width: 15px; height: 15px; color: var(--violet); flex: none; }
+.pn-dchip input { border: 0; background: transparent; color: var(--ink); font: 800 14px inherit; font-family: inherit; min-width: 0; max-width: 130px; color-scheme: dark; } .pn-dgo { color: #3CCB83; font-weight: 800; font-size: 14px; }
+.pn-tl2 { display: flex; flex-direction: column; }
+.pn-node { position: relative; display: flex; gap: 12px; padding-bottom: 16px; } .pn-node::before { content: ""; position: absolute; left: 19px; top: 44px; bottom: 0; width: 3px; border-radius: 2px; background: color-mix(in srgb, var(--violet) 35%, var(--line)); } .pn-node.last::before { display: none; } .pn-node.last { padding-bottom: 4px; }
+.pn-ni { width: 40px; height: 40px; border-radius: 20px; background: var(--bg, #12101F); display: grid; place-items: center; flex: none; box-shadow: inset 0 0 0 2px var(--lc, #C3B4FF); color: var(--lc, #C3B4FF); position: relative; } .pn-ni svg { width: 18px; height: 18px; }
+.pn-node.end .pn-ni { --lc: #FF8E70; } .pn-node.stop .pn-ni { --lc: #3CCB83; }
+.pn-nr { display: flex; justify-content: space-between; align-items: center; gap: 8px; } .pn-nr b { font-size: 15px; } .pn-nr small { color: var(--muted); font-size: 12.5px; font-weight: 700; } .pn-node .pn-col { padding-top: 1px; }
+.pn-soc { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; font-size: 12.5px; color: #3CCB83; flex: none; } .pn-soc > span { width: 38px; height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; } .pn-soc i { display: block; height: 100%; background: currentColor; } .pn-soc.low { color: var(--gold, #E0A008); }
+.pn-dback { margin: 0 12px 12px; padding: 14px; border-radius: 20px; background: var(--surface-2); display: flex; flex-direction: column; gap: 10px; } .pn-dback .pn-ni { background: var(--surface-2); }
+.pn-dbh { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; } .pn-dbh h3 { margin: 0; font-family: var(--display, inherit); font-size: 20px; } .pn-dback .pn-dchip { background: var(--surface); }
+.pn-dacts { display: flex; gap: 8px; padding: 0 12px 14px; } .pn-dact { flex: 1; min-height: 64px; border: 0; border-radius: 16px; background: var(--surface-2); color: var(--ink); font: inherit; font-weight: 800; font-size: 12.5px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; text-decoration: none; text-align: center; padding: 6px; }
+.pn-dact svg { width: 20px; height: 20px; color: var(--violet); } .pn-dact:first-child svg { color: #3CCB83; }
+.pn-dnote { margin: 4px 0 0; }
+.pn-tday { border-radius: 24px; background: var(--surface); padding: 12px 16px 14px; display: flex; flex-direction: column; }
+.pn-tdh { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; } .pn-tdh h2 { margin: 0; flex: 1; font-family: var(--display, inherit); font-size: 21px; } .pn-tdh .pn-dt { width: 44px; height: 48px; }
+.pn-tdb { width: 44px; height: 48px; border-radius: 13px; background: var(--surface-2); display: grid; place-items: center; color: var(--violet); flex: none; } .pn-tdb svg { width: 20px; height: 20px; }
+.pn-tday .pn-add { background: transparent; margin: 0; padding-left: 0; } .pn-tday .pn-add input::placeholder { color: color-mix(in srgb, var(--muted) 80%, transparent); }
+.pn-kb { position: fixed; left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); bottom: var(--kb, 8px); margin: 0 auto; max-width: 560px; z-index: 60; height: 56px; border-radius: 28px; background: color-mix(in srgb, var(--surface-2) 92%, #000); box-shadow: 0 10px 30px rgba(0,0,0,.4), inset 0 0 0 1px var(--line); display: flex; align-items: center; justify-content: space-between; padding: 0 6px; }
+.pn-kb[hidden] { display: none; }
+.pn-kb button { width: 46px; height: 44px; border: 0; border-radius: 14px; background: transparent; color: var(--ink); display: grid; place-items: center; cursor: pointer; } .pn-kb button svg { width: 22px; height: 22px; }
+.pn-kb .ok { width: 44px; border-radius: 22px; background: var(--violet); color: #fff; } .pn-kb .ok svg { stroke-width: 2.8; }
+@media (pointer: fine) and (min-width: 900px) { .pn-kb { position: sticky; bottom: 12px; left: auto; right: auto; margin: 8px auto 0; } }
+.pn-slash { position: absolute; left: 12px; z-index: 61; min-width: 220px; max-width: calc(100% - 24px); max-height: 320px; overflow-y: auto; border-radius: 18px; background: color-mix(in srgb, var(--surface-2) 94%, #000); box-shadow: 0 14px 34px rgba(0,0,0,.45), inset 0 0 0 1px var(--line); padding: 6px; display: flex; flex-direction: column; }
+.pn-slash[hidden] { display: none; } .pn-slash.fixed { position: fixed; left: 16px; top: auto; }
+.pn-slash button { display: flex; align-items: center; gap: 12px; min-height: 46px; border: 0; border-radius: 12px; background: transparent; color: var(--ink); font: inherit; font-weight: 700; text-align: left; padding: 0 10px; cursor: pointer; } .pn-slash button:first-child { background: color-mix(in srgb, var(--violet) 18%, transparent); } .pn-slash svg { width: 18px; height: 18px; color: var(--violet); }
+.pn-by { box-shadow: inset 3px 0 0 var(--by); } .pn-by::after { content: attr(data-by); position: absolute; right: 0; top: -9px; z-index: 2; padding: 1px 7px; border-radius: 8px; background: var(--by); color: #12101F; font-size: 10.5px; font-weight: 800; pointer-events: none; }
+.pn-blk.pn-by, .pn-td.pn-by { position: relative; } .pn-td.pn-by { box-shadow: inset 0 0 0 2px var(--by); }
+.pn-ins .pn-styles { background: var(--surface-2); border-radius: 18px; padding: 4px; }
+.pn-ins .pn-st { background: transparent; height: 44px; } .pn-st-t { font: 800 19px var(--display, inherit); }
+.pn-lsts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; } .pn-lsts button { min-height: 52px; border: 0; border-radius: 14px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 11.5px; font-weight: 800; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; } .pn-lsts svg { width: 20px; height: 20px; }
+.pn-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.pn-tile { min-height: 76px; border: 0; border-radius: 18px; background: var(--surface-2); color: var(--ink); font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; padding: 6px; } .pn-tile span { color: var(--bc); } .pn-tile svg { width: 22px; height: 22px; } .pn-tile b { font-size: 12px; text-align: center; line-height: 1.2; }
+.pn-share .pn-k { margin-top: 4px; }
+.pn-cwho { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; opacity: .92; }
+.pn-cown { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border-radius: 13px; background: rgba(0,0,0,.22); } .pn-cown svg { width: 13px; height: 13px; } .pn-cown .av { width: 20px; height: 20px; font-size: 9px; margin-left: -4px; box-shadow: 0 0 0 1.5px rgba(0,0,0,.3); }
+@media print { .pn-kb, .pn-top, .pn-nav, .pn-ghost, .pn-newl, .pn-add, .pn-send, .pn-dacts, .pn-dh { display: none !important; } }
+
 `;
 
 const en = {
@@ -1500,13 +1401,133 @@ const en = {
   "Ladestop regnes ud fra bilens batteri og et forbrug, der passer til årstiden. Bilen planlægges aldrig under 12 %, og der lades til højst 80 % på vejen.": "Charging stops come from the car's battery and a use that fits the season. The car is never planned below 12 %, and it charges to at most 80 % on the way.",
   "Med EV Planner kan bilen lades hjemme til de billigste timer, så den er klar til afgang.": "With EV Planner the car charges at home in the cheapest hours, ready to leave.",
   "Hjemturen: lad op derude først": "The way home: charge there first", "Bilen er fremme med ca. {p} %. Lad den op på stedet eller på en lader tæt på, før I kører hjem.": "The car arrives with about {p} %. Charge it there or at a charger nearby before driving home.",
+  "Også her nu": "Also here now",
+  "lige nu": "just now",
+  "for {n} min siden": "{n} min ago",
+  "{n} ændrede {w}": "{n} changed {w}",
+  "Kun dig": "Only you",
+  "Delt med {n}": "Shared with {n}",
+  "Delt af {n}": "Shared by {n}",
+  "Del": "Share",
+  "Ny dag": "New day",
+  "Skriv noget …": "Write something …",
+  "Før {d}": "Before {d}",
+  "Ny opgave": "New task",
+  "Ny opgave til {d}": "New task for {d}",
+  "Lister": "Lists",
+  "Tabel": "Table",
+  "Billede eller link": "Picture or link",
+  "Indsæt": "Insert",
+  "Smart": "Smart",
+  "Billede": "Picture",
+  "Link": "Link",
+  "Billedet lægges ind …": "Adding the picture …",
+  "Billedet kom ikke med: {e}": "The picture was not added: {e}",
+  "Webadresse": "Web address",
+  "Tilføj »{t}« uden vare": "Add »{t}« without a product",
+  "Søger …": "Searching …",
+  "Tilbud": "Offer",
+  "Fra Home Assistant": "From Home Assistant",
+  "Steder": "Places",
+  "Dine steder": "Your places",
+  "Noten er sat ind": "The note is pasted in",
+  "Del »{t}«": "Share »{t}«",
+  "planen": "the plan",
+  "I Hverdagsro": "In Hverdagsro",
+  "Hele familien": "The whole family",
+  "Kun dem jeg vælger": "Only the ones I choose",
+  "Alle i familien ser planen. Far og mor kan rette, alle kan sætte kryds.": "Everyone in the family sees the plan. Parents can edit, everyone can tick.",
+  "De får en besked nu, og når der ændres noget.": "They get a message now, and when something changes.",
+  "Kun du ser planen.": "Only you see the plan.",
+  "{n} har delt planen med dig.": "{n} shared the plan with you.",
+  "Familiens plan. Far eller mor bestemmer, hvem der ser den.": "The family's plan. A parent decides who sees it.",
+  "Ud af Hverdagsro": "Out of Hverdagsro",
+  "Del som note": "Share as a note",
+  "Kopiér som tekst": "Copy as text",
+  "Udskriv eller gem som PDF": "Print or save as PDF",
+  "Hele familien ser planen": "The whole family sees the plan",
+  "Planen er delt": "The plan is shared",
+  "Kun du ser planen": "Only you see the plan",
+  "Kopieret – sæt det ind i Noter eller en besked": "Copied – paste it into Notes or a message",
+  "Kunne ikke kopiere": "Could not copy",
+  "valgfri": "optional",
+  "Ny linje": "New line",
+  "Blokkens menu": "The block's menu",
+  "Hvem og hvornår": "Who and when",
+  "også i Opgaver": "also in Tasks",
+  "Brug denne næste gang der står »{w}«": "Use this next time it says »{w}«",
+  "Søg en vare, fx »kartofler«": "Search a product, e.g. »potatoes«",
+  "Ryk de næste lige så meget": "Move the next ones as much",
+  "{n} dage før": "{n} days before",
+  "{n} dage efter": "{n} days after",
+  "Tryk på en tid": "Tap a time",
+  "Fx »dagen før kl 12 lav and«": "E.g. »day before 12:00 cook duck«",
+  "Pris": "Price",
+  "betalt": "paid",
+  "Strøm til bilen": "Power for the car",
+  "fra Kørsel": "from Driving",
+  "ca. {k} kWh ud og hjem": "about {k} kWh there and back",
+  "personer": "people",
+  "dage": "days",
+  "Ramme": "Limit",
+  "{n} kr over": "{n} kr over",
+  "{n} kr tilbage": "{n} kr left",
+  "Betalt {n}": "Paid {n}",
+  "Mangler {n}": "Missing {n}",
+  "pr. person": "per person",
+  "pr. dag": "per day",
+  "pr. person pr. dag": "per person per day",
+  "i alt": "in all",
+  "Fx »Badeland 150 pp« eller »Mad 400 pr dag«": "E.g. »Water park 150 pp« or »Food 400 per day«",
+  "Række": "Row",
+  "Kolonne": "Column",
+  "Billedet kunne ikke hentes": "The picture could not be loaded",
+  "Billedtekst": "Caption",
+  "Hvorhen?": "Where to?",
+  "Skriv hvorhen, så kommer ruten, hvilken bil der rækker, og ladestop ud og hjem.": "Write where to, and the route, which car makes it and charging stops there and back follow.",
+  "Hjem": "Home",
+  "Lynlader": "Fast charger",
+  "Lad {m} min til {p} %": "Charge {m} min to {p} %",
+  "{n} ladestop": "{n} charging stops",
+  "Ingen ladestop": "No charging stops",
+  "Ladet op på stedet": "Charged there",
+  "Uden at lade derude": "Without charging there",
+  "Lad videre hjemme": "Charge on at home",
+  "Lad i EV Planner": "Charge in EV Planner",
+  "Åbn i Kort": "Open in Maps",
+  "Fremme": "Arrive",
+  "kør {t}": "leave {t}",
+  "Ud": "Out",
+  "Bil": "Car",
+  "Hjemturen": "The way home",
+  "Hjem dato": "Home date",
+  "Kør hjem kl.": "Leave for home at",
+  "Lad op derude, før I kører hjem.": "Charge there before you drive home.",
+  "Vi lader på stedet": "We charge there",
+  "Familiens": "The family's",
+  "Kun min": "Only mine",
+  "Jul og nytår\n\nTodos:\n- [ ] Handle ind\n\nJuleaften\nAnd: Mormor og morfar\n17:00: Spise": "Christmas\n\nTodos:\n- [ ] Shopping\n\nChristmas Eve\nDuck: Grandma and Grandpa\n17:00: Dinner",
+  "Vælg en kalender under Kalender først": "Choose a calendar under Calendar first",
+  "Kørsel til {to}": "Drive to {to}",
+  "Kørslen er i kalenderen": "The drive is in the calendar",
+  "Stederne og ruten findes med OpenStreetMap: det I skriver og husets placering sendes til OpenStreetMaps tjenester (Photon, OSRM, Overpass), og kortet hentes fra CARTO.": "Places and the route come from OpenStreetMap: what you write and the home's location are sent to OpenStreetMap services (Photon, OSRM, Overpass), and the map comes from CARTO.",
+  "Del {n} som note": "Share {n} as a note",
+  "Det blev ikke gemt: {e}": "It was not saved: {e}",
+  "Budget": "Budget",
+  "navn og pris, pr. person eller dag": "name and price, per person or day",
+  "Punktliste": "Bullet list",
+  "punkter": "bullets",
+  "rækker og kolonner": "rows and columns",
+  "et billede": "a picture",
+  "en side på nettet": "a page on the web",
+  "Titel": "Title",
 };
 
 export default {
   id: "plans",
   views: {
     planer: { module: "lists", title: (ctx) => ctx.t("Planer"), render: pOverview },
-    plan: { module: "lists", title: (ctx) => planOf(ctx, parsePath(ctx).pid)?.title || ctx.t("Plan"), render: pPlan },
+    plan: noteView,
   },
   acts,
   inputs: {},
