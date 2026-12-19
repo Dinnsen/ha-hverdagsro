@@ -81,7 +81,7 @@ def test_describe_more() -> None:
         "other": {"x": "rettede teksten", "y": "ændrede kørslen"},
     }
     text = news_text("Ida", many)
-    assert text.startswith("Ida tilføjede") and "ting mere" in text
+    assert text.startswith("Ida tilføjede") and "og 6 til" in text
 
 
 async def test_batched_messages(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
