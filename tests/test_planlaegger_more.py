@@ -76,7 +76,10 @@ def test_describe_more() -> None:
     into: dict[str, dict[str, str]] = {"added": {"a": "Is"}, "ticked": {"t": "Kage"}}
     _merge(into, {"unticked": {"t": "Kage"}, "removed": {"a": "Is"}, "edited": {"e": "Saft"}})
     assert into["ticked"] == {} and into["added"] == {} and into["edited"] == {"e": "Saft"}
-    many = {"added": {str(n): f"Ting {n}" for n in range(9)}, "other": {"x": "rettede teksten", "y": "ændrede kørslen"}}
+    many = {key: {} for key in ("removed", "ticked", "unticked", "edited")} | {
+        "added": {str(n): f"Ting {n}" for n in range(9)},
+        "other": {"x": "rettede teksten", "y": "ændrede kørslen"},
+    }
     text = news_text("Ida", many)
     assert text.startswith("Ida tilføjede") and "ting mere" in text
 
