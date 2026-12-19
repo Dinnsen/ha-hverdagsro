@@ -48,6 +48,22 @@ const LIVE = ev(`
   await set({ 'lock.front_bil': 'unavailable', 'sensor.front_batteri': 'unknown' }); must(!$('.hf-cl') && $('.hf-car') && !/unknown|NaN/.test($('.hf-cars').textContent), 'unavailable is shown as something');
   return 'live ok';`);
 /* What can be tapped: a window, the lock (asks before it unlocks), the garage, the lamp, the bins, the weather, the cards. */
+/* Slide the lock to the right and the garage to the left: done without asking; let go early and nothing happens;
+   the tap that ends a slide does not ask too. */
+const SLIDE = ev(`
+  must(await drawn(), 'not drawn'); const calls = []; const real = P.hass.callService; P.hass.callService = (d, s, x) => { calls.push(d + '.' + s + ':' + [].concat((x && x.entity_id) || []).join()); return real(d, s, x); };
+  const pe = (el, type, x, y) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, composed: true, cancelable: true, clientX: x, clientY: y, pointerId: 9, isPrimary: true, button: 0, pointerType: 'touch' }));
+  const slide = async (el, frac, dir) => { const r = el.getBoundingClientRect(), car = el.closest('.hf-car').getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, dx = dir * (car.width - r.width) * frac; pe(el, 'pointerdown', x, y); for (let k = 1; k <= 10; k++) { pe(el, 'pointermove', x + dx * k / 10, y); await wait(16); } pe(el, 'pointerup', x + dx, y); el.click(); };
+  const locked = () => P.hass.states['lock.front_bil'].state === 'locked';
+  const was = locked(); await slide($('.hf-cl'), 0.5, 1); await wait(500);
+  must(!calls.some((c) => /^lock\\./.test(c)) && !$('.sheet'), 'half a slide did something: ' + calls);
+  await slide($('.hf-cl'), 1, 1); must(await until(() => calls.includes((was ? 'lock.unlock' : 'lock.lock') + ':lock.front_bil')), 'a full slide did not lock/unlock: ' + calls);
+  await wait(400); must(!$('.sheet'), 'the slide asked as well');
+  const open = P.hass.states['cover.garageport'].state === 'open'; await slide($('.hf-cg'), 1, -1);
+  must(await until(() => calls.includes((open ? 'cover.close_cover' : 'cover.open_cover') + ':cover.garageport')), 'a full slide did not move the garage: ' + calls);
+  await wait(400); must(!$('.sheet'), 'the garage slide asked as well');
+  return 'slides ok';`);
+
 const TAP = ev(`
   must(await drawn(), 'not drawn'); const calls = []; const real = P.hass.callService; const hook = () => { P.hass.callService = (d, s, x) => { calls.push(d + '.' + s + ':' + [].concat((x && x.entity_id) || []).join()); return real(d, s, x); }; }; hook();
   const n0 = P.hass.states['light.ida'].state; $('.hf-b[data-act=hf-window][data-id=ida]').click(); must(await until(() => P.hass.states['light.ida'].state !== n0), 'the window did not switch the room'); await wait(300); must(P.ctx.view === 'hjem', 'the tap left the page');
@@ -132,6 +148,7 @@ export const runs = [
   ["--view", "hjem", ...K, ...tablet, "--dark", "--lang", "en", "--eval", SKYQ],
   ["--view", "hjem", ...K, ...tablet, "--eval", TAP],
   ["--view", "hjem", ...K, ...phone, "--dark", "--eval", TAP],
+  ["--view", "hjem", ...K, ...phone, "--eval", SLIDE],
   ["--view", "kalender", ...K, ...phone, "--eval", SUB("Kalender")],
   ["--view", "sikkerhed", ...K, ...phone, "--dark", "--lang", "en", "--eval", SUB("")],
   ["--view", "madplan", ...K, ...tablet, "--dark", "--eval", SUB("Madplan")],

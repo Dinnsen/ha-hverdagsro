@@ -2,6 +2,17 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.69.5
+
+- One tap on "Write something …" opens the keyboard on iPhone (it took two taps), and the field has the same type as
+  the line it becomes.
+- Lines in a plan's lists can be swiped: left for Delete (all the way deletes at once), right for Done / Not done, or
+  I'll take it in Who brings what. A swipe may start on a name or a chip. Swiping left was broken (the opened line
+  shrank); fixed.
+- Hold a line for a sheet: Edit, Duplicate, Move up, Move down, Move to another day, Delete.
+- The car cards on Home: slide the lock to the right to lock or unlock, and the garage to the left to open or close.
+  The slide is the confirmation; let go early and nothing happens. A tap works as before.
+
 ## 0.69.4
 
 - Lists and Picture or link in the bar over the keyboard open as sheets (like Aa and Insert); the small menus did not

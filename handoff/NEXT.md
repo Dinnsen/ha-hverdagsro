@@ -1,6 +1,18 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-19 (0.69.4).
+Last updated: 2026-12-19 (0.69.5).
+
+## 0.69.5 – one tap, swipe and hold, slide on the car cards
+- focusLater (hv-plans.js) focuses at once (L.op draws synchronously) so iPhone opens the keyboard inside the tap;
+  the double rAF is only a fallback. .pn-ghost has the p line's type.
+- Swipe/hold in hv-plan-note.js (SW, closeSwipes, rowOk, rowDelete, rowMenu, daySheet). Row classes are pn-ol/pn-or
+  (open left/right), pn-swiping/pn-sl/pn-sr, pn-hold – the old "sw" clashed with the global .sw swatch (width 32px),
+  which is why swipe left never worked. row() (hv-plan-blocks.js) adds data-plan and a .pn-swok (swipeOk: tick,
+  Betalt in budget, Jeg tager den in bring). NOCLICK swallows the click after a swipe/hold. Hold is off while the
+  caret is in that line (iOS uses the hold for the caret).
+- Car cards (hv-husfront.js bindSlide): pointer slide on .hf-cl (→) / .hf-cg (←), over 85 % calls lock/cover without
+  confirm; FRONT.slide stops put("info") redrawing mid-slide; NOTAP swallows the click. Smoke: husfront SLIDE,
+  plans SWIPE_RUN.
 
 ## 0.69.4 – lists, sheets, tabs while writing
 listPop/clipPop are sheets (choiceSheet) – the .pn-slash popover did not open on iPhone (unknown why; the / menu
