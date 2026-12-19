@@ -932,12 +932,24 @@ async def ws_planner_check(
     connection.send_result(msg["id"], {"done": msg["done"]})
 
 
+_PLACE = vol.Schema(
+    {
+        vol.Optional("name", default=""): vol.All(cv.string, vol.Length(max=200)),
+        vol.Required("lat"): vol.All(vol.Coerce(float), vol.Range(min=-90, max=90)),
+        vol.Required("lon"): vol.All(vol.Coerce(float), vol.Range(min=-180, max=180)),
+    }
+)
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "hverdagsro/planner/route",
         vol.Required("to"): vol.All(cv.string, vol.Length(min=2, max=200)),
         vol.Optional("lat"): vol.All(vol.Coerce(float), vol.Range(min=-90, max=90)),
         vol.Optional("lon"): vol.All(vol.Coerce(float), vol.Range(min=-180, max=180)),
+        # 0.71.0: another start than home, and stops on the way
+        vol.Optional("from"): _PLACE,
+        vol.Optional("via"): vol.All(cv.ensure_list, [_PLACE], vol.Length(max=8)),
     }
 )
 @websocket_api.async_response
@@ -949,7 +961,7 @@ async def ws_planner_route(
     _require_member(connection, family)
     dest = (msg["lat"], msg["lon"]) if "lat" in msg and "lon" in msg else None
     try:
-        found = await trips.find_route(hass, msg["to"], dest)
+        found = await trips.find_route(hass, msg["to"], dest, msg.get("from"), msg.get("via"))
     except trips.TripError as err:
         connection.send_error(msg["id"], "no_route", str(err))
         return

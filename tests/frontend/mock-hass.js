@@ -468,7 +468,18 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
     if (t === "hverdagsro/planner/route") {
       if (/ingensteds/i.test(msg.to)) throw { code: "no_route", message: "Stedet blev ikke fundet" };
       const line = Array.from({ length: 40 }, (_, i) => [9.4 + i * 0.01, 55.5 + i * 0.07]);
-      return { to: msg.to, km: 420, minutes: 270, line, chargers: [{ name: "Ladepark Syd", operator: "Ionity", km: 150, kw: 350, lat: 56.5, lon: 9.55 }, { name: "Rasteplads Nord", operator: "Clever", km: 260, kw: 150, lat: 57.3, lon: 9.65 }] };
+      globalThis.__routeAsked = msg;
+      const via = msg.via || [];
+      return {
+        to: msg.to,
+        km: 420,
+        minutes: 270,
+        line,
+        chargers: [{ name: "Ladepark Syd", operator: "Ionity", km: 150, kw: 350, lat: 56.5, lon: 9.55 }, { name: "Rasteplads Nord", operator: "Clever", km: 260, kw: 150, lat: 57.3, lon: 9.65 }],
+        nochg: false,
+        ...(msg.from ? { from: msg.from.name } : {}),
+        ...(via.length ? { legs: via.map((v, i) => ({ name: v.name, km: 100 * (i + 1), minutes: 60 * (i + 1) })), back: { km: 380, minutes: 250, chargers: [{ name: "Ladepark Syd", operator: "Ionity", km: 200, kw: 350, lat: 56.5, lon: 9.55 }] } } : {}),
+      };
     }
     if (t === "hverdagsro/model3d_commit") {
       if (!canManage()) throw { code: "not_allowed", message: "Ikke tilladt" };

@@ -1,6 +1,15 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-19 (0.70.0).
+Last updated: 2026-12-19 (0.71.0).
+
+## 0.71.0 – Kørsel: chargers found, from, stops, one way, start battery
+- Owner 20:56: the map showed an error (it was 0 chargers: Overpass timed out after 30 s on one big around: query,
+  logged only at debug as an empty TimeoutError). trips.fetch_chargers asks small boxes (_boxes, PIECE_KM 40) with a
+  socket-key filter, OVERPASS_ALL tried in turn (18 s each), ChargersUnavailable → route.nochg.
+- find_route(place, dest, start, via): OSRM through all points (route_via, legs), back route when via is set;
+  ws planner/route takes from/via. Drive fields: from, via, dest, round (default true), soc; route: nochg, from,
+  legs, back. Frontend: route editor (.pn-rte, inputs data-pn-dto + data-role to|from|via), placePicked/findRoute
+  with a patch, data-pn-viadel, data-pn-reroute, data-pn-round, soc chip (data-pn-drive="soc").
 
 ## 0.70.0 – Sikkerhed 3D with two fingers, sensor sheet, cancelable touches
 - Owner 19:40: everything works after 0.69.8 (the app had run old code). The debug log showed moveCancelable=false and

@@ -700,7 +700,7 @@ export function insertAt(ctx, type, opts = {}) {
   if (first) focusLine(ctx, first.id, "start");
   else if (TEXTS[type]) focusLine(ctx, b.id);
   else if (type === "table") focusLine(ctx, `${b.id}-0-0`);
-  else if (type === "drive") requestAnimationFrame(() => noteRoot(ctx)?.querySelector(`[data-pn-dto="${CSS.escape(b.id)}"]`)?.focus());
+  else if (type === "drive") requestAnimationFrame(() => noteRoot(ctx)?.querySelector(`[data-pn-dto="${CSS.escape(b.id)}"][data-role="to"]`)?.focus());
   else if (["shop", "time", "bring", "budget"].includes(type)) requestAnimationFrame(() => noteRoot(ctx)?.querySelector(`[data-block="${CSS.escape(b.id)}"] input[data-pn-add]`)?.focus());
   return b.id;
 }
@@ -973,19 +973,44 @@ async function places(ctx, input) {
   box.innerHTML = `${found.length ? `<span class="pn-k">${esc(T(ctx, "Steder"))}</span>` : ""}${found.map((x, n) => placeRow(x, n)).join("")}${zones.length ? `<span class="pn-k">${esc(T(ctx, "Dine steder"))}</span>${zones.map((x, n) => placeRow(x, found.length + n)).join("")}` : ""}`;
 }
 const placeRow = (x, n) => `<button class="pn-sugi" data-place="${n}"><span class="pn-pic pl">${svg(x.zone ? "home" : "pin")}</span><span class="pn-col"><b>${esc(x.name)}</b><small>${esc(x.sub || "")}</small></span></button>`;
-async function findRoute(ctx, pid, bid, to, lat, lon) {
-  const p = plan(ctx, pid);
-  const b = blk(p, bid);
+/* The route again with what changed (patch: to and dest, from, via): from home unless another start is chosen,
+   through the stops on the way. Without a place to go yet, only what was chosen is kept. */
+async function findRoute(ctx, pid, bid, patch = {}) {
+  const b = blk(plan(ctx, pid), bid);
   if (!b) return;
-  L.op(ctx, pid, [{ op: "block", block: { id: bid, drive: { ...(b.drive || {}), to } } }], { now: true });
+  const d = { ...(b.drive || {}), ...patch };
+  L.op(ctx, pid, [{ op: "block", block: { id: bid, drive: d } }], { now: true });
+  if (!clean(d.to || "")) return;
   ctx.toast(T(ctx, "Finder ruten …"));
+  const req = { to: d.to };
+  if (d.dest) Object.assign(req, { lat: d.dest.lat, lon: d.dest.lon });
+  if (d.from) req.from = { name: d.from.name || "", lat: d.from.lat, lon: d.from.lon };
+  if ((d.via || []).length) req.via = d.via.map((v) => ({ name: v.name || "", lat: v.lat, lon: v.lon }));
   try {
-    const r = await ctx.ws("planner/route", { to, ...(lat != null && lon != null ? { lat, lon } : {}) });
+    const r = await ctx.ws("planner/route", req);
     const cur = blk(plan(ctx, pid), bid);
-    L.op(ctx, pid, [{ op: "block", block: { id: bid, drive: { ...(cur?.drive || {}), to, route: { ...r, to: r.to || to, at: new Date().toISOString().slice(0, 16) } } } }], { now: true });
+    L.op(ctx, pid, [{ op: "block", block: { id: bid, drive: { ...(cur?.drive || {}), route: { ...r, to: r.to || d.to, at: new Date().toISOString().slice(0, 16) } } } }], { now: true });
   } catch (err) {
     ctx.toast(err?.message || T(ctx, "Ruten kunne ikke findes"));
   }
+}
+/* A place chosen in one of Kørsel's fields: where to, from, or a stop on the way. */
+function placePicked(ctx, input, h, typed) {
+  const pid = input.dataset.plan, bid = input.dataset.pnDto, role = input.dataset.role || "to";
+  const b = blk(plan(ctx, pid), bid);
+  if (!b) return;
+  const pt = h && h.lat != null && h.lon != null ? { name: h.name, lat: +h.lat, lon: +h.lon } : null;
+  if (role === "from") {
+    if (!pt && clean(typed || "")) return ctx.toast(T(ctx, "Vælg et sted på listen"));
+    return findRoute(ctx, pid, bid, { from: pt });
+  }
+  if (role === "via") {
+    if (!pt) return ctx.toast(T(ctx, "Vælg et sted på listen"));
+    input.value = "";
+    return findRoute(ctx, pid, bid, { via: [...(b.drive?.via || []), pt].slice(0, 8) });
+  }
+  if (pt) return findRoute(ctx, pid, bid, { to: pt.name, dest: pt });
+  if (clean(typed || "")) findRoute(ctx, pid, bid, { to: clean(typed), dest: null });
 }
 
 /* ---------------------------------------------------------------- adding from a block's field */
@@ -1496,11 +1521,10 @@ export function initNote(ctx) {
       }
       if (e.key === "Enter" && !e.isComposing && el.matches?.("input[data-pn-dto]")) {
         e.preventDefault();
-        const box = inNote(el).querySelector(`[data-dsug="${CSS.escape(el.dataset.pnDto)}"]`);
-        const first = box?._hits?.[0];
+        const box = el.closest(".pn-dto-w")?.querySelector("[data-dsug]");
+        const first = clean(el.value) ? box?._hits?.[0] : null;
         if (box) box.hidden = true;
-        if (first) findRoute(ctx, el.dataset.plan, el.dataset.pnDto, first.name, first.lat, first.lon);
-        else if (clean(el.value)) findRoute(ctx, el.dataset.plan, el.dataset.pnDto, clean(el.value));
+        placePicked(ctx, el, first, el.value);
         el.blur();
         return;
       }
@@ -1683,10 +1707,19 @@ export function initNote(ctx) {
       box.hidden = true;
       if (h && input) {
         input.value = h.name;
-        findRoute(ctx, input.dataset.plan, input.dataset.pnDto, h.name, h.lat, h.lon);
+        placePicked(ctx, input, h, h.name);
       }
       return;
     }
+    const vx = e.target.closest("[data-pn-viadel]");
+    if (vx) {
+      const b = blk(plan(ctx, vx.dataset.plan), vx.dataset.id);
+      const via = [...(b?.drive?.via || [])];
+      via.splice(+vx.dataset.pnViadel, 1);
+      return findRoute(ctx, vx.dataset.plan, vx.dataset.id, { via });
+    }
+    const rr = e.target.closest("[data-pn-reroute]");
+    if (rr) return findRoute(ctx, rr.dataset.plan, rr.dataset.pnReroute, {});
     const pc = e.target.closest("[data-pick]");
     if (pc) {
       const box = pc.closest("[data-pch]");
@@ -1726,6 +1759,13 @@ export function initNote(ctx) {
     } else if (el.matches("input[data-pn-charge]")) {
       const p = plan(ctx, el.dataset.plan), b = blk(p, el.dataset.pnCharge);
       L.op(ctx, p.id, [{ op: "block", block: { id: b.id, drive: { ...(b.drive || {}), charge: el.checked } } }]);
+    } else if (el.matches("input[data-pn-round]")) {
+      const p = plan(ctx, el.dataset.plan), b = blk(p, el.dataset.pnRound);
+      L.op(ctx, p.id, [{ op: "block", block: { id: b.id, drive: { ...(b.drive || {}), round: el.checked } } }]);
+    } else if (el.matches("input[data-pn-dto][data-role=from]") && !clean(el.value)) {
+      // the start emptied: from home again
+      const b = blk(plan(ctx, el.dataset.plan), el.dataset.pnDto);
+      if (b?.drive?.from) findRoute(ctx, el.dataset.plan, el.dataset.pnDto, { from: null });
     }
   });
   document.addEventListener("selectionchange", () => {
