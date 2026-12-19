@@ -1,6 +1,11 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-19 (0.69.3).
+Last updated: 2026-12-19 (0.69.4).
+
+## 0.69.4 – lists, sheets, tabs while writing
+listPop/clipPop are sheets (choiceSheet) – the .pn-slash popover did not open on iPhone (unknown why; the / menu
+still uses it). syncBar toggles #app.pn-writing (CSS hides nav.tabs and #fab under 900 px). Lists get blockHead
+with the list type as placeholder. commitLine deletes an empty list/todo item on blur, and an empty list block.
 
 ## 0.69.3 – undo/redo, bar, block menu
 hv-plan-live.js HISTORY (undo/redo of my own ops: before/after snapshots per step, undo = diffPlan(after, before) sent

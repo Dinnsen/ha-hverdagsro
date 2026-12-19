@@ -2,6 +2,15 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.69.4
+
+- Lists and Picture or link in the bar over the keyboard open as sheets (like Aa and Insert); the small menus did not
+  open on iPhone.
+- While writing on a phone, the bottom tabs and the + button step aside; they rose with the keyboard over the bar.
+- A list has its heading while you edit it (its name, or the list type until it has one), with the ⋯ menu to move or
+  delete it.
+- Empty lines in a list go away when you leave them, and an empty list goes away with them.
+
 ## 0.69.3
 
 - Undo and Redo in plans (buttons at the top, and ⌘Z / ⇧⌘Z or Ctrl+Z / Ctrl+Y). Only your own changes are undone;

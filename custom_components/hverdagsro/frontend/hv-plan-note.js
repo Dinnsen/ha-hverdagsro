@@ -256,6 +256,7 @@ function syncBar(ctx) {
   const on = !!line && line.isContentEditable;
   if (on && (!CUR || CUR.line !== line.dataset.line)) CUR = lineInfo(line);
   if (kb.hidden === on) kb.hidden = !on;
+  ctx.$("app")?.classList.toggle("pn-writing", on);
   if (on) placeBar(note);
 }
 let follow = 0;
@@ -476,6 +477,19 @@ function commitLine(ctx, el) {
       if (ctx.root.activeElement === el) return;
       const p = plan(ctx, info.pid), b = blk(p, info.blk);
       if (b && TEXTS[b.type] && !clean(b.text) && !getText(el).trim()) L.op(ctx, info.pid, [{ op: "block_del", id: b.id }]);
+    }, 250);
+    return;
+  }
+  if (info.kind === "item" && !getText(el).trim()) {
+    setTimeout(() => {
+      if (ctx.root.activeElement === el) return;
+      const p = plan(ctx, info.pid), b = blk(p, info.blk);
+      if (!b || !["list", "bullet", "num", "todo"].includes(b.type)) return;
+      const it = itm(b, info.line);
+      if (!it || clean(it.text) || getText(el).trim()) return;
+      const rest = (b.items || []).filter((i) => i.id !== it.id);
+      const emptyList = ["list", "bullet", "num"].includes(b.type) && !rest.some((i) => clean(i.text)) && !clean(b.title);
+      L.op(ctx, info.pid, emptyList ? [{ op: "block_del", id: b.id }] : [{ op: "item_del", block: b.id, id: it.id }]);
     }, 250);
     return;
   }
@@ -738,11 +752,20 @@ function dayFrom(ctx) {
   const pid = noteRoot(ctx)?.dataset.plan;
   if (pid) ctx.host.dispatchEvent(new CustomEvent("pn-day", { detail: pid }));
 }
+function choiceSheet(ctx, title, items, run) {
+  const s = ctx.sheet(`<div class="pn-sh pn-ins"><h2>${esc(title)}</h2><div class="pn-tgrid">${items.map(([k, l, ic, col]) => `<button class="pn-tile" data-k="${k}"><span style="--bc:${col || "#C3B4FF"}">${svg(ic)}</span><b>${esc(l)}</b></button>`).join("")}</div></div>`, { cls: "pn-inssheet" });
+  s.el.addEventListener("click", (e) => {
+    const k = e.target.closest("[data-k]")?.dataset.k;
+    if (!k) return;
+    s.close();
+    run(k);
+  });
+}
 function listPop(ctx) {
-  popover(ctx, Object.entries(LISTS).map(([k, l]) => [k, T(ctx, l), BLOCKS[k][1]]), (k) => convert(ctx, k));
+  choiceSheet(ctx, T(ctx, "Lister"), Object.entries(LISTS).map(([k, l]) => [k, T(ctx, l), BLOCKS[k][1]]), (k) => convert(ctx, k));
 }
 function clipPop(ctx) {
-  popover(ctx, [["image", T(ctx, "Billede"), "image"], ["link", T(ctx, "Link"), "link"]], (k) => pick(ctx, k));
+  choiceSheet(ctx, T(ctx, "Billede eller link"), [["image", T(ctx, "Billede"), "image"], ["link", T(ctx, "Link"), "link"]], (k) => pick(ctx, k));
 }
 function popover(ctx, items, run) {
   const root = noteRoot(ctx);
