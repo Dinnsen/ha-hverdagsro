@@ -2,6 +2,12 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.69.8
+
+- Touch troubleshooting: a setting (`debug_touch`, off by default) makes the panel describe each gesture on a list
+  line, a handle, a car card or the volume knob in Home Assistant's log (which events came, how far the finger went,
+  whether the page took them). Element classes and numbers only.
+
 ## 0.69.7
 
 - The home-screen app notices a new Hverdagsro: when Home Assistant is back after a restart, or the app comes to the
