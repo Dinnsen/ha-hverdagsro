@@ -1107,40 +1107,151 @@ function startDrag(ctx, e, handleEl) {
   handleEl.addEventListener("pointerup", end);
   handleEl.addEventListener("pointercancel", end);
 }
+/* ---------------------------------------------------------------- swipe and hold on a line (like Påmindelser)
+   Left: Slet (all the way deletes at once). Right: Færdig / Jeg tager den (all the way does it at once).
+   Hold: a sheet with Ret, Dupliker, Flyt op, Flyt ned, Flyt til en anden dag, Slet. A swipe may start anywhere on the
+   line, also on a name or a chip; the tap that ends it is not a tap. */
 let SW = null;
+let NOCLICK = 0; // a swipe or a hold just ended: the click that follows is swallowed
+const OPEN = 88, HOLD_MS = 480;
+function closeSwipes(except) {
+  for (const r of noteRoot(CTX)?.querySelectorAll(".pn-row.pn-ol, .pn-row.pn-or") || []) if (r !== except) r.classList.remove("pn-ol", "pn-or");
+}
 function swipeStart(e) {
   const rowEl = e.target.closest?.(".pn-row");
-  if (!rowEl || !rowEl.querySelector(".pn-swdel") || e.target.closest(".pn-dh, button, input, a, .pn-swdel")) return;
-  document.querySelectorAll?.(".pn-row.sw");
-  for (const r of rowEl.parentElement.querySelectorAll(".pn-row.sw")) if (r !== rowEl) r.classList.remove("sw");
-  SW = { row: rowEl, x: e.clientX, y: e.clientY, on: false, id: e.pointerId };
+  if (!rowEl || !rowEl.closest(".pn-note")) return closeSwipes();
+  if (e.target.closest(".pn-swdel, .pn-swok")) return;
+  closeSwipes(rowEl);
+  if (e.button > 0 || e.target.closest(".pn-dh, input, textarea, a")) return;
+  const del = !!rowEl.querySelector(".pn-swdel"), ok = !!rowEl.querySelector(".pn-swok");
+  if (!del && !ok) return;
+  SW = { row: rowEl, x: e.clientX, y: e.clientY, on: false, id: e.pointerId, del, ok, lp: 0 };
+  // hold: not while writing in this very line (there a hold moves the caret)
+  const a = CTX?.root.activeElement;
+  if (del && !(a && rowEl.contains(a) && a.isContentEditable)) {
+    const me = SW;
+    SW.lp = setTimeout(() => {
+      if (SW !== me || me.on) return;
+      SW = null;
+      NOCLICK = performance.now();
+      getSelection()?.removeAllRanges();
+      navigator.vibrate?.(12);
+      rowEl.classList.add("pn-hold");
+      setTimeout(() => rowEl.classList.remove("pn-hold"), 350);
+      rowMenu(CTX, rowEl);
+    }, HOLD_MS);
+  }
 }
+const swBase = (r) => (r.classList.contains("pn-ol") ? -OPEN : r.classList.contains("pn-or") ? OPEN : 0);
 function swipeMove(e) {
   if (!SW || e.pointerId !== SW.id) return;
   const dx = e.clientX - SW.x, dy = e.clientY - SW.y;
   if (!SW.on) {
+    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) clearTimeout(SW.lp);
     if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.5) {
       SW.on = true;
-      SW.row.classList.add("swiping");
+      SW.row.classList.add("pn-swiping");
     } else if (Math.abs(dy) > 12) {
       SW = null;
       return;
     } else return;
   }
   e.preventDefault();
-  const base = SW.row.classList.contains("sw") ? -88 : 0;
-  SW.row.style.setProperty("--sx", `${Math.min(0, Math.max(-120, base + dx))}px`);
+  const w = SW.row.offsetWidth || 320;
+  const v = Math.min(SW.ok ? w : 0, Math.max(SW.del ? -w : 0, swBase(SW.row) + dx));
+  SW.v = v;
+  SW.row.classList.toggle("pn-sl", v < 0);
+  SW.row.classList.toggle("pn-sr", v > 0);
+  SW.row.style.setProperty("--sx", `${v}px`);
 }
 function swipeEnd(e) {
   if (!SW) return;
-  const r = SW.row, dx = e.clientX - SW.x;
-  if (SW.on) {
-    const base = r.classList.contains("sw") ? -88 : 0;
-    r.classList.toggle("sw", base + dx < -50);
-    r.classList.remove("swiping");
-    r.style.removeProperty("--sx");
-  }
+  clearTimeout(SW.lp);
+  const r = SW.row, on = SW.on, v = SW.v ?? 0;
   SW = null;
+  if (!on) return;
+  NOCLICK = performance.now();
+  const w = r.offsetWidth || 320;
+  r.classList.remove("pn-swiping", "pn-sl", "pn-sr", "pn-ol", "pn-or");
+  r.style.removeProperty("--sx");
+  if (e.type === "pointercancel") return;
+  if (v < -w * 0.55) return rowDelete(CTX, r);
+  if (v > w * 0.55) return rowOk(CTX, r);
+  if (v < -50) r.classList.add("pn-ol");
+  else if (v > 50) r.classList.add("pn-or");
+}
+function rowRefs(ctx, r) {
+  const p = plan(ctx, r.dataset.plan), b = blk(p, r.dataset.blk), it = itm(b, r.dataset.item);
+  return it ? { p, b, it } : null;
+}
+function rowDelete(ctx, r) {
+  const x = rowRefs(ctx, r);
+  if (x) L.op(ctx, x.p.id, [{ op: "item_del", block: x.b.id, id: x.it.id }]);
+}
+/* Færdig / Ikke færdig, or (Hvem tager hvad) Jeg tager den / Ikke mig. */
+function rowOk(ctx, r) {
+  closeSwipes();
+  const x = rowRefs(ctx, r);
+  if (!x) return;
+  if (r.querySelector(".pn-cb")) return L.check(ctx, x.p.id, x.it.id, !x.it.done);
+  const me = myId(ctx);
+  if (x.b.type !== "bring" || !me) return;
+  const who = x.it.who || [];
+  const mine = who.some((w) => memberOf(ctx, w)?.id === me);
+  L.op(ctx, x.p.id, [{ op: "item", block: x.b.id, item: { id: x.it.id, who: mine ? who.filter((w) => memberOf(ctx, w)?.id !== me) : [...who, me] } }]);
+}
+function rowMenu(ctx, r) {
+  const x = rowRefs(ctx, r);
+  if (!x) return;
+  const { p, b, it } = x;
+  const list = b.items || [];
+  const k = list.findIndex((i) => i.id === it.id);
+  const days = (p.days || []).filter((d) => d.id !== b.day);
+  const line = r.querySelector(".pn-ed[contenteditable]");
+  const s = ctx.sheet(`<div class="pn-sh"><h2>${esc(it.text || T(ctx, "Linjen"))}</h2><div class="pn-more">
+    ${line ? `<button data-a="edit">${svg("edit")}${esc(T(ctx, "Ret"))}</button>` : ""}
+    <button data-a="dup">${svg("copy")}${esc(T(ctx, "Dupliker"))}</button>
+    <button data-a="up"${k <= 0 ? " disabled" : ""}>${svg("up")}${esc(T(ctx, "Flyt op"))}</button>
+    <button data-a="down"${k >= list.length - 1 ? " disabled" : ""}>${svg("down")}${esc(T(ctx, "Flyt ned"))}</button>
+    ${days.length ? `<button data-a="day">${svg("cal")}${esc(T(ctx, "Flyt til en anden dag"))}</button>` : ""}
+    <button data-a="del" class="danger">${svg("trash")}${esc(T(ctx, "Slet"))}</button></div></div>`);
+  s.el.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-a]:not([disabled])")?.dataset.a;
+    if (!a) return;
+    s.close();
+    if (a === "edit") {
+      const el = noteRoot(ctx)?.querySelector(`[data-line="${CSS.escape(it.id)}"]`);
+      if (el) {
+        el.focus();
+        caretEnd(el);
+      }
+    } else if (a === "dup") {
+      const { id, ...rest } = it;
+      L.op(ctx, p.id, [{ op: "item", block: b.id, item: { ...rest, id: nid("i"), done: false }, after: id }]);
+    } else if (a === "up") L.op(ctx, p.id, [{ op: "item_move", block: b.id, id: it.id, after: k >= 2 ? list[k - 2].id : "" }]);
+    else if (a === "down") L.op(ctx, p.id, [{ op: "item_move", block: b.id, id: it.id, after: list[k + 1].id }]);
+    else if (a === "del") L.op(ctx, p.id, [{ op: "item_del", block: b.id, id: it.id }]);
+    else if (a === "day") daySheet(ctx, p, b, it, days);
+  });
+}
+/* Flyt til en anden dag: into the same kind of list on that day (made if the day has none). */
+function daySheet(ctx, p, b, it, days) {
+  const s = ctx.sheet(`<div class="pn-sh"><h2>${esc(T(ctx, "Flyt til"))}</h2><div class="pn-more">${days.map((d) => `<button data-d="${esc(d.id)}">${svg("cal")}${esc(d.name || T(ctx, "Dag"))}</button>`).join("")}</div></div>`);
+  s.el.addEventListener("click", (e) => {
+    const d = e.target.closest("[data-d]")?.dataset.d;
+    if (!d) return;
+    s.close();
+    const ops = [];
+    let to = (p.blocks || []).find((x) => x.type === b.type && x.day === d);
+    if (!to) {
+      to = blank(b.type, d, b.title ? { title: b.title } : {});
+      const last = [...(p.blocks || [])].reverse().find((x) => x.day === d);
+      ops.push({ op: "block", block: to, after: last?.id ?? null });
+    }
+    ops.push({ op: "item_move", block: b.id, id: it.id, to: to.id, after: null });
+    L.op(ctx, p.id, ops);
+    ctx.toast(T(ctx, "Flyttet til {d}", { d: days.find((x) => x.id === d)?.name || T(ctx, "dagen") }));
+  });
 }
 
 /* ---------------------------------------------------------------- the share sheet (Del) */
@@ -1420,6 +1531,24 @@ export function initNote(ctx) {
   root.addEventListener("pointermove", swipeMove, { capture: true, passive: false });
   root.addEventListener("pointerup", swipeEnd, true);
   root.addEventListener("pointercancel", swipeEnd, true);
+  root.addEventListener(
+    "click",
+    (e) => {
+      if (!inNote(e.target)) return;
+      if (performance.now() - NOCLICK < 400) {
+        NOCLICK = 0;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+      const sw = e.target.closest(".pn-swok");
+      if (sw) {
+        e.stopImmediatePropagation();
+        rowOk(ctx, sw.closest(".pn-row"));
+      }
+    },
+    true
+  );
   root.addEventListener("click", (e) => {
     const note = inNote(e.target);
     if (!note) return;
@@ -1495,7 +1624,7 @@ export function initNote(ctx) {
       if (remember && it.text) L.commit(ctx, (n) => (n.products[norm(it.text)] = shortName(h)));
       return;
     }
-    if (!e.target.closest(".pn-row")) for (const r of note.querySelectorAll(".pn-row.sw")) r.classList.remove("sw");
+    if (!e.target.closest(".pn-row")) closeSwipes();
     if (!e.target.closest(".pn-slash, .pn-kb, [data-line]")) closeSlash(note);
     if (!e.target.closest(".pn-sug, input[data-pn-add], input[data-pn-dto]")) for (const s of note.querySelectorAll(".pn-sug")) s.hidden = true;
   });

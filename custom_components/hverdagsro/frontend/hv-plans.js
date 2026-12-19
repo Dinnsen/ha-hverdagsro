@@ -977,8 +977,17 @@ const acts = {
     ctx.sheet(`<div class="pn-sh"><h2>${esc(T(ctx, "Kørsel"))}</h2><p>${esc(T(ctx, "Stederne og ruten findes med OpenStreetMap: det I skriver og husets placering sendes til OpenStreetMaps tjenester (Photon, OSRM, Overpass), og kortet hentes fra CARTO."))}</p><p>${esc(T(ctx, "Ladestop regnes ud fra bilens batteri og et forbrug, der passer til årstiden. Bilen planlægges aldrig under 12 %, og der lades til højst 80 % på vejen."))}</p><p>${esc(T(ctx, "Med EV Planner kan bilen lades hjemme til de billigste timer, så den er klar til afgang."))}</p></div>`);
   },
 };
+/* Focus a line made by a tap. The page is drawn at once, so the line is focused while the tap is still going on:
+   only then does iPhone open the keyboard (a focus a moment later only shows the caret). */
 function focusLater(ctx, id) {
-  requestAnimationFrame(() => requestAnimationFrame(() => ctx.$("main")?.querySelector(`[data-line="${CSS.escape(id)}"]`)?.focus()));
+  const find = () => ctx.$("main")?.querySelector(`[data-line="${CSS.escape(id)}"]`);
+  find()?.focus();
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const el = find();
+      if (el && ctx.root.activeElement !== el) el.focus();
+    }),
+  );
 }
 /* A block's menu: move it, share just it, or delete it. */
 function blockMenu(ctx, pid, bid) {
@@ -1227,11 +1236,15 @@ const css = `
 .pn-bic { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--bc) 18%, transparent); color: var(--bc); flex: none; } .pn-bic svg { width: 17px; height: 17px; }
 .pn-bt { flex: 1; min-width: 0; margin: 0; font-family: var(--display, inherit); font-size: 21px; font-weight: 800; }
 .pn-row { position: relative; gap: 10px; min-height: 48px; touch-action: pan-y; }
-.pn-row > :not(.pn-swdel) { transform: translateX(var(--sx, 0)); transition: transform .18s ease; }
-.pn-row.swiping > :not(.pn-swdel) { transition: none; }
-.pn-row.sw > :not(.pn-swdel) { transform: translateX(var(--sx, -88px)); }
-.pn-swdel { position: absolute; right: 0; top: 1px; bottom: 1px; width: 84px; border: 0; border-radius: 12px; background: #E0705F; color: #fff; font: inherit; font-weight: 800; font-size: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; opacity: 0; pointer-events: none; cursor: pointer; }
-.pn-swdel svg { width: 18px; height: 18px; } .pn-row.sw .pn-swdel, .pn-row.swiping .pn-swdel { opacity: 1; pointer-events: auto; }
+.pn-row > :not(.pn-swdel, .pn-swok) { transform: translateX(var(--sx, 0)); transition: transform .18s ease; }
+.pn-row.pn-swiping > :not(.pn-swdel, .pn-swok) { transition: none; }
+.pn-row.pn-ol > :not(.pn-swdel, .pn-swok) { transform: translateX(var(--sx, -88px)); }
+.pn-row.pn-or > :not(.pn-swdel, .pn-swok) { transform: translateX(var(--sx, 88px)); }
+.pn-swdel, .pn-swok { position: absolute; right: 0; top: 1px; bottom: 1px; width: max(84px, calc(-1 * var(--sx, -84px))); border: 0; border-radius: 12px; background: #E0705F; color: #fff; font: inherit; font-weight: 800; font-size: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; opacity: 0; pointer-events: none; cursor: pointer; }
+.pn-swok { right: auto; left: 0; width: max(84px, var(--sx, 84px)); background: #3FA877; padding: 0 6px; text-align: center; line-height: 1.15; }
+.pn-swdel svg, .pn-swok svg { width: 18px; height: 18px; }
+.pn-row.pn-ol .pn-swdel, .pn-row.pn-swiping.pn-sl .pn-swdel, .pn-row.pn-or .pn-swok, .pn-row.pn-swiping.pn-sr .pn-swok { opacity: 1; pointer-events: auto; }
+.pn-row.pn-hold { background: color-mix(in srgb, var(--violet) 10%, transparent); border-radius: 12px; transition: background .3s; }
 .pn-dh { width: 22px; height: 40px; flex: none; display: grid; place-items: center; color: color-mix(in srgb, var(--muted) 70%, transparent); cursor: grab; touch-action: none; margin-left: -4px; }
 .pn-dh svg { width: 18px; height: 18px; fill: currentColor; stroke: none; }
 .pn-row.lift { z-index: 5; background: var(--surface-2); border-radius: 14px; box-shadow: 0 10px 26px rgba(0,0,0,.4); border-bottom-color: transparent; }
@@ -1241,7 +1254,7 @@ const css = `
 .pn-bul { width: 18px; flex: none; text-align: center; font-size: 20px; color: var(--violet); }
 .pn-newl, .pn-ghost { display: flex; align-items: center; gap: 12px; min-height: 46px; border: 0; background: transparent; color: color-mix(in srgb, var(--muted) 80%, transparent); font: inherit; font-size: 15.5px; font-weight: 600; text-align: left; padding: 0 0 0 26px; cursor: text; }
 .pn-newi { width: 24px; height: 24px; border-radius: 8px; border: 2px dashed var(--line); display: grid; place-items: center; } .pn-newi svg { width: 12px; height: 12px; }
-.pn-ghost { padding-left: 2px; min-height: 52px; }
+.pn-ghost { padding-left: 2px; min-height: 52px; font-size: 16px; font-weight: 400; color: color-mix(in srgb, var(--muted) 75%, transparent); }
 .pn-noone { width: 28px; height: 28px; border-radius: 14px; box-shadow: inset 0 0 0 1.5px var(--line); display: grid; place-items: center; color: var(--muted); } .pn-noone svg { width: 13px; height: 13px; }
 button.pn-whos { border: 0; background: transparent; padding: 0; color: inherit; font: inherit; cursor: pointer; min-height: 44px; align-items: center; } button.pn-whos:disabled { cursor: default; }
 .pn-step { display: inline-flex; align-items: center; height: 40px; border-radius: 14px; background: var(--surface-2); flex: none; }
@@ -1447,7 +1460,7 @@ const en = {
   "Kopiér planen": "Copy the plan", "Gem som skabelon": "Save as template", "Tag ud af arkivet": "Take out of the archive", Arkivér: "Archive", Farve: "Colour", "Slet planen": "Delete the plan", "{t} (kopi)": "{t} (copy)", "Gemt som skabelon": "Saved as a template", "Planen er tilbage": "The plan is back", "Planen er arkiveret": "The plan is archived",
   "Slet planen?": "Delete the plan?", "»{t}« slettes med alt i den. Aftaler i kalenderen bliver.": "»{t}« is deleted with everything in it. Events in the calendar stay.", "Tilføjet til {w}": "Added to {w}", "Om {n} dage": "In {n} days", "{n} mangler en: {t}": "{n} nobody yet: {t}", "{n} ting at købe": "{n} things to buy",
   "Fra planer": "From plans", "{n} åbne": "{n} open", "{t} · Indkøb": "{t} · Shopping", "Åbn planen": "Open the plan", "Det må kun far eller mor": "Only a parent can", "Det blev ikke gemt": "It was not saved", "Eller et navn": "Or a name", "Fx Fælles, Mad eller Bilen": "E.g. Shared, Food or The car",
-  "{n} varer er på REMA-listen": "{n} items are on the REMA list", "{n} varer er sendt til {s}": "{n} items are sent to {s}", "{n} varer er sendt til butikken": "{n} items are sent to the shop", "Skriv …": "Write …", Fortryd: "Undo", Gendan: "Redo", "Ret dagen": "Edit the day", "Til {s} · {n} varer": "To {s} · {n} items", "Til butikkens liste · {n} varer": "To the shop's list · {n} items", "Fra {s}": "From {s}", "{w} svarer ikke – varerne er fra {s}": "{w} is not answering – the products are from {s}", "Vælg varer først": "Choose products first", "Vælg en indkøbsliste under Lister først": "Choose a shopping list under Lists first", "{n} ting er på {list}": "{n} things are on {list}", "Skriv hvorhen først": "Write where to first", "Finder ruten …": "Finding the route …", "Ruten kunne ikke findes": "The route could not be found",
+  "{n} varer er på REMA-listen": "{n} items are on the REMA list", "{n} varer er sendt til {s}": "{n} items are sent to {s}", "{n} varer er sendt til butikken": "{n} items are sent to the shop", "Skriv …": "Write …", "Ikke betalt": "Not paid", Betalt: "Paid", "Ikke færdig": "Not done", "Ikke mig": "Not me", "Jeg tager den": "I'll take it", Linjen: "The line", Dupliker: "Duplicate", "Flyt til en anden dag": "Move to another day", "Flyt til": "Move to", "Flyttet til {d}": "Moved to {d}", dagen: "the day", Fortryd: "Undo", Gendan: "Redo", "Ret dagen": "Edit the day", "Til {s} · {n} varer": "To {s} · {n} items", "Til butikkens liste · {n} varer": "To the shop's list · {n} items", "Fra {s}": "From {s}", "{w} svarer ikke – varerne er fra {s}": "{w} is not answering – the products are from {s}", "Vælg varer først": "Choose products first", "Vælg en indkøbsliste under Lister først": "Choose a shopping list under Lists first", "{n} ting er på {list}": "{n} things are on {list}", "Skriv hvorhen først": "Write where to first", "Finder ruten …": "Finding the route …", "Ruten kunne ikke findes": "The route could not be found",
   "{car} er klar med {p} % {d} kl. {t}": "{car} is ready with {p} % {d} at {t}", Planer: "Plans", "Slet blokken?": "Delete the block?", "Alt i blokken slettes.": "Everything in the block is deleted.",
   "Ruten findes med OpenStreetMap: stedet I skriver og husets placering sendes til OpenStreetMaps tjenester, når I trykker Find ruten. Hurtigladere langs ruten findes samme sted.": "The route comes from OpenStreetMap: the place you type and the home's position are sent to OpenStreetMap's services when you press Find the route. Fast chargers along it come from the same place.",
   "Ladestop regnes ud fra bilens batteri og et forbrug, der passer til årstiden. Bilen planlægges aldrig under 12 %, og der lades til højst 80 % på vejen.": "Charging stops come from the car's battery and a use that fits the season. The car is never planned below 12 %, and it charges to at most 80 % on the way.",

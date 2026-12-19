@@ -27,6 +27,7 @@ import {
   clean,
   hasMr,
   memberOf,
+  myId,
   whoChips,
   unitPrice,
   lineSum,
@@ -64,8 +65,21 @@ export function dueText(ctx, iso) {
   const d = dayOf(iso);
   return `${ctx.fmt.short(d)} ${d.getDate()}/${d.getMonth() + 1}`;
 }
+/* What a swipe to the right does on a line: tick it (where it can be ticked) or, in Hvem tager hvad, take it. */
+function swipeOk(ctx, b, i, inner, edit) {
+  if (inner.includes('class="pn-cb')) {
+    if (b.type === "budget") return { label: T(ctx, i.done ? "Ikke betalt" : "Betalt"), icon: i.done ? "x" : "check" };
+    return { label: T(ctx, i.done ? "Ikke færdig" : "Færdig"), icon: i.done ? "x" : "check" };
+  }
+  if (b.type === "bring" && edit && myId(ctx)) {
+    const mine = (i.who || []).some((w) => memberOf(ctx, w)?.id === myId(ctx));
+    return { label: T(ctx, mine ? "Ikke mig" : "Jeg tager den"), icon: mine ? "x" : "user" };
+  }
+  return null;
+}
 function row(ctx, p, b, i, inner, { edit, cls = "" } = {}) {
-  return `<div class="pn-row ${cls}${i.done ? " done" : ""}" data-item="${esc(i.id)}" data-blk="${esc(b.id)}">${handle(ctx, edit)}${inner}${edit ? `<button class="pn-swdel" data-act="pn-idel" data-plan="${esc(p.id)}" data-blk="${esc(b.id)}" data-id="${esc(i.id)}" tabindex="-1">${svg("trash")}<span>${esc(T(ctx, "Slet"))}</span></button>` : ""}</div>`;
+  const ok = swipeOk(ctx, b, i, inner, edit);
+  return `<div class="pn-row ${cls}${i.done ? " done" : ""}" data-item="${esc(i.id)}" data-blk="${esc(b.id)}" data-plan="${esc(p.id)}">${ok ? `<button class="pn-swok" tabindex="-1">${svg(ok.icon)}<span>${esc(ok.label)}</span></button>` : ""}${handle(ctx, edit)}${inner}${edit ? `<button class="pn-swdel" data-act="pn-idel" data-plan="${esc(p.id)}" data-blk="${esc(b.id)}" data-id="${esc(i.id)}" tabindex="-1">${svg("trash")}<span>${esc(T(ctx, "Slet"))}</span></button>` : ""}</div>`;
 }
 const newLine = (ctx, p, b, edit, extra = "") =>
   edit ? `<button class="pn-newl" data-act="pn-newline" data-plan="${esc(p.id)}" data-blk="${esc(b.id)}" ${extra}><span class="pn-newi">${svg("plus")}</span>${esc(T(ctx, "Ny linje"))}</button>` : "";

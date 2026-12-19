@@ -593,6 +593,7 @@ function cardsHtml(ctx) {
 /* ------------------------------------------------------------------ the top of the page */
 const put = (el, key, html, patch = false) => {
   if (!el || FRONT.keys[key] === html) return;
+  if (key === "info" && FRONT.slide) return; // a lock or garage is being slid: drawn again when it is let go
   if (patch && el.firstElementChild) morph(el, html);
   else el.innerHTML = html;
   FRONT.keys[key] = html;
@@ -625,6 +626,10 @@ function header(panel, { big }) {
     PIC.sig = "";
   }
   Object.assign(FRONT, { ctx, panel });
+  if (panel.shadowRoot && !SLID.has(panel.shadowRoot)) {
+    SLID.add(panel.shadowRoot);
+    bindSlide(panel.shadowRoot);
+  }
   const hero = ctx.$("hero"), W = Math.round(hero.clientWidth || innerWidth), wide = innerWidth > 860 && W >= 700;
   app.classList.toggle("hf-wide", wide);
   app.classList.toggle("hf-menu", !ctx.$("menu-btn").hidden);
@@ -766,6 +771,94 @@ const inputs = {
 /* ------------------------------------------------------------------ what a tap does */
 const moreInfo = (ctx, id) => id && ctx.host.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: id }, bubbles: true, composed: true }));
 const carAt = (el) => (FRONT.cars || [])[+el.dataset.i];
+
+/* Træk for at låse / åbne: the lock slides from the left to the right, the garage from the right to the left. Over the
+   line it is done without asking (the slide is the yes); let go before and it slides back and nothing happens. A tap
+   still does what it did (Lås op and Åbn ask first). */
+const SLID = new WeakSet();
+const OVER = 0.85;
+let SLIDE = null, NOTAP = 0;
+function bindSlide(root) {
+  root.addEventListener(
+    "pointerdown",
+    (e) => {
+      const knob = e.target.closest?.(".hf-car .hf-cl, .hf-car .hf-cg");
+      if (!knob || e.button > 0) return;
+      const car = knob.closest(".hf-car"), k = carAt(knob), lock = knob.classList.contains("hf-cl");
+      const id = lock ? k?.cfg.lock : k?.cfg.garage;
+      if (!id || !id.startsWith(lock ? "lock." : "cover.")) return;
+      SLIDE = { knob, car, k, lock, id, x: e.clientX, y: e.clientY, pid: e.pointerId, max: Math.max(1, car.clientWidth - knob.offsetWidth - 6), on: false, p: 0, over: false };
+    },
+    true
+  );
+  root.addEventListener(
+    "pointermove",
+    (e) => {
+      const S = SLIDE;
+      if (!S || e.pointerId !== S.pid) return;
+      const dx = (e.clientX - S.x) * (S.lock ? 1 : -1), dy = e.clientY - S.y;
+      if (!S.on) {
+        if (dx > 10 && dx > Math.abs(dy) * 1.3) {
+          S.on = true;
+          FRONT.slide = true;
+          const ctx = FRONT.ctx;
+          const [hint, col] = S.lock ? (S.k.locked ? ["Lås op", "#F59E0B"] : ["Lås", "#EDE7BE"]) : S.k.open ? ["Luk", "rgba(255,255,255,.55)"] : ["Åbn", "#FFD58A"];
+          S.car.dataset.hint = `${S.lock ? "" : "‹ "}${ctx.t(hint)}${S.lock ? " ›" : ""}`;
+          S.car.style.setProperty("--sc", col);
+          S.car.classList.add("hf-sliding", S.lock ? "hf-sl-l" : "hf-sl-r");
+        } else if (Math.abs(dy) > 12 || dx < -10) {
+          SLIDE = null;
+          return;
+        } else return;
+      }
+      e.preventDefault();
+      const d = Math.max(0, Math.min(S.max, dx));
+      S.p = d / S.max;
+      S.knob.style.transform = `translateX(${S.lock ? d : -d}px)`;
+      S.car.style.setProperty("--hp", S.p.toFixed(3));
+      const over = S.p >= OVER;
+      if (over !== S.over) {
+        S.over = over;
+        S.car.classList.toggle("hf-over", over);
+        if (over) navigator.vibrate?.(15);
+      }
+    },
+    { capture: true, passive: false }
+  );
+  const end = (e) => {
+    const S = SLIDE;
+    if (!S || e.pointerId !== S.pid) return;
+    SLIDE = null;
+    if (!S.on) return;
+    NOTAP = performance.now();
+    FRONT.slide = false;
+    S.knob.style.transition = "transform .25s ease";
+    S.knob.style.transform = "";
+    S.car.classList.remove("hf-sliding", "hf-over", "hf-sl-l", "hf-sl-r");
+    S.car.style.removeProperty("--hp");
+    delete S.car.dataset.hint;
+    setTimeout(() => S.knob.style.removeProperty("transition"), 300);
+    if (e.type !== "pointercancel" && S.p >= OVER) {
+      const ctx = FRONT.ctx;
+      if (S.lock) ctx.call("lock", S.k.locked ? "unlock" : "lock", { entity_id: S.id });
+      else ctx.call("cover", S.k.open ? "close_cover" : "open_cover", { entity_id: S.id });
+    }
+    FRONT.panel?._header?.();
+  };
+  root.addEventListener("pointerup", end, true);
+  root.addEventListener("pointercancel", end, true);
+  root.addEventListener(
+    "click",
+    (e) => {
+      if (performance.now() - NOTAP < 400 && e.target.closest?.(".hf-car")) {
+        NOTAP = 0;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    },
+    true
+  );
+}
 const acts = {
   "hf-back": (el, ev, ctx) => ctx.go(ctx.panel._homeView()),
   "hf-wx": (el, ev, ctx) => weatherSheet(ctx, ctx.panel),
@@ -874,6 +967,12 @@ const css = `
 .hf-cm { position: relative; flex: 1; min-width: 0; height: 100%; border: 0; background: none; padding: 0 0 0 2px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 1px; text-align: left; color: #fff; cursor: pointer; font: inherit; } .hf-cm:first-of-type { padding-left: 14px; }
 .hf-cl + .hf-cm { padding-left: 2px; } .hf-cm b { display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 800; max-width: 100%; } .hf-cn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .hf-cm b i { width: 7px; height: 7px; flex: none; border-radius: 50%; background: #F5A524; box-shadow: 0 0 0 2px rgba(245,165,36,.25); } .hf-cm small { display: flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 700; color: rgba(255,255,255,.84); white-space: nowrap; overflow: hidden; max-width: 100%; } .hf-cm small svg { flex: none; } .hf-car.plugged small { color: #B3E5FC; } .hf-car.charging small { color: #BBF7D0; } .hf-car.done small { color: #A7F3D0; }
 .hf-cl:active, .hf-cg:active, .hf-wx:active, .hf-card:active { transform: scale(.97); }
+.hf-cl, .hf-cg { touch-action: pan-y; z-index: 2; }
+.hf-car.hf-sliding::before { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; background: var(--sc); opacity: calc(.18 + var(--hp, 0) * .5); pointer-events: none; }
+.hf-car.hf-sliding::after { content: attr(data-hint); position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; font-size: 13px; font-weight: 800; color: #fff; opacity: calc(.4 + var(--hp, 0) * .6); pointer-events: none; }
+.hf-car.hf-sliding .hf-cm, .hf-car.hf-sliding .hf-fill { opacity: 0; transition: opacity .15s; }
+.hf-car.hf-sl-l .hf-cg, .hf-car.hf-sl-r .hf-cl { opacity: .35; } .hf-car.hf-sl-l::after { justify-items: end; padding-right: 58px; } .hf-car.hf-sl-r::after { justify-items: start; padding-left: 58px; }
+.hf-car.hf-over::before { opacity: .85; } .hf-car.hf-over .hf-cl, .hf-car.hf-over .hf-cg { box-shadow: 0 0 0 3px rgba(255,255,255,.7); }
 .hf-info button:focus-visible, .hf-card:focus-visible { outline: 2.5px solid #fff; outline-offset: 2px; } .hf-card:focus-visible { outline-color: var(--violet); }
 /* the words: the pages */
 .hf-head { position: absolute; left: 16px; right: 16px; top: 70px; display: flex; flex-direction: column; gap: 8px; } .hf-head h1 { margin: 0; font-family: var(--font-display); font-size: 28px; line-height: 1.1; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 2px 14px rgba(0,0,0,.6); }
@@ -929,7 +1028,7 @@ const en = {
   "Advarsel fra bilen": "Warning from the car",
   "åben. Tryk for at lukke": "open. Tap to close", "lukket. Tryk for at åbne": "closed. Tap to open",
   "låst. Tryk for at låse op": "locked. Tap to unlock", "ulåst. Tryk for at låse": "unlocked. Tap to lock",
-  "Lås {name} op?": "Unlock {name}?", "Lås op": "Unlock", "Åbn {name}?": "Open {name}?", Åbn: "Open",
+  "Lås {name} op?": "Unlock {name}?", "Lås op": "Unlock", Lås: "Lock", "Åbn {name}?": "Open {name}?", Åbn: "Open",
   "Lyset i {room}": "The light in {room}", Skrald: "Waste", Alarm: "Alarm", Lys: "Light",
   Klart: "Clear", Sol: "Sunny", "Delvis skyet": "Partly cloudy", Skyet: "Cloudy", Tåge: "Fog", Regn: "Rain", "Kraftig regn": "Heavy rain", Sne: "Snow", Slud: "Sleet", Blæsende: "Windy", Torden: "Thunder", Hagl: "Hail", "Usædvanligt vejr": "Unusual weather",
   Vejret: "The weather", "Åbn vejrudsigten": "Open the forecast", "Vejrudsigten er ikke hentet endnu.": "The forecast hasn't loaded yet.", "I dag": "Today",

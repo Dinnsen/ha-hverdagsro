@@ -98,7 +98,10 @@ const PLAN_RUN = `(async () => { ${SETUP}
 // item goes back to text, Antal in place.
 const WRITE_RUN = `(async () => { ${SETUP}
   ctx.go('plan:' + plan.id); await wait(600);
-  root.querySelector('[data-act="pn-ghost"]').click(); await wait(500);
+  root.querySelector('[data-act="pn-ghost"]').click();
+  // focused during the tap itself (iPhone opens the keyboard only then)
+  must(focused()?.dataset?.kind === 'text', 'ghost line not focused during the tap: ' + focused()?.outerHTML?.slice(0, 80));
+  await wait(500);
   must(focused()?.dataset?.kind === 'text', 'ghost gave no line: ' + focused()?.outerHTML?.slice(0, 80));
   await type('Husk'); await key('Enter'); await wait(500);
   must(focused()?.dataset?.kind === 'text' && focused() !== null, 'no next line');
@@ -350,6 +353,43 @@ const LIST_RUN = `(async () => { ${SETUP}
   must(root.querySelector('.pn-ins [data-k="image"]') && root.querySelector('.pn-ins [data-k="link"]'), 'no picture/link sheet');
   return 'lists, picture and link, empty lists go'; })()`;
 
+// Swipe and hold on a line: left deletes (also started on a chip), all the way right ticks or takes it, the tap that
+// ends a swipe is swallowed, a hold opens the line's sheet (Dupliker, Flyt til en anden dag).
+const SWIPE_RUN = `(async () => { ${SETUP}
+  ctx.go('plan:' + plan.id + '/' + plan.days[0].id); await wait(700);
+  const rowOf = (t) => [...root.querySelectorAll('.pn-row')].find((r) => (r.querySelector('.pn-ed')?.textContent || '') === t);
+  const ev = (el, type, x, y) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, composed: true, cancelable: true, clientX: x, clientY: y, pointerId: 7, isPrimary: true, button: 0, pointerType: 'touch' }));
+  const swipe = async (el, dx) => { const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; ev(el, 'pointerdown', x, y); for (let k = 1; k <= 8; k++) { ev(el, 'pointermove', x + dx * k / 8, y); await wait(16); } ev(el, 'pointerup', x + dx, y); };
+  const sw = rowOf('Saftevand'); must(sw, 'no bring line');
+  const chip = sw.querySelector('.pn-whos'); await swipe(chip, -90); await wait(100);
+  must(sw.classList.contains('pn-ol'), 'swipe left from the chip did not open Slet');
+  chip.click(); await wait(300);
+  must(!root.querySelector('.sheet-bg[open], .sheet-bg.open') && !root.querySelector('.pn-sh'), 'the tap after a swipe opened a sheet');
+  sw.querySelector('.pn-swdel').click(); await wait(500);
+  must(!find('bring', plan.days[0].id).items.some((i) => i.text === 'Saftevand'), 'Slet did not delete');
+  const shop = rowOf('Pølser'); must(shop?.querySelector('.pn-swok'), 'no Færdig behind a shopping line');
+  await swipe(shop, shop.offsetWidth * 0.75); await wait(500);
+  must(find('shop', plan.days[0].id).items.find((i) => i.text === 'Pølser')?.done, 'a full swipe right did not tick');
+  const kage = rowOf('Kage'); const me = ctx.me?.id;
+  if (me && kage.querySelector('.pn-swok')) {
+    const mine = (k) => find('bring', plan.days[0].id).items.find((i) => i.text === 'Kage').who.some((w) => w === me || PL.memberOf(ctx, w)?.id === me);
+    const was = mine(); await swipe(kage, kage.offsetWidth * 0.75); await wait(500);
+    must(mine() !== was, 'Jeg tager den / Ikke mig did not change who: ' + JSON.stringify(find('bring', plan.days[0].id).items.find((i) => i.text === 'Kage').who));
+  }
+  const n0 = find('bring', plan.days[0].id).items.length;
+  const salat = rowOf('Salat'), r = salat.getBoundingClientRect();
+  ev(salat, 'pointerdown', r.x + r.width / 2, r.y + r.height / 2); await wait(650); ev(salat, 'pointerup', r.x + r.width / 2, r.y + r.height / 2);
+  const dup = await until(() => root.querySelector('.pn-sh [data-a="dup"]')); must(dup, 'a hold opened no sheet');
+  must(root.querySelector('.pn-sh [data-a="day"]'), 'no Flyt til en anden dag');
+  dup.click(); await wait(500);
+  must(find('bring', plan.days[0].id).items.length === n0 + 1, 'Dupliker did not add a line');
+  const s2 = rowOf('Salat'), r2 = s2.getBoundingClientRect();
+  ev(s2, 'pointerdown', r2.x + r2.width / 2, r2.y + r2.height / 2); await wait(650); ev(s2, 'pointerup', r2.x + r2.width / 2, r2.y + r2.height / 2);
+  (await until(() => root.querySelector('.pn-sh [data-a="day"]'))).click(); await wait(400);
+  (await until(() => root.querySelector('.pn-sh [data-d="' + plan.days[1].id + '"]'))).click(); await wait(600);
+  must(find('bring', plan.days[1].id).items.some((i) => i.text === 'Salat'), 'Flyt til en anden dag did not move it');
+  return 'swipe left from a chip, full swipe right ticks, hold: duplicate and move to a day'; })()`;
+
 export const runs = [
   ["--view", "hjem", "--eval", NOTE_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", PLAN_RUN],
@@ -366,4 +406,5 @@ export const runs = [
   ["--view", "hjem", "--narrow", "--width", "390", "--dark", "--eval", LOOK_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", UNDO_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", LIST_RUN],
+  ["--view", "hjem", "--narrow", "--width", "390", "--eval", SWIPE_RUN],
 ];
