@@ -1,6 +1,11 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-19 (0.71.0).
+Last updated: 2026-12-19 (0.71.1).
+
+## 0.71.1 – charger search, second try
+On his HA after 0.71.0: overpass-api.de 502/timeout, kumi and private.coffee answered 200 with something not JSON in
+~0.1 s. fetch_chargers now asks only node[amenity=charging_station] per box, tries POST then GET per server, logs
+status and the first 200 characters of what came back (debug), and has more servers (maps.mail.ru).
 
 ## 0.71.0 – Kørsel: chargers found, from, stops, one way, start battery
 - Owner 20:56: the map showed an error (it was 0 chargers: Overpass timed out after 30 s on one big around: query,

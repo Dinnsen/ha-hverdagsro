@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 import itertools
+import json
 import logging
 import math
 import re
@@ -34,7 +35,7 @@ OVERPASS_ALL = (
     "https://overpass.kumi.systems/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
 )
-CHARGER_TIMEOUT = aiohttp.ClientTimeout(total=18)
+CHARGER_TIMEOUT = aiohttp.ClientTimeout(total=22)
 # The route is cut into pieces this long for the charger search (one small box each, which Overpass answers fast).
 PIECE_KM = 40.0
 # Photon (OpenStreetMap data) is made for search while typing; Nominatim is not to be used that way.
@@ -228,21 +229,31 @@ async def fetch_chargers(hass: HomeAssistant, lines: list[list[tuple[float, floa
     boxes = [box for line in lines if len(line) > 1 for box in _boxes(line)]
     if not boxes:
         return []
-    sockets = '[~"^socket:(type2_combo|chademo|tesla_supercharger)"~"."]'
-    parts = "".join(
-        f'node["amenity"="charging_station"]{sockets}({s:.4f},{w:.4f},{n:.4f},{e:.4f});' for s, w, n, e in boxes
-    )
-    query = f"[out:json][timeout:15];({parts});out body 1500;"
+    # Only the tag Overpass has an index for: the fast ones are picked out here (a key filter made it slow).
+    parts = "".join(f'node["amenity"="charging_station"]({s:.4f},{w:.4f},{n:.4f},{e:.4f});' for s, w, n, e in boxes)
+    query = f"[out:json][timeout:20];({parts});out body 3000;"
     session = async_get_clientsession(hass)
     for url in OVERPASS_ALL:
-        try:
-            async with session.post(url, data={"data": query}, headers=_headers(), timeout=CHARGER_TIMEOUT) as resp:
-                resp.raise_for_status()
-                data = await resp.json(content_type=None)
-        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
-            _LOGGER.debug("Charger search at %s failed: %r", url, err)
-            continue
-        return [e for e in data.get("elements") or [] if "lat" in e and "lon" in e]
+        for method in ("post", "get"):
+            try:
+                if method == "post":
+                    req = session.post(url, data={"data": query}, headers=_headers(), timeout=CHARGER_TIMEOUT)
+                else:
+                    req = session.get(url, params={"data": query}, headers=_headers(), timeout=CHARGER_TIMEOUT)
+                async with req as resp:
+                    body = await resp.text()
+                    if resp.status != 200:
+                        _LOGGER.debug("Charger search at %s (%s): %s %s", url, method, resp.status, body[:200])
+                        continue
+                try:
+                    data = json.loads(body)
+                except ValueError:
+                    _LOGGER.debug("Charger search at %s (%s) gave no JSON: %s", url, method, body[:200])
+                    continue
+            except (aiohttp.ClientError, TimeoutError) as err:
+                _LOGGER.debug("Charger search at %s (%s) failed: %r", url, method, err)
+                break  # this server does not answer: the next one
+            return [e for e in data.get("elements") or [] if "lat" in e and "lon" in e]
     raise ChargersUnavailable
 
 

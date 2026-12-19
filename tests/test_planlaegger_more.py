@@ -260,5 +260,6 @@ async def test_route_from_via_and_servers(
     )
     for url in trips.OVERPASS_ALL:
         aioclient_mock.post(url, status=504)
+        aioclient_mock.get(url, text="<html>busy</html>")
     way = await trips.find_route(hass, "Stranden", (55.8, 9.8))
     assert way["chargers"] == [] and way["nochg"] and "back" not in way and "legs" not in way
