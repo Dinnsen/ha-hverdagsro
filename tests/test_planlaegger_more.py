@@ -52,6 +52,30 @@ def test_more_ops() -> None:
         apply_ops(plan, [{"op": "item_move", "block": "b1", "id": "i1", "to": "gone"}], can_share=False)
 
 
+def test_product_shop() -> None:
+    plan = validate_plan(
+        {
+            "id": "s",
+            "title": "Indkøb",
+            "blocks": [
+                {
+                    "id": "b",
+                    "type": "shop",
+                    "items": [
+                        {
+                            "id": "i",
+                            "text": "Rødkål",
+                            "product": {"id": 7, "name": "Rødkål", "store": "Butik B", "entry_id": "e1"},
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    product = plan["blocks"][0]["items"][0]["product"]
+    assert product["store"] == "Butik B" and product["entry"] == "e1"
+
+
 def test_describe_more() -> None:
     old = validate_plan(BASE)
     new = apply_ops(

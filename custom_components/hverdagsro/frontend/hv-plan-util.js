@@ -324,6 +324,16 @@ export const dateTile = (d, color) => `<span class="pn-dt" style="--pc:${esc(col
 /* ---------------------------------------------------------------- whose plan (0.69.0)
    No owner: the family's – grown-ups edit, everybody ticks. A member's own plan: the owner and those it is shared with
    see and edit it (Home Assistant only sends the plans the user may see). */
+/* A product from Middagsro's search (the shop it is from comes along). */
+export const prodOf = (h) => ({ id: String(h.id), name: h.name, price: h.price ?? null, image: h.image || null, store: h.store || null, entry: h.entry_id || null });
+/* Which shop the hits are from, and a warning when the chosen shop is not working. */
+export function fromLine(ctx, hits) {
+  const h = hits?.[0];
+  if (!h?.store) return "";
+  return h.wanted
+    ? `<p class="pn-from warn">${esc(T(ctx, "{w} svarer ikke – varerne er fra {s}", { w: h.wanted, s: h.store }))}</p>`
+    : `<p class="pn-from">${esc(T(ctx, "Fra {s}", { s: h.store }))}</p>`;
+}
 export const ownerOf = (ctx, p) => (p?.owner && ctx.member(p.owner) ? p.owner : null);
 export function canEdit(ctx, p) {
   if (!p) return false;

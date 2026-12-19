@@ -332,7 +332,7 @@ function results(ctx, raw, X) {
     if (X.mr && ps.text.length >= 2) {
       groceries(ctx, ps.text);
       const hits = S.gr.q === ps.text ? S.gr.hits || [] : [];
-      hits.slice(0, 4).forEach((h, i) => add({ k: `pg${i}`, art: h.image ? `<img src="${esc(h.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : "", icon: IC.cart, color: "#ffffff", title: `${ps.qty > 1 ? `${ps.qty}× ` : ""}${cleanItem(h.name)}`, sub: [h.price ? `${fmt(h.price, 2)} kr.` : "", h.underline, h.is_advertised ? "tilbud" : "", ps.where].filter(Boolean).join(" · "), run: () => ps.add({ id: String(h.id), name: h.name, price: h.price ?? null, image: h.image || null }) }));
+      hits.slice(0, 4).forEach((h, i) => add({ k: `pg${i}`, art: h.image ? `<img src="${esc(h.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : "", icon: IC.cart, color: "#ffffff", title: `${ps.qty > 1 ? `${ps.qty}× ` : ""}${cleanItem(h.name)}`, sub: [h.price ? `${fmt(h.price, 2)} kr.` : "", h.underline, h.is_advertised ? "tilbud" : "", h.store, ps.where].filter(Boolean).join(" · "), run: () => ps.add({ id: String(h.id), name: h.name, price: h.price ?? null, image: h.image || null, store: h.store || null, entry: h.entry_id || null }) }));
       if (S.gr.busy && S.gr.q === ps.text && !hits.length) add({ k: "pgbusy", icon: IC.search, color: "rgba(255,255,255,.16)", title: "Søger i butikken …", sub: ps.text, info: true, run: () => false });
     }
   }
@@ -463,7 +463,7 @@ function results(ctx, raw, X) {
     const qty = m ? Number(/^\d/.test(m[1]) ? m[1] : m[2]) : 1, word = (m ? (/^\d/.test(m[1]) ? m[2] : m[1]) : p.s).trim();
     groceries(ctx, word);
     const hits = S.gr.q === word ? S.gr.hits || [] : [];
-    hits.slice(0, 4).forEach((h, i) => add({ k: `g${i}`, art: h.image ? `<img src="${esc(h.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : "", icon: IC.cart, color: "#ffffff", title: `${qty > 1 ? `${qty}× ` : ""}${cleanItem(h.name)}`, sub: [h.price ? `${fmt(h.price, 2)} kr.` : "", h.underline, mrRema() ? "sæt på REMA-listen" : "sæt på listen"].filter(Boolean).join(" · "), run: () => addItem(ctx, h, qty) }));
+    hits.slice(0, 4).forEach((h, i) => add({ k: `g${i}`, art: h.image ? `<img src="${esc(h.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : "", icon: IC.cart, color: "#ffffff", title: `${qty > 1 ? `${qty}× ` : ""}${cleanItem(h.name)}`, sub: [h.price ? `${fmt(h.price, 2)} kr.` : "", h.underline, h.store ? `sæt på ${h.store}-listen` : mrRema() ? "sæt på REMA-listen" : "sæt på listen"].filter(Boolean).join(" · "), run: () => addItem(ctx, h, qty) }));
     if (S.gr.busy && S.gr.q === word && !hits.length) add({ k: "gbusy", icon: IC.search, color: "rgba(255,255,255,.16)", title: "Søger i butikken …", sub: word, info: true, run: () => false });
     if (word.length >= 2 && S.mr?.latest_plan && !S.gr.busy) add({ k: "free", icon: IC.edit, color: "rgba(255,255,255,.16)", title: `“${cap(word)}” på madplanens liste`, sub: "Som fri tekst", run: () => freeText(ctx, qty > 1 ? `${qty} ${word}` : word), passive: !!hits.length });
   }
@@ -686,7 +686,7 @@ async function addItem(ctx, h, qty) {
     if (!mrRema()) {
       const shop = (ctx.data.settings.todo || []).find((id) => /indk|shop|handle|grocer/i.test(`${id} ${ctx.name(id)}`));
       if (shop) await ctx.call("todo", "add_item", { entity_id: shop, item: qty > 1 ? `${qty}× ${h.name}` : h.name });
-    } else await mrWs(ctx, "middagsro/list/add", { product_id: Number(h.id), amount: qty });
+    } else await mrWs(ctx, "middagsro/list/add", { product_id: Number(h.id), amount: qty, ...(h.entry_id ? { entry_id: h.entry_id } : {}) });
     if (S.mr?.rema_list) S.mr.rema_list.items = [...(S.mr.rema_list.items || []), { name: h.name, amount: qty, bought: false }];
     toastOnly(ctx, `${qty > 1 ? `${qty}× ` : ""}${label} er på ${mrRema() ? "REMA-listen" : "listen"}`);
     return true;

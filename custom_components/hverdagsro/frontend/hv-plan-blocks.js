@@ -36,6 +36,8 @@ import {
   budgetCount,
   fmtKr,
   cap,
+  prodOf,
+  fromLine,
 } from "./hv-plan-util.js";
 
 /* ---------------------------------------------------------------- module state (what is open on screen) */
@@ -157,10 +159,11 @@ function shopHtml(ctx, p, b, edit) {
   const sum = open.reduce((s, i) => s + (lineSum(i) || 0), 0);
   const linked = open.filter((i) => i.product).length;
   const mr = hasMr(ctx);
+  const shop = open.find((i) => i.product?.store)?.product.store || "";
   const r = (i) => {
     const pr = i.product;
     const sub = pr
-      ? `<button class="pn-prod" data-act="pn-pexp" data-plan="${esc(p.id)}" data-id="${esc(i.id)}"${edit ? "" : " disabled"}>${esc(pr.name)}${pr.price != null ? ` · ${esc(kr(pr.price))}` : ""}</button>`
+      ? `<button class="pn-prod" data-act="pn-pexp" data-plan="${esc(p.id)}" data-id="${esc(i.id)}"${edit ? "" : " disabled"}>${esc(pr.name)}${pr.price != null ? ` · ${esc(kr(pr.price))}` : ""}${pr.store ? ` · ${esc(pr.store)}` : ""}</button>`
       : edit && mr
       ? `<button class="pn-pick" data-act="pn-pexp" data-plan="${esc(p.id)}" data-id="${esc(i.id)}">${esc(T(ctx, "Vælg vare ›"))}</button>`
       : i.price != null
@@ -174,11 +177,11 @@ function shopHtml(ctx, p, b, edit) {
     const line = row(ctx, p, b, i, `${checkBtn(p, i)}<button class="pn-pic sm" data-act="pn-pexp" data-plan="${esc(p.id)}" data-id="${esc(i.id)}" tabindex="-1"${edit ? "" : " disabled"}>${pic(pr, i.text)}</button><span class="pn-col">${itemEd(ctx, p, b, i, edit)}${sub}</span><span class="pn-qp"><b>${ls != null ? esc(kr(ls)) : ""}</b>${qty}</span>`, { edit, cls: `pn-srow${isExp ? " exp" : ""}` });
     if (!isExp) return line;
     const q = clean(i.text).toLowerCase();
-    return `${line}<div class="pn-pch" data-pch="${esc(i.id)}" data-plan="${esc(p.id)}" data-q="${esc(q)}"><div class="pn-pcs">${productCards(ctx, PRODUCTS.q[q], pr)}</div><label class="pn-sw sm"><input type="checkbox" data-pn-remember checked><span>${esc(T(ctx, "Brug denne næste gang der står »{w}«", { w: q }))}</span></label></div>`;
+    return `${line}<div class="pn-pch" data-pch="${esc(i.id)}" data-plan="${esc(p.id)}" data-q="${esc(q)}">${fromLine(ctx, PRODUCTS.q[q])}<div class="pn-pcs">${productCards(ctx, PRODUCTS.q[q], pr)}</div><label class="pn-sw sm"><input type="checkbox" data-pn-remember checked><span>${esc(T(ctx, "Brug denne næste gang der står »{w}«", { w: q }))}</span></label></div>`;
   };
   const right = `<span class="pn-sum"><b>${sum ? `ca. ${esc(fmtKr(Math.round(sum)))} kr` : ""}</b></span>`;
   const send = edit && open.length
-    ? `<button class="pn-send" data-act="pn-send" data-plan="${esc(p.id)}" data-id="${esc(b.id)}">${svg("send")}<span>${esc(mr ? T(ctx, "Til REMA-listen · {n} varer", { n: linked || open.length }) : T(ctx, "Til indkøbslisten · {n} varer", { n: open.length }))}</span>${mr && open.length - linked ? `<small>${esc(T(ctx, "{n} mangler en vare", { n: open.length - linked }))}</small>` : ""}</button>`
+    ? `<button class="pn-send" data-act="pn-send" data-plan="${esc(p.id)}" data-id="${esc(b.id)}">${svg("send")}<span>${esc(mr ? (shop ? T(ctx, "Til {s} · {n} varer", { s: shop, n: linked || open.length }) : T(ctx, "Til butikkens liste · {n} varer", { n: linked || open.length })) : T(ctx, "Til indkøbslisten · {n} varer", { n: open.length }))}</span>${mr && open.length - linked ? `<small>${esc(T(ctx, "{n} mangler en vare", { n: open.length - linked }))}</small>` : ""}</button>`
     : "";
   return `${blockHead(ctx, p, b, edit, right)}${open.map(r).join("")}${doneFold(ctx, b, done, r)}${edit ? `${addField(ctx, p, b, mr ? T(ctx, "Søg en vare, fx »kartofler«") : T(ctx, "Tilføj vare, fx »fløde 2«"), 'data-shop="1"', mr ? "search" : "plus")}<div class="pn-sug" data-sug="${esc(b.id)}" hidden></div>` : ""}${send}`;
 }

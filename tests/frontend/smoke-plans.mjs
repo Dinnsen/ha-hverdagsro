@@ -143,8 +143,9 @@ const SHOP_RUN = `(async () => { ${SETUP}
   await type('ka'); await wait(150); await type('rtofler'); await wait(900);
   const box = root.querySelector('.pn-b-shop [data-sug]'); must(box && !box.hidden, 'no suggestions');
   must(/Kartofler øko/.test(box.textContent) && !/Ka øko/.test(box.textContent), 'old answer: ' + box.textContent);
+  must(/Butik A svarer ikke – varerne er fra Butik B/.test(box.querySelector('.pn-from.warn')?.textContent || ''), 'no shop line: ' + box.textContent.slice(0, 120));
   box.querySelector('[data-sugpick="1"]').click(); await wait(800);
-  const it = find('shop', plan.days[0].id).items.find((i) => /artofler/.test(i.text)); must(it && it.product && /Kartofler/.test(it.product.name), 'picked: ' + JSON.stringify(it));
+  const it = find('shop', plan.days[0].id).items.find((i) => /artofler/.test(i.text)); must(it && it.product && /Kartofler/.test(it.product.name) && it.product.store === 'Butik B' && it.product.entry === 'mr2', 'picked: ' + JSON.stringify(it));
   // the inline chooser in a line without a product
   const pol = find('shop', plan.days[0].id).items[0];
   const exp = root.querySelector('[data-act="pn-pexp"][data-id="' + pol.id + '"]'); must(exp, 'no choose button on a line');
@@ -153,6 +154,8 @@ const SHOP_RUN = `(async () => { ${SETUP}
   pch.querySelector('[data-pick]').click(); await wait(800);
   must(find('shop', plan.days[0].id).items[0].product, 'not chosen inline');
   must(/kr/.test(root.querySelector('.pn-b-shop').textContent), 'no price');
+  must(/· Butik B/.test(root.querySelector('.pn-b-shop .pn-prod').textContent), 'no shop on the line');
+  must(/Til Butik B/.test(root.querySelector('.pn-b-shop .pn-send').textContent), 'send: ' + root.querySelector('.pn-b-shop .pn-send').textContent);
   return 'products while typing and inline'; })()`;
 
 // Opgaver by day: a section per day, each with its own field.
