@@ -106,6 +106,12 @@ class HverdagsroPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
+    /* iPhone (0.70.0): WebKit lets a page stop a finger's scrolling only where an element (not a shadow root) listens
+       without "passive". The swipes, handles, slides and the volume knob listen on the shadow root, so their
+       preventDefault did nothing and the page scrolled along. Empty listeners on the panel itself make them count. */
+    const keep = () => {};
+    this.addEventListener("touchstart", keep, { passive: false });
+    this.addEventListener("touchmove", keep, { passive: false });
     this.ctx = createCtx(this);
     this._queued = false;
     this._lastRender = 0;

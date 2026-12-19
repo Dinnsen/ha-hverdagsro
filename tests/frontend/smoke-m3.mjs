@@ -176,13 +176,20 @@ const SEC3D = ev(`
   must(cv.style.touchAction === 'none', 'zoomed in, the page still scrolls under the house');
   cv.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: cx, clientY: cy })); await wait(900);
   must(pos() === p0 && cv.style.touchAction === '', 'a second double click did not show the whole house');
-  const pe = (type, id, x, y) => cv.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: id, pointerType: 'touch', clientX: x, clientY: y, isPrimary: id === 1 }));
-  pe('pointerdown', 1, cx - 20, cy); pe('pointerdown', 2, cx + 20, cy);
-  for (let i = 1; i <= 6; i++) { pe('pointermove', 1, cx - 20 - i * 15, cy); pe('pointermove', 2, cx + 20 + i * 15, cy); await wait(20); }
-  pe('pointerup', 1, cx - 110, cy); pe('pointerup', 2, cx + 110, cy); await wait(500);
+  // 0.70.0: two fingers (touch events) pinch, move and twist at once
+  const T = (id, x, y) => new Touch({ identifier: id, target: cv, clientX: x, clientY: y });
+  const te = (type, list, changed) => cv.dispatchEvent(new TouchEvent(type, { bubbles: true, composed: true, cancelable: true, touches: list, targetTouches: list, changedTouches: changed }));
+  const yaw0 = P.ctx.root.querySelector('canvas.m3h-cv') && +(localStorage.getItem('hv-m3-house-yaw') || 0);
+  te('touchstart', [T(1, cx - 20, cy)], [T(1, cx - 20, cy)]); te('touchstart', [T(1, cx - 20, cy), T(2, cx + 20, cy)], [T(2, cx + 20, cy)]);
+  for (let i = 1; i <= 6; i++) { const a = i * 0.08, d = 20 + i * 15; const t1 = T(1, cx - d * Math.cos(a), cy - d * Math.sin(a)), t2 = T(2, cx + d * Math.cos(a), cy + d * Math.sin(a)); te('touchmove', [t1, t2], [t1, t2]); await wait(20); }
+  te('touchend', [T(1, cx - 100, cy)], [T(2, cx + 100, cy)]); te('touchend', [], [T(1, cx - 100, cy)]); await wait(500);
   must(n === 0 || pos() !== p0, 'two fingers did not zoom in');
   must(cv.style.touchAction === 'none', 'pinched in, the page still scrolls');
+  must(Math.abs(+(localStorage.getItem('hv-m3-house-yaw') || 0) - yaw0) > 0.2, 'twisting two fingers did not turn the house');
   cv.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: cx, clientY: cy })); await wait(900);
+  // a marker opens Hverdagsro's own sheet, not Home Assistant's
+  if (n) { let more = null; P.addEventListener('hass-more-info', (e) => (more = e.detail.entityId), { once: true }); $$('.m3h-m')[0]?.click(); await wait(500);
+    must(!more && $('.sxs'), 'a marker opened Home Assistant (' + more + ') or no sheet: ' + ($('.toast, .hv-toast')?.textContent || '') + ' ' + $$('.m3h-m')[0]?.outerHTML.slice(0, 160)); $('.sheet-bg')?.click(); await wait(400); }
   await click('[data-act="m3h-vend"]'); await wait(800);
   must($('canvas.m3h-cv') && $('canvas.m3h-cv').width > 300, 'Vend lost the drawing');
   words(); wide();

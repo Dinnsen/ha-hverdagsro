@@ -432,7 +432,8 @@ export function zoomPan(cv, getView, { onStart = null, onEnd = null } = {}) {
   };
   cv.addEventListener("pointerdown", (e) => {
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pts.size === 2) {
+    // two fingers go by their touch events below (on iPhone the page takes a finger's pointer events)
+    if (pts.size === 2 && e.pointerType !== "touch") {
       const [a, b] = [...pts.values()];
       pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: getView()?.S.zoom || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
       cv._m3pinch = true;
@@ -482,6 +483,59 @@ export function zoomPan(cv, getView, { onStart = null, onEnd = null } = {}) {
   };
   cv.addEventListener("pointerup", up);
   cv.addEventListener("pointercancel", up);
+  /* Two fingers (0.70.0): pinching zooms round the point between them, moving them moves the house and twisting them
+     turns it – all at once. */
+  let tw = null;
+  const two = (e) => {
+    const a = e.touches[0], b = e.touches[1];
+    return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, ang: Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX), mx: (a.clientX + b.clientX) / 2, my: (a.clientY + b.clientY) / 2 };
+  };
+  cv.addEventListener(
+    "touchstart",
+    (e) => {
+      if (e.touches.length < 2) return;
+      if (e.cancelable) e.preventDefault();
+      const v = getView();
+      if (!v) return;
+      cancelAnimationFrame(anim);
+      const g = two(e);
+      tw = { ...g, d0: g.d, ang0: g.ang, z0: v.S.zoom || 1, yaw0: v.S.yaw || 0 };
+      pinch = null;
+      tap = null;
+      cv._m3pinch = true;
+      cv.style.touchAction = "none";
+      onStart?.();
+    },
+    { passive: false },
+  );
+  cv.addEventListener(
+    "touchmove",
+    (e) => {
+      if (!tw || e.touches.length < 2) return;
+      if (e.cancelable) e.preventDefault();
+      const v = getView();
+      if (!v) return;
+      const g = two(e);
+      let da = g.ang - tw.ang0;
+      da = ((((da + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
+      v.S.yaw = tw.yaw0 - da;
+      const [nx, ny] = ndc(g.mx, g.my);
+      v.zoomAt(nx, ny, tw.z0 * (g.d / tw.d0));
+      v.panBy(g.mx - tw.mx, g.my - tw.my);
+      tw.mx = g.mx;
+      tw.my = g.my;
+      v.draw();
+    },
+    { passive: false },
+  );
+  const twEnd = (e) => {
+    if (!tw || e.touches.length >= 2) return;
+    tw = null;
+    setTimeout(() => (cv._m3pinch = false), 0);
+    settle();
+  };
+  cv.addEventListener("touchend", twEnd);
+  cv.addEventListener("touchcancel", twEnd);
   cv.addEventListener("dblclick", (e) => {
     e.preventDefault();
     toggle(e.clientX, e.clientY);

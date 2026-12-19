@@ -329,6 +329,71 @@ function camSheet(ctx, id) {
 }
 const moreInfo = (ctx, id) => ctx.host.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: id }, bubbles: true, composed: true }));
 
+/* ------------------------------------------------------------------ a sensor's own sheet (0.70.0)
+   A marker on the house or a line in Døre, vinduer og følere opens this, not Home Assistant: the name, room and state in
+   the colours of the plan, the battery (when it tells), Lås / Lås op or Åbn / Luk (asking first, as everywhere), and
+   what it did the last day. */
+function batteryOf(ctx, id) {
+  const own = +ctx.hass.states[id]?.attributes?.battery_level;
+  if (Number.isFinite(own) && ctx.hass.states[id].attributes.battery_level != null) return Math.round(own);
+  const dev = ctx.hass.entities?.[id]?.device_id;
+  if (!dev) return null;
+  for (const e of Object.values(ctx.hass.entities || {})) {
+    if (e.device_id !== dev || !e.entity_id?.startsWith("sensor.")) continue;
+    const st = ctx.hass.states[e.entity_id];
+    if (st?.attributes?.device_class === "battery" && Number.isFinite(+st.state) && st.state !== "") return Math.round(+st.state);
+  }
+  return null;
+}
+function logText(ctx, kind, state) {
+  const t = ctx.t, on = state === "on" || state === "open";
+  if (state === "unavailable" || state === "unknown") return t("Svarede ikke");
+  if (kind === "lock") return state === "locked" ? t("Låst") : state === "unlocked" ? t("Låst op") : state === "jammed" ? t("Sad fast") : null;
+  if (kind === "port" && (state === "opening" || state === "closing")) return null;
+  if (kind === "motion") return on ? t("Bevægelse") : null;
+  if (kind === "smoke") return on ? t("Røg") : t("Stille igen");
+  if (kind === "leak") return on ? t("Vand") : t("Tør igen");
+  return on ? t("Åbnet") : t("Lukket");
+}
+export function sensorSheet(ctx, id) {
+  const { t, esc, svg } = ctx;
+  const s = sensors(ctx).find((x) => x.ent === id) || { ent: id, kind: id.startsWith("lock.") ? "lock" : id.startsWith("cover.") ? "port" : DC_KIND[ctx.hass.states[id]?.attributes?.device_class] || "door", name: ctx.name(id) };
+  const draw = () => {
+    const st = sState(ctx, s), area = ctx.hass.areas?.[ctx.area(id)]?.name || "", bat = batteryOf(ctx, id);
+    const ctl =
+      s.kind === "lock" && id.startsWith("lock.") && !st.off
+        ? `<button class="btn" data-act="sec-ctl" data-kind="lock" data-id="${esc(id)}" data-name="${esc(s.name)}" data-close>${svg(st.bad ? "lock" : "unlock")}${esc(st.bad ? t("Lås") : t("Lås op"))}</button>`
+        : s.kind === "port" && id.startsWith("cover.") && !st.off
+          ? `<button class="btn" data-act="sec-ctl" data-kind="port" data-id="${esc(id)}" data-name="${esc(s.name)}" data-close>${svg("garage")}${esc(st.bad ? t("Luk") : t("Åbn"))}</button>`
+          : "";
+    return `<div class="sxs st-${esc(st.cls)}"><div class="sxs-head"><span class="sxs-ic">${svg(KIND[s.kind]?.[0] || "door")}</span><div class="sxs-t"><h2>${esc(s.name)}</h2><small>${esc([t(KIND[s.kind]?.[1] || ""), area].filter(Boolean).join(" · "))}</small></div></div>
+      <div class="sxs-state"><b>${esc(st.txt)}</b>${ctx.hass.states[id]?.last_changed ? `<small>${esc(t("siden {when}", { when: since(ctx, id) }))}</small>` : ""}${bat != null ? `<span class="sxs-bat${bat <= 15 ? " low" : ""}">${svg("battery")}${bat} %</span>` : ""}</div>
+      ${ctl ? `<div class="sxs-act">${ctl}</div>` : ""}
+      <h3 class="sec-h3">${esc(t("Seneste døgn"))}</h3><div class="sxs-log" data-sxs-log>${LOGS.get(id) || `<p class="t-sub">${esc(t("Henter …"))}</p>`}</div></div>`;
+  };
+  const sh = ctx.sheet(draw(), { cls: "sxs-sheet" });
+  // the last day, for this sensor only
+  const end = new Date(), start = new Date(Date.now() - 864e5);
+  Promise.resolve(ctx.hass.callWS({ type: "logbook/get_events", start_time: start.toISOString(), end_time: end.toISOString(), entity_ids: [id] }))
+    .then((raw) => {
+      const rows = (Array.isArray(raw) ? raw : [])
+        .filter((e) => e.entity_id === id && e.state != null)
+        .map((e) => ({ when: typeof e.when === "number" ? new Date(e.when * 1000) : new Date(e.when), txt: logText(ctx, s.kind, e.state) }))
+        .filter((e) => e.txt && !isNaN(e.when))
+        .sort((a, b) => b.when - a.when)
+        .slice(0, 14);
+      const html = rows.length ? `<ul>${rows.map((r) => `<li><time>${esc(ctx.fmt.time(r.when))}</time><span>${esc(r.txt)}</span></li>`).join("")}</ul>` : `<p class="t-sub">${esc(t("Intet det seneste døgn."))}</p>`;
+      LOGS.set(id, html);
+      const box = sh.el.querySelector("[data-sxs-log]");
+      if (box) box.innerHTML = html;
+    })
+    .catch(() => {
+      const box = sh.el.querySelector("[data-sxs-log]");
+      if (box) box.innerHTML = `<p class="t-sub">${esc(t("Hændelserne kunne ikke hentes."))}</p>`;
+    });
+}
+const LOGS = new Map();
+
 /* ------------------------------------------------------------------ the log of the last day */
 /* Frigate's sensors for a camera (occupancy and motion): the camera's own events. */
 const camSensors = (ctx, id) => {
@@ -824,13 +889,13 @@ const acts = {
     const id = el.dataset.id;
     if (el.dataset.cam) return camSheet(ctx, id);
     const it = H("itemForEntity") && hasHouse(ctx) ? H("itemForEntity")(ctx, id) : null;
-    if (!it) return moreInfo(ctx, id);
+    if (!it) return sensorSheet(ctx, id);
     tab = "huset";
     H("openPop")?.(it.id);
     ctx.render(true);
     setTimeout(() => ctx.q(".sx-stage")?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
   },
-  "sec-more": (el, ev, ctx) => moreInfo(ctx, el.dataset.id),
+  "sec-more": (el, ev, ctx) => sensorSheet(ctx, el.dataset.id),
   "sec-ctl": (el, ev, ctx) => {
     const id = el.dataset.id, s = ctx.hass.states[id];
     if (!s) return;
@@ -910,6 +975,20 @@ const css = `
 
 .sec-h3 { font-size: 14px; margin: 18px 0 8px; color: var(--muted); font-weight: 800; }
 .sec-sens { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
+/* 0.70.0: a sensor's own sheet */
+.sxs { display: flex; flex-direction: column; gap: 14px; --sc: var(--good); }
+.sxs.st-bad { --sc: var(--bad); } .sxs.st-warn { --sc: var(--warn); } .sxs.st-live { --sc: #CA8A04; }
+.sxs-head { display: flex; align-items: center; gap: 12px; }
+.sxs-ic { width: 46px; height: 46px; flex: none; border-radius: 15px; display: grid; place-items: center; background: color-mix(in srgb, var(--sc) 15%, var(--surface)); color: var(--sc); } .sxs-ic .ic { width: 24px; height: 24px; }
+.sxs-t { min-width: 0; } .sxs-t h2 { margin: 0; font-size: 20px; line-height: 1.2; } .sxs-t small { color: var(--muted); font-weight: 600; }
+.sxs-state { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; padding: 14px 16px; border-radius: 18px; background: color-mix(in srgb, var(--sc) 10%, var(--surface-2)); }
+.sxs-state b { font-family: var(--font-display); font-size: 24px; color: var(--sc); } .sxs-state small { color: var(--muted); font-weight: 600; }
+.sxs-bat { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-weight: 700; color: var(--muted); } .sxs-bat .ic { width: 18px; height: 18px; } .sxs-bat.low { color: var(--bad); }
+.sxs-act { display: flex; gap: 8px; } .sxs-act .btn { flex: 1; min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; } .sxs-act .btn .ic { width: 18px; height: 18px; }
+.sxs .sec-h3 { margin: 4px 0 -4px; }
+.sxs-log ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.sxs-log li { display: flex; gap: 14px; align-items: center; min-height: 40px; border-bottom: 1px solid var(--line); font-weight: 600; } .sxs-log li:last-child { border-bottom: 0; }
+.sxs-log time { width: 52px; flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 .sec-srow { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 10px; align-items: center; border: 0; background: var(--surface-2); color: var(--ink); text-align: left; border-radius: 14px; padding: 7px 10px 7px 7px; animation: pop .35s both; cursor: pointer; }
 .sec-sic { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: color-mix(in srgb, var(--good) 14%, var(--surface)); color: var(--good); }
 .sec-sic .ic { width: 18px; height: 18px; }
@@ -944,6 +1023,7 @@ const css = `
 `;
 
 const en = {
+  "Låst op": "Unlocked", "Sad fast": "Was stuck", "Bevægelse": "Motion", "Røg": "Smoke", "Stille igen": "Quiet again", Vand: "Water", "Tør igen": "Dry again", Åbnet: "Opened", Lukket: "Closed", "Svarede ikke": "Did not answer", "siden {when}": "since {when}", "Intet det seneste døgn.": "Nothing in the last day.", "Hændelserne kunne ikke hentes.": "The events could not be fetched.",
   "Lås {name}?": "Lock {name}?", "Låsen låses med det samme.": "The lock locks right away.", Lås: "Lock", "Luk {name}?": "Close {name}?",
   "Porten lukker med det samme. Hold øje med, at ingen står i vejen.": "The gate closes right away. Make sure nobody is in the way.", Luk: "Close",
   "Tryk for at lukke": "Tap to close", "Tryk for at åbne": "Tap to open", "Tryk for at låse op": "Tap to unlock", "Tryk for at låse": "Tap to lock", "Ikke hjemme": "Not at home",
