@@ -27,6 +27,9 @@ _LOGGER = logging.getLogger(__name__)
 NOMINATIM = "https://nominatim.openstreetmap.org/search"
 OSRM = "https://router.project-osrm.org/route/v1/driving/{a};{b}"
 OVERPASS = "https://overpass-api.de/api/interpreter"
+# Photon (OpenStreetMap data) is made for search while typing; Nominatim is not to be used that way.
+PHOTON = "https://photon.komoot.io/api/"
+PLACES_TIMEOUT = aiohttp.ClientTimeout(total=8)
 TIMEOUT = aiohttp.ClientTimeout(total=30)
 # Chargers within this distance of the route count, and the route is sampled this often for the search.
 NEAR_M = 2500
@@ -270,10 +273,55 @@ def plan_stops(
     return {"stops": stops, "arrive": round(arrive_end), "ok": ok and arrive_end >= reserve - 0.5}
 
 
-async def find_route(hass: HomeAssistant, place: str) -> dict[str, Any]:
-    """The route from home to the place, with the fast chargers along it (for plan_stops in the panel)."""
+async def places(hass: HomeAssistant, query: str) -> list[dict[str, Any]]:
+    """Places for what is typed so far (Hvorhen?), nearest home first among equals."""
     home = (float(hass.config.latitude), float(hass.config.longitude))
-    lat, lon, label = await geocode(hass, place)
+    session = async_get_clientsession(hass)
+    params = {"q": query, "limit": "7", "lat": f"{home[0]:.3f}", "lon": f"{home[1]:.3f}"}
+    try:
+        async with session.get(PHOTON, params=params, headers=_headers(), timeout=PLACES_TIMEOUT) as resp:
+            resp.raise_for_status()
+            data = await resp.json()
+    except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+        _LOGGER.debug("Place search while typing failed: %s", err)
+        raise TripError("Kortet kunne ikke nås lige nu") from err
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for feature in data.get("features") or []:
+        props = feature.get("properties") or {}
+        coords = (feature.get("geometry") or {}).get("coordinates") or []
+        if len(coords) != 2:
+            continue
+        street = " ".join(str(props[k]) for k in ("street", "housenumber") if props.get(k))
+        name = str(props.get("name") or street or props.get("city") or "").strip()
+        if not name:
+            continue
+        town = str(props.get("city") or props.get("town") or props.get("village") or props.get("county") or "")
+        sub = ", ".join(x for x in (street if street != name else "", town if town != name else "") if x)
+        key = f"{name}|{sub}"
+        if key in seen:
+            continue
+        seen.add(key)
+        lat, lon = float(coords[1]), float(coords[0])
+        out.append(
+            {
+                "name": name[:120],
+                "sub": sub[:120],
+                "lat": round(lat, 5),
+                "lon": round(lon, 5),
+                "km": round(_haversine(home, (lat, lon))),
+            }
+        )
+    return out[:6]
+
+
+async def find_route(hass: HomeAssistant, place: str, dest: tuple[float, float] | None = None) -> dict[str, Any]:
+    """The route from home to the place (or to the point picked among the places), with the fast chargers along it."""
+    home = (float(hass.config.latitude), float(hass.config.longitude))
+    if dest is not None:
+        lat, lon, label = dest[0], dest[1], place
+    else:
+        lat, lon, label = await geocode(hass, place)
     way = await route(hass, home, (lat, lon))
     try:
         found = await chargers(hass, way["line"])

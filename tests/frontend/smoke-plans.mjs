@@ -1,6 +1,7 @@
-/* 0.68.0 smoke runs: Planlæggeren. A plan made from a pasted note (days, to-dos, shopping, who brings what, a time
-   plan, counts), the plan and a day, ticking and adding, the item sheet, Skriv, the + field, Opgaver, Lister and Hjem,
-   a drive with charging stops, a packing list per person, templates. Generic test data only. */
+/* Smoke runs: Planlæggeren (0.68.0), written like a note (0.69.0). A plan made from a pasted note, writing lines
+   (Enter, Backspace, /commands), lists and Antal in place, a time plan with "dagen før", shopping with products while
+   typing, Opgaver by day, a budget without a limit, a drive with a map and places, sharing, a change from someone
+   else while typing, the + field, Opgaver, Lister and Hjem, a packing list per person. Generic test data only. */
 const FE = "/custom_components/hverdagsro/frontend";
 const NOTE = `Sommer og fødselsdag
 
@@ -41,11 +42,15 @@ const SETUP = `
   const P = window.__panel, root = P.shadowRoot, ctx = P.ctx;
   const must = (c, m) => { if (!c) throw new Error(m); };
   const until = async (f, n = 40) => { for (let i = 0; i < n; i++) { const v = f(); if (v) return v; await wait(100); } return f(); };
-  const PL = await import('${FE}/hv-plans.js');
+  const PL = await import('${FE}/hv-plan-util.js');
   const d0 = new Date(); const iso = (n) => { const d = new Date(d0.getTime() + n * 864e5); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   const plan = PL.parseNote(ctx, ${JSON.stringify(NOTE)});
   plan.days[0].date = iso(5); plan.days[0].from = '12:00'; plan.days[1].date = iso(9);
   await ctx.save('planner', { plans: [plan], products: {} });
+  const key = async (k) => { await window.__press(k); await wait(160); };
+  const type = async (t) => { await window.__type(t); await wait(120); };
+  const focused = () => root.activeElement;
+  const fresh = () => ctx.data.planner.plans.find((p) => p.id === plan.id);
   const find = (type, day) => ctx.data.planner.plans[0].blocks.find((b) => b.type === type && (day === undefined || b.day === day));
 `;
 
@@ -64,69 +69,168 @@ const NOTE_RUN = `(async () => { ${SETUP}
   must(find('num').items[1].text === '' && find('counts').items[0].value === '10', 'num/counts');
   return 'the note became a plan'; })()`;
 
-// The overview, the plan, a day; ticking, adding with a field, the item sheet.
+
+// The plan: the bars, ticking, adding a to-do with a person and a day, a day with its blocks; big enough targets.
 const PLAN_RUN = `(async () => { ${SETUP}
   ctx.go('planer'); await wait(400);
   const card = await until(() => root.querySelector('.pn-card')); must(card, 'no plan card');
   must(/Om 5 dage/.test(card.textContent) && /1\\/3/.test(card.textContent), 'card: ' + card.textContent);
-  card.click(); await wait(500);
+  card.click(); await wait(600);
   must(/Sommer og fødselsdag/.test(root.querySelector('.pn-title')?.textContent || ''), 'no title');
   must(root.querySelectorAll('.pn-day').length === 2, 'day cards');
-  // tick the first to-do
-  const cb = root.querySelector('.pn-todo .pn-cb'); cb.click(); await wait(400);
-  must(ctx.data.planner.plans[0].blocks[0].items[0].done, 'not ticked');
-  // add a to-do with a person and a day
-  const add = root.querySelector('.pn-todo input[data-pn-add]'); add.value = 'Hente stole @Mads i morgen'; add.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true })); await wait(600);
-  const t = find('todo').items.at(-1); must(t.text === 'Hente stole' && t.who.join() === 'mads' && t.due === iso(1), 'added: ' + JSON.stringify(t));
-  // the day
-  root.querySelector('.pn-dhead').click(); await wait(500);
+  const cb = root.querySelector('.pn-b-todo .pn-cb'); cb.click(); await wait(600);
+  must(find('todo').items[0].done, 'not ticked');
+  // a new to-do line: "Ny linje", type, Enter reads @who and the day
+  root.querySelector('.pn-b-todo [data-act="pn-newline"]').click(); await wait(400);
+  must(focused()?.dataset?.kind === 'item', 'no line in focus: ' + focused()?.outerHTML?.slice(0, 80));
+  await type('Hente stole @Mads i morgen'); await key('Enter'); await wait(700);
+  const t = find('todo').items.find((i) => /Hente stole/.test(i.text)); must(t && t.text === 'Hente stole' && t.who.join() === 'mads' && t.due === iso(1), 'added: ' + JSON.stringify(t));
+  root.querySelector('.pn-dhead').click(); await wait(600);
   must(ctx.view === 'plan' && /\\//.test(ctx.arg), 'not on the day: ' + ctx.arg);
-  must(root.querySelector('.pn-shop') && root.querySelector('.pn-time') && root.querySelector('.pn-bring') && root.querySelector('.pn-counts'), 'day blocks');
-  must(/Mangler en/.test(root.querySelector('.pn-bring').textContent), 'no missing');
-  const sum = root.querySelector('.pn-shop .pn-sum b').textContent; must(/122,90/.test(sum), 'sum: ' + sum);
-  // add shopping with a quantity
-  const sa = root.querySelector('.pn-shop input[data-pn-add]'); sa.value = 'chips 3'; sa.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true })); await wait(600);
-  const ch = find('shop').items.at(-1); must(ch.text === 'Chips' && ch.qty === 3, 'chips: ' + JSON.stringify(ch));
-  // who brings the saft: the item sheet
-  [...root.querySelectorAll('.pn-bring .pn-it')].find((b) => /Saftevand/.test(b.textContent)).click(); await wait(400);
-  const sh = root.querySelector('.sheet'); must(sh, 'no item sheet');
-  sh.querySelector('[data-m="ida"]').click(); sh.querySelector('form').requestSubmit(); await wait(500);
-  must(find('bring', plan.days[0].id).items[3].who.join() === 'ida', 'who not set');
-  for (const b of root.querySelectorAll('.pn-cb, .pn-nav button, .pn-ib')) { const r = b.getBoundingClientRect(); if (r.height && r.height < 27.5) throw new Error('a small target: ' + b.outerHTML.slice(0, 80)); }
-  return 'plan, day, tick, add, who'; })()`;
+  must(root.querySelector('.pn-b-shop') && root.querySelector('.pn-b-time') && root.querySelector('.pn-b-bring') && root.querySelector('.pn-b-counts'), 'day blocks');
+  must(/mangler en/.test(root.querySelector('.pn-b-bring').textContent), 'no missing');
+  for (const b of root.querySelectorAll('.pn-cb, .pn-navs button, .pn-addday, .pn-top .pn-ib, .pn-step button')) { const r = b.getBoundingClientRect(); if (r.height && r.height < 27.5) throw new Error('a small target: ' + b.outerHTML.slice(0, 80)); }
+  const nav = root.querySelector('.pn-navs').getBoundingClientRect(), add = root.querySelector('.pn-addday').getBoundingClientRect();
+  must(Math.abs((nav.top + nav.height / 2) - (add.top + add.height / 2)) < 4, '+ Dag not in line: ' + JSON.stringify([nav.top, nav.height, add.top, add.height]));
+  return 'plan, tick, a line with who and when, the day'; })()`;
 
-// Skriv: a heading, moving a block; a new day; the more menu copies and archives.
-const EDIT_RUN = `(async () => { ${SETUP}
-  ctx.go('plan:' + plan.id); await wait(500);
-  root.querySelector('[data-act="pn-edit"]').click(); await wait(400);
-  must(root.querySelector('.pn-ebar'), 'no edit bar');
-  root.querySelector('.pn-ebar [data-kind="h1"]').click(); await wait(500);
-  const ta = await until(() => root.querySelector('textarea[data-pn-text]')); must(ta, 'no heading field');
-  ta.value = 'Husk'; ta.dispatchEvent(new Event('change', { bubbles: true })); await wait(500);
-  must(ctx.data.planner.plans[0].blocks.some((b) => b.type === 'h1' && b.text === 'Husk'), 'heading not saved');
-  root.querySelector('[data-act="pn-edit"]').click(); await wait(300);
-  must(/Husk/.test(root.querySelector('.pn-h1')?.textContent || ''), 'heading not shown');
-  // a new day (no calendar in the test: no event)
-  root.querySelector('.pn-nav .add').click(); await wait(400);
-  const f = root.querySelector('.sheet form'); f.querySelector('[name=name]').value = 'Oprydning'; f.querySelector('[name=date]').value = iso(10);
-  const cal = f.querySelector('[name=incal]'); if (cal) cal.checked = false;
-  f.requestSubmit(); await wait(700);
-  must(ctx.data.planner.plans[0].days.some((d) => d.name === 'Oprydning' && d.date === iso(10)), 'day not added');
-  // copy, save as template, archive
-  root.querySelector('[data-act="pn-more"]').click(); await wait(300);
-  root.querySelector('.sheet [data-a="temp"]').click(); await wait(500);
-  must(ctx.data.planner.plans.some((p) => p.kind === 'template' && p.days.every((d) => !d.date) && p.blocks.every((b) => b.items.every((i) => !i.done))), 'no template');
-  ctx.go('plan:' + plan.id); await wait(300);
-  root.querySelector('[data-act="pn-more"]').click(); await wait(300);
-  root.querySelector('.sheet [data-a="arch"]').click(); await wait(500);
-  ctx.go('planer'); await wait(300);
-  must(!root.querySelector('.pn-card'), 'archived plan still active');
-  root.querySelector('[data-act="pn-tab"][data-id="arkiv"]').click(); await wait(300);
-  must(/Sommer og fødselsdag/.test(root.querySelector('.pn-grid')?.textContent || ''), 'not in Arkiv');
-  root.querySelector('[data-act="pn-tab"][data-id="skabeloner"]').click(); await wait(300);
-  must(root.querySelectorAll('.pn-temp').length >= 4, 'templates: ' + root.querySelectorAll('.pn-temp').length);
-  root.querySelector('[data-act="pn-tab"][data-id="aktive"]').click(); await wait(200);
-  return 'Skriv, a day, template, archive'; })()`;
+// Writing: the ghost line, Enter for the next line, /tjek makes a check list, Enter between items, Backspace on an empty
+// item goes back to text, Antal in place.
+const WRITE_RUN = `(async () => { ${SETUP}
+  ctx.go('plan:' + plan.id); await wait(600);
+  root.querySelector('[data-act="pn-ghost"]').click(); await wait(500);
+  must(focused()?.dataset?.kind === 'text', 'ghost gave no line: ' + focused()?.outerHTML?.slice(0, 80));
+  await type('Husk'); await key('Enter'); await wait(500);
+  must(focused()?.dataset?.kind === 'text' && focused() !== null, 'no next line');
+  await type('/tjek'); await wait(300);
+  must(!root.querySelector('.pn-slash').hidden && /Tjekliste/.test(root.querySelector('.pn-slash').textContent), 'no slash menu');
+  await key('Enter'); await wait(600);
+  must(focused()?.dataset?.kind === 'item', 'no item after /tjek: ' + focused()?.outerHTML?.slice(0, 80));
+  await type('Æg'); await key('Enter'); await type('Mel'); await key('Enter'); await wait(400);
+  await key('Backspace'); await wait(900);
+  const p = fresh();
+  must(p.blocks.some((b) => b.type === 'p' && b.text === 'Husk'), 'text line: ' + JSON.stringify(p.blocks.map((b) => [b.type, b.text])));
+  const l = p.blocks.find((b) => b.type === 'list' && b.items.some((i) => i.text === 'Æg'));
+  must(l && l.items.map((i) => i.text).join() === 'Æg,Mel', 'list: ' + JSON.stringify(l));
+  must(focused()?.dataset?.kind === 'text' || focused()?.dataset?.kind === 'item', 'focus lost after Backspace');
+  // Antal: the stepper and the number field in place
+  ctx.go('plan:' + plan.id + '/' + plan.days[0].id); await wait(600);
+  root.querySelector('.pn-b-counts [data-act="pn-val"][data-d="1"]').click(); await wait(600);
+  must(find('counts', plan.days[0].id).items[0].value === '11', 'stepper: ' + JSON.stringify(find('counts', plan.days[0].id).items[0]));
+  return 'lines, /tjek, Enter, Backspace, Antal'; })()`;
+
+// The time plan: "dagen før kl 12 lav and" goes before the day; a tap on a time opens it; +15 moves the later ones too.
+const TIME_RUN = `(async () => { ${SETUP}
+  ctx.go('plan:' + plan.id + '/' + plan.days[0].id); await wait(600);
+  const a = root.querySelector('.pn-b-time input[data-pn-add]'); a.focus(); await type('dagen før kl 12 lav and'); await key('Enter'); await wait(700);
+  const tb = find('time', plan.days[0].id);
+  const and = tb.items.find((i) => /and/i.test(i.text)); must(and && and.time === '12:00' && and.offset === -1 && and.text === 'Lav and', 'and: ' + JSON.stringify(and));
+  must(/Dagen før/i.test(root.querySelector('.pn-b-time').textContent), 'no Dagen før group');
+  const first = tb.items.find((i) => i.time === '12:00' && !i.offset);
+  root.querySelector('.pn-tchip[data-id="' + first.id + '"]').click(); await wait(400);
+  root.querySelector('[data-act="pn-tstep"][data-id="' + first.id + '"][data-d="15"]').click(); await wait(800);
+  const tb2 = find('time', plan.days[0].id);
+  must(tb2.items.find((i) => i.id === first.id).time === '12:15', 'not moved: ' + JSON.stringify(tb2.items));
+  must(tb2.items.find((i) => i.text === 'Frokost').time === '13:15', 'the next did not follow: ' + JSON.stringify(tb2.items));
+  must(tb2.items.find((i) => i.id === and.id).time === '12:00', 'the day before moved');
+  return 'time plan: the day before and moving'; })()`;
+
+// Shopping: the products follow the words (no old answer on top), pick one in the list, choose in the line.
+const SHOP_RUN = `(async () => { ${SETUP}
+  P.hass.config.components.push('middagsro');
+  ctx.go('plan:' + plan.id + '/' + plan.days[0].id); await wait(600);
+  const a = root.querySelector('.pn-b-shop input[data-pn-add]'); a.focus();
+  await type('ka'); await wait(150); await type('rtofler'); await wait(900);
+  const box = root.querySelector('.pn-b-shop [data-sug]'); must(box && !box.hidden, 'no suggestions');
+  must(/Kartofler øko/.test(box.textContent) && !/Ka øko/.test(box.textContent), 'old answer: ' + box.textContent);
+  box.querySelector('[data-sugpick="1"]').click(); await wait(800);
+  const it = find('shop', plan.days[0].id).items.find((i) => /artofler/.test(i.text)); must(it && it.product && /Kartofler/.test(it.product.name), 'picked: ' + JSON.stringify(it));
+  // the inline chooser in a line without a product
+  const pol = find('shop', plan.days[0].id).items[0];
+  const exp = root.querySelector('[data-act="pn-pexp"][data-id="' + pol.id + '"]'); must(exp, 'no choose button on a line');
+  exp.click(); await wait(900);
+  const pch = root.querySelector('[data-pch="' + pol.id + '"]'); must(pch && pch.querySelector('[data-pick]'), 'no inline chooser');
+  pch.querySelector('[data-pick]').click(); await wait(800);
+  must(find('shop', plan.days[0].id).items[0].product, 'not chosen inline');
+  must(/kr/.test(root.querySelector('.pn-b-shop').textContent), 'no price');
+  return 'products while typing and inline'; })()`;
+
+// Opgaver by day: a section per day, each with its own field.
+const TASKS_RUN = `(async () => { ${SETUP}
+  ctx.go('plan:' + plan.id + '/opgaver'); await wait(600);
+  const secs = root.querySelectorAll('.pn-tday'); must(secs.length === 3, 'sections: ' + secs.length);
+  must(/Før fødselsdag/.test(secs[0].textContent) && /Sommerfest/.test(secs[2].textContent), 'section names: ' + [...secs].map((s) => s.querySelector('h2').textContent));
+  const f = root.querySelector('input[data-pn-task="' + plan.days[1].id + '"]'); f.focus(); await type('Hente grill'); await key('Enter'); await wait(800);
+  const b = fresh().blocks.find((x) => x.type === 'todo' && x.day === plan.days[1].id); must(b && b.items[0].text === 'Hente grill', 'task on the day: ' + JSON.stringify(b));
+  must(/Hente grill/.test(root.querySelectorAll('.pn-tday')[2].textContent), 'not shown under the day');
+  return 'Opgaver by day'; })()`;
+
+// A budget from /budget: lines with "pp", the sum without a limit (no bar, no "tilbage"), people make pp count.
+const BUDGET_RUN = `(async () => { ${SETUP}
+  ctx.go('plan:' + plan.id); await wait(600);
+  root.querySelector('[data-act="pn-ghost"]').click(); await wait(400);
+  await type('/budget'); await wait(300); await key('Enter'); await wait(700);
+  const bb = fresh().blocks.find((b) => b.type === 'budget'); must(bb, 'no budget block');
+  must(focused()?.matches?.('input[data-pn-add]'), 'budget field not in focus');
+  await type('Hytte 3.600'); await key('Enter'); await wait(500);
+  await type('Badeland 150 pp'); await key('Enter'); await wait(800);
+  let b = fresh().blocks.find((x) => x.id === bb.id);
+  must(b.items.length === 2 && b.items[0].price === 3600 && b.items[1].unit === 'person' && b.items[1].price === 150, 'items: ' + JSON.stringify(b.items));
+  const pe = root.querySelector('[data-block="' + bb.id + '"] input[data-pn-budget="people"]'); pe.value = '4'; pe.dispatchEvent(new Event('change', { bubbles: true })); await wait(900);
+  const txt = root.querySelector('[data-block="' + bb.id + '"]').textContent;
+  must(/4\\.200/.test(txt), 'sum: ' + txt.slice(0, 300));
+  must(!/tilbage/i.test(txt) && !root.querySelector('[data-block="' + bb.id + '"] .pn-bbar'), 'a bar without a limit');
+  return 'a budget that just sums'; })()`;
+
+// A drive: places while typing, the route, the map, chargers, EV Planner.
+const DRIVE_RUN = `(async () => { ${SETUP}
+  window.__ev = [];
+  const cws = P.hass.callWS; P.hass = { ...P.hass, callWS: async (m) => { if (/vehicle_trip/.test(m.type)) { window.__ev.push(m); return {}; } return cws(m); } };
+  ctx.go('plan:' + plan.id + '/' + plan.days[1].id); await wait(600);
+  root.querySelector('[data-act="pn-ghost"]').click(); await wait(400);
+  await type('/kørsel'); await wait(300); await key('Enter'); await wait(800);
+  const inp = await until(() => root.querySelector('input[data-pn-dto]')); must(inp, 'no Hvorhen field');
+  inp.focus(); await type('lego'); await wait(900);
+  const sug = root.querySelector('[data-dsug]'); must(sug && !sug.hidden && /Lego Feriepark/.test(sug.textContent), 'no places: ' + sug?.textContent);
+  sug.querySelector('[data-place="0"]').click(); await wait(1200);
+  const blk = await until(() => root.querySelector('.pn-drive .pn-map')); must(blk, 'no map');
+  must(root.querySelector('.pn-drive .pn-map img[src*="basemaps.cartocdn.com"]'), 'no map tiles');
+  const txt = root.querySelector('.pn-drive').textContent;
+  must(/420 km/.test(txt), 'stats: ' + txt.slice(0, 200));
+  must(root.querySelector('.pn-node.stop'), 'no charging stop: ' + txt.slice(0, 400));
+  must(root.querySelectorAll('.pn-car').length >= 1, 'no cars');
+  const ar = root.querySelector('input[data-pn-drive="arrive"]'); ar.value = '10:00'; ar.dispatchEvent(new Event('change', { bubbles: true })); await wait(900);
+  must(/kør \\d/.test(root.querySelector('.pn-drive').textContent), 'no departure time: ' + JSON.stringify(fresh().blocks.find((b) => b.type === 'drive').drive).slice(0, 300) + ' | ' + root.querySelector('.pn-drow')?.textContent);
+  const ev = root.querySelector('[data-act="pn-evtrip"]'); must(ev, 'no EV Planner button');
+  ev.click(); await wait(500);
+  must(window.__ev.length === 1 && window.__ev[0].kind === 'once', 'EV Planner: ' + JSON.stringify(window.__ev));
+  return 'a drive with places, a map and charging stops'; })()`;
+
+// Sharing: own plan, choose who sees it; out of Hverdagsro as text. Someone else editing: their face shows, and the
+// line I am typing in stays as it is.
+const SHARE_RUN = `(async () => { ${SETUP}
+  ctx.go('plan:' + plan.id); await wait(600);
+  root.querySelector('[data-act="pn-share"]').click(); await wait(400);
+  let sh = root.querySelector('.pn-share'); must(sh, 'no share sheet');
+  sh.querySelector('[data-who="own"]').click(); await wait(200);
+  sh = root.querySelector('.pn-share'); sh.querySelector('[data-m="ida"]').click(); await wait(200);
+  root.querySelector('.pn-share [data-save]').click(); await wait(900);
+  const p = fresh(); must(p.owner === 'anna' && p.shared.join() === 'ida', 'shared: ' + JSON.stringify([p.owner, p.shared]));
+  must(/Ida/.test(root.querySelector('.pn-meta').textContent), 'who sees: ' + root.querySelector('.pn-meta').textContent);
+  // typing while someone else edits
+  const line = root.querySelector('.pn-b-todo [data-kind="item"]'); line.focus();
+  const r = document.createRange(); r.selectNodeContents(line); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  await type(' nu');
+  const other = JSON.parse(JSON.stringify(fresh())); other.title = 'Sommer og fødselsdag 2';
+  window.__planEvent({ t: 'plan', plan: other, by: 'mads', client: 'andre' });
+  window.__planEvent({ t: 'presence', plan: plan.id, people: [{ member: 'mads', client: 'andre', line: null }] });
+  await wait(500);
+  must(root.activeElement === line && /Købe gave til Ida nu$/.test(line.textContent), 'my line changed: ' + root.activeElement?.outerHTML?.slice(0, 120));
+  must(/2$/.test(root.querySelector('.pn-title').textContent), 'remote title not shown');
+  must(root.querySelector('.pn-here .pn-pav'), 'no face for the other one');
+  line.blur(); await wait(1200);
+  must(fresh().blocks[0].items[0].text === 'Købe gave til Ida nu', 'my text: ' + fresh().blocks[0].items[0].text);
+  return 'share, live and presence'; })()`;
 
 // The + field: "fødselsdag pølser 2" goes to the day's shopping; "sommerfest Ida tager is" to who brings what.
 const QUICK_RUN = `(async () => { ${SETUP}
@@ -157,28 +261,10 @@ const OTHER_RUN = `(async () => { ${SETUP}
   root.querySelector('[data-act="lists-pick"]')?.click(); await wait(400);
   const pick = [...root.querySelectorAll('[data-pick]')].find((b) => /Indkøb/.test(b.textContent) && /Sommer/.test(b.textContent)); must(pick, 'no plan list in Lister');
   pick.click(); await wait(500);
-  must(root.querySelector('.pn-lcard .pn-srow'), 'no shopping in Lister');
+  must(root.querySelector('.pn-lcard .pn-row'), 'no shopping in Lister');
   ctx.go('hjem'); await wait(700);
   const home = await until(() => root.querySelector('[data-home="plan"] .pn-hb')); must(home && /Om 5 dage/.test(home.textContent), 'no plan on Hjem');
   return 'Opgaver, Lister and Hjem'; })()`;
-
-// A drive: the route (made-up in the test), the cars, a charging stop, the way home, and EV Planner.
-const DRIVE_RUN = `(async () => { ${SETUP}
-  window.__ev = [];
-  const cws = P.hass.callWS; P.hass = { ...P.hass, callWS: async (m) => { if (/vehicle_trip/.test(m.type)) { window.__ev.push(m); return {}; } return cws(m); } };
-  await ctx.save('planner', { plans: [{ ...ctx.data.planner.plans[0], blocks: [...ctx.data.planner.plans[0].blocks, { id: 'bdrive', type: 'drive', day: plan.days[1].id, title: '', text: '', items: [], lists: [], drive: { to: 'Legoland', date: iso(9), arrive: '10:00', depart: null, car: '', back: null, route: null } }] }], products: {} });
-  ctx.go('plan:' + plan.id + '/' + plan.days[1].id); await wait(600);
-  root.querySelector('[data-act="pn-route"]').click(); await wait(900);
-  const blk = await until(() => root.querySelector('.pn-drive .pn-map')); must(blk, 'no route drawn');
-  const txt = root.querySelector('.pn-drive').textContent;
-  must(/420 km/.test(txt) && /afgang/.test(txt), 'stats: ' + txt.slice(0, 200));
-  must(root.querySelectorAll('.pn-car').length >= 1, 'no cars');
-  must(root.querySelector('.pn-stop'), 'no charging stop: ' + txt.slice(0, 400));
-  must(root.querySelector('.pn-backw'), 'no way home');
-  const ev = root.querySelector('[data-act="pn-evtrip"]'); must(ev, 'no EV Planner button');
-  ev.click(); await wait(400);
-  must(window.__ev.length === 1 && window.__ev[0].kind === 'once' && window.__ev[0].date === iso(9), 'EV Planner: ' + JSON.stringify(window.__ev));
-  return 'a drive with charging stops'; })()`;
 
 // A packing list: a list per person, ticking in one, adding to it.
 const PACK_RUN = `(async () => { ${SETUP}
@@ -188,17 +274,22 @@ const PACK_RUN = `(async () => { ${SETUP}
   ctx.go('plan:' + pk.id); await wait(500);
   must(root.querySelectorAll('.pn-pt').length >= 2, 'no rings');
   [...root.querySelectorAll('.pn-pt')].find((b) => /Ida/.test(b.textContent)).click(); await wait(300);
-  must(/Badetøj/.test(root.querySelector('.pn-pack').textContent), 'not Ida\\'s list');
-  const a = root.querySelector('.pn-pack input[data-pn-add]'); a.value = 'Solcreme'; a.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true })); await wait(600);
-  const items = ctx.data.planner.plans.at(-1).blocks[0].items; must(items.at(-1).text === 'Solcreme' && items.at(-1).list === pk.blocks[0].lists[1].id, 'added: ' + JSON.stringify(items.at(-1)));
+  must(/Badetøj/.test(root.querySelector('.pn-b-pack').textContent), 'not Ida\\'s list');
+  root.querySelector('.pn-b-pack [data-act="pn-newline"]').click(); await wait(400); await type('Solcreme'); await key('Enter'); await wait(800);
+  const items = ctx.data.planner.plans.at(-1).blocks[0].items; const so = items.find((x) => x.text === 'Solcreme'); must(so && so.list === pk.blocks[0].lists[1].id, 'added: ' + JSON.stringify(items));
   return 'a packing list per person'; })()`;
 
 export const runs = [
   ["--view", "hjem", "--eval", NOTE_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", PLAN_RUN],
-  ["--view", "hjem", "--narrow", "--width", "390", "--dark", "--eval", EDIT_RUN],
+  ["--view", "hjem", "--narrow", "--width", "390", "--eval", WRITE_RUN],
+  ["--view", "hjem", "--narrow", "--width", "390", "--dark", "--eval", TIME_RUN],
+  ["--view", "hjem", "--narrow", "--width", "390", "--eval", SHOP_RUN],
+  ["--view", "hjem", "--narrow", "--width", "390", "--eval", TASKS_RUN],
+  ["--view", "hjem", "--width", "1280", "--eval", BUDGET_RUN],
+  ["--view", "hjem", "--width", "1280", "--eval", DRIVE_RUN],
+  ["--view", "hjem", "--narrow", "--width", "390", "--eval", SHARE_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", QUICK_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", OTHER_RUN],
-  ["--view", "hjem", "--width", "1280", "--eval", DRIVE_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--lang", "en", "--eval", PACK_RUN],
 ];

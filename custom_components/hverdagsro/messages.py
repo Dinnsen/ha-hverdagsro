@@ -31,6 +31,7 @@ LOOK: dict[str, tuple[str, str]] = {
     "pickup": ("mdi:car-child-seat", "#3B6BF5"),
     "waste": ("mdi:delete", "#2E9E55"),
     "appliance": ("mdi:washing-machine", "#1C7A4F"),
+    "plan": ("mdi:notebook-edit", "#8C6CFF"),
 }
 DIGEST_MAX = 12
 

@@ -2,6 +2,29 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.69.0
+
+- Plans are written like a note: type straight into the plan – a title, headings, text, checklists, bullet and numbered
+  lists, Count (was Numbers), tables, pictures and links. Enter makes the next line, Backspace on an empty line goes
+  back; type "/" for a list of what can be inserted, or use the bar over the keyboard (Aa, Lists, Table, Picture or
+  link, Insert). Pasting a note with several lines makes blocks of it.
+- Edit together, live: several people can write in the same plan at once and see each other's changes within a
+  second. Faces at the top show who else has the plan open.
+- Own plans: a plan can be your own and shared with chosen people in the family (or the whole family's). Those it is
+  shared with get a message, and a short message when something changes (gathered, not for every letter).
+- Share out of Hverdagsro: as a note (the phone's share sheet), copy as text, or print/save as PDF.
+- Budget: name, price, an optional link, per person, per day or in all, optional items and A/B choices. The total just
+  sums; a limit is optional. Power for the car comes in by itself from Driving.
+- Schedule: tap a time to change it (±15 min), "the day before" (e.g. "day before 12:00 cook duck"), drag to reorder,
+  and later times can move along.
+- Shopping: products follow what you type, can be picked right in the list, and a line without a product can choose
+  one in place. The + field shows products too.
+- Tasks by day: the plan's own tasks and each day's (e.g. Christmas Eve, New Year), each with its own field.
+- Driving: a real map (OpenStreetMap by CARTO), places suggested while typing "Where to", the trip as a timeline out
+  and home, "We charge there", and put it in the calendar.
+- Pictures in plans are kept privately (not in www) and only served to signed-in users.
+- Settings › Messages: "Shared plans".
+
 ## 0.68.0
 
 - Planlæggeren (Plans): a plan is a document like a note – a title, days (each can be an event in the calendar) and

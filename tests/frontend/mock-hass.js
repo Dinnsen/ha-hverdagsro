@@ -384,6 +384,9 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
     return JSON.parse(JSON.stringify({ ...store, me: me ? me.id : null, can_manage: canManage(), is_admin: !!u.is_admin }));
   };
   const push = () => listeners.forEach((cb) => cb(panelState()));
+  const planListeners = new Set();
+  const planEvent = (e) => setTimeout(() => planListeners.forEach((cb) => cb(e)), 15);
+  globalThis.__planEvent = planEvent;
   const check = (memberId) => {
     if (canManage()) return;
     const me = memberForUser();
@@ -412,7 +415,7 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
     if (t === "hverdagsro/state") return panelState();
     if (t === "middagsro/state") return middagsroState();
     if (t === "middagsro/baskets/compare") throw { code: "not_found", message: "Ingen sammenligning i testen" };
-    if (t.startsWith("middagsro/")) return t === "middagsro/search" ? [{ name: "Letmælk 1 l", price: 11.95 }] : {};
+    if (t.startsWith("middagsro/")) return t === "middagsro/search" ? [{ id: 101, name: "Letmælk 1 l", underline: "1 L / ARLA", price: 11.95, is_advertised: true }, { id: 102, name: `${msg.query[0].toUpperCase()}${msg.query.slice(1)} øko.`, underline: "1 KG", price: 14.4 }] : {};
     if (t === "hverdagsro/save") {
       if (!canManage()) throw { code: "not_allowed", message: "Ikke tilladt" };
       store[msg.section] = msg.section === "modules" ? { ...store.modules, ...msg.value } : msg.value;
@@ -422,11 +425,47 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
     // Planlæggeren (0.68.0): ticking an item (everybody) and a made-up route with chargers along it
     if (t === "hverdagsro/planner/check") {
       for (const pl of store.planner?.plans || []) for (const b of pl.blocks || []) for (const it of b.items || []) if (pl.id === msg.plan && it.id === msg.item) it.done = msg.done;
-      setTimeout(push, 10);
+      const pl = (store.planner?.plans || []).find((x) => x.id === msg.plan);
+      if (pl) planEvent({ t: "plan", plan: JSON.parse(JSON.stringify(pl)), by: "anna", client: msg.client || "" });
       return { done: msg.done };
     }
+    // 0.69.0: plans edited together – ops, new plans, presence, places and links (collab.py)
+    if (t === "hverdagsro/planner/ops") {
+      store.planner = store.planner || { plans: [], products: {} };
+      const i = store.planner.plans.findIndex((x) => x.id === msg.plan);
+      if (i < 0) throw { code: "unknown_item", message: "Ukendt" };
+      const pl = mockApplyOps(store.planner.plans[i], msg.ops);
+      pl.edited = { by: "anna", at: new Date().toISOString().slice(0, 16) };
+      store.planner.plans[i] = pl;
+      globalThis.__planOps = [...(globalThis.__planOps || []), ...msg.ops];
+      planEvent({ t: "plan", plan: JSON.parse(JSON.stringify(pl)), by: "anna", client: msg.client || "" });
+      return { edited: pl.edited };
+    }
+    if (t === "hverdagsro/planner/create") {
+      store.planner = store.planner || { plans: [], products: {} };
+      const pl = { days: [], blocks: [], shared: [], owner: null, kind: "plan", ...JSON.parse(JSON.stringify(msg.plan)) };
+      store.planner.plans.push(pl);
+      planEvent({ t: "plan", plan: JSON.parse(JSON.stringify(pl)), by: "anna", client: msg.client || "" });
+      return { id: pl.id };
+    }
+    if (t === "hverdagsro/planner/delete") {
+      store.planner.plans = store.planner.plans.filter((x) => x.id !== msg.plan);
+      planEvent({ t: "gone", plan: msg.plan });
+      return null;
+    }
+    if (t === "hverdagsro/planner/product") {
+      store.planner.products = { ...(store.planner.products || {}), [msg.word]: msg.product };
+      if (!msg.product) delete store.planner.products[msg.word];
+      planEvent({ t: "products", products: store.planner.products });
+      return null;
+    }
+    if (t === "hverdagsro/planner/presence") {
+      globalThis.__presence = msg;
+      return null;
+    }
+    if (t === "hverdagsro/planner/places") return [{ name: `${msg.q[0].toUpperCase()}${msg.q.slice(1)} Feriepark`, sub: "Byen", lat: 56.8, lon: 8.8, km: 177 }, { name: `${msg.q} Strand`, sub: "Kysten", lat: 56.9, lon: 8.6, km: 190 }];
+    if (t === "hverdagsro/planner/link") return { title: "Opskrift på risalamande", site: "eksempel.dk" };
     if (t === "hverdagsro/planner/route") {
-      if (!canManage()) throw { code: "not_allowed", message: "Ikke tilladt" };
       if (/ingensteds/i.test(msg.to)) throw { code: "no_route", message: "Stedet blev ikke fundet" };
       const line = Array.from({ length: 40 }, (_, i) => [9.4 + i * 0.01, 55.5 + i * 0.07]);
       return { to: msg.to, km: 420, minutes: 270, line, chargers: [{ name: "Ladepark Syd", operator: "Ionity", km: 150, kw: 350, lat: 56.5, lon: 9.55 }, { name: "Rasteplads Nord", operator: "Clever", km: 260, kw: 150, lat: 57.3, lon: 9.65 }] };
@@ -850,6 +889,11 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
           setTimeout(() => cb(panelState()), 30);
           return () => listeners.delete(cb);
         }
+        if (msg.type === "hverdagsro/planner/subscribe") {
+          planListeners.add(cb);
+          setTimeout(() => cb({ t: "hello", client: msg.client, planner: JSON.parse(JSON.stringify(store.planner || { plans: [], products: {} })), presence: {} }), 40);
+          return () => planListeners.delete(cb);
+        }
         if (msg.type === "hverdagsro/play_subscribe") {
           // A sibling who is playing too: Oskar in the park, and he walks about.
           const oskar = { member: "oskar", space: "park-plads", x: 640, y: 590, me: { skin: "#F6C9A3", hair: "pjusk", hairc: "#A8642A", top: "#4D96FF", bottom: "#3A3A55", extra: "kasket" } };
@@ -884,4 +928,53 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
     __store: store,
   };
   return hass;
+}
+
+/* The same as hv-plan-live.applyOps / collab.apply_ops, for the fake Home Assistant. */
+function mockApplyOps(plan, ops) {
+  const p = JSON.parse(JSON.stringify(plan));
+  p.days = p.days || [];
+  p.blocks = p.blocks || [];
+  const at = (l, id) => l.findIndex((x) => x.id === id);
+  const place = (l, o, after) => {
+    if (after === "") return l.unshift(o);
+    const i = after ? at(l, after) : -1;
+    if (i >= 0) l.splice(i + 1, 0, o);
+    else l.push(o);
+  };
+  for (const op of ops) {
+    if (op.op === "plan") Object.assign(p, op.set || {});
+    else if (op.op === "day") {
+      const i = at(p.days, op.day.id);
+      if (i >= 0) p.days[i] = { ...p.days[i], ...op.day };
+      else p.days.push(op.day);
+    } else if (op.op === "day_del") {
+      p.days = p.days.filter((d) => d.id !== op.id);
+      p.blocks = p.blocks.filter((b) => b.day !== op.id);
+    } else if (op.op === "block") {
+      const i = at(p.blocks, op.block.id);
+      if (i >= 0) {
+        const { items, ...rest } = op.block;
+        p.blocks[i] = { ...p.blocks[i], ...rest };
+      } else place(p.blocks, { items: [], ...op.block }, op.after);
+    } else if (op.op === "block_del") p.blocks = p.blocks.filter((b) => b.id !== op.id);
+    else if (op.op === "block_move") {
+      const i = at(p.blocks, op.id);
+      if (i >= 0) place(p.blocks, p.blocks.splice(i, 1)[0], op.after);
+    } else if (op.op === "item" || op.op === "item_del" || op.op === "item_move") {
+      const b = p.blocks[at(p.blocks, op.block)];
+      if (!b) continue;
+      b.items = b.items || [];
+      if (op.op === "item") {
+        const i = at(b.items, op.item.id);
+        if (i >= 0) b.items[i] = { ...b.items[i], ...op.item };
+        else place(b.items, op.item, op.after);
+      } else if (op.op === "item_del") b.items = b.items.filter((x) => x.id !== op.id);
+      else {
+        const i = at(b.items, op.id);
+        if (i >= 0) place((p.blocks[at(p.blocks, op.to || op.block)] || b).items, b.items.splice(i, 1)[0], op.after);
+      }
+    }
+  }
+  return p;
 }

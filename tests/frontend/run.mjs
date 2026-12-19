@@ -68,6 +68,13 @@ await page.exposeFunction("__drag", async (x1, y1, x2, y2) => {
   await page.mouse.up();
   return true;
 });
+// map tiles from the internet: a blank tile instead (the test makes no outside requests)
+const BLANK = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
+await page.route(/basemaps\.cartocdn\.com|tile\.openstreetmap\.org/, (r) => r.fulfill({ status: 200, contentType: "image/png", body: BLANK }));
+// a keyboard for the evals: window.__type("text") and window.__press("Enter") (Chrome's own key events, so
+// contenteditable lines get real beforeinput events with target ranges)
+await page.exposeFunction("__type", async (text) => (await page.keyboard.type(text, { delay: 8 }), true));
+await page.exposeFunction("__press", async (key) => (await page.keyboard.press(key), true));
 const errors = [];
 page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && !/camera_proxy|favicon|Failed to load resource|GL Driver Message|WebGL-0x/.test(m.text()) && errors.push(`${m.type()}: ${m.text()}`));
 page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}\n${e.stack || ""}`));

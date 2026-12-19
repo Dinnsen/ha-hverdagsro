@@ -145,6 +145,12 @@
     },
     "invalid_plan": {
       "message": "En plan skal slutte efter den starter og ligge inden for de næste 36 timer."
+    },
+    "bad_plan": {
+      "message": "Planen kunne ikke gemmes: {error}"
+    },
+    "too_large": {
+      "message": "Planerne er for store til at blive gemt."
     }
   },
   "services": {
