@@ -2,6 +2,15 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.70.0
+
+- Sikkerhed, the house in 3D: two fingers zoom (pinch), move and turn (twist) the house, all at once.
+- A sensor on the house (3D) or in the list of doors, windows and sensors opens Hverdagsro's own sheet instead of
+  Home Assistant's: name, room and state in the plan's colours, the battery when the sensor reports it, Lock / Unlock
+  or Open / Close (asking first), and what it did in the last day.
+- iPhone: swipes, handles, the car card slides and the volume knob can now stop the page from scrolling along
+  (WebKit only lets an element, not a shadow root, stop a finger's scrolling).
+
 ## 0.69.8
 
 - Touch troubleshooting: a setting (`debug_touch`, off by default) makes the panel describe each gesture on a list

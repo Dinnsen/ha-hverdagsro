@@ -1,6 +1,16 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-19 (0.69.8).
+Last updated: 2026-12-19 (0.70.0).
+
+## 0.70.0 – Sikkerhed 3D with two fingers, sensor sheet, cancelable touches
+- Owner 19:40: everything works after 0.69.8 (the app had run old code). The debug log showed moveCancelable=false and
+  no preventDefault taking effect on iOS 18.7, also for the knob: WebKit ignores non-passive listeners on a shadow
+  root. The panel host now has empty non-passive touchstart/touchmove listeners (hverdagsro-panel.js constructor).
+  debug_touch was turned off again on his HA.
+- zoomPan (hv-m3-view.js): two fingers by touch events – pinch zoom, move (zoomed in), twist → yaw; the touch
+  pointers no longer start the pointer pinch.
+- sensorSheet (hv-security.js) for sec-more (3D markers, sensor list) and sec-ev without a plan item: logbook of the
+  last day for that one entity, battery from battery_level or a battery sensor on the same device, sec-ctl buttons.
 
 ## 0.69.8 – touch troubleshooting
 Owner 19:02: still no swipe/hold/handle/car slide on his iPhone after closing the app (CDP touch in Chromium works).
