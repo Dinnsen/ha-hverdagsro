@@ -2,6 +2,15 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.69.3
+
+- Undo and Redo in plans (buttons at the top, and ⌘Z / ⇧⌘Z or Ctrl+Z / Ctrl+Y). Only your own changes are undone;
+  what others change meanwhile stays. Typing in one line is one step.
+- The bar over the keyboard shows more reliably on iPhone (it is checked again when the caret moves and when the
+  keyboard moves).
+- A block's ⋯ menu no longer disappears under the finger. Tables, pictures and links always show their ⋯ menu,
+  where they can be moved or deleted.
+
 ## 0.69.2
 
 - Plans look like a note, as designed: text, headings and lines without boxes; only Driving and Budget are cards.

@@ -310,6 +310,27 @@ const LOOK_RUN = `(async () => {
   const chip = root.querySelector('.pn-navs [aria-current="true"]'); must(chip.dataset.act === 'pn-day', 'the day chip does not open the day');
   return 'one note, the bar over the keyboard'; })()`;
 
+// Fortryd / Gendan (0.69.3): typing in a line is one step, a new table another; undo and redo them; the table's
+// menu can be tapped (it does not vanish when the line loses focus).
+const UNDO_RUN = `(async () => { ${SETUP}
+  ctx.go('plan:' + plan.id); await wait(600);
+  root.querySelector('[data-act="pn-ghost"]').click(); await wait(400);
+  await type('Hej med dig'); await wait(500);
+  root.querySelector('.pn-kb [data-kb="table"]').click(); await wait(700);
+  must(fresh().blocks.some((b) => b.type === 'table'), 'no table');
+  const u = () => root.querySelector('[data-hist="undo"]'), r = () => root.querySelector('[data-hist="redo"]');
+  must(!u().disabled && r().disabled, 'history buttons');
+  u().click(); await wait(500);
+  must(!fresh().blocks.some((b) => b.type === 'table'), 'undo kept the table');
+  u().click(); await wait(500);
+  must(!fresh().blocks.some((b) => b.type === 'p' && b.text === 'Hej med dig'), 'undo kept the text');
+  r().click(); await wait(500); r().click(); await wait(500);
+  must(fresh().blocks.some((b) => b.type === 'p' && b.text === 'Hej med dig') && fresh().blocks.some((b) => b.type === 'table'), 'redo: ' + JSON.stringify(fresh().blocks.map((b) => [b.type, b.text])));
+  const mini = root.querySelector('.pn-b-table .pn-bh .pn-mini'); must(getComputedStyle(mini).visibility === 'visible', 'the table menu is hidden');
+  mini.click(); await wait(400);
+  must(root.querySelector('.sheet [data-a="del"]'), 'no delete in the table menu');
+  return 'undo, redo and the table menu'; })()`;
+
 export const runs = [
   ["--view", "hjem", "--eval", NOTE_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", PLAN_RUN],
@@ -324,4 +345,5 @@ export const runs = [
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", OTHER_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--lang", "en", "--eval", PACK_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--dark", "--eval", LOOK_RUN],
+  ["--view", "hjem", "--narrow", "--width", "390", "--eval", UNDO_RUN],
 ];

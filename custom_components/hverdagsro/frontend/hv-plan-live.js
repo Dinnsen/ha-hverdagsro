@@ -164,12 +164,60 @@ function setPlan(ctx, plan) {
 export const pending = (pid) => (queue.get(pid)?.length || 0) + (inflight.get(pid)?.length || 0);
 
 /* Apply ops to a plan here and send them. quiet: no redraw (typing: the line on screen is already right). */
-export function op(ctx, pid, ops, { quiet = false, now = false } = {}) {
+/* ---------------------------------------------------------------- Fortryd / Gendan (my own changes only)
+   Each change I make is kept as the plan before and after it. Undo sends the difference back as ops, so what
+   others changed meanwhile stays. Typing in one line, and changes close together, count as one step. */
+export const HISTORY = { undo: [], redo: [] };
+const MAX_HISTORY = 100;
+let REPLAY = false;
+let onHistory = null;
+export const setHistoryHook = (fn) => (onHistory = fn);
+function remember(pid, before, after, group) {
+  if (REPLAY) return;
+  const last = HISTORY.undo[HISTORY.undo.length - 1];
+  const at = Date.now();
+  // typing in one line is one step; other changes right after each other (one press) are one step
+  if (last && last.pid === pid && ((group && last.group === group && at - last.at < 1500) || (!group && !last.group && at - last.at < 250))) {
+    last.after = after;
+    last.at = at;
+    last.group = group || last.group;
+  } else {
+    HISTORY.undo.push({ pid, before, after, at, group });
+    if (HISTORY.undo.length > MAX_HISTORY) HISTORY.undo.shift();
+  }
+  HISTORY.redo.length = 0;
+  onHistory?.();
+}
+function step(ctx, from, to, back) {
+  while (from.length) {
+    const e = from.pop();
+    if (!plansOf(ctx).some((x) => x.id === e.pid)) continue; // the plan is gone
+    const ops = back ? diffPlan(e.after, e.before) : diffPlan(e.before, e.after);
+    to.push(e);
+    if (!ops.length) continue;
+    REPLAY = true;
+    try {
+      op(ctx, e.pid, ops, { now: true });
+    } finally {
+      REPLAY = false;
+    }
+    onHistory?.();
+    return e.pid;
+  }
+  onHistory?.();
+  return null;
+}
+export const undo = (ctx) => step(ctx, HISTORY.undo, HISTORY.redo, true);
+export const redo = (ctx) => step(ctx, HISTORY.redo, HISTORY.undo, false);
+
+export function op(ctx, pid, ops, { quiet = false, now = false, group = "" } = {}) {
   if (!ops?.length) return;
   const plans = plansOf(ctx);
   const p = plans.find((x) => x.id === pid);
   if (!p) return;
-  setPlan(ctx, applyOps(p, ops));
+  const next = applyOps(p, ops);
+  remember(pid, clone(p), clone(next), group);
+  setPlan(ctx, next);
   queue.set(pid, [...(queue.get(pid) || []), ...ops]);
   clearTimeout(timer);
   timer = setTimeout(() => flush(ctx), now ? 0 : SEND_AFTER);
@@ -264,7 +312,9 @@ export async function check(ctx, pid, iid, done) {
   const p = plansOf(ctx).find((x) => x.id === pid);
   const b = (p?.blocks || []).find((x) => (x.items || []).some((i) => i.id === iid));
   if (!b) return;
-  setPlan(ctx, applyOps(p, [{ op: "item", block: b.id, item: { id: iid, done } }]));
+  const next = applyOps(p, [{ op: "item", block: b.id, item: { id: iid, done } }]);
+  remember(pid, clone(p), clone(next), "");
+  setPlan(ctx, next);
   ctx.render(true);
   inflight.set(pid, [...(inflight.get(pid) || []), { op: "check" }]);
   try {

@@ -1,6 +1,12 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-19 (0.69.2).
+Last updated: 2026-12-19 (0.69.3).
+
+## 0.69.3 – undo/redo, bar, block menu
+hv-plan-live.js HISTORY (undo/redo of my own ops: before/after snapshots per step, undo = diffPlan(after, before) sent
+as ops). Typing groups by line (group "t:<line>"), ungrouped ops within 250 ms are one step. hv-plan-note.js:
+syncBar() decides the keyboard bar (focusin/out, selectionchange, vv resize, after render); doHistory() flushes dirty
+lines first and fixes the focused line's text. .pn-mini hides with a delay and pointerdown keeps focus.
 
 ## 0.69.2 – the note look (fix to match design round 13 1:1)
 CSS block "0.69.2: the plan is one note" in hv-plans.js flattens blocks (not budget/drive), hides handles/menus/who
