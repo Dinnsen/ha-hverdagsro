@@ -32,12 +32,14 @@ OVERPASS = "https://overpass-api.de/api/interpreter"
 # The public Overpass servers are often busy: the others are asked when one does not answer in time.
 OVERPASS_ALL = (
     OVERPASS,
-    "https://overpass.kumi.systems/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
 )
 CHARGER_TIMEOUT = aiohttp.ClientTimeout(total=22)
 # The route is cut into pieces this long for the charger search (one small box each, which Overpass answers fast).
 PIECE_KM = 40.0
+RETRY_S = 3.0
 # Photon (OpenStreetMap data) is made for search while typing; Nominatim is not to be used that way.
 PHOTON = "https://photon.komoot.io/api/"
 PLACES_TIMEOUT = aiohttp.ClientTimeout(total=8)
@@ -233,28 +235,47 @@ async def fetch_chargers(hass: HomeAssistant, lines: list[list[tuple[float, floa
     parts = "".join(f'node["amenity"="charging_station"]({s:.4f},{w:.4f},{n:.4f},{e:.4f});' for s, w, n, e in boxes)
     query = f"[out:json][timeout:20];({parts});out body 3000;"
     session = async_get_clientsession(hass)
-    for url in OVERPASS_ALL:
-        for method in ("post", "get"):
-            try:
-                if method == "post":
-                    req = session.post(url, data={"data": query}, headers=_headers(), timeout=CHARGER_TIMEOUT)
-                else:
-                    req = session.get(url, params={"data": query}, headers=_headers(), timeout=CHARGER_TIMEOUT)
-                async with req as resp:
-                    body = await resp.text()
-                    if resp.status != 200:
-                        _LOGGER.debug("Charger search at %s (%s): %s %s", url, method, resp.status, body[:200])
-                        continue
-                try:
-                    data = json.loads(body)
-                except ValueError:
-                    _LOGGER.debug("Charger search at %s (%s) gave no JSON: %s", url, method, body[:200])
+    tries = [(url, method) for url in OVERPASS_ALL for method in ("post", "get")]
+    # the main server, when it is full, gets one more try after a short wait
+    tries.insert(2, (OVERPASS, "wait"))
+    skip: set[str] = set()
+    for url, method in tries:
+        if url in skip:
+            continue
+        if method == "wait":
+            await asyncio.sleep(RETRY_S)
+            method = "post"
+        try:
+            if method == "post":
+                req = session.post(url, data={"data": query}, headers=_headers(), timeout=CHARGER_TIMEOUT)
+            else:
+                req = session.get(url, params={"data": query}, headers=_headers(), timeout=CHARGER_TIMEOUT)
+            async with req as resp:
+                body = await resp.text()
+                if resp.status != 200:
+                    _LOGGER.debug("Charger search at %s (%s): %s %s", url, method, resp.status, _why(body))
                     continue
-            except (aiohttp.ClientError, TimeoutError) as err:
-                _LOGGER.debug("Charger search at %s (%s) failed: %r", url, method, err)
-                break  # this server does not answer: the next one
-            return [e for e in data.get("elements") or [] if "lat" in e and "lon" in e]
+            try:
+                data = json.loads(body)
+            except ValueError:
+                _LOGGER.debug("Charger search at %s (%s) gave no JSON: %s", url, method, _why(body))
+                continue
+        except (aiohttp.ClientError, TimeoutError) as err:
+            _LOGGER.debug("Charger search at %s (%s) failed: %r", url, method, err)
+            skip.add(url)  # this server does not answer: the next one
+            continue
+        return [e for e in data.get("elements") or [] if "lat" in e and "lon" in e]
     raise ChargersUnavailable
+
+
+_ERR = re.compile(r"<strong[^>]*>\s*Error\s*</strong>\s*:?\s*(.*?)</p>", re.S | re.I)
+
+
+def _why(body: str) -> str:
+    """What an Overpass server said when it did not answer: its error line, or the start of the text."""
+    found = _ERR.search(body or "")
+    text = re.sub(r"<[^>]+>", "", found.group(1)) if found else (body or "")
+    return " ".join(text.split())[:300]
 
 
 def chargers_along(line: list[tuple[float, float]], found: list[dict[str, Any]]) -> list[Charger]:
