@@ -97,14 +97,15 @@ export function blockHtml(ctx, p, b, edit, day) {
     return wrap(p, b, ed(ctx, p, edit, `data-line="${esc(b.id)}" data-kind="text" data-blk="${esc(b.id)}" role="${k === "p" ? "paragraph" : "heading"}"`, b.text, ph, `pn-tx-${k}`), "pn-txt");
   }
   if (k === "list" || k === "bullet" || k === "num") {
-    const r = (i, n) => row(ctx, p, b, i, `${k === "list" ? checkBtn(p, i) : k === "num" ? `<b class="pn-n">${n + 1}.</b>` : `<span class="pn-bul">•</span>`}${itemEd(ctx, p, b, i, edit)}`, { edit });
+    const r = (i, n) => row(ctx, p, b, i, `${k === "list" ? checkBtn(p, i) : k === "num" ? `<b class="pn-n">${n + 1}.</b>` : `<span class="pn-bul">•</span>`}${itemEd(ctx, p, b, i, edit, T(ctx, "Skriv …"))}`, { edit });
     const head = b.title || edit ? (b.title || "").length || !edit ? `<h3 class="pn-lt">${esc(b.title)}</h3>` : "" : "";
     return wrap(p, b, `${head}${items.map(r).join("")}${newLine(ctx, p, b, edit)}`, "pn-lst");
   }
   if (k === "counts") {
     const r = (i) =>
       row(ctx, p, b, i, `${itemEd(ctx, p, b, i, edit)}<span class="pn-step">${edit ? `<button data-act="pn-val" data-plan="${esc(p.id)}" data-blk="${esc(b.id)}" data-id="${esc(i.id)}" data-d="-1" aria-label="${esc(T(ctx, "Færre"))}">${svg("minus")}</button>` : ""}<input data-pn-val="${esc(i.id)}" data-blk="${esc(b.id)}" data-plan="${esc(p.id)}" value="${esc(i.value || "")}" inputmode="numeric" aria-label="${esc(T(ctx, "Antal"))}" placeholder="–"${edit ? "" : " readonly"}>${edit ? `<button data-act="pn-val" data-plan="${esc(p.id)}" data-blk="${esc(b.id)}" data-id="${esc(i.id)}" data-d="1" aria-label="${esc(T(ctx, "Flere"))}">${svg("plus")}</button>` : ""}</span>`, { edit, cls: "pn-crow" });
-    return wrap(p, b, `${b.title ? `<h3 class="pn-lt">${esc(b.title)}</h3>` : ""}${items.map(r).join("")}${newLine(ctx, p, b, edit)}`, "pn-lst");
+    // Antal always has its heading (design round 13), the block's own name when it has one
+    return wrap(p, b, `${blockHead(ctx, p, b, edit)}${items.map(r).join("")}${newLine(ctx, p, b, edit)}`, "pn-lst");
   }
   if (k === "todo") return wrap(p, b, todoHtml(ctx, p, b, edit));
   if (k === "shop") return wrap(p, b, shopHtml(ctx, p, b, edit));
@@ -174,7 +175,7 @@ function shopHtml(ctx, p, b, edit) {
     const qty = edit && !i.done
       ? `<span class="pn-step sm"><button data-act="pn-qty" data-plan="${esc(p.id)}" data-id="${esc(i.id)}" data-d="-1" aria-label="${esc(T(ctx, "Færre"))}">${svg("minus")}</button><i>${esc(String(i.qty || 1).replace(".", ","))}</i><button data-act="pn-qty" data-plan="${esc(p.id)}" data-id="${esc(i.id)}" data-d="1" aria-label="${esc(T(ctx, "Flere"))}">${svg("plus")}</button></span>`
       : `<small>${esc(T(ctx, "{n} stk", { n: i.qty || 1 }))}</small>`;
-    const line = row(ctx, p, b, i, `${checkBtn(p, i)}<button class="pn-pic sm" data-act="pn-pexp" data-plan="${esc(p.id)}" data-id="${esc(i.id)}" tabindex="-1"${edit ? "" : " disabled"}>${pic(pr, i.text)}</button><span class="pn-col">${itemEd(ctx, p, b, i, edit)}${sub}</span><span class="pn-qp"><b>${ls != null ? esc(kr(ls)) : ""}</b>${qty}</span>`, { edit, cls: `pn-srow${isExp ? " exp" : ""}` });
+    const line = row(ctx, p, b, i, `${checkBtn(p, i)}<button class="pn-pic sm" data-act="pn-pexp" data-plan="${esc(p.id)}" data-id="${esc(i.id)}" tabindex="-1"${edit ? "" : " disabled"}>${pic(pr, i.text)}</button><span class="pn-col">${itemEd(ctx, p, b, i, edit)}${sub}</span><span class="pn-qp"><b>${ls != null ? esc(kr(ls)) : ""}</b>${qty}${edit && !i.done ? `<small class="pn-qtyt">${esc(T(ctx, "{n} stk", { n: String(i.qty || 1).replace(".", ",") }))}</small>` : ""}</span>`, { edit, cls: `pn-srow${isExp ? " exp" : ""}` });
     if (!isExp) return line;
     const q = clean(i.text).toLowerCase();
     return `${line}<div class="pn-pch" data-pch="${esc(i.id)}" data-plan="${esc(p.id)}" data-q="${esc(q)}">${fromLine(ctx, PRODUCTS.q[q])}<div class="pn-pcs">${productCards(ctx, PRODUCTS.q[q], pr)}</div><label class="pn-sw sm"><input type="checkbox" data-pn-remember checked><span>${esc(T(ctx, "Brug denne næste gang der står »{w}«", { w: q }))}</span></label></div>`;

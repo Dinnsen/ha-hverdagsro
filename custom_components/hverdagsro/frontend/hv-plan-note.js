@@ -119,34 +119,35 @@ export function planView(ctx) {
     const txt = f === l ? `${a.getDate()}. ${ctx.fmt.date(a, { month: "long" })}` : `${a.getDate()}.–${b.getDate()}. ${ctx.fmt.date(b, { month: "long" })}`;
     return [txt, days.length > 1 ? T(ctx, "{n} dage", { n: days.length }) : ""].filter(Boolean).join(" · ");
   })();
-  const bars = [
-    s.todo[1] ? [T(ctx, "Opgaver {a}/{b}", { a: s.todo[0], b: s.todo[1] }), s.todo[0] / s.todo[1], "#8C6CFF"] : null,
-    s.shop[1] ? [T(ctx, "Indkøbt {a}/{b}", { a: s.shop[0], b: s.shop[1] }), s.shop[0] / s.shop[1], "#3CCB83"] : null,
-    s.bring[1] ? [T(ctx, "Hvem tager hvad {a}/{b}", { a: s.bring[0], b: s.bring[1] }), s.bring[0] / s.bring[1], "#F6C243"] : null,
-    s.pack[1] ? [T(ctx, "Pakket {a}/{b}", { a: s.pack[0], b: s.pack[1] }), s.pack[0] / s.pack[1], "#3CCB83"] : null,
-  ].filter(Boolean);
+  // the note shows only its date; the Opgaver tab shows how far the tasks are (design round 13)
+  const bars = filter === "opgaver" && s.todo[1] ? [[T(ctx, "Opgaver {a}/{b}", { a: s.todo[0], b: s.todo[1] }), s.todo[0] / s.todo[1], "#8C6CFF"]] : [];
   const head = `<div class="pn-top"><button class="pn-ib" data-go="planer" aria-label="${esc(T(ctx, "Til Planer"))}">${svg("back")}</button><span class="pn-sp"></span>${presenceAvatars(ctx, p.id)}
     <button class="pn-ib" data-act="pn-share" data-id="${esc(p.id)}" aria-label="${esc(T(ctx, "Del"))}">${svg("share")}</button><button class="pn-ib" data-act="pn-more" data-id="${esc(p.id)}" aria-label="${esc(T(ctx, "Mere"))}">${svg("more")}</button></div>
     <div class="pn-ed pn-title" ${edit ? CE : ""} data-plan="${esc(p.id)}" data-line="${esc(p.id)}-title" data-kind="ptitle" data-ph="${esc(T(ctx, "Planens navn"))}" role="heading" aria-level="1">${esc(p.title || "")}</div>
-    <div class="pn-meta">${range ? `<span class="pn-range">${svg("cal")}${esc(range)}</span>` : ""}${whoSees(ctx, p)}${editedLine(ctx, p)}${p.kind === "template" ? `<span class="pn-tag">${esc(T(ctx, "Skabelon"))}</span>` : inArchive(p) ? `<span class="pn-tag">${esc(T(ctx, "Arkiveret"))}</span>` : ""}</div>
-    ${bars.length ? `<div class="pn-bars">${bars.map(([l, f, c]) => `<div><span class="pn-bar"><i style="width:${Math.round(f * 100)}%;background:${c}"></i></span><small>${esc(l)}</small></div>`).join("")}</div>` : ""}`;
+    <div class="pn-meta">${range && filter === "alt" ? `<span class="pn-range">${svg("cal")}${esc(range)}</span>` : ""}${whoSees(ctx, p)}${editedLine(ctx, p)}${p.kind === "template" ? `<span class="pn-tag">${esc(T(ctx, "Skabelon"))}</span>` : inArchive(p) ? `<span class="pn-tag">${esc(T(ctx, "Arkiveret"))}</span>` : ""}</div>
+    ${bars.length ? `<div class="pn-bars one">${bars.map(([l, f, c]) => `<div><span class="pn-bar"><i style="width:${Math.round(f * 100)}%;background:${c}"></i></span><small>${esc(l)}</small></div>`).join("")}</div>` : ""}`;
   const hasTodo = (p.blocks || []).some((b) => b.type === "todo");
   const nav = `<nav class="pn-nav" aria-label="${esc(T(ctx, "Planens dele"))}"><div class="pn-navs">
       <button data-go="plan:${esc(p.id)}" aria-current="${filter === "alt"}">${esc(T(ctx, "Alt"))}</button>
       ${hasTodo || days.length ? `<button data-go="plan:${esc(p.id)}/opgaver" aria-current="${filter === "opgaver"}">${esc(T(ctx, "Opgaver"))}</button>` : ""}
-      ${days.map((d) => `<button data-go="plan:${esc(p.id)}/${esc(d.id)}" aria-current="${filter === d.id}">${esc(d.name || T(ctx, "Dag"))}</button>`).join("")}</div>
+      ${days.map((d) => (filter === d.id && edit ? `<button data-act="pn-day" data-id="${esc(p.id)}" data-day="${esc(d.id)}" aria-current="true" aria-label="${esc(T(ctx, "Ret dagen"))}">${esc(d.name || T(ctx, "Dag"))}</button>` : `<button data-go="plan:${esc(p.id)}/${esc(d.id)}" aria-current="${filter === d.id}">${esc(d.name || T(ctx, "Dag"))}</button>`)).join("")}</div>
       ${edit ? `<button class="pn-addday" data-act="pn-day" data-id="${esc(p.id)}" aria-label="${esc(T(ctx, "Ny dag"))}">${svg("plus")}</button>` : ""}</nav>`;
   let body = "";
   if (filter === "opgaver") body = tasksByDay(ctx, p, days, edit);
   else if (day) {
-    body = `<section class="pn-dayhead" style="--pc:${esc(p.color)}">${dateTile(day, p.color)}<div><h2>${esc(day.name || T(ctx, "Dag"))}</h2><small>${esc(dayLine(ctx, day) || T(ctx, "Ingen dato"))}</small></div>${edit ? `<button class="pn-ib" data-act="pn-day" data-id="${esc(p.id)}" data-day="${esc(day.id)}" aria-label="${esc(T(ctx, "Ret dagen"))}">${svg("edit")}</button>` : ""}</section>
-      ${(p.blocks || []).filter((b) => b.day === day.id).map((b) => blockHtml(ctx, p, b, edit, day)).join("")}${edit ? ghost(ctx, p, day.id) : ""}`;
+    const mine = (p.blocks || []).filter((b) => b.day === day.id);
+    body = `${mine.map((b) => blockHtml(ctx, p, b, edit, day)).join("")}${edit && !endsEmpty(mine) ? ghost(ctx, p, day.id) : ""}`;
   } else {
     const general = (p.blocks || []).filter((b) => !b.day || !days.some((d) => d.id === b.day));
-    body = `${general.map((b) => blockHtml(ctx, p, b, edit, null)).join("")}${edit ? ghost(ctx, p, "") : ""}<div class="pn-days">${days.map((d) => dayCard(ctx, p, d)).join("")}</div>`;
+    body = `${general.map((b) => blockHtml(ctx, p, b, edit, null)).join("")}${edit && !endsEmpty(general) ? ghost(ctx, p, "") : ""}<div class="pn-days">${days.map((d) => dayCard(ctx, p, d)).join("")}</div>`;
   }
   return `<div class="pn pn-plan pn-note" data-plan="${esc(p.id)}" data-filter="${esc(filter)}" style="--pc:${esc(p.color)}">${head}${nav}<div class="pn-body">${body}</div>${edit ? toolbar(ctx) : ""}<div class="pn-slash" hidden></div></div>`;
 }
+/* An empty text line at the end already says "Skriv noget …": no second one under it. */
+const endsEmpty = (blocks) => {
+  const last = blocks[blocks.length - 1];
+  return !!last && !!TEXTS[last.type] && !clean(last.text);
+};
 const ghost = (ctx, p, day) => `<button class="pn-ghost" data-act="pn-ghost" data-plan="${esc(p.id)}" data-day="${esc(day)}">${esc(T(ctx, "Skriv noget …"))}</button>`;
 
 function dayCard(ctx, p, d) {
@@ -182,12 +183,30 @@ function toolbar(ctx) {
   const b = (act, ic, label) => `<button data-kb="${act}" aria-label="${esc(label)}">${svg(ic)}</button>`;
   return `<div class="pn-kb" role="toolbar" aria-label="${esc(T(ctx, "Skriv"))}" hidden>${b("aa", "aa", T(ctx, "Tekst"))}${b("check", "check", T(ctx, "Tjekliste"))}${b("lists", "list", T(ctx, "Lister"))}${b("table", "table", T(ctx, "Tabel"))}${b("clip", "clip", T(ctx, "Billede eller link"))}${b("insert", "insert", T(ctx, "Indsæt"))}<button class="ok" data-kb="ok" aria-label="${esc(T(ctx, "Færdig"))}">${svg("check")}</button></div>`;
 }
+const DESK = () => matchMedia("(pointer: fine) and (min-width: 900px)").matches;
 function placeBar(root) {
   const kb = root?.querySelector(".pn-kb");
   if (!kb) return;
   const vv = window.visualViewport;
-  const gap = vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0;
-  kb.style.setProperty("--kb", `${gap + 8}px`);
+  if (!vv || DESK()) {
+    kb.style.removeProperty("top");
+    return;
+  }
+  // A fixed element is placed in the layout viewport; the keyboard only shrinks the visual one
+  // (iPhone). So the bar goes to the bottom of what can be seen, right over the keyboard.
+  const h = kb.offsetHeight || 56;
+  kb.style.top = `${Math.round(vv.offsetTop + vv.height - h - 8)}px`;
+}
+let follow = 0;
+/* While the keyboard slides up (and the page scrolls to the line), keep the bar with it. */
+function followBar(root) {
+  const until = performance.now() + 1600;
+  cancelAnimationFrame(follow);
+  const step = () => {
+    placeBar(root);
+    if (performance.now() < until) follow = requestAnimationFrame(step);
+  };
+  step();
 }
 
 /* ---------------------------------------------------------------- after drawing: presence, pictures, products */
@@ -390,6 +409,15 @@ function sendLine(ctx, el, { now = false } = {}) {
 function commitLine(ctx, el) {
   sendLine(ctx, el, { now: true });
   const info = lineInfo(el);
+  if (info.kind === "text" && !getText(el).trim()) {
+    // an empty text line that was left goes away (it would only say "Skriv noget …" again)
+    setTimeout(() => {
+      if (ctx.root.activeElement === el) return;
+      const p = plan(ctx, info.pid), b = blk(p, info.blk);
+      if (b && TEXTS[b.type] && !clean(b.text) && !getText(el).trim()) L.op(ctx, info.pid, [{ op: "block_del", id: b.id }]);
+    }, 250);
+    return;
+  }
   if (info.kind !== "item") return;
   const p = plan(ctx, info.pid), b = blk(p, info.blk), it = itm(b, info.line);
   if (!b || !it) return;
@@ -634,9 +662,9 @@ function insertSheet(ctx, focus = "all") {
     <div class="pn-styles">${Object.entries(TEXTS).map(([k, l]) => `<button class="pn-st pn-st-${k}" data-k="${k}">${esc(T(ctx, l))}</button>`).join("")}</div>
     <div class="pn-lsts">${Object.entries(LISTS).map(([k, l]) => `<button data-k="${k}" aria-label="${esc(T(ctx, l))}">${svg(BLOCKS[k][1])}<span>${esc(T(ctx, l))}</span></button>`).join("")}</div>
     <span class="pn-k">${esc(T(ctx, "Indsæt"))}</span>
-    <div class="pn-tiles">${tile("table", "Tabel", "table", "#C3B4FF")}${tile("image", "Billede", "image", "#C3B4FF")}${tile("link", "Link", "link", "#C3B4FF")}</div>
+    <div class="pn-tgrid">${tile("table", "Tabel", "table", "#C3B4FF")}${tile("image", "Billede", "image", "#C3B4FF")}${tile("link", "Link", "link", "#C3B4FF")}</div>
     <span class="pn-k">${esc(T(ctx, "Smart"))}</span>
-    <div class="pn-tiles">${["shop", "todo", "bring", "time", "pack", "budget", "drive"].map((k) => tile(k, BLOCKS[k][0], BLOCKS[k][1], BLOCKS[k][2])).join("")}${tile("day", "Dag", "cal", "#FFC2A6")}</div></div>`, { cls: "pn-inssheet" });
+    <div class="pn-tgrid">${["shop", "todo", "bring", "time", "pack", "budget", "drive"].map((k) => tile(k, BLOCKS[k][0], BLOCKS[k][1], BLOCKS[k][2])).join("")}${tile("day", "Dag", "cal", "#FFC2A6")}</div></div>`, { cls: "pn-inssheet" });
   s.el.addEventListener("click", (e) => {
     const k = e.target.closest("[data-k]")?.dataset.k;
     if (!k) return;
@@ -665,9 +693,11 @@ function popover(ctx, items, run) {
   box._run = run;
   const kb = root.querySelector(".pn-kb");
   if (kb && !kb.hidden) {
-    box.style.top = "";
-    box.style.bottom = `calc(var(--kb, 8px) + 64px)`;
+    // right over the bar, wherever the bar is (it follows the keyboard)
     box.classList.add("fixed");
+    const top = parseFloat(kb.style.top) || kb.getBoundingClientRect().top;
+    box.style.bottom = "auto";
+    box.style.top = `${Math.max(8, Math.round(top - box.offsetHeight - 8))}px`;
   }
 }
 function closeSlash(root) {
@@ -1126,7 +1156,7 @@ export function initNote(ctx) {
       L.presence(ctx, CUR.pid, CUR.line);
       if (kb) {
         kb.hidden = false;
-        placeBar(inNote(el));
+        followBar(inNote(el));
       }
     } else if (el.matches?.("input")) {
       const pid = inNote(el).dataset.plan;
@@ -1407,6 +1437,7 @@ export function initNote(ctx) {
     const re = () => placeBar(noteRoot(ctx));
     vv.addEventListener("resize", re);
     vv.addEventListener("scroll", re);
+    window.addEventListener("scroll", re, { passive: true });
   }
 }
 const UNITS_T = { total: "i alt", person: "pr. person", day: "pr. dag", person_day: "pr. person pr. dag" };

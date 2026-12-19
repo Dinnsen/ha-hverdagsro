@@ -282,6 +282,34 @@ const PACK_RUN = `(async () => { ${SETUP}
   const items = ctx.data.planner.plans.at(-1).blocks[0].items; const so = items.find((x) => x.text === 'Solcreme'); must(so && so.list === pk.blocks[0].lists[1].id, 'added: ' + JSON.stringify(items));
   return 'a packing list per person'; })()`;
 
+
+// The note look (0.69.2): no boxes or status bars; the bar sits right over an iPhone keyboard (a smaller visual
+// viewport); the insert sheet's tiles are a grid; an empty line that is left goes away.
+const LOOK_RUN = `(async () => {
+  const fake = new EventTarget(); Object.assign(fake, { height: innerHeight, width: innerWidth, offsetTop: 0, offsetLeft: 0, scale: 1 });
+  Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => fake });
+  ${SETUP}
+  ctx.go('plan:' + plan.id); await wait(600);
+  must(!root.querySelector('.pn-bars'), 'status bars on the note');
+  const todo = root.querySelector('.pn-b-todo'); must(getComputedStyle(todo).backgroundColor === 'rgba(0, 0, 0, 0)', 'a box: ' + getComputedStyle(todo).backgroundColor);
+  must(!root.querySelector('.pn-dayhead'), 'a day header card');
+  root.querySelector('[data-act="pn-ghost"]').click(); await wait(400);
+  fake.height = 480; fake.offsetTop = 120; fake.dispatchEvent(new Event('resize')); await wait(200);
+  const kb = root.querySelector('.pn-kb').getBoundingClientRect();
+  must(!root.querySelector('.pn-kb').hidden && Math.abs(kb.bottom - (120 + 480 - 8)) < 3, 'the bar is not over the keyboard: ' + JSON.stringify(kb));
+  root.querySelector('.pn-kb [data-kb="insert"]').click(); await wait(500);
+  const g = root.querySelector('.pn-ins .pn-tgrid'); must(g && getComputedStyle(g).position === 'static' && getComputedStyle(g).display === 'grid', 'insert tiles');
+  root.querySelector('.sheet-bg').click(); await wait(300);
+  const before = fresh().blocks.length;
+  root.querySelector('[data-act="pn-ghost"]')?.click(); await wait(300);
+  const empty = root.activeElement; must(empty?.dataset?.kind === 'text', 'no empty line in focus');
+  empty.blur(); await wait(900);
+  must(!fresh().blocks.some((b) => b.type === 'p' && !b.text), 'the empty line stayed: ' + JSON.stringify(fresh().blocks.map((b) => [b.type, b.text])));
+  must(root.querySelectorAll('.pn-ghost').length === 1, 'two "Skriv noget"');
+  ctx.go('plan:' + plan.id + '/' + plan.days[0].id); await wait(500);
+  const chip = root.querySelector('.pn-navs [aria-current="true"]'); must(chip.dataset.act === 'pn-day', 'the day chip does not open the day');
+  return 'one note, the bar over the keyboard'; })()`;
+
 export const runs = [
   ["--view", "hjem", "--eval", NOTE_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", PLAN_RUN],
@@ -295,4 +323,5 @@ export const runs = [
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", QUICK_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", OTHER_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--lang", "en", "--eval", PACK_RUN],
+  ["--view", "hjem", "--narrow", "--width", "390", "--dark", "--eval", LOOK_RUN],
 ];

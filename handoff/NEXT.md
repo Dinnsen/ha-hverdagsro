@@ -1,6 +1,13 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-19 (0.69.1).
+Last updated: 2026-12-19 (0.69.2).
+
+## 0.69.2 – the note look (fix to match design round 13 1:1)
+CSS block "0.69.2: the plan is one note" in hv-plans.js flattens blocks (not budget/drive), hides handles/menus/who
+until :focus-within. Bars only on the Opgaver tab; no day header card (active day chip opens daySheet). placeBar()
+in hv-plan-note.js positions .pn-kb by top from visualViewport (+followBar rAF for 1.6 s). Empty text lines are
+deleted on blur (commitLine). .pn-tiles was the map layer AND the insert grid → insert grid is .pn-tgrid.
+Smoke: LOOK_RUN fakes visualViewport. Sheets in Hverdagsro open from the top (app-wide), the design drew a bottom sheet.
 
 ## 0.69.1 – which shop
 Middagsro 3.1.5+ search results carry store (shop name), entry_id (account) and wanted (the chosen shop when it is not
