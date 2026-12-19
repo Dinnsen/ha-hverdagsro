@@ -331,6 +331,25 @@ const UNDO_RUN = `(async () => { ${SETUP}
   must(root.querySelector('.sheet [data-a="del"]'), 'no delete in the table menu');
   return 'undo, redo and the table menu'; })()`;
 
+// Lists (0.69.4): the Lists and picture buttons open their sheets; a checklist has its heading with ⋯; an empty
+// checklist goes away when you leave it; the bottom tabs step aside while writing on a phone.
+const LIST_RUN = `(async () => { ${SETUP}
+  ctx.go('plan:' + plan.id); await wait(600);
+  root.querySelector('[data-act="pn-ghost"]').click(); await wait(400);
+  const tabs = root.querySelector('nav.tabs'); must(!tabs || getComputedStyle(tabs).display === 'none', 'tabs while writing');
+  root.querySelector('.pn-kb [data-kb="lists"]').click(); await wait(400);
+  const sh = root.querySelector('.pn-ins [data-k="list"]'); must(sh, 'no lists sheet');
+  sh.click(); await wait(700);
+  const lb = fresh().blocks.find((b) => b.type === 'list'); must(lb, 'no checklist');
+  must(root.querySelector('[data-block="' + lb.id + '"] .pn-bh .pn-mini'), 'no menu on the list');
+  root.activeElement.blur(); await wait(1000);
+  must(!fresh().blocks.some((b) => b.id === lb.id), 'the empty list stayed');
+  must(!tabs || getComputedStyle(tabs).display !== 'none', 'tabs gone after writing');
+  root.querySelector('[data-act="pn-ghost"]').click(); await wait(400);
+  root.querySelector('.pn-kb [data-kb="clip"]').click(); await wait(400);
+  must(root.querySelector('.pn-ins [data-k="image"]') && root.querySelector('.pn-ins [data-k="link"]'), 'no picture/link sheet');
+  return 'lists, picture and link, empty lists go'; })()`;
+
 export const runs = [
   ["--view", "hjem", "--eval", NOTE_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", PLAN_RUN],
@@ -346,4 +365,5 @@ export const runs = [
   ["--view", "hjem", "--narrow", "--width", "390", "--lang", "en", "--eval", PACK_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--dark", "--eval", LOOK_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", UNDO_RUN],
+  ["--view", "hjem", "--narrow", "--width", "390", "--eval", LIST_RUN],
 ];

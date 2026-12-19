@@ -1378,6 +1378,10 @@ button.pn-prod { font-size: 12.5px; font-weight: 700; color: var(--muted); } but
 /* a table, picture or link has no line to tap: its menu is always there */
 .pn-note .pn-b-table .pn-bh .pn-mini, .pn-note .pn-b-image .pn-bh .pn-mini, .pn-note .pn-b-link .pn-bh .pn-mini { opacity: .75; visibility: visible; }
 .pn-hist:disabled { opacity: .3; }
+/* while writing on a phone the bottom tabs and the + button step aside (they rise with the keyboard) */
+@media (max-width: 899px) { #app.pn-writing nav.tabs, #app.pn-writing #fab { display: none !important; } }
+/* a list's name placeholder is quieter than a written name */
+.pn-note .pn-lst .pn-bt.pn-ed:empty::before { color: color-mix(in srgb, var(--muted) 85%, transparent); }
 .pn-note .pn-dh { display: none; }
 .pn-note .pn-b-time .pn-dh, .pn-note .pn-row:focus-within .pn-dh, .pn-note .pn-row.lift .pn-dh { display: grid; }
 .pn-note .pn-noone { visibility: hidden; }

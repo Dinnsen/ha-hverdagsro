@@ -38,6 +38,7 @@ import {
   cap,
   prodOf,
   fromLine,
+  LISTS,
 } from "./hv-plan-util.js";
 
 /* ---------------------------------------------------------------- module state (what is open on screen) */
@@ -76,8 +77,8 @@ function doneFold(ctx, b, done, render) {
   const open = UI.open[b.id];
   return `<button class="pn-fold" data-act="pn-fold" data-id="${esc(b.id)}" aria-expanded="${!!open}">${svg("check")}<span>${esc(T(ctx, "{n} klaret", { n: done.length }))}${open ? "" : ` · ${esc(done.slice(0, 3).map((i) => i.text).join(", "))}${done.length > 3 ? " …" : ""}`}</span>${svg(open ? "up" : "down")}</button>${open ? done.map(render).join("") : ""}`;
 }
-function blockHead(ctx, p, b, edit, right = "", icon = null) {
-  const name = T(ctx, BLOCKS[b.type]?.[0] || "");
+function blockHead(ctx, p, b, edit, right = "", icon = null, ph = "") {
+  const name = ph || T(ctx, BLOCKS[b.type]?.[0] || "");
   const ic = icon || BLOCKS[b.type]?.[1];
   const color = BLOCKS[b.type]?.[2] || "var(--violet)";
   const title = edit
@@ -98,7 +99,8 @@ export function blockHtml(ctx, p, b, edit, day) {
   }
   if (k === "list" || k === "bullet" || k === "num") {
     const r = (i, n) => row(ctx, p, b, i, `${k === "list" ? checkBtn(p, i) : k === "num" ? `<b class="pn-n">${n + 1}.</b>` : `<span class="pn-bul">•</span>`}${itemEd(ctx, p, b, i, edit, T(ctx, "Skriv …"))}`, { edit });
-    const head = b.title || edit ? (b.title || "").length || !edit ? `<h3 class="pn-lt">${esc(b.title)}</h3>` : "" : "";
+    // the heading is the list's name (the list type's name until it has one); it carries the ⋯ menu
+    const head = edit ? blockHead(ctx, p, b, edit, "", null, T(ctx, LISTS[k])) : b.title ? `<h3 class="pn-lt">${esc(b.title)}</h3>` : "";
     return wrap(p, b, `${head}${items.map(r).join("")}${newLine(ctx, p, b, edit)}`, "pn-lst");
   }
   if (k === "counts") {
