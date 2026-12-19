@@ -1,6 +1,12 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-19 (0.69.6).
+Last updated: 2026-12-19 (0.69.7).
+
+## 0.69.7 – the home-screen app reloads on a new version
+Owner 17:56 (home-screen app): "ingen swipe virker". app.html read get_panels once, so the app never saw a new version
+(the panel's _newVersion only runs from hass.panels, which app.html never updates) and kept old code. app.html now
+asks get_panels again on the connection's "ready" and on visibilitychange and calls element._newVersion(v). The owner
+must close the app once by hand to get there. If swipes still fail on 0.69.7, it is iOS itself: test with a real phone.
 
 ## 0.69.6 – fingers on iPhone
 - Owner 17:09: no hold or drag worked in the app (car slides, swipe delete, handles; the record player's knob badly);

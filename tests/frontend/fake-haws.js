@@ -11,8 +11,11 @@ const compress = (entities) => ({
   entity_categories: { 0: "config", 1: "diagnostic" },
   entities: Object.values(entities).map((e) => ({ ei: e.entity_id, di: e.device_id ?? undefined, ai: e.area_id ?? undefined, pl: e.platform })),
 });
+const on = {};
+window.__haws = { fire: (ev) => (on[ev] || []).forEach((f) => f()) };
 export const createConnection = async () => ({
   connected: true,
+  addEventListener: (ev, f) => (on[ev] = [...(on[ev] || []), f]),
   async sendMessagePromise(msg) {
     window.__sent = [...(window.__sent || []), msg.type];
     if (msg.type === "get_panels")

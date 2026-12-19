@@ -263,6 +263,17 @@ async function start() {
     conn.subscribeEvents(() => { clearTimeout(timer); timer = setTimeout(reload, 2000); }, event).catch(() => {});
   }
   darkQuery.addEventListener("change", () => { applyTheme(); element.hass = hassNow(); });
+  // A new Hverdagsro installed while the app stayed open (a phone keeps it for days): when Home Assistant is back
+  // after its restart, or the app comes to the front again, ask which version is installed; the panel loads the
+  // page again (once, when nobody is in the middle of something) if it is another one.
+  const checkVersion = async () => {
+    const v = (await quiet({ type: "get_panels" }))?.[PANEL]?.config?.version;
+    if (!v || v === panel.config?.version) return;
+    if (element._newVersion) element._newVersion(v);
+    else location.reload();
+  };
+  conn.addEventListener?.("ready", () => setTimeout(checkVersion, 1500));
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkVersion(); });
   addEventListener("resize", () => { element.narrow = innerWidth < 870; });
 
   // The panel opens Home Assistant's own pages (EV Planner, Middagsro, a list) as in the sidebar: here they open

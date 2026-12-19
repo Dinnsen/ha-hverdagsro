@@ -66,6 +66,9 @@ if (!r.url.endsWith("/api/x") || !r.url.startsWith("http")) fail(`hassUrl: ${r.u
 await page.evaluate(() => document.querySelector("hverdagsro-panel").hass.callService("light", "toggle", { entity_id: "light.stue" }));
 await page.waitForTimeout(300);
 if (!(await page.evaluate(() => window.__sent.includes("call_service")))) fail("call_service was not sent");
+// Home Assistant back after a restart: the app asks again which Hverdagsro is installed (a new one reloads the page).
+const asked = await page.evaluate(async () => { const n = window.__sent.filter((t) => t === "get_panels").length; window.__haws.fire("ready"); await new Promise((r) => setTimeout(r, 1900)); return window.__sent.filter((t) => t === "get_panels").length - n; });
+if (asked !== 1) fail(`the app did not ask for the version after a reconnect (${asked})`);
 // The profile page: the app says it is open from the home screen and shows no steps.
 await page.evaluate(() => { sessionStorage.setItem("hverdagsro-view", "mig"); });
 await page.reload();
