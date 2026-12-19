@@ -6,6 +6,7 @@ import css2 from "./hv-style2.js";
 import { addDays, createCtx, esc, morph, pad2, startOfDay } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { addTexts, setModule } from "./hv-text.js";
+import { touchDebug } from "./hv-debug.js";
 import { createSky, weatherKind } from "./hv-sky.js";
 import { activeDecor, ageOn, occasions, wedName } from "./hv-decor.js";
 import { loadEv, mountClay, skyHooks } from "./hv-evhouse.js";
@@ -326,6 +327,7 @@ class HverdagsroPanel extends HTMLElement {
     const ctx = this.ctx;
     const first = !ctx.data;
     ctx.data = state;
+    touchDebug(ctx, state?.settings?.debug_touch);
     healAppliances(ctx);
     try {
       ctx.viewAs = localStorage.getItem("hverdagsro-as") || null;

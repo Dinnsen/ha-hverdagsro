@@ -1,6 +1,13 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-19 (0.69.7).
+Last updated: 2026-12-19 (0.69.8).
+
+## 0.69.8 – touch troubleshooting
+Owner 19:02: still no swipe/hold/handle/car slide on his iPhone after closing the app (CDP touch in Chromium works).
+hv-debug.js records gestures starting on .pn-row/.pn-dh/.hf-car/.dk-kw while settings.debug_touch is true and sends
+them to hverdagsro/client_log (logged as WARNING "Hverdagsro touch: {...}" only while some entry has the flag).
+Turn on: hverdagsro/save section=settings with debug_touch true (merge the current settings); read
+ha_get_logs source=system integration=hverdagsro; turn off again afterwards.
 
 ## 0.69.7 – the home-screen app reloads on a new version
 Owner 17:56 (home-screen app): "ingen swipe virker". app.html read get_panels once, so the app never saw a new version

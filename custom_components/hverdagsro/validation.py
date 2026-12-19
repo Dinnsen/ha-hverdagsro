@@ -320,6 +320,8 @@ SETTINGS = vol.Schema(
         vol.Optional("waste", default=[]): vol.All(cv.ensure_list, [WASTE], vol.Length(max=8)),
         vol.Optional("decor", default={}): {vol.Coerce(str): cv.boolean},
         vol.Optional("decor_days", default={}): {vol.Coerce(str): vol.All(vol.Coerce(int), vol.Range(min=0, max=60))},
+        # Fejlsøgning af berøring: panels send a description of each gesture to the log (hv-debug.js).
+        vol.Optional("debug_touch", default=False): cv.boolean,
         # EV Planner's house and the family's cars in the header (when EV Planner is installed); no house: Hverdagsro's own.
         vol.Optional("scene", default={}): {
             vol.Optional("house", default=None): vol.Any(None, text(20, 1)),

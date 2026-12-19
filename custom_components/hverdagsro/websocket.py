@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from datetime import date
 import functools
+import logging
 import time
 from typing import Any
 
@@ -23,6 +24,8 @@ from .music import FOLLOW, TRACK_URI, URI, music
 from .schema import vol
 from .spotify import BROWSE_KINDS, spotify
 from .validation import PLAN_MODES, iso_date
+
+_LOGGER = logging.getLogger(__name__)
 
 type Handler = Callable[[HomeAssistant, websocket_api.ActiveConnection, dict[str, Any], Family], Awaitable[None]]
 
@@ -168,6 +171,25 @@ async def ws_setup_done(
     _require_manager(connection, family)
     family.async_finish_setup()
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "hverdagsro/client_log", vol.Required("data"): vol.All(cv.string, vol.Length(max=3000))}
+)
+@callback
+def ws_client_log(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Fejlsøgning af berøring (settings.debug_touch): a panel describes a gesture - element classes and numbers only,
+    no names or texts - and it goes to the log, so a phone's touch problems can be read without the phone."""
+    if _any_debug(hass):
+        _LOGGER.warning("Hverdagsro touch: %s", msg["data"])
+    connection.send_result(msg["id"])
+
+
+def _any_debug(hass: HomeAssistant) -> bool:
+    return any(
+        entry.runtime_data.data["settings"].get("debug_touch")
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN)
+    )
 
 
 @websocket_api.websocket_command(
@@ -1093,6 +1115,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_model3d_undo,
         ws_model3d_file,
         ws_setup_done,
+        ws_client_log,
         ws_mission,
         ws_points,
         ws_reward_request,

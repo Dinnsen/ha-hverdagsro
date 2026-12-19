@@ -585,3 +585,19 @@ async def test_build_progress(
     assert not result["success"] and not events
     result, events = await send(4, None)
     assert result["success"] and events == [{"progress": None}]
+
+
+async def test_client_log(
+    hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator, caplog: Any
+) -> None:
+    """Fejlsøgning af berøring: a gesture goes to the log only while settings.debug_touch is on."""
+    client = await hass_ws_client(hass)
+    msg = await _ws(client, 1, type="hverdagsro/client_log", data='{"on":"div.pn-row"}')
+    assert msg["success"]
+    assert "Hverdagsro touch" not in caplog.text
+    family = hass.config_entries.async_get_entry(init_integration.entry_id).runtime_data
+    settings = {**family.data["settings"], "debug_touch": True}
+    assert (await _ws(client, 2, type="hverdagsro/save", section="settings", value=settings))["success"]
+    msg = await _ws(client, 3, type="hverdagsro/client_log", data='{"on":"div.pn-row"}')
+    assert msg["success"]
+    assert 'Hverdagsro touch: {"on":"div.pn-row"}' in caplog.text
