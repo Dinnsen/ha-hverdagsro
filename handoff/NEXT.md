@@ -1,6 +1,13 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-20 (0.72.0).
+Last updated: 2026-12-20 (0.72.1).
+
+## 0.72.1 – Enter in body text
+Owner 18:37: Enter in a text closed it and opened a new field. Enter still makes a new `p` block (so "/" and the bar
+work per line, as in Notes), but `.pn-note .pn-b-p + .pn-b-p` has no gap (margin-top -22px) and no placeholder.
+Next (asked the same evening): a bar that follows the line you are in (bold, headings, indent, bullets) – design
+round first in the Design canvas; needs inline formatting in the text model and a level on list items.
+
 
 ## 0.72.0 – Planlægger: map, sending and Indkøb
 Owner's four points (20 Dec): the quantity was hard to hit, lines without a product were not sent, Vælg vare opened by

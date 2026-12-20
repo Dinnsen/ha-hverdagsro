@@ -1442,6 +1442,11 @@ button.pn-prod { font-size: 12.5px; font-weight: 700; color: var(--muted); } but
 .pn-note .pn-blk:not(.pn-b-budget):not(.pn-b-drive) .pn-bic { display: none; }
 .pn-note .pn-b-budget .pn-bic { background: none; width: 24px; }
 .pn-note .pn-body { gap: 22px; }
+/* 0.72.1: lines of body text follow each other as lines in a text (Enter is a new line, not a new field): no gap
+   between them, and a new empty line has no »Skriv noget …« (that is only for a text with nothing before it) */
+.pn-note .pn-b-p + .pn-b-p { margin-top: -22px; }
+.pn-note :is(.pn-b-h1, .pn-b-h2, .pn-b-h3) + .pn-b-p { margin-top: -14px; }
+.pn-note .pn-b-p + .pn-b-p .pn-ed:empty::before { content: none; }
 .pn-note .pn-bt { font-size: 22px; }
 .pn-note .pn-bh { min-height: 34px; }
 .pn-note .pn-bh .pn-mini { opacity: 0; visibility: hidden; transition: opacity .15s .5s, visibility 0s .65s; }
