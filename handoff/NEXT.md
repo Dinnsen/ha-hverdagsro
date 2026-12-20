@@ -1,6 +1,17 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-20 (0.73.0).
+Last updated: 2026-12-20 (0.73.1).
+
+## 0.73.1 – the bar on iPhone (owner's videos 20:53–21:00)
+- focusLine is synchronous (iPhone only moves the keyboard to a line focused in the same key press/tap); falls back
+  to the next frame if the line is not drawn yet.
+- keydown Backspace at offset 0 calls backspace() (iPhone sends no beforeinput then). backspace() steps out first
+  when lv > 0.
+- `rangeIn` (rich.js): shadow root getSelection (Chrome) → getComposedRanges (Safari) → document selection.
+  BAR.last keeps the last chosen words for 8 s (applyKind/kindsHere/linkStart take them when the tap collapsed it).
+- Bar: `.pn-kbs` scrolls; Fortryd/Gendan first (data-kb undo/redo, kept in step by syncHistory).
+- Lists (list/bullet/num) have no heading unless they have a title.
+
 
 ## 0.73.0 – the bar follows the line (design round 10, canvas "Hverdagsro – runde 6", artboards NoteBar*)
 - Model: text blocks (p/h1/h2/t) and items of list/bullet/num have optional `fmt` = [[from, to, kind], …] (b i u s m,

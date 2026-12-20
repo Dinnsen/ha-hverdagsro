@@ -2,6 +2,17 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.73.1
+
+- Planlægger on iPhone: Enter gives the new line the caret at once (it lost it, so you had to tap the line), and
+  Backspace at the start of a line works again (iPhone sends nothing when there is nothing before the caret).
+- Bold, italic and the others use the words you chose even if a tap on the bar took the selection away, and the
+  selection is read the way Safari gives it.
+- Indent and outdent keep the caret in the line; Backspace at the start of a line stepped in steps it back out.
+- The bar starts with Fortryd and Gendan and scrolls sideways for more (underline, strikethrough, numbered list,
+  outdent, table …).
+- A new checklist or bulleted list has no heading (one it was given before stays).
+
 ## 0.73.0
 
 - Planlægger: the bar over the keyboard follows the line you are in (design round 10).

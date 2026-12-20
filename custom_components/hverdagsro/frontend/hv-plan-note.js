@@ -12,7 +12,7 @@ import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import * as L from "./hv-plan-live.js";
 import { UI, blockHtml, todoRowsOnly, addField, productCards, PRODUCTS, loadImage, IMAGES, hmToMin, minToHm, fillTiles, RICH_LISTS } from "./hv-plan-blocks.js";
-import { readRich, richHtml, sliceRich, joinRich, caretAt, offsetIn, applyKind, kindsHere, tidy, linkOk } from "./hv-plan-rich.js";
+import { readRich, richHtml, sliceRich, joinRich, caretAt, offsetIn, applyKind, kindsHere, tidy, linkOk, rangeIn, selOf } from "./hv-plan-rich.js";
 import {
   T,
   BLOCKS,
@@ -185,20 +185,21 @@ function toolbar(ctx) {
 }
 /* 0.73.0 (design round 10): the bar follows the line – text, a chosen word, a list line, a table, the smart blocks
    (as before). Aa puts the line's style over the bar instead of a sheet, so the keyboard stays. */
-const BAR = { aa: false, link: null };
+const BAR = { aa: false, link: null, last: null }; // last: the words chosen last { line, a, b, at }
+const lastSel = (line) => (BAR.last && BAR.last.line === line.dataset.line && performance.now() - BAR.last.at < 8000 ? [BAR.last.a, BAR.last.b] : null);
 function barKind(line) {
   if (BAR.link) return "link";
   const kind = line.dataset.kind;
   if (kind === "cell") return "table";
   if (!line.dataset.rich) return "other";
-  const sel = line.getRootNode?.().getSelection?.() || document.getSelection();
-  if (sel && !sel.isCollapsed && sel.rangeCount && line.contains(sel.getRangeAt(0).startContainer)) return "sel";
+  const r = rangeIn(line);
+  if (r && !r.collapsed) return "sel";
   return kind === "item" ? "list" : "text";
 }
 function barHtml(ctx, kind, line) {
   const on = kind === "sel" || kind === "text" || kind === "list" ? kindsHere(line) : new Set();
-  const B = (k, ic, label, pressed, word) =>
-    `<button data-kb="${k}" aria-label="${esc(T(ctx, label))}"${pressed != null ? ` aria-pressed="${!!pressed}"` : ""}${pressed ? ' class="on"' : ""}>${svg(ic)}${word ? `<span>${esc(T(ctx, word))}</span>` : ""}</button>`;
+  const B = (k, ic, label, pressed, word, off) =>
+    `<button data-kb="${k}" aria-label="${esc(T(ctx, label))}"${pressed != null ? ` aria-pressed="${!!pressed}"` : ""}${pressed ? ' class="on"' : ""}${off ? " disabled" : ""}>${svg(ic)}${word ? `<span>${esc(T(ctx, word))}</span>` : ""}</button>`;
   const ok = `<button class="ok" data-kb="ok" aria-label="${esc(T(ctx, "Færdig"))}">${svg("check")}</button>`;
   if (kind === "other")
     return `${B("aa", "aa", "Tekst")}${B("check", "check", "Tjekliste")}${B("lists", "list", "Lister")}${B("table", "table", "Tabel")}${B("clip", "clip", "Billede eller link")}${B("insert", "insert", "Indsæt")}${ok}`;
@@ -212,14 +213,18 @@ function barHtml(ctx, kind, line) {
   const strip = BAR.aa && (kind === "text" || kind === "list")
     ? `<div class="pn-kbaa" role="group" aria-label="${esc(T(ctx, "Linjens stil"))}">${[["h1", "Overskrift"], ["h2", "Underoverskrift"], ["p", "Brødtekst"]].map(([k, l]) => `<button data-kb="st:${k}" class="pn-kbst pn-kbst-${k}" aria-pressed="${kind === "text" && b?.type === k}">${esc(T(ctx, l))}</button>`).join("")}</div>`
     : "";
+  // 0.73.1: Fortryd and Gendan first; the row scrolls sideways for more (as in Noter)
+  const hist = `${B("undo", "undo", "Fortryd", null, null, !L.HISTORY.undo.length)}${B("redo", "redo", "Gendan", null, null, !L.HISTORY.redo.length)}<span class="pn-kbdiv" aria-hidden="true"></span>`;
+  const fmtB = `${B("b", "fb", "Fed", on.has("b"))}${B("i", "fi", "Kursiv", on.has("i"))}${B("u", "fu", "Understreget", on.has("u"))}${B("s", "fs", "Gennemstreget", on.has("s"))}`;
+  const lists = `${B("to:bullet", "bullets", "Punktliste")}${B("to:list", "checks", "Tjekliste")}${B("to:num", "num", "Nummereret")}`;
   let tools = "";
-  if (kind === "sel") tools = `${B("b", "fb", "Fed", on.has("b"))}${B("i", "fi", "Kursiv", on.has("i"))}${B("u", "fu", "Understreget", on.has("u"))}${B("s", "fs", "Gennemstreget", on.has("s"))}${B("a", "link", "Link", on.has("a"))}${B("m", "fmark", "Fremhæv", on.has("m"))}`;
-  else if (kind === "text") tools = `${aa}${B("b", "fb", "Fed", on.has("b"))}${B("i", "fi", "Kursiv", on.has("i"))}${B("to:bullet", "bullets", "Punktliste")}${B("to:list", "checks", "Tjekliste")}${B("in", "indent", "Ryk ind")}${B("insert", "plus", "Indsæt")}`;
+  if (kind === "sel") tools = `${fmtB}${B("a", "link", "Link", on.has("a"))}${B("m", "fmark", "Fremhæv", on.has("m"))}${aa}${lists}`;
+  else if (kind === "text") tools = `${aa}${fmtB}${lists}${B("in", "indent", "Ryk ind")}${B("out", "outdent", "Ryk ud")}${B("table", "table", "Tabel")}${B("insert", "plus", "Indsæt")}`;
   else if (kind === "list") {
     const other = b?.type === "list" ? ["to:bullet", "bullets", "Gør til punktliste"] : ["to:list", "checks", "Gør til tjekliste"];
-    tools = `${aa}${B("out", "outdent", "Ryk ud")}${B("in", "indent", "Ryk ind")}${B(...other)}${B("up", "mup", "Flyt op")}${B("down", "mdown", "Flyt ned")}${B("insert", "plus", "Indsæt")}`;
+    tools = `${aa}${B("out", "outdent", "Ryk ud")}${B("in", "indent", "Ryk ind")}${B(...other)}${B("up", "mup", "Flyt op")}${B("down", "mdown", "Flyt ned")}${fmtB}${B("insert", "plus", "Indsæt")}`;
   } else if (kind === "table") tools = `${B("row", "rowadd", "Ny række", null, "Række")}${B("col", "coladd", "Ny kolonne", null, "Kolonne")}${B("delrow", "trash", "Slet række", null, "Slet")}${B("insert", "plus", "Indsæt")}`;
-  return `${strip}${tools}<span class="pn-kbsp"></span>${ok}`;
+  return `${strip}<div class="pn-kbs">${hist}${tools}</div>${ok}`;
 }
 function paintBar(ctx, kb, line) {
   const kind = barKind(line);
@@ -250,6 +255,7 @@ function syncHistory(ctx) {
   const note = noteRoot(ctx);
   if (!note) return;
   for (const b of note.querySelectorAll("[data-hist]")) b.disabled = !L.HISTORY[b.dataset.hist].length;
+  for (const b of note.querySelectorAll('.pn-kb [data-kb="undo"], .pn-kb [data-kb="redo"]')) b.disabled = !L.HISTORY[b.dataset.kb].length;
 }
 function doHistory(ctx, which) {
   for (const id of [...DIRTY]) {
@@ -308,7 +314,11 @@ function syncBar(ctx) {
     CUR = lineInfo(line);
     BAR.aa = false;
   }
-  if (on) paintBar(ctx, kb, line);
+  if (on) {
+    const sel = line.dataset.rich ? selOf(line) : null;
+    if (sel && sel[0] !== sel[1]) BAR.last = { line: line.dataset.line, a: sel[0], b: sel[1], at: performance.now() };
+    paintBar(ctx, kb, line);
+  }
   else {
     BAR.aa = false;
     BAR.link = null;
@@ -465,15 +475,16 @@ function caretOffset(el, range) {
   }
 }
 function focusLine(ctx, lineId, at = "end") {
-  requestAnimationFrame(() => {
+  // 0.73.1: at once, in the same tap or key press – iPhone only moves the keyboard to a line then (later, the line
+  // gets no caret and you have to tap it). The line is drawn at once by the op; if not, after the next frame.
+  const run = () => {
     const el = noteRoot(ctx)?.querySelector(`[data-line="${CSS.escape(lineId)}"]`);
-    if (!el) return;
-    el.focus({ preventScroll: false });
+    if (!el) return false;
+    el.focus({ preventScroll: true });
     try {
       const sel = document.getSelection();
       const len = getText(el).length;
       const pos = at === "start" ? 0 : typeof at === "number" ? Math.min(at, len) : len;
-      // 0.73.0: the line can have tags in it (fed, kursiv …): the caret is found among all its words
       const r = caretAt(el, pos);
       r.collapse(true);
       sel.removeAllRanges();
@@ -482,7 +493,9 @@ function focusLine(ctx, lineId, at = "end") {
       /* the browser places the caret */
     }
     el.scrollIntoView?.({ block: "nearest" });
-  });
+    return true;
+  };
+  if (!run()) requestAnimationFrame(run);
 }
 const plan = (ctx, pid) => planOf(ctx, pid);
 const blk = (p, bid) => (p?.blocks || []).find((b) => b.id === bid);
@@ -572,10 +585,8 @@ function sendNow(ctx, el) {
 }
 /* A link on the chosen words: the bar becomes a field for the address. */
 function linkStart(ctx, el) {
-  const s = el.getRootNode?.().getSelection?.() || document.getSelection();
-  const r = s?.rangeCount ? s.getRangeAt(0) : null;
-  if (!r) return;
-  const a = offsetIn(el, r.startContainer, r.startOffset), b = offsetIn(el, r.endContainer, r.endOffset);
+  let [a, b] = selOf(el) || [0, 0];
+  if (a === b && lastSel(el)) [a, b] = lastSel(el);
   const rich = readRich(el);
   const cur = rich.fmt.find((f) => f[2] === "a" && f[0] <= a && f[1] >= Math.max(a + 1, b));
   BAR.link = { line: el.dataset.line, a, b, href: cur?.[3] || "" };
@@ -628,10 +639,16 @@ function barAct(ctx, k) {
   const p = plan(ctx, CUR.pid);
   const b = blk(p, CUR.blk);
   if (["b", "i", "u", "s", "m"].includes(k)) {
-    if (applyKind(el, k)) sendNow(ctx, el);
+    if (applyKind(el, k, undefined, lastSel(el))) sendNow(ctx, el);
     syncBar(ctx);
     return true;
   }
+  if (k === "undo" || k === "redo") {
+    doHistory(ctx, k);
+    requestAnimationFrame(() => syncBar(ctx));
+    return true;
+  }
+  if (k === "table" && kind !== "table") return insertAt(ctx, "table"), true;
   if (k === "a") return linkStart(ctx, el), true;
   if (k === "aa") {
     BAR.aa = !BAR.aa;
@@ -645,12 +662,14 @@ function barAct(ctx, k) {
     return true;
   }
   if (k === "in" || k === "out") {
+    const pos = selOf(el)?.[0] ?? "end";
     sendNow(ctx, el);
     if (CUR.kind === "text" && b) L.op(ctx, p.id, [{ op: "block", block: { id: b.id, lv: Math.max(0, Math.min(3, (b.lv || 0) + (k === "in" ? 1 : -1))) } }]);
     else if (CUR.kind === "item" && b) {
       const it = itm(b, CUR.line);
       if (it) L.op(ctx, p.id, [{ op: "item", block: b.id, item: { id: it.id, lv: Math.max(0, Math.min(3, (it.lv || 0) + (k === "in" ? 1 : -1))) } }]);
     }
+    focusLine(ctx, CUR.line, pos); // 0.73.1: the caret stays in the line
     return true;
   }
   if ((k === "up" || k === "down") && CUR.kind === "item" && b) {
@@ -659,8 +678,7 @@ function barAct(ctx, k) {
     if (i < 0) return true;
     if ((k === "up" && i === 0) || (k === "down" && i === items.length - 1)) return true;
     sendNow(ctx, el);
-    const s = el.getRootNode?.().getSelection?.() || document.getSelection();
-    const pos = s?.rangeCount ? offsetIn(el, s.getRangeAt(0).startContainer, s.getRangeAt(0).startOffset) : "end";
+    const pos = selOf(el)?.[0] ?? "end";
     const after = k === "up" ? (items[i - 2]?.id ?? "") : items[i + 1].id;
     L.op(ctx, p.id, [{ op: "item_move", block: b.id, id: CUR.line, after }]);
     focusLine(ctx, CUR.line, pos);
@@ -788,6 +806,13 @@ function backspace(ctx, el) {
   if (info.kind === "item") {
     const b = blk(p, info.blk), it = itm(b, info.line);
     if (!b || !it) return false;
+    // 0.73.1: a line stepped in first goes one step back out (as in Noter)
+    if (it.lv > 0) {
+      sendLine(ctx, el, { now: true });
+      L.op(ctx, p.id, [{ op: "item", block: b.id, item: { id: it.id, lv: it.lv - 1 } }]);
+      focusLine(ctx, it.id, "start");
+      return true;
+    }
     if (!text) {
       L.op(ctx, p.id, [{ op: "item_del", block: b.id, id: it.id }]);
       if (prev) focusLine(ctx, pinfo.line, "end");
@@ -815,6 +840,13 @@ function backspace(ctx, el) {
     return false;
   }
   if (info.kind === "text") {
+    const tb = blk(p, info.blk);
+    if (tb?.lv > 0) {
+      sendLine(ctx, el, { now: true });
+      L.op(ctx, p.id, [{ op: "block", block: { id: tb.id, lv: tb.lv - 1 } }]);
+      focusLine(ctx, tb.id, "start");
+      return true;
+    }
     if (!text) {
       const ops = [{ op: "block_del", id: info.blk }];
       L.op(ctx, p.id, ops);
@@ -1684,6 +1716,14 @@ export function initNote(ctx) {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && (k === "z" || k === "y")) {
         e.preventDefault();
         return doHistory(ctx, k === "y" || e.shiftKey ? "redo" : "undo");
+      }
+      // 0.73.1: Backspace at the very start of a line: iPhone sends no beforeinput when there is nothing to delete
+      if (e.key === "Backspace" && !e.isComposing && !e.shiftKey && el.matches?.("[data-line]") && el.isContentEditable) {
+        const r = rangeIn(el);
+        if (r && r.collapsed && offsetIn(el, r.startContainer, r.startOffset) === 0 && backspace(ctx, el)) {
+          e.preventDefault();
+          return;
+        }
       }
       if (e.key === "Enter" && !e.isComposing && el.matches?.("input[data-kb-link]")) {
         e.preventDefault();

@@ -1425,7 +1425,12 @@ button.pn-prod { font-size: 12.5px; font-weight: 700; color: var(--muted); } but
 .pn-kb button span { font-size: 12px; font-weight: 800; }
 .pn-kb button.on { background: color-mix(in srgb, var(--violet) 26%, transparent); color: var(--violet); }
 .pn-kbsp { flex: 1; }
-.pn-kb.ctx .ok { margin-left: auto; width: 44px; }
+/* 0.73.1: Fortryd and Gendan first, the row scrolls sideways for more */
+.pn-kbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent); padding-right: 14px; }
+.pn-kbs::-webkit-scrollbar { display: none; }
+.pn-kbdiv { flex: none; width: 1px; height: 24px; margin: 0 4px; background: var(--line); }
+.pn-kb button:disabled { opacity: .35; cursor: default; }
+.pn-kb.ctx .ok { margin-left: 6px; width: 44px; flex: none; }
 .pn-kbaa { position: absolute; left: 4px; right: 4px; bottom: calc(100% + 10px); display: flex; gap: 6px; padding: 6px; border-radius: 20px; background: color-mix(in srgb, var(--surface-2) 96%, #000); box-shadow: 0 8px 24px rgba(0,0,0,.35), inset 0 0 0 1px var(--line); }
 .pn-kb .pn-kbaa button { flex: 1; width: auto; height: 44px; border-radius: 14px; background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); font: inherit; font-size: 14px; font-weight: 800; }
 .pn-kb .pn-kbaa .pn-kbst-h2 { font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; }

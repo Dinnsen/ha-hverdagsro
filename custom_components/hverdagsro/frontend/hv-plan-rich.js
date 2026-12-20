@@ -163,12 +163,36 @@ export function caretAt(el, pos) {
   return r;
 }
 
+/* The selection inside a line (0.73.1): Chrome has the shadow root's own selection; Safari gives it through
+   getComposedRanges (or, older, through the document's selection). */
+export function rangeIn(el) {
+  const root = el.getRootNode?.();
+  const inEl = (r) => r && el.contains(r.startContainer) && el.contains(r.endContainer);
+  const own = root?.getSelection?.();
+  if (own?.rangeCount && inEl(own.getRangeAt(0))) return own.getRangeAt(0);
+  const s = document.getSelection();
+  if (s?.getComposedRanges && root) {
+    for (const call of [() => s.getComposedRanges({ shadowRoots: [root] }), () => s.getComposedRanges(root)]) {
+      try {
+        const sr = call()?.[0];
+        if (inEl(sr)) {
+          const r = document.createRange();
+          r.setStart(sr.startContainer, sr.startOffset);
+          r.setEnd(sr.endContainer, sr.endOffset);
+          return r;
+        }
+      } catch (err) {
+        /* the other form */
+      }
+    }
+  }
+  if (s?.rangeCount && inEl(s.getRangeAt(0))) return s.getRangeAt(0);
+  return null;
+}
 /* Where the selection is in a line, as characters: [from, to] (to = from when nothing is chosen). */
 export function selOf(el) {
-  const s = el.getRootNode?.().getSelection?.() || document.getSelection();
-  if (!s || !s.rangeCount) return null;
-  const r = s.getRangeAt(0);
-  if (!el.contains(r.startContainer) || !el.contains(r.endContainer)) return null;
+  const r = rangeIn(el);
+  if (!r) return null;
   return [offsetIn(el, r.startContainer, r.startOffset), offsetIn(el, r.endContainer, r.endOffset)];
 }
 /* The word around a place in the text (for Fed with nothing chosen). */
@@ -198,8 +222,10 @@ function without(fmt, a, b, kind) {
 /* Fed, kursiv, understreget, gennemstreget, fremhæv or a link on what is chosen (with nothing chosen: the word the
    caret is in). Done on the line's ranges and drawn again, so it is the same in every browser. Returns whether
    anything changed. */
-export function applyKind(el, kind, href) {
-  const sel = selOf(el);
+export function applyKind(el, kind, href, keep = null) {
+  // keep: the words chosen just before (a tap on the bar can take the selection away on a phone)
+  let sel = selOf(el);
+  if (keep && (!sel || sel[0] === sel[1])) sel = keep;
   if (!sel) return false;
   const r = readRich(el);
   let [a, b] = sel;
@@ -222,8 +248,9 @@ export function applyKind(el, kind, href) {
   return true;
 }
 /* Which formats cover what is chosen (or the caret's place), for the bar. */
-export function kindsHere(el) {
-  const sel = selOf(el);
+export function kindsHere(el, keep = null) {
+  let sel = selOf(el);
+  if (keep && (!sel || sel[0] === sel[1])) sel = keep;
   const on = new Set();
   if (!sel) return on;
   const r = readRich(el);

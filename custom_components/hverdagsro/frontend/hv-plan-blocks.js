@@ -126,7 +126,8 @@ export function blockHtml(ctx, p, b, edit, day) {
       return row(ctx, p, b, i, `${mark}${itemEd(ctx, p, b, i, edit, T(ctx, "Skriv …"))}`, { edit, cls: lv ? `pn-lv${lv}` : "" });
     };
     // the heading is the list's name (the list type's name until it has one); it carries the ⋯ menu
-    const head = edit ? blockHead(ctx, p, b, edit, "", null, T(ctx, LISTS[k])) : b.title ? `<h3 class="pn-lt">${esc(b.title)}</h3>` : "";
+    // 0.73.1: a list in a note needs no heading (as in Noter); one it was given before stays
+    const head = !b.title ? "" : edit ? blockHead(ctx, p, b, edit, "", null, T(ctx, LISTS[k])) : `<h3 class="pn-lt">${esc(b.title)}</h3>`;
     return wrap(p, b, `${head}${items.map(r).join("")}${newLine(ctx, p, b, edit)}`, "pn-lst");
   }
   if (k === "counts") {
