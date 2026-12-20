@@ -471,7 +471,8 @@ const BAR_RUN = `(async () => { ${SETUP}
   // Backspace joins them again with the bold in place
   const c = R.caretAt(el, 13); const s = document.getSelection(); s.removeAllRanges(); s.addRange(c); await wait(100);
   await window.__press('Enter');
-  must(focused() !== el && focused()?.dataset?.kind === 'text' && focused().textContent === 'fed', 'the new line did not get the caret at once: ' + focused()?.outerHTML?.slice(0, 80));
+  // 0.73.2: the line keeps its element and the caret (the words before it went up as their own line)
+  must(focused() === el && el.textContent === 'fed' && R.selOf(el)?.[0] === 0, 'the line did not keep the caret: ' + focused()?.outerHTML?.slice(0, 80));
   await wait(800);
   const two = fresh().blocks.filter((x) => x.type === 'p' && ['Første linje ', 'fed'].includes(x.text));
   must(two.length === 2 && JSON.stringify(two[1].fmt) === '[[0,3,"b"]]', 'split: ' + JSON.stringify(two));
@@ -501,12 +502,35 @@ const BAR_RUN = `(async () => { ${SETUP}
   bar().querySelector('[data-kb="undo"]').click(); await wait(600);
   must(lb()?.items.find((i) => i.id === it.id)?.lv === 1, 'Fortryd in the bar did not undo');
   bar().querySelector('[data-kb="redo"]').click(); await wait(600);
+  // 0.73.2: the three lists in the bar, the one you are in pressed; numbered and back; the pressed one makes text
+  bar().querySelector('[data-kb="to:num"]').click(); await wait(600);
+  must(lb() === undefined && fresh().blocks.some((x) => x.type === 'num' && x.items.some((i) => i.text.startsWith('Første'))), 'not numbered');
+  must(bar().querySelector('[data-kb="to:num"]').getAttribute('aria-pressed') === 'true', 'Nummereret not shown as on');
+  bar().querySelector('[data-kb="to:list"]').click(); await wait(600);
+  must(lb(), 'not back to a checklist');
+  // the row stays where it was scrolled to
+  const row = () => bar().querySelector('.pn-kbs'); row().scrollLeft = 120; await wait(50);
+  const sl = row().scrollLeft;
+  bar().querySelector('[data-kb="b"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, composed: true, cancelable: true }));
+  bar().querySelector('[data-kb="in"]').click(); await wait(600);
+  must(!sl || row().scrollLeft === sl, 'the bar jumped back: ' + row().scrollLeft + ' / ' + sl);
+  bar().querySelector('[data-kb="out"]').click(); await wait(600);
+  // Enter in a list line keeps the element; Backspace on the empty line takes the line above back into it
+  el = focused();
+  document.getSelection().removeAllRanges(); { const c2 = R.caretAt(el, el.textContent.length); document.getSelection().addRange(c2); }
+  await window.__press('Enter'); await wait(500);
+  must(focused() === el && el.textContent === '', 'Enter in a list line moved the element');
+  must(lb()?.items.length === 2, 'no new line in the list: ' + JSON.stringify(lb()?.items));
+  el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, composed: true, cancelable: true })); await wait(600);
+  must(lb()?.items.length === 1 && focused() === el && el.textContent.startsWith('Første'), 'Backspace did not take the line back: ' + JSON.stringify(lb()?.items));
   // a link on a word: the bar becomes a field
   el = focused();
   const r2 = document.createRange(); r2.setStart(el.firstChild, 0); r2.setEnd(el.firstChild, 6); document.getSelection().removeAllRanges(); document.getSelection().addRange(r2); await wait(300);
-  bar().querySelector('[data-kb="a"]').click(); await wait(500);
+  bar().querySelector('[data-kb="a"]').click();
   const inp = root.querySelector('input[data-kb-link]');
-  must(inp && !bar().hidden, 'no link field');
+  must(inp && root.activeElement === inp, 'the link field did not get the keyboard in the same tap');
+  await wait(400);
+  must(!bar().hidden, 'no link field');
   inp.value = 'example.com'; inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true })); await wait(900);
   const it2 = lb()?.items.find((i) => i.text.startsWith('Første'));
   must(it2?.fmt?.some((f) => f[2] === 'a' && f[3] === 'https://example.com' && f[0] === 0 && f[1] === 6), 'link: ' + JSON.stringify(it2?.fmt));
