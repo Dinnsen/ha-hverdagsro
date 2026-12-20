@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.72.1
+
+- Planlægger: lines of body text written with Enter follow each other as lines in a text, without a gap and without
+  »Skriv noget …« on the new line, so Enter no longer looks like it closes the text and opens a new field.
+
 ## 0.72.0
 
 - Kørsel: the map under the route works again. The map service started to ask for a key, so the map showed an error.
