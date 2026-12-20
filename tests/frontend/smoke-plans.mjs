@@ -396,7 +396,7 @@ const LIST_RUN = `(async () => { ${SETUP}
   const sh = root.querySelector('.pn-ins [data-k="list"]'); must(sh, 'no lists sheet');
   sh.click(); await wait(700);
   const lb = fresh().blocks.find((b) => b.type === 'list'); must(lb, 'no checklist');
-  must(root.querySelector('[data-block="' + lb.id + '"] .pn-bh .pn-mini'), 'no menu on the list');
+  must(!root.querySelector('[data-block="' + lb.id + '"] .pn-bh'), 'a new list has a heading (0.73.1: none, as in Noter)');
   root.activeElement.blur(); await wait(1000);
   must(!fresh().blocks.some((b) => b.id === lb.id), 'the empty list stayed');
   must(!tabs || getComputedStyle(tabs).display !== 'none', 'tabs gone after writing');
@@ -467,9 +467,12 @@ const BAR_RUN = `(async () => { ${SETUP}
   must(JSON.stringify(txt()?.fmt) === '[[13,16,"b"]]', 'bold not kept: ' + JSON.stringify(txt()));
   must(el.querySelector('b')?.textContent === 'fed', 'bold not drawn: ' + el.innerHTML);
   must(bar().querySelector('[data-kb="b"]').getAttribute('aria-pressed') === 'true', 'Fed not shown as on');
-  // Enter before "fed": the new line is bold; Backspace joins them again with the bold in place
+  // Enter before "fed": the new line is bold and has the caret at once (0.73.1: in the same key press, for iPhone);
+  // Backspace joins them again with the bold in place
   const c = R.caretAt(el, 13); const s = document.getSelection(); s.removeAllRanges(); s.addRange(c); await wait(100);
-  await key('Enter'); await wait(800);
+  await window.__press('Enter');
+  must(focused() !== el && focused()?.dataset?.kind === 'text' && focused().textContent === 'fed', 'the new line did not get the caret at once: ' + focused()?.outerHTML?.slice(0, 80));
+  await wait(800);
   const two = fresh().blocks.filter((x) => x.type === 'p' && ['Første linje ', 'fed'].includes(x.text));
   must(two.length === 2 && JSON.stringify(two[1].fmt) === '[[0,3,"b"]]', 'split: ' + JSON.stringify(two));
   await key('Backspace'); await wait(800);
@@ -489,6 +492,15 @@ const BAR_RUN = `(async () => { ${SETUP}
   const it = lb()?.items.find((i) => i.text.startsWith('Første'));
   must(it?.lv === 1 && JSON.stringify(it.fmt) === '[[13,16,"b"]]', 'list line: ' + JSON.stringify(it));
   must(root.querySelector('.pn-row.pn-lv1[data-item="' + it.id + '"]'), 'not drawn stepped in');
+  must(focused()?.dataset?.line === it.id, 'the caret left the line when it was stepped in');
+  // Backspace at the start steps it back out first (and the bar has Fortryd and Gendan)
+  const cs = R.caretAt(focused(), 0); document.getSelection().removeAllRanges(); document.getSelection().addRange(cs);
+  focused().dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, composed: true, cancelable: true })); await wait(600);
+  must(!lb()?.items.find((i) => i.id === it.id)?.lv && focused()?.dataset?.line === it.id, 'Backspace did not step out: ' + JSON.stringify(lb()?.items));
+  must(bar().querySelector('[data-kb="undo"]:not([disabled])') && bar().querySelector('[data-kb="redo"]'), 'no Fortryd/Gendan in the bar');
+  bar().querySelector('[data-kb="undo"]').click(); await wait(600);
+  must(lb()?.items.find((i) => i.id === it.id)?.lv === 1, 'Fortryd in the bar did not undo');
+  bar().querySelector('[data-kb="redo"]').click(); await wait(600);
   // a link on a word: the bar becomes a field
   el = focused();
   const r2 = document.createRange(); r2.setStart(el.firstChild, 0); r2.setEnd(el.firstChild, 6); document.getSelection().removeAllRanges(); document.getSelection().addRange(r2); await wait(300);
