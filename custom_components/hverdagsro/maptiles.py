@@ -34,7 +34,7 @@ MAX_FILES = 3000
 MAX_BYTES = 1_000_000
 TIMEOUT = aiohttp.ClientTimeout(total=10)
 _PNG = b"\x89PNG"
-_BUSY: dict[str, asyncio.Future] = {}
+_BUSY: dict[str, asyncio.Future[bytes]] = {}
 
 
 def tile_dir(hass: HomeAssistant) -> Path:
@@ -100,8 +100,9 @@ async def get_tile(hass: HomeAssistant, z: int, x: int, y: int) -> bytes:
     key = path.name
     busy = _BUSY.get(key)
     if busy:
-        return await asyncio.shield(busy)
-    fut: asyncio.Future = hass.loop.create_future()
+        shared: bytes = await asyncio.shield(busy)
+        return shared
+    fut: asyncio.Future[bytes] = hass.loop.create_future()
     _BUSY[key] = fut
     try:
         data = await _fetch(hass, z, x, y)
