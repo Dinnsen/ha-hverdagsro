@@ -1222,10 +1222,36 @@ def _edited(value: Any) -> dict[str, Any] | None:
     return {"by": text(60)(value.get("by", "")), "at": text(40)(value.get("at", ""))}
 
 
+def _fmt(value: Any) -> list[list[Any]]:
+    """Formatting inside a line (0.73.0): [from, to, kind] with kind b, i, u, s, m, or [from, to, "a", address]."""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise vol.Invalid("expected formatting")
+    out: list[list[Any]] = []
+    for f in value[:60]:
+        if not isinstance(f, (list, tuple)) or len(f) < 3 or f[2] not in ("b", "i", "u", "s", "m", "a"):
+            continue
+        a, b = int(f[0]), int(f[1])
+        if not 0 <= a < b <= 4000:
+            continue
+        if f[2] == "a":
+            href = str(f[3] if len(f) > 3 else "")
+            if not re.match(r"^(https?://|mailto:|tel:)[^\s\"'<>]{1,500}$", href, re.I):
+                continue
+            out.append([a, b, "a", href])
+        else:
+            out.append([a, b, f[2]])
+    return out
+
+
 PL_ITEM = vol.Schema(
     {
         vol.Required("id"): ident,
         vol.Optional("text", default=""): text(300),
+        vol.Optional("fmt"): _fmt,
+        # a list line's step in (0 to 3)
+        vol.Optional("lv"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0, max=3))),
         vol.Optional("done", default=False): cv.boolean,
         # Who: a member's id, or a name of someone outside the family ("Mormor og morfar").
         vol.Optional("who", default=[]): vol.All(cv.ensure_list, [text(60, 1)], vol.Length(max=8)),
@@ -1368,6 +1394,8 @@ PL_BLOCK = vol.Schema(
         vol.Optional("day", default=None): vol.Any(None, ident),
         vol.Optional("title", default=""): text(80),
         vol.Optional("text", default=""): text(4000),
+        vol.Optional("fmt"): _fmt,
+        vol.Optional("lv"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0, max=3))),
         vol.Optional("items", default=[]): vol.All(cv.ensure_list, [PL_ITEM], vol.Length(max=400), _unique_ids),
         vol.Optional("lists", default=[]): vol.All(cv.ensure_list, [PL_LIST], vol.Length(max=20), _unique_ids),
         vol.Optional("drive", default=None): _drive,

@@ -1,6 +1,20 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-20 (0.72.1).
+Last updated: 2026-12-20 (0.73.0).
+
+## 0.73.0 – the bar follows the line (design round 10, canvas "Hverdagsro – runde 6", artboards NoteBar*)
+- Model: text blocks (p/h1/h2/t) and items of list/bullet/num have optional `fmt` = [[from, to, kind], …] (b i u s m,
+  or [from, to, "a", href]) and `lv` 0–3 (validation `_fmt`). `collab._merge_line` and hv-plan-live `line()` drop
+  `fmt` when new words come without it, and drop empty fmt / lv 0.
+- `hv-plan-rich.js`: richHtml (draw), readRich (read the line back: text + ranges; <br> = "\n"), slice/join,
+  offsetIn/caretAt (character places that count <br>), applyKind (toggle on the selection or the word at the caret,
+  done on the ranges and drawn again – no execCommand), kindsHere (for pressed buttons).
+- Lines that can be formatted carry `data-rich` (ed() in hv-plan-blocks with fmt; RICH_LISTS). sendLine/textOps send
+  fmt; splitLine/backspace/convert carry it.
+- The bar: `toolbar()` is an empty `.pn-kb`; `syncBar` → `paintBar` (barKind: text, sel, list, table, link, other)
+  → `barHtml`; actions in `barAct` (BAR.aa = the style strip, BAR.link = the link field in the bar). "other" (smart
+  blocks, titles, captions) is the old bar. Tests: BAR_RUN in smoke-plans, tests/test_plan_fmt.py.
+
 
 ## 0.72.1 – Enter in body text
 Owner 18:37: Enter in a text closed it and opened a new field. Enter still makes a new `p` block (so "/" and the bar

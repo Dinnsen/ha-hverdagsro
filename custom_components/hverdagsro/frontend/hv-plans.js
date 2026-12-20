@@ -1418,6 +1418,26 @@ button.pn-prod { font-size: 12.5px; font-weight: 700; color: var(--muted); } but
 .pn-kb button { width: 46px; height: 44px; border: 0; border-radius: 14px; background: transparent; color: var(--ink); display: grid; place-items: center; cursor: pointer; } .pn-kb button svg { width: 22px; height: 22px; }
 .pn-kb .ok { width: 44px; border-radius: 22px; background: var(--violet); color: #fff; } .pn-kb .ok svg { stroke-width: 2.8; }
 @media (pointer: fine) and (min-width: 900px) { .pn-kb { position: sticky; bottom: 12px; left: auto; right: auto; margin: 8px auto 0; } }
+/* 0.73.0 (design round 10): the bar follows the line */
+.pn-kb.ctx { justify-content: flex-start; gap: 2px; padding: 0 6px 0 8px; }
+.pn-kb.ctx button { width: 42px; flex: none; }
+.pn-kb.ctx button:has(span) { width: auto; min-width: 64px; padding: 0 8px; display: flex; gap: 4px; align-items: center; }
+.pn-kb button span { font-size: 12px; font-weight: 800; }
+.pn-kb button.on { background: color-mix(in srgb, var(--violet) 26%, transparent); color: var(--violet); }
+.pn-kbsp { flex: 1; }
+.pn-kb.ctx .ok { margin-left: auto; width: 44px; }
+.pn-kbaa { position: absolute; left: 4px; right: 4px; bottom: calc(100% + 10px); display: flex; gap: 6px; padding: 6px; border-radius: 20px; background: color-mix(in srgb, var(--surface-2) 96%, #000); box-shadow: 0 8px 24px rgba(0,0,0,.35), inset 0 0 0 1px var(--line); }
+.pn-kb .pn-kbaa button { flex: 1; width: auto; height: 44px; border-radius: 14px; background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); font: inherit; font-size: 14px; font-weight: 800; }
+.pn-kb .pn-kbaa .pn-kbst-h2 { font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; }
+.pn-kb .pn-kbaa button[aria-pressed="true"] { background: var(--violet); color: #fff; }
+.pn-kblink { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 8px; color: var(--muted); }
+.pn-kblink svg { width: 20px; height: 20px; flex: none; }
+.pn-kblink input { flex: 1; min-width: 0; height: 40px; border: 0; border-radius: 12px; padding: 0 10px; background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); font: inherit; font-size: 16px; }
+/* formatting inside a line, and lines stepped in */
+.pn-ed b { font-weight: 800; } .pn-ed mark { background: color-mix(in srgb, #F6C243 45%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.pn-ed a { color: var(--violet); text-decoration: underline; text-underline-offset: 2px; }
+.pn-row.pn-lv1 { padding-left: 26px; } .pn-row.pn-lv2 { padding-left: 52px; } .pn-row.pn-lv3 { padding-left: 78px; }
+.pn-txt.pn-lv1 .pn-ed { padding-left: 26px; } .pn-txt.pn-lv2 .pn-ed { padding-left: 52px; } .pn-txt.pn-lv3 .pn-ed { padding-left: 78px; }
 .pn-slash { position: absolute; left: 12px; z-index: 61; min-width: 220px; max-width: calc(100% - 24px); max-height: 320px; overflow-y: auto; border-radius: 18px; background: color-mix(in srgb, var(--surface-2) 94%, #000); box-shadow: 0 14px 34px rgba(0,0,0,.45), inset 0 0 0 1px var(--line); padding: 6px; display: flex; flex-direction: column; }
 .pn-slash[hidden] { display: none; } .pn-slash.fixed { position: fixed; left: 16px; top: auto; }
 .pn-slash button { display: flex; align-items: center; gap: 12px; min-height: 46px; border: 0; border-radius: 12px; background: transparent; color: var(--ink); font: inherit; font-weight: 700; text-align: left; padding: 0 10px; cursor: pointer; } .pn-slash button:first-child { background: color-mix(in srgb, var(--violet) 18%, transparent); } .pn-slash svg { width: 18px; height: 18px; color: var(--violet); }
@@ -1515,6 +1535,7 @@ const en = {
   "Flyt op": "Move up", "Flyt ned": "Move down", "Slet blokken": "Delete the block", "{n} klaret": "{n} done", "står i Opgaver": "shows in Tasks", "Ny opgave, fx »gøre rent @{name} fre«": "New task, e.g. »clean @{name} fri«", Tilføj: "Add",
   "Antal: {n}. Tryk for at ændre": "Quantity: {n}. Tap to change", "Vælg vare til »{w}«": "Choose a product for »{w}«", "Fjern vare": "Remove product", Luk: "Close", "1 uden vare kommer på som tekst": "1 without a product goes on as text", "{n} uden vare kommer på som tekst": "{n} without a product go on as text",
   "Varerne kunne ikke sendes": "The items could not be sent",
+  "Linjens stil": "Line style", Fed: "Bold", Kursiv: "Italic", Understreget: "Underline", Gennemstreget: "Strikethrough", "Fremhæv": "Highlight", "Ryk ind": "Indent", "Ryk ud": "Outdent", "Gør til punktliste": "Make it a bulleted list", "Gør til tjekliste": "Make it a checklist", "Ny række": "New row", "Ny kolonne": "New column", "Slet række": "Delete row", "Indsæt et link": "Paste a link", "Fjern link": "Remove link", "Sæt link": "Set link", "Det ligner ikke en adresse": "That does not look like an address",
   "Vælg vare ›": "Choose product ›", Færre: "Fewer", Flere: "More", "{n} stk": "{n} pcs", "{a} tilbage · {b} købt": "{a} left · {b} bought", "Til REMA-listen · {n} varer": "To the REMA list · {n} items", "Til indkøbslisten · {n} varer": "To the shopping list · {n} items", "{n} mangler en vare": "{n} without a product",
   "Tilføj vare, fx »fløde 2«": "Add an item, e.g. »cream 2«", "{n} af {m} mangler en": "{n} of {m} nobody yet", "{n} i alt": "{n} in all", "Fx »Rejer: Mormor« eller »Mormor tager rejer«": "E.g. »Prawns: Grandma« or »Grandma brings prawns«", "Fx »17.00 Spise«": "E.g. »17.00 Dinner«",
   Mangler: "Missing", "Fx »Voksne 10«": "E.g. »Adults 10«", "i dag": "today", "i morgen": "tomorrow", "Ny liste i pakkelisten": "New list in the packing list", Person: "Person", "{n} mangler": "{n} to go", "Tilføj til {name}": "Add for {name}", "Tilføj en person eller en fælles liste.": "Add a person or a shared list.",

@@ -25,6 +25,13 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 const byId = (list, id) => (list || []).findIndex((x) => x.id === id);
 
 /* ---------------------------------------------------------------- the ops (the same as collab.apply_ops) */
+/* A line or block with new fields; new words without their formatting drop the old formatting (as collab.py). */
+function line(old, upd) {
+  const out = { ...old, ...upd };
+  if (("text" in upd && !("fmt" in upd)) || !out.fmt?.length) delete out.fmt;
+  if (!out.lv) delete out.lv;
+  return out;
+}
 function place(list, obj, after) {
   if (after === "") return list.unshift(obj);
   if (after) {
@@ -51,7 +58,7 @@ export function applyOps(plan, ops) {
       const i = byId(p.blocks, op.block.id);
       if (i >= 0) {
         const { items, ...rest } = op.block;
-        p.blocks[i] = { ...p.blocks[i], ...rest };
+        p.blocks[i] = line(p.blocks[i], rest);
       } else place(p.blocks, { items: [], ...clone(op.block) }, op.after);
     } else if (k === "block_del") p.blocks = p.blocks.filter((b) => b.id !== op.id);
     else if (k === "block_move") {
@@ -66,7 +73,7 @@ export function applyOps(plan, ops) {
       b.items = b.items || [];
       if (k === "item") {
         const i = byId(b.items, op.item.id);
-        if (i >= 0) b.items[i] = { ...b.items[i], ...op.item };
+        if (i >= 0) b.items[i] = line(b.items[i], op.item);
         else place(b.items, { ...op.item }, op.after);
       } else if (k === "item_del") b.items = b.items.filter((x) => x.id !== op.id);
       else {

@@ -11,7 +11,8 @@
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import * as L from "./hv-plan-live.js";
-import { UI, blockHtml, todoRowsOnly, addField, productCards, PRODUCTS, loadImage, IMAGES, hmToMin, minToHm, fillTiles } from "./hv-plan-blocks.js";
+import { UI, blockHtml, todoRowsOnly, addField, productCards, PRODUCTS, loadImage, IMAGES, hmToMin, minToHm, fillTiles, RICH_LISTS } from "./hv-plan-blocks.js";
+import { readRich, richHtml, sliceRich, joinRich, caretAt, offsetIn, applyKind, kindsHere, tidy, linkOk } from "./hv-plan-rich.js";
 import {
   T,
   BLOCKS,
@@ -180,8 +181,54 @@ function tasksByDay(ctx, p, days, edit) {
 
 /* ---------------------------------------------------------------- the bar over the keyboard */
 function toolbar(ctx) {
-  const b = (act, ic, label) => `<button data-kb="${act}" aria-label="${esc(label)}">${svg(ic)}</button>`;
-  return `<div class="pn-kb" role="toolbar" aria-label="${esc(T(ctx, "Skriv"))}" hidden>${b("aa", "aa", T(ctx, "Tekst"))}${b("check", "check", T(ctx, "Tjekliste"))}${b("lists", "list", T(ctx, "Lister"))}${b("table", "table", T(ctx, "Tabel"))}${b("clip", "clip", T(ctx, "Billede eller link"))}${b("insert", "insert", T(ctx, "Indsæt"))}<button class="ok" data-kb="ok" aria-label="${esc(T(ctx, "Færdig"))}">${svg("check")}</button></div>`;
+  return `<div class="pn-kb" role="toolbar" aria-label="${esc(T(ctx, "Skriv"))}" data-ctx="" hidden></div>`;
+}
+/* 0.73.0 (design round 10): the bar follows the line – text, a chosen word, a list line, a table, the smart blocks
+   (as before). Aa puts the line's style over the bar instead of a sheet, so the keyboard stays. */
+const BAR = { aa: false, link: null };
+function barKind(line) {
+  if (BAR.link) return "link";
+  const kind = line.dataset.kind;
+  if (kind === "cell") return "table";
+  if (!line.dataset.rich) return "other";
+  const sel = line.getRootNode?.().getSelection?.() || document.getSelection();
+  if (sel && !sel.isCollapsed && sel.rangeCount && line.contains(sel.getRangeAt(0).startContainer)) return "sel";
+  return kind === "item" ? "list" : "text";
+}
+function barHtml(ctx, kind, line) {
+  const on = kind === "sel" || kind === "text" || kind === "list" ? kindsHere(line) : new Set();
+  const B = (k, ic, label, pressed, word) =>
+    `<button data-kb="${k}" aria-label="${esc(T(ctx, label))}"${pressed != null ? ` aria-pressed="${!!pressed}"` : ""}${pressed ? ' class="on"' : ""}>${svg(ic)}${word ? `<span>${esc(T(ctx, word))}</span>` : ""}</button>`;
+  const ok = `<button class="ok" data-kb="ok" aria-label="${esc(T(ctx, "Færdig"))}">${svg("check")}</button>`;
+  if (kind === "other")
+    return `${B("aa", "aa", "Tekst")}${B("check", "check", "Tjekliste")}${B("lists", "list", "Lister")}${B("table", "table", "Tabel")}${B("clip", "clip", "Billede eller link")}${B("insert", "insert", "Indsæt")}${ok}`;
+  if (kind === "link") {
+    return `<label class="pn-kblink">${svg("link")}<input data-kb-link type="url" inputmode="url" autocomplete="off" placeholder="${esc(T(ctx, "Indsæt et link"))}" aria-label="${esc(T(ctx, "Link"))}" value="${esc(BAR.link?.href || "")}"></label>${BAR.link?.href ? B("unlink", "x", "Fjern link") : ""}<button class="ok" data-kb="link-ok" aria-label="${esc(T(ctx, "Sæt link"))}">${svg("check")}</button>`;
+  }
+  const aa = B("aa", "aa", "Linjens stil", BAR.aa);
+  const info = lineInfo(line);
+  const p = plan(ctx, info.pid);
+  const b = blk(p, info.blk);
+  const strip = BAR.aa && (kind === "text" || kind === "list")
+    ? `<div class="pn-kbaa" role="group" aria-label="${esc(T(ctx, "Linjens stil"))}">${[["h1", "Overskrift"], ["h2", "Underoverskrift"], ["p", "Brødtekst"]].map(([k, l]) => `<button data-kb="st:${k}" class="pn-kbst pn-kbst-${k}" aria-pressed="${kind === "text" && b?.type === k}">${esc(T(ctx, l))}</button>`).join("")}</div>`
+    : "";
+  let tools = "";
+  if (kind === "sel") tools = `${B("b", "fb", "Fed", on.has("b"))}${B("i", "fi", "Kursiv", on.has("i"))}${B("u", "fu", "Understreget", on.has("u"))}${B("s", "fs", "Gennemstreget", on.has("s"))}${B("a", "link", "Link", on.has("a"))}${B("m", "fmark", "Fremhæv", on.has("m"))}`;
+  else if (kind === "text") tools = `${aa}${B("b", "fb", "Fed", on.has("b"))}${B("i", "fi", "Kursiv", on.has("i"))}${B("to:bullet", "bullets", "Punktliste")}${B("to:list", "checks", "Tjekliste")}${B("in", "indent", "Ryk ind")}${B("insert", "plus", "Indsæt")}`;
+  else if (kind === "list") {
+    const other = b?.type === "list" ? ["to:bullet", "bullets", "Gør til punktliste"] : ["to:list", "checks", "Gør til tjekliste"];
+    tools = `${aa}${B("out", "outdent", "Ryk ud")}${B("in", "indent", "Ryk ind")}${B(...other)}${B("up", "mup", "Flyt op")}${B("down", "mdown", "Flyt ned")}${B("insert", "plus", "Indsæt")}`;
+  } else if (kind === "table") tools = `${B("row", "rowadd", "Ny række", null, "Række")}${B("col", "coladd", "Ny kolonne", null, "Kolonne")}${B("delrow", "trash", "Slet række", null, "Slet")}${B("insert", "plus", "Indsæt")}`;
+  return `${strip}${tools}<span class="pn-kbsp"></span>${ok}`;
+}
+function paintBar(ctx, kb, line) {
+  const kind = barKind(line);
+  const html = barHtml(ctx, kind, line);
+  if (kb.dataset.ctx === kind && kb._html === html) return;
+  kb.dataset.ctx = kind;
+  kb._html = html;
+  kb.classList.toggle("ctx", kind !== "other");
+  kb.innerHTML = html;
 }
 const DESK = () => matchMedia("(pointer: fine) and (min-width: 900px)").matches;
 function placeBar(root) {
@@ -252,9 +299,20 @@ function syncBar(ctx) {
   const kb = note?.querySelector(".pn-kb");
   if (!kb) return;
   const a = ctx.root.activeElement;
-  const line = a && note.contains(a) ? a.closest?.("[data-line]") : null;
+  let line = a && note.contains(a) ? a.closest?.("[data-line]") : null;
+  // the link field in the bar has the focus: the bar stays for its line
+  if (BAR.link && a && kb.contains(a)) line = note.querySelector(`[data-line="${CSS.escape(BAR.link.line)}"]`);
+  else if (BAR.link?.opened && line) BAR.link = null; // back in the text: the link field goes
   const on = !!line && line.isContentEditable;
-  if (on && (!CUR || CUR.line !== line.dataset.line)) CUR = lineInfo(line);
+  if (on && (!CUR || CUR.line !== line.dataset.line)) {
+    CUR = lineInfo(line);
+    BAR.aa = false;
+  }
+  if (on) paintBar(ctx, kb, line);
+  else {
+    BAR.aa = false;
+    BAR.link = null;
+  }
   if (kb.hidden === on) kb.hidden = !on;
   ctx.$("app")?.classList.toggle("pn-writing", on);
   if (on) placeBar(note);
@@ -396,6 +454,7 @@ const getText = (el) => {
   return t.replace(/\u00a0/g, " ").replace(/\n$/, "");
 };
 function caretOffset(el, range) {
+  if (el.dataset.rich) return offsetIn(el, range.startContainer, range.startOffset);
   try {
     const r = document.createRange();
     r.setStart(el, 0);
@@ -412,24 +471,10 @@ function focusLine(ctx, lineId, at = "end") {
     el.focus({ preventScroll: false });
     try {
       const sel = document.getSelection();
-      const r = document.createRange();
       const len = getText(el).length;
       const pos = at === "start" ? 0 : typeof at === "number" ? Math.min(at, len) : len;
-      let node = el.firstChild;
-      if (!node) {
-        r.setStart(el, 0);
-      } else {
-        // a plain text line: one text node (and maybe a <br>)
-        let left = pos;
-        let n = el.firstChild;
-        while (n && n.nodeType === 3 && left > n.data.length && n.nextSibling) {
-          left -= n.data.length;
-          n = n.nextSibling;
-        }
-        if (n && n.nodeType === 3) r.setStart(n, Math.min(left, n.data.length));
-        else r.setStart(el, el.childNodes.length);
-        node = n;
-      }
+      // 0.73.0: the line can have tags in it (fed, kursiv …): the caret is found among all its words
+      const r = caretAt(el, pos);
       r.collapse(true);
       sel.removeAllRanges();
       sel.addRange(r);
@@ -446,13 +491,15 @@ function lineInfo(el) {
   return { pid: el.dataset.plan, line: el.dataset.line, kind: el.dataset.kind, blk: el.dataset.blk || null, r: el.dataset.r, c: el.dataset.c };
 }
 /* What a line's words are saved as (an op). */
-function textOps(ctx, info, text) {
+function textOps(ctx, info, text, fmt = null) {
   const p = plan(ctx, info.pid);
   if (!p) return [];
+  // 0.73.0: a line with formatting sends its ranges with its words (always: none means none)
+  const withFmt = (o, max) => (fmt ? { ...o, fmt: tidy(fmt, Math.min(max, text.length)) } : o);
   if (info.kind === "ptitle") return [{ op: "plan", set: { title: text.slice(0, 120) } }];
-  if (info.kind === "text") return [{ op: "block", block: { id: info.blk, text: text.slice(0, 4000) } }];
+  if (info.kind === "text") return [{ op: "block", block: withFmt({ id: info.blk, text: text.slice(0, 4000) }, 4000) }];
   if (info.kind === "btitle") return [{ op: "block", block: { id: info.blk, title: clean(text).slice(0, 80) } }];
-  if (info.kind === "item") return [{ op: "item", block: info.blk, item: { id: info.line, text: text.replace(/\n/g, " ").slice(0, 300) } }];
+  if (info.kind === "item") return [{ op: "item", block: info.blk, item: withFmt({ id: info.line, text: text.replace(/\n/g, " ").slice(0, 300) }, 300) }];
   if (info.kind === "cap") {
     const b = blk(p, info.blk);
     return [{ op: "block", block: { id: info.blk, image: { ...(b?.image || {}), caption: text.slice(0, 200) } } }];
@@ -474,7 +521,8 @@ function sendLine(ctx, el, { now = false } = {}) {
   delete TYPING[info.line];
   if (!DIRTY.has(info.line)) return;
   DIRTY.delete(info.line);
-  L.op(ctx, info.pid, textOps(ctx, info, getText(el)), { quiet: true, now, group: `t:${info.line}` });
+  const r = el.dataset.rich ? readRich(el) : null;
+  L.op(ctx, info.pid, textOps(ctx, info, r ? r.text : getText(el), r ? r.fmt : null), { quiet: true, now, group: `t:${info.line}` });
 }
 /* Leaving a line: a to-do learns its person and date ("@Anna fre"), a time plan line its time. */
 function commitLine(ctx, el) {
@@ -516,6 +564,131 @@ function commitLine(ctx, el) {
   }
 }
 
+/* ---------------------------------------------------------------- the bar's buttons (0.73.0) */
+const curLine = (ctx) => (CUR ? noteRoot(ctx)?.querySelector(`[data-line="${CSS.escape(CUR.line)}"]`) : null);
+function sendNow(ctx, el) {
+  DIRTY.add(el.dataset.line);
+  sendLine(ctx, el, { now: true });
+}
+/* A link on the chosen words: the bar becomes a field for the address. */
+function linkStart(ctx, el) {
+  const s = el.getRootNode?.().getSelection?.() || document.getSelection();
+  const r = s?.rangeCount ? s.getRangeAt(0) : null;
+  if (!r) return;
+  const a = offsetIn(el, r.startContainer, r.startOffset), b = offsetIn(el, r.endContainer, r.endOffset);
+  const rich = readRich(el);
+  const cur = rich.fmt.find((f) => f[2] === "a" && f[0] <= a && f[1] >= Math.max(a + 1, b));
+  BAR.link = { line: el.dataset.line, a, b, href: cur?.[3] || "" };
+  syncBar(ctx);
+  requestAnimationFrame(() => {
+    noteRoot(ctx)?.querySelector("input[data-kb-link]")?.focus();
+    if (BAR.link) BAR.link.opened = true;
+  });
+}
+/* The address set (or removed: null; undefined = cancel), and back to the line with the words still chosen. */
+function linkDone(ctx, href) {
+  const L0 = BAR.link;
+  BAR.link = null;
+  const el = L0 ? noteRoot(ctx)?.querySelector(`[data-line="${CSS.escape(L0.line)}"]`) : null;
+  if (!el) return syncBar(ctx);
+  el.focus({ preventScroll: true });
+  const s = el.getRootNode?.().getSelection?.() || document.getSelection();
+  const r = caretAt(el, L0.a);
+  const e2 = caretAt(el, L0.b);
+  r.setEnd(e2.startContainer, e2.startOffset);
+  s.removeAllRanges();
+  s.addRange(r);
+  if (href !== undefined && applyKind(el, "a", href)) sendNow(ctx, el);
+  syncBar(ctx);
+}
+function linkFix(v) {
+  v = String(v || "").trim();
+  if (!v) return "";
+  if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(v)) v = `mailto:${v}`;
+  else if (/^\+?[\d ]{6,}$/.test(v)) v = `tel:${v.replace(/ /g, "")}`;
+  else if (!/^(https?:|mailto:|tel:)/i.test(v)) v = `https://${v}`;
+  return linkOk(v) ? v : "";
+}
+/* One of the new buttons: true when it was handled. */
+function barAct(ctx, k) {
+  const note = noteRoot(ctx);
+  const kb = note?.querySelector(".pn-kb");
+  const kind = kb?.dataset.ctx || "other";
+  if (k === "link-ok") {
+    const v = note?.querySelector("input[data-kb-link]")?.value;
+    const href = linkFix(v);
+    if (v && !href) return ctx.toast(T(ctx, "Det ligner ikke en adresse")), true;
+    linkDone(ctx, href || null);
+    return true;
+  }
+  if (k === "unlink") return linkDone(ctx, null), true;
+  if (kind === "other") return false;
+  const el = curLine(ctx);
+  if (!el || !CUR) return false;
+  const p = plan(ctx, CUR.pid);
+  const b = blk(p, CUR.blk);
+  if (["b", "i", "u", "s", "m"].includes(k)) {
+    if (applyKind(el, k)) sendNow(ctx, el);
+    syncBar(ctx);
+    return true;
+  }
+  if (k === "a") return linkStart(ctx, el), true;
+  if (k === "aa") {
+    BAR.aa = !BAR.aa;
+    syncBar(ctx);
+    return true;
+  }
+  if (k.startsWith("st:") || k.startsWith("to:")) {
+    const to = k.slice(3);
+    if (CUR.kind === "text" && b?.type === to) return true;
+    convert(ctx, to);
+    return true;
+  }
+  if (k === "in" || k === "out") {
+    sendNow(ctx, el);
+    if (CUR.kind === "text" && b) L.op(ctx, p.id, [{ op: "block", block: { id: b.id, lv: Math.max(0, Math.min(3, (b.lv || 0) + (k === "in" ? 1 : -1))) } }]);
+    else if (CUR.kind === "item" && b) {
+      const it = itm(b, CUR.line);
+      if (it) L.op(ctx, p.id, [{ op: "item", block: b.id, item: { id: it.id, lv: Math.max(0, Math.min(3, (it.lv || 0) + (k === "in" ? 1 : -1))) } }]);
+    }
+    return true;
+  }
+  if ((k === "up" || k === "down") && CUR.kind === "item" && b) {
+    const items = b.items || [];
+    const i = items.findIndex((x) => x.id === CUR.line);
+    if (i < 0) return true;
+    if ((k === "up" && i === 0) || (k === "down" && i === items.length - 1)) return true;
+    sendNow(ctx, el);
+    const s = el.getRootNode?.().getSelection?.() || document.getSelection();
+    const pos = s?.rangeCount ? offsetIn(el, s.getRangeAt(0).startContainer, s.getRangeAt(0).startOffset) : "end";
+    const after = k === "up" ? (items[i - 2]?.id ?? "") : items[i + 1].id;
+    L.op(ctx, p.id, [{ op: "item_move", block: b.id, id: CUR.line, after }]);
+    focusLine(ctx, CUR.line, pos);
+    return true;
+  }
+  if (kind === "table" && b?.table && ["row", "col", "delrow"].includes(k)) {
+    sendNow(ctx, el);
+    const rows = JSON.parse(JSON.stringify(b.table.rows || []));
+    const r = +CUR.r, c = +CUR.c;
+    const w = rows[0]?.length || 2;
+    if (k === "row" && rows.length < 30) {
+      rows.splice(r + 1, 0, Array(w).fill(""));
+      L.op(ctx, p.id, [{ op: "block", block: { id: b.id, table: { rows } } }]);
+      focusLine(ctx, `${b.id}-${r + 1}-${c}`, "start");
+    } else if (k === "col" && w < 8) {
+      for (const row of rows) row.splice(c + 1, 0, "");
+      L.op(ctx, p.id, [{ op: "block", block: { id: b.id, table: { rows } } }]);
+      focusLine(ctx, `${b.id}-${r}-${c + 1}`, "start");
+    } else if (k === "delrow" && rows.length > 1) {
+      rows.splice(r, 1);
+      L.op(ctx, p.id, [{ op: "block", block: { id: b.id, table: { rows } } }]);
+      focusLine(ctx, `${b.id}-${Math.min(r, rows.length - 1)}-${c}`, "end");
+    }
+    return true;
+  }
+  return false;
+}
+
 /* ---------------------------------------------------------------- Enter and Backspace */
 function afterBlockId(p, bid) {
   return bid;
@@ -526,6 +699,10 @@ function splitLine(ctx, el, offset) {
   if (!p) return;
   const text = getText(el);
   const before = text.slice(0, offset), rest = text.slice(offset);
+  // 0.73.0: a formatted line keeps its formatting on both sides of the cut
+  const rich = el.dataset.rich ? readRich(el) : null;
+  const rb = rich ? sliceRich(rich, 0, offset) : null, rr = rich ? sliceRich(rich, offset) : null;
+  const fm = (x) => (x?.fmt?.length ? { fmt: x.fmt } : {});
   sendLine(ctx, el);
   if (info.kind === "ptitle") {
     const first = (p.blocks || []).find((b) => !b.day);
@@ -545,9 +722,10 @@ function splitLine(ctx, el, offset) {
   }
   if (info.kind === "text") {
     const b = blk(p, info.blk);
-    const nb = blank("p", b?.day || null, { text: rest });
-    L.op(ctx, p.id, [{ op: "block", block: { id: info.blk, text: before } }, { op: "block", block: nb, after: info.blk }]);
-    el.textContent = before;
+    const nb = blank("p", b?.day || null, { text: rest, ...fm(rr), ...(b?.lv ? { lv: b.lv } : {}) });
+    L.op(ctx, p.id, [{ op: "block", block: { id: info.blk, text: before, fmt: rb?.fmt || [] } }, { op: "block", block: nb, after: info.blk }]);
+    if (rb) el.innerHTML = richHtml(rb.text, rb.fmt);
+    else el.textContent = before;
     return focusLine(ctx, nb.id, "start");
   }
   if (info.kind === "cell") {
@@ -581,9 +759,10 @@ function splitLine(ctx, el, offset) {
       return focusLine(ctx, nb.id, "start");
     }
     commitLine(ctx, el);
-    el.textContent = before;
-    const ni = item({ text: rest, ...(b.type === "pack" ? { list: it.list } : {}) });
-    L.op(ctx, p.id, [{ op: "item", block: b.id, item: { id: it.id, text: before } }, { op: "item", block: b.id, item: ni, after: it.id }]);
+    if (rb) el.innerHTML = richHtml(rb.text, rb.fmt);
+    else el.textContent = before;
+    const ni = item({ text: rest, ...fm(rr), ...(it.lv ? { lv: it.lv } : {}), ...(b.type === "pack" ? { list: it.list } : {}) });
+    L.op(ctx, p.id, [{ op: "item", block: b.id, item: { id: it.id, text: before, ...(rb ? { fmt: rb.fmt } : {}) } }, { op: "item", block: b.id, item: ni, after: it.id }]);
     return focusLine(ctx, ni.id, "start");
   }
 }
@@ -617,13 +796,16 @@ function backspace(ctx, el) {
     if (pinfo?.kind === "item" && pinfo.blk === b.id) {
       const pt = getText(prev);
       sendLine(ctx, el);
-      L.op(ctx, p.id, [{ op: "item", block: b.id, item: { id: pinfo.line, text: pt + text } }, { op: "item_del", block: b.id, id: it.id }]);
+      // 0.73.0: the formatting of both lines comes along
+      const j = el.dataset.rich && prev.dataset.rich ? joinRich(readRich(prev), readRich(el)) : null;
+      L.op(ctx, p.id, [{ op: "item", block: b.id, item: { id: pinfo.line, text: pt + text, ...(j ? { fmt: j.fmt } : {}) } }, { op: "item_del", block: b.id, id: it.id }]);
       focusLine(ctx, pinfo.line, pt.length);
       return true;
     }
     // the first line of a plain list: it becomes text
     if (["list", "bullet", "num"].includes(b.type) && (b.items || [])[0]?.id === it.id) {
-      const nb = blank("p", b.day || null, { text });
+      const f = el.dataset.rich ? readRich(el).fmt : [];
+      const nb = blank("p", b.day || null, { text, ...(f.length ? { fmt: f } : {}) });
       const ops = [{ op: "item_del", block: b.id, id: it.id }, { op: "block", block: nb, after: p.blocks[p.blocks.findIndex((x) => x.id === b.id) - 1]?.id ?? "" }];
       if ((b.items || []).length === 1 && !b.title) ops.push({ op: "block_del", id: b.id });
       L.op(ctx, p.id, ops);
@@ -642,7 +824,8 @@ function backspace(ctx, el) {
     if (pinfo?.kind === "text") {
       const pt = getText(prev);
       sendLine(ctx, el);
-      L.op(ctx, p.id, [{ op: "block", block: { id: pinfo.blk, text: pt + text } }, { op: "block_del", id: info.blk }]);
+      const j = joinRich(readRich(prev), readRich(el));
+      L.op(ctx, p.id, [{ op: "block", block: { id: pinfo.blk, text: pt + text, fmt: j.fmt } }, { op: "block_del", id: info.blk }]);
       focusLine(ctx, pinfo.line, pt.length);
       return true;
     }
@@ -662,7 +845,7 @@ function convert(ctx, to) {
   if (c.kind === "text" && b) {
     if (TEXTS[to]) return L.op(ctx, p.id, [{ op: "block", block: { id: b.id, type: to } }]), focusLine(ctx, b.id);
     if (LISTS[to]) {
-      const ni = item({ text: b.text || "" });
+      const ni = item({ text: b.text || "", ...(RICH_LISTS.includes(to) && b.fmt?.length ? { fmt: b.fmt } : {}) });
       L.op(ctx, p.id, [{ op: "block", block: { id: b.id, type: to, text: "" } }, { op: "item", block: b.id, item: ni }]);
       return focusLine(ctx, ni.id);
     }
@@ -671,7 +854,7 @@ function convert(ctx, to) {
     if (LISTS[to]) return L.op(ctx, p.id, [{ op: "block", block: { id: b.id, type: to } }]), focusLine(ctx, c.line);
     if (TEXTS[to]) {
       const it = itm(b, c.line);
-      const nb = blank(to, b.day || null, { text: it?.text || "" });
+      const nb = blank(to, b.day || null, { text: it?.text || "", ...(it?.fmt?.length ? { fmt: it.fmt } : {}) });
       const ops = [{ op: "item_del", block: b.id, id: c.line }, { op: "block", block: nb, after: b.id }];
       if ((b.items || []).length === 1 && !b.title) ops.push({ op: "block_del", id: b.id });
       L.op(ctx, p.id, ops);
@@ -1502,6 +1685,14 @@ export function initNote(ctx) {
         e.preventDefault();
         return doHistory(ctx, k === "y" || e.shiftKey ? "redo" : "undo");
       }
+      if (e.key === "Enter" && !e.isComposing && el.matches?.("input[data-kb-link]")) {
+        e.preventDefault();
+        return barAct(ctx, "link-ok");
+      }
+      if (e.key === "Escape" && el.matches?.("input[data-kb-link]")) {
+        e.preventDefault();
+        return linkDone(ctx, undefined);
+      }
       // the block's fields: Enter adds
       if (e.key === "Enter" && !e.isComposing && el.matches?.("input[data-pn-add]")) {
         e.preventDefault();
@@ -1674,6 +1865,7 @@ export function initNote(ctx) {
     if (kbBtn) {
       const k = kbBtn.dataset.kb;
       if (k === "ok") return ctx.root.activeElement?.blur?.();
+      if (barAct(ctx, k)) return;
       if (k === "aa" || k === "insert") return insertSheet(ctx, k);
       if (k === "check") return convert(ctx, "list");
       if (k === "lists") return listPop(ctx);
