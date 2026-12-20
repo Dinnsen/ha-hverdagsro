@@ -179,26 +179,35 @@ function shopHtml(ctx, p, b, edit) {
   const shop = open.find((i) => i.product?.store)?.product.store || "";
   const r = (i) => {
     const pr = i.product;
+    const pick = edit && mr && !i.done;
+    // 0.72.0: the product is chosen from the picture to the left (one clear place); the line under the name is only text
     const sub = pr
-      ? `<button class="pn-prod" data-act="pn-pexp" data-plan="${esc(p.id)}" data-id="${esc(i.id)}"${edit ? "" : " disabled"}>${esc(pr.name)}${pr.price != null ? ` · ${esc(kr(pr.price))}` : ""}${pr.store ? ` · ${esc(pr.store)}` : ""}</button>`
-      : edit && mr
-      ? `<button class="pn-pick" data-act="pn-pexp" data-plan="${esc(p.id)}" data-id="${esc(i.id)}">${esc(T(ctx, "Vælg vare ›"))}</button>`
+      ? `<span class="pn-prod">${esc(pr.name)}${pr.price != null ? ` · ${esc(kr(pr.price))}` : ""}${pr.store ? ` · ${esc(pr.store)}` : ""}</span>`
       : i.price != null
       ? `<small>${esc(kr(i.price))} kr</small>`
       : "";
     const ls = lineSum(i);
     const isExp = UI.exp === i.id && edit;
+    const n = String(i.qty || 1).replace(".", ",");
+    // 0.72.0: "2 stk" is a button that opens a big stepper, which stays until you tap somewhere else
     const qty = edit && !i.done
-      ? `<span class="pn-step sm"><button data-act="pn-qty" data-plan="${esc(p.id)}" data-id="${esc(i.id)}" data-d="-1" aria-label="${esc(T(ctx, "Færre"))}">${svg("minus")}</button><i>${esc(String(i.qty || 1).replace(".", ","))}</i><button data-act="pn-qty" data-plan="${esc(p.id)}" data-id="${esc(i.id)}" data-d="1" aria-label="${esc(T(ctx, "Flere"))}">${svg("plus")}</button></span>`
-      : `<small>${esc(T(ctx, "{n} stk", { n: i.qty || 1 }))}</small>`;
-    const line = row(ctx, p, b, i, `${checkBtn(p, i)}<button class="pn-pic sm" data-act="pn-pexp" data-plan="${esc(p.id)}" data-id="${esc(i.id)}" tabindex="-1"${edit ? "" : " disabled"}>${pic(pr, i.text)}</button><span class="pn-col">${itemEd(ctx, p, b, i, edit)}${sub}</span><span class="pn-qp"><b>${ls != null ? esc(kr(ls)) : ""}</b>${qty}${edit && !i.done ? `<small class="pn-qtyt">${esc(T(ctx, "{n} stk", { n: String(i.qty || 1).replace(".", ",") }))}</small>` : ""}</span>`, { edit, cls: `pn-srow${isExp ? " exp" : ""}` });
+      ? UI.qty === i.id || isExp
+        ? `<span class="pn-step pn-qs"><button data-act="pn-qty" data-plan="${esc(p.id)}" data-id="${esc(i.id)}" data-d="-1" aria-label="${esc(T(ctx, "Færre"))}"${(i.qty || 1) <= 1 ? " disabled" : ""}>${svg("minus")}</button><i aria-live="polite">${esc(n)}</i><button data-act="pn-qty" data-plan="${esc(p.id)}" data-id="${esc(i.id)}" data-d="1" aria-label="${esc(T(ctx, "Flere"))}">${svg("plus")}</button></span>`
+        : `<button class="pn-qbtn" data-act="pn-qopen" data-plan="${esc(p.id)}" data-id="${esc(i.id)}" aria-label="${esc(T(ctx, "Antal: {n}. Tryk for at ændre", { n }))}">${esc(T(ctx, "{n} stk", { n }))}</button>`
+      : `<small>${esc(T(ctx, "{n} stk", { n }))}</small>`;
+    const tile = pick
+      ? `<button class="pn-pic sm${pr ? "" : " pick"}" data-act="pn-pexp" data-plan="${esc(p.id)}" data-id="${esc(i.id)}" aria-label="${esc(pr ? T(ctx, "Skift vare") : T(ctx, "Vælg vare"))}" aria-expanded="${isExp}">${pr ? pic(pr, i.text) : svg("search")}</button>`
+      : `<span class="pn-pic sm">${pic(pr, i.text)}</span>`;
+    const line = row(ctx, p, b, i, `${checkBtn(p, i)}${tile}<span class="pn-col">${itemEd(ctx, p, b, i, edit)}${sub}</span><span class="pn-qp"><b>${ls != null ? esc(kr(ls)) : ""}</b>${qty}</span>`, { edit, cls: `pn-srow${isExp ? " exp" : ""}${UI.qty === i.id ? " qo" : ""}` });
     if (!isExp) return line;
     const q = clean(i.text).toLowerCase();
-    return `${line}<div class="pn-pch" data-pch="${esc(i.id)}" data-plan="${esc(p.id)}" data-q="${esc(q)}">${fromLine(ctx, PRODUCTS.q[q])}<div class="pn-pcs">${productCards(ctx, PRODUCTS.q[q], pr)}</div><label class="pn-sw sm"><input type="checkbox" data-pn-remember checked><span>${esc(T(ctx, "Brug denne næste gang der står »{w}«", { w: q }))}</span></label></div>`;
+    const head = `<div class="pn-pchh"><b>${esc(T(ctx, "Vælg vare til »{w}«", { w: i.text }))}</b>${pr ? `<button class="pn-pchx" data-act="pn-punset" data-plan="${esc(p.id)}" data-id="${esc(i.id)}">${esc(T(ctx, "Fjern vare"))}</button>` : ""}<button class="pn-pchx close" data-act="pn-pexp" data-plan="${esc(p.id)}" data-id="${esc(i.id)}" aria-label="${esc(T(ctx, "Luk"))}">${svg("x")}<span>${esc(T(ctx, "Luk"))}</span></button></div>`;
+    return `${line}<div class="pn-pch" data-pch="${esc(i.id)}" data-plan="${esc(p.id)}" data-q="${esc(q)}">${head}${fromLine(ctx, PRODUCTS.q[q])}<div class="pn-pcs">${productCards(ctx, PRODUCTS.q[q], pr)}</div><label class="pn-sw sm"><input type="checkbox" data-pn-remember checked><span>${esc(T(ctx, "Brug denne næste gang der står »{w}«", { w: q }))}</span></label></div>`;
   };
   const right = `<span class="pn-sum"><b>${sum ? `ca. ${esc(fmtKr(Math.round(sum)))} kr` : ""}</b></span>`;
+  const free = open.length - linked;
   const send = edit && open.length
-    ? `<button class="pn-send" data-act="pn-send" data-plan="${esc(p.id)}" data-id="${esc(b.id)}">${svg("send")}<span>${esc(mr ? (shop ? T(ctx, "Til {s} · {n} varer", { s: shop, n: linked || open.length }) : T(ctx, "Til butikkens liste · {n} varer", { n: linked || open.length })) : T(ctx, "Til indkøbslisten · {n} varer", { n: open.length }))}</span>${mr && open.length - linked ? `<small>${esc(T(ctx, "{n} mangler en vare", { n: open.length - linked }))}</small>` : ""}</button>`
+    ? `<button class="pn-send" data-act="pn-send" data-plan="${esc(p.id)}" data-id="${esc(b.id)}">${svg("send")}<span>${esc(mr ? (shop ? T(ctx, "Til {s} · {n} varer", { s: shop, n: open.length }) : T(ctx, "Til butikkens liste · {n} varer", { n: open.length })) : T(ctx, "Til indkøbslisten · {n} varer", { n: open.length }))}</span>${mr && free ? `<small>${esc(free === 1 ? T(ctx, "1 uden vare kommer på som tekst") : T(ctx, "{n} uden vare kommer på som tekst", { n: free }))}</small>` : ""}</button>`
     : "";
   return `${blockHead(ctx, p, b, edit, right)}${open.map(r).join("")}${doneFold(ctx, b, done, r)}${edit ? `${addField(ctx, p, b, mr ? T(ctx, "Søg en vare, fx »kartofler«") : T(ctx, "Tilføj vare, fx »fløde 2«"), 'data-shop="1"', mr ? "search" : "plus")}<div class="pn-sug" data-sug="${esc(b.id)}" hidden></div>` : ""}${send}`;
 }
@@ -428,7 +437,35 @@ export function driveCalc(ctx, dr, car, startSoc) {
   return { out, back, total, backTotal, backStart, rb };
 }
 
-/* A real map (OpenStreetMap tiles drawn by CARTO) under the route: tiles at the zoom that fits the route. */
+/* A real map under the route: OpenStreetMap's tiles at the zoom that fits the route, fetched through Home Assistant
+   (maptiles.py, 0.72.0) so the phone never asks a map service itself and no key is needed. Each tile is fetched once
+   and kept as a blob url. */
+export const TILES = {}; // "z/x/y" → blob url | "loading" | "error"
+const tileSrc = (k) => (TILES[k] && TILES[k] !== "loading" && TILES[k] !== "error" ? ` src="${esc(TILES[k])}"` : "");
+async function loadTile(ctx, k) {
+  TILES[k] = "loading";
+  try {
+    const res = await ctx.hass.fetchWithAuth(`/api/hverdagsro/planner/tile/${k}`);
+    if (!res.ok) throw new Error(String(res.status));
+    TILES[k] = URL.createObjectURL(await res.blob());
+  } catch (err) {
+    TILES[k] = "error";
+  }
+  return TILES[k];
+}
+/* After a draw: the map's tiles that are not fetched yet are fetched and put in place (no new draw needed). */
+export function fillTiles(ctx, root) {
+  const put = (k, u) => {
+    if (u && u !== "loading" && u !== "error") for (const x of root.querySelectorAll(`img[data-tile="${k}"]`)) x.src = u;
+  };
+  for (const img of root?.querySelectorAll?.("img[data-tile]:not([src])") || []) {
+    const k = img.dataset.tile;
+    if (TILES[k] === "error") continue;
+    if (TILES[k] === "loading") setTimeout(() => put(k, TILES[k]), 800);
+    else if (TILES[k]) put(k, TILES[k]);
+    else loadTile(ctx, k).then((u) => put(k, u));
+  }
+}
 const TILE = 256;
 const lon2x = (lon, z) => ((lon + 180) / 360) * TILE * 2 ** z;
 const lat2y = (lat, z) => {
@@ -448,15 +485,13 @@ export function mapHtml(ctx, r, stops, label, via = []) {
   const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
   const x0 = cx - W / 2, y0 = cy - H / 2;
   const dark = ctx.host?.getAttribute?.("data-theme") !== "light";
-  const style = dark ? "dark_all" : "light_all";
   const tiles = [];
   const n = 2 ** z;
   for (let tx = Math.floor(x0 / TILE); tx <= Math.floor((x0 + W) / TILE); tx++)
     for (let ty = Math.floor(y0 / TILE); ty <= Math.floor((y0 + H) / TILE); ty++) {
       if (ty < 0 || ty >= n) continue;
       const wx = ((tx % n) + n) % n;
-      const sub = "abcd"[(tx + ty + 4 * n) % 4];
-      tiles.push(`<img src="https://${sub}.basemaps.cartocdn.com/${style}/${z}/${wx}/${ty}@2x.png" alt="" loading="lazy" referrerpolicy="no-referrer" style="left:${(((tx * TILE - x0) / W) * 100).toFixed(3)}%;top:${(((ty * TILE - y0) / H) * 100).toFixed(3)}%;width:${((TILE / W) * 100).toFixed(3)}%;height:${((TILE / H) * 100).toFixed(3)}%">`);
+      tiles.push(`<img data-tile="${z}/${wx}/${ty}"${tileSrc(`${z}/${wx}/${ty}`)} alt="" style="left:${(((tx * TILE - x0) / W) * 100).toFixed(3)}%;top:${(((ty * TILE - y0) / H) * 100).toFixed(3)}%;width:${((TILE / W) * 100).toFixed(3)}%;height:${((TILE / H) * 100).toFixed(3)}%">`);
     }
   const X = (q) => (lon2x(q[0], z) - x0).toFixed(1), Y = (q) => (lat2y(q[1], z) - y0).toFixed(1);
   const d = pts.map((q, i) => `${i ? "L" : "M"}${X(q)} ${Y(q)}`).join("");
@@ -464,7 +499,7 @@ export function mapHtml(ctx, r, stops, label, via = []) {
   const st = stops.map((s) => `<g transform="translate(${X([s.lon, s.lat])} ${Y([s.lon, s.lat])})"><circle r="11" class="st"/><path d="M1 -6l-5 7h4l-1 5 5-7h-4z" class="stb"/></g>`).join("");
   const a = pts[0], b = pts[pts.length - 1];
   const vs = via.map((v, i) => `<g transform="translate(${X([v.lon, v.lat])} ${Y([v.lon, v.lat])})"><circle r="9" class="vi"/><text y="3.6" class="vt">${i + 1}</text></g>`).join("");
-  return `<div class="pn-map" role="img" aria-label="${esc(label)}"><div class="pn-tiles">${tiles.join("")}</div><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" class="bgl"/><path d="${d}" class="fgl"/>${chg}${st}${vs}<circle cx="${X(a)}" cy="${Y(a)}" r="8" class="a"/><g transform="translate(${X(b)} ${Y(b)})"><path d="M0 0c-8 -10 -13 -14 -13 -21a13 13 0 0 1 26 0c0 7 -5 11 -13 21z" class="b"/><circle cy="-21" r="4.5" class="bi"/></g></svg><span class="pn-attr">© OpenStreetMap · © CARTO</span></div>`;
+  return `<div class="pn-map${dark ? " dk" : ""}" role="img" aria-label="${esc(label)}"><div class="pn-tiles">${tiles.join("")}</div><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" class="bgl"/><path d="${d}" class="fgl"/>${chg}${st}${vs}<circle cx="${X(a)}" cy="${Y(a)}" r="8" class="a"/><g transform="translate(${X(b)} ${Y(b)})"><path d="M0 0c-8 -10 -13 -14 -13 -21a13 13 0 0 1 26 0c0 7 -5 11 -13 21z" class="b"/><circle cy="-21" r="4.5" class="bi"/></g></svg><span class="pn-attr">© OpenStreetMap</span></div>`;
 }
 function node(ctx, icon, cls, t, title, sub, pct, last = false) {
   if (pct != null) pct = Math.max(0, Math.round(pct));

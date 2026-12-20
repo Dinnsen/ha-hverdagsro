@@ -8,7 +8,7 @@ from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from . import planfiles
+from . import maptiles, planfiles
 from .const import DOMAIN, PLATFORMS, STORAGE_KEY, STORAGE_VERSION
 from .family import Family, HverdagsroConfigEntry
 from .looks import Looks
@@ -30,6 +30,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_register_websocket(hass)
     async_register_views(hass)
     planfiles.async_register_views(hass)
+    maptiles.async_register_views(hass)
     return True
 
 
@@ -86,6 +87,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     if not [other for other in hass.config_entries.async_entries(DOMAIN) if other.entry_id != entry.entry_id]:
         await hass.async_add_executor_job(remove_all, hass)
         await hass.async_add_executor_job(planfiles.remove_all, hass)
+        await hass.async_add_executor_job(maptiles.remove_all, hass)
 
 
 async def async_remove_config_entry_device(

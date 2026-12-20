@@ -159,7 +159,35 @@ const SHOP_RUN = `(async () => { ${SETUP}
   must(/kr/.test(root.querySelector('.pn-b-shop').textContent), 'no price');
   must(/· Butik B/.test(root.querySelector('.pn-b-shop .pn-prod').textContent), 'no shop on the line');
   must(/Til Butik B/.test(root.querySelector('.pn-b-shop .pn-send').textContent), 'send: ' + root.querySelector('.pn-b-shop .pn-send').textContent);
-  return 'products while typing and inline'; })()`;
+  // 0.72.0: the line stays while its chooser is open, and Luk closes it; a product chosen by mistake can be removed
+  const other = find('shop', plan.days[0].id).items[1];
+  root.querySelector('.pn-b-shop [data-act="pn-pexp"][data-id="' + other.id + '"]').click(); await wait(700);
+  must(root.querySelector('.pn-b-shop .pn-row[data-item="' + other.id + '"]') && root.querySelector('[data-pch="' + other.id + '"]'), 'the line went away with its chooser open');
+  must(root.querySelectorAll('.pn-b-shop .pn-fold').length <= 1, 'a doubled fold');
+  root.querySelector('[data-pch="' + other.id + '"] .pn-pchx.close').click(); await wait(500);
+  must(!root.querySelector('[data-pch]'), 'Luk did not close the chooser');
+  root.querySelector('.pn-b-shop [data-act="pn-pexp"][data-id="' + other.id + '"]').click(); await wait(600);
+  root.querySelector('.pn-b-shop .pn-h1, .pn-title, h1')?.click(); root.querySelector('.pn-b-shop .pn-bh')?.click(); await wait(500);
+  must(!root.querySelector('[data-pch]'), 'a tap outside did not close the chooser');
+  root.querySelector('.pn-b-shop [data-act="pn-pexp"][data-id="' + pol.id + '"]').click(); await wait(600);
+  root.querySelector('[data-pch="' + pol.id + '"] [data-act="pn-punset"]').click(); await wait(600);
+  must(!find('shop', plan.days[0].id).items[0].product, 'Fjern vare kept the product');
+  root.querySelector('[data-pch] .pn-pchx.close').click(); await wait(500);
+  // the number: "2 stk" opens a stepper that stays while it is used
+  const q0 = find('shop', plan.days[0].id).items[0].qty || 1;
+  root.querySelector('.pn-b-shop [data-act="pn-qopen"][data-id="' + pol.id + '"]').click(); await wait(400);
+  const plus = root.querySelector('.pn-b-shop .pn-qs [data-d="1"]'); must(plus, 'no stepper');
+  must(plus.getBoundingClientRect().width >= 40 && plus.getBoundingClientRect().height >= 40, 'small stepper: ' + plus.getBoundingClientRect().width);
+  plus.click(); await wait(500); root.querySelector('.pn-b-shop .pn-qs [data-d="1"]').click(); await wait(600);
+  must(find('shop', plan.days[0].id).items[0].qty === q0 + 2, 'qty: ' + find('shop', plan.days[0].id).items[0].qty);
+  // every line goes to the shop: a product as the product, the rest as text
+  P.hass.__calls.length = 0;
+  root.querySelector('.pn-b-shop .pn-send').click(); await wait(900);
+  const adds = P.hass.__calls.filter((c) => c.type === 'middagsro/list/add');
+  const open = find('shop', plan.days[0].id).items.filter((i) => !i.done);
+  must(adds.length === open.length, 'sent ' + adds.length + ' of ' + open.length);
+  must(adds.some((c) => c.name && !c.product_id) && adds.some((c) => c.product_id), 'names and products: ' + JSON.stringify(adds));
+  return 'products while typing and inline, Luk, stepper, all lines sent'; })()`;
 
 // Opgaver by day: a section per day, each with its own field.
 const TASKS_RUN = `(async () => { ${SETUP}
@@ -201,7 +229,10 @@ const DRIVE_RUN = `(async () => { ${SETUP}
   const sug = inp.closest('.pn-dto-w').querySelector('[data-dsug]'); must(sug && !sug.hidden && /Lego Feriepark/.test(sug.textContent), 'no places: ' + sug?.textContent);
   sug.querySelector('[data-place="0"]').click(); await wait(1200);
   const blk = await until(() => root.querySelector('.pn-drive .pn-map')); must(blk, 'no map');
-  must(root.querySelector('.pn-drive .pn-map img[src*="basemaps.cartocdn.com"]'), 'no map tiles');
+  // 0.72.0: the tiles come through Home Assistant (no map service asked from the browser, no key)
+  must(await until(() => root.querySelector('.pn-drive .pn-map img[data-tile][src^="blob:"]')), 'no map tiles');
+  must(!root.querySelector('.pn-drive .pn-map img[src^="http"]'), 'a tile from the internet');
+  must(P.hass.__calls.some((c) => c.type === 'fetch' && String(c.url).startsWith('/api/hverdagsro/planner/tile/')), 'tile not asked from Home Assistant');
   const txt = root.querySelector('.pn-drive').textContent;
   must(/420 km/.test(txt), 'stats: ' + txt.slice(0, 200));
   must(root.querySelector('.pn-node.stop'), 'no charging stop: ' + txt.slice(0, 400));

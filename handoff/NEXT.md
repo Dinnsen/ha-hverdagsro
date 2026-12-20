@@ -1,6 +1,22 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-19 (0.71.2).
+Last updated: 2026-12-20 (0.72.0).
+
+## 0.72.0 – Planlægger: map, sending and Indkøb
+Owner's four points (20 Dec): the quantity was hard to hit, lines without a product were not sent, Vælg vare opened by
+mistake and was hard to close, the route map showed CARTO's "API KEY REQUIRED".
+- Map: `maptiles.py` (`/api/hverdagsro/planner/tile/{z}/{x}/{y}`, requires_auth) fetches OpenStreetMap tiles with
+  Hverdagsro's User-Agent and keeps them in `hass.config.cache_path("hverdagsro", "tiles")` for 30 days (max 3000;
+  not in backups). Frontend: `TILES`/`fillTiles` in hv-plan-blocks.js (fetchWithAuth → blob url, set straight in the
+  DOM after each draw). Dark mode is a veil (`.pn-map.dk .pn-tiles::after`), no CSS filter. Same idea as Samvio's geo.py.
+- Send: `pn-send` sends products as products and the rest as `{name}` with `middagsro/list/add` (Middagsro ≥ 3.2 takes
+  `name`), to the same shop entry; what fails (a Bilka basket) goes to the family's todo list.
+- Indkøb row: the tile on the left is the only way into the chooser (dashed search tile without a product); the line
+  under the name is text. »N stk« is `pn-qopen` → big stepper `.pn-qs` (UI.qty) until a pointerdown outside it.
+  The chooser has a head (Luk, Fjern vare = `pn-punset`), closes on a tap outside or Esc.
+- Bug: `morphKeyed` keyed a line and its chooser by the same item id, so the line vanished and the fold doubled when
+  the chooser opened. Keys now carry the attribute name.
+
 
 ## 0.71.2 – charger search, third try
 0.71.1 on his HA at 22:13: overpass-api.de "502 … at capacity, all query workers are busy"; kumi and private.coffee
