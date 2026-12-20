@@ -2,6 +2,19 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.73.0
+
+- Planlægger: the bar over the keyboard follows the line you are in (design round 10).
+  - In text: Aa, bold, italic, bulleted list, checklist, indent and Insert.
+  - With words chosen: bold, italic, underline, strikethrough, link and highlight (what is already on shows as on).
+  - Aa puts the line's style (heading, subheading, body text) over the bar, so the keyboard stays.
+  - In a list or checklist: outdent and indent (three steps), switch between bulleted list and checklist, move the
+    line up or down.
+  - In a table: new row, new column, delete row.
+  - In Indkøb, Tidsplan, Hvem tager hvad and Budget the bar is as before.
+- Formatting is saved beside the words (the words stay plain text for everything else), comes along when a line is
+  split with Enter or joined with Backspace, and is dropped if someone changes the words in an older app.
+
 ## 0.72.1
 
 - Planlægger: lines of body text written with Enter follow each other as lines in a text, without a gap and without

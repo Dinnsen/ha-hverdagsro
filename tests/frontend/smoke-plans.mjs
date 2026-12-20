@@ -368,7 +368,9 @@ const UNDO_RUN = `(async () => { ${SETUP}
   ctx.go('plan:' + plan.id); await wait(600);
   root.querySelector('[data-act="pn-ghost"]').click(); await wait(400);
   await type('Hej med dig'); await wait(500);
-  root.querySelector('.pn-kb [data-kb="table"]').click(); await wait(700);
+  // 0.73.0: in text the table is under Indsæt
+  root.querySelector('.pn-kb [data-kb="insert"]').click(); await wait(500);
+  root.querySelector('.pn-ins [data-k="table"]').click(); await wait(700);
   must(fresh().blocks.some((b) => b.type === 'table'), 'no table');
   const u = () => root.querySelector('[data-hist="undo"]'), r = () => root.querySelector('[data-hist="redo"]');
   must(!u().disabled && r().disabled, 'history buttons');
@@ -389,7 +391,8 @@ const LIST_RUN = `(async () => { ${SETUP}
   ctx.go('plan:' + plan.id); await wait(600);
   root.querySelector('[data-act="pn-ghost"]').click(); await wait(400);
   const tabs = root.querySelector('nav.tabs'); must(!tabs || getComputedStyle(tabs).display === 'none', 'tabs while writing');
-  root.querySelector('.pn-kb [data-kb="lists"]').click(); await wait(400);
+  // 0.73.0: in text the lists, pictures and links are under Indsæt
+  root.querySelector('.pn-kb [data-kb="insert"]').click(); await wait(400);
   const sh = root.querySelector('.pn-ins [data-k="list"]'); must(sh, 'no lists sheet');
   sh.click(); await wait(700);
   const lb = fresh().blocks.find((b) => b.type === 'list'); must(lb, 'no checklist');
@@ -398,7 +401,7 @@ const LIST_RUN = `(async () => { ${SETUP}
   must(!fresh().blocks.some((b) => b.id === lb.id), 'the empty list stayed');
   must(!tabs || getComputedStyle(tabs).display !== 'none', 'tabs gone after writing');
   root.querySelector('[data-act="pn-ghost"]').click(); await wait(400);
-  root.querySelector('.pn-kb [data-kb="clip"]').click(); await wait(400);
+  root.querySelector('.pn-kb [data-kb="insert"]').click(); await wait(400);
   must(root.querySelector('.pn-ins [data-k="image"]') && root.querySelector('.pn-ins [data-k="link"]'), 'no picture/link sheet');
   return 'lists, picture and link, empty lists go'; })()`;
 
@@ -446,6 +449,65 @@ const SWIPE_RUN = `(async () => { ${SETUP}
     must(order() !== o0, 'the handle did not move a line with a finger: ' + order()); }
   return 'swipe left from a chip, full swipe right ticks, hold: duplicate and move to a day'; })()`;
 
+/* 0.73.0 (design round 10): the bar follows the line – bold on a chosen word, kept through Enter and Backspace, Aa's
+   strip, a checklist line stepped in, a link, a table's own buttons. */
+const BAR_RUN = `(async () => { ${SETUP}
+  const R = await import('${FE}/hv-plan-rich.js');
+  ctx.go('plan:' + plan.id); await wait(600);
+  root.querySelector('[data-act="pn-ghost"]').click(); await wait(500);
+  await type('Første linje fed'); await wait(500);
+  const bar = () => root.querySelector('.pn-kb');
+  must(bar().dataset.ctx === 'text' && bar().querySelector('[data-kb="b"]') && bar().querySelector('[data-kb="to:list"]'), 'no text bar: ' + bar().dataset.ctx);
+  let el = focused();
+  const pick = (a, b) => { const r = document.createRange(); r.setStart(el.firstChild, a); r.setEnd(el.firstChild, b); const s = document.getSelection(); s.removeAllRanges(); s.addRange(r); };
+  pick(13, 16); await wait(300);
+  must(bar().dataset.ctx === 'sel' && bar().querySelector('[data-kb="u"]') && bar().querySelector('[data-kb="m"]'), 'no bar for a chosen word: ' + bar().dataset.ctx);
+  bar().querySelector('[data-kb="b"]').click(); await wait(800);
+  const txt = () => fresh().blocks.find((x) => (x.text || '').startsWith('Første'));
+  must(JSON.stringify(txt()?.fmt) === '[[13,16,"b"]]', 'bold not kept: ' + JSON.stringify(txt()));
+  must(el.querySelector('b')?.textContent === 'fed', 'bold not drawn: ' + el.innerHTML);
+  must(bar().querySelector('[data-kb="b"]').getAttribute('aria-pressed') === 'true', 'Fed not shown as on');
+  // Enter before "fed": the new line is bold; Backspace joins them again with the bold in place
+  const c = R.caretAt(el, 13); const s = document.getSelection(); s.removeAllRanges(); s.addRange(c); await wait(100);
+  await key('Enter'); await wait(800);
+  const two = fresh().blocks.filter((x) => x.type === 'p' && ['Første linje ', 'fed'].includes(x.text));
+  must(two.length === 2 && JSON.stringify(two[1].fmt) === '[[0,3,"b"]]', 'split: ' + JSON.stringify(two));
+  await key('Backspace'); await wait(800);
+  must(JSON.stringify(txt()?.fmt) === '[[13,16,"b"]]' && txt().text === 'Første linje fed', 'join: ' + JSON.stringify(txt()));
+  // Aa: the style over the bar (the keyboard stays), the line becomes a heading
+  bar().querySelector('[data-kb="aa"]').click(); await wait(300);
+  must(bar().querySelector('.pn-kbaa') && !document.querySelector('.sheet, [role=dialog][open]'), 'no style strip');
+  bar().querySelector('[data-kb="st:h1"]').click(); await wait(600);
+  must(txt()?.type === 'h1', 'not a heading: ' + txt()?.type);
+  bar().querySelector('[data-kb="st:p"]')?.click(); await wait(500);
+  // a checklist line, stepped in
+  bar().querySelector('[data-kb="aa"]')?.getAttribute('aria-pressed') === 'true' && bar().querySelector('[data-kb="aa"]').click(); await wait(200);
+  bar().querySelector('[data-kb="to:list"]').click(); await wait(700);
+  must(bar().dataset.ctx === 'list' && bar().querySelector('[data-kb="in"]') && bar().querySelector('[data-kb="up"]'), 'no list bar: ' + bar().dataset.ctx);
+  bar().querySelector('[data-kb="in"]').click(); await wait(600);
+  const lb = () => fresh().blocks.find((x) => x.type === 'list' && x.items.some((i) => i.text.startsWith('Første')));
+  const it = lb()?.items.find((i) => i.text.startsWith('Første'));
+  must(it?.lv === 1 && JSON.stringify(it.fmt) === '[[13,16,"b"]]', 'list line: ' + JSON.stringify(it));
+  must(root.querySelector('.pn-row.pn-lv1[data-item="' + it.id + '"]'), 'not drawn stepped in');
+  // a link on a word: the bar becomes a field
+  el = focused();
+  const r2 = document.createRange(); r2.setStart(el.firstChild, 0); r2.setEnd(el.firstChild, 6); document.getSelection().removeAllRanges(); document.getSelection().addRange(r2); await wait(300);
+  bar().querySelector('[data-kb="a"]').click(); await wait(500);
+  const inp = root.querySelector('input[data-kb-link]');
+  must(inp && !bar().hidden, 'no link field');
+  inp.value = 'example.com'; inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true })); await wait(900);
+  const it2 = lb()?.items.find((i) => i.text.startsWith('Første'));
+  must(it2?.fmt?.some((f) => f[2] === 'a' && f[3] === 'https://example.com' && f[0] === 0 && f[1] === 6), 'link: ' + JSON.stringify(it2?.fmt));
+  // a table has its own buttons
+  root.querySelector('.pn-kb [data-kb="ok"]').click(); await wait(300);
+  root.querySelector('[data-act="pn-ghost"]').click(); await wait(400);
+  await type('/tabel'); await wait(300); await key('Enter'); await wait(800);
+  must(bar().dataset.ctx === 'table', 'no table bar: ' + bar().dataset.ctx);
+  bar().querySelector('[data-kb="col"]').click(); await wait(600);
+  const tb = fresh().blocks.filter((x) => x.type === 'table').slice(-1)[0];
+  must(tb?.table.rows[0].length === 3, 'column: ' + JSON.stringify(tb?.table));
+  return 'bold, Enter, Backspace, Aa, stepped in, link, table'; })()`;
+
 export const runs = [
   ["--view", "hjem", "--eval", NOTE_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", PLAN_RUN],
@@ -463,4 +525,5 @@ export const runs = [
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", UNDO_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", LIST_RUN],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", SWIPE_RUN],
+  ["--view", "hjem", "--narrow", "--width", "390", "--dark", "--eval", BAR_RUN],
 ];

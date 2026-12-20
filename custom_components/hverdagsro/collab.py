@@ -76,6 +76,17 @@ def _place(items: list[dict[str, Any]], obj: dict[str, Any], after: Any) -> None
     items.append(obj)
 
 
+def _merge_line(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
+    """A line or block with new fields. New words without their formatting (0.73.0) drop the old formatting: its
+    ranges would not fit the new words."""
+    out = {**old, **new}
+    if ("text" in new and "fmt" not in new) or not out.get("fmt"):
+        out.pop("fmt", None)
+    if not out.get("lv"):
+        out.pop("lv", None)
+    return out
+
+
 def _find(items: list[dict[str, Any]], key: Any) -> int:
     for i, obj in enumerate(items):
         if obj.get("id") == key:
@@ -121,7 +132,7 @@ def apply_ops(plan: dict[str, Any], ops: list[dict[str, Any]], *, can_share: boo
             i = _find(new["blocks"], block.get("id"))
             if i >= 0:
                 block.pop("items", None)
-                new["blocks"][i] = {**new["blocks"][i], **block}
+                new["blocks"][i] = _merge_line(new["blocks"][i], block)
             else:
                 block.setdefault("items", [])
                 _place(new["blocks"], block, op.get("after"))
@@ -146,7 +157,7 @@ def apply_ops(plan: dict[str, Any], ops: list[dict[str, Any]], *, can_share: boo
                 item = dict(op.get("item") or {})
                 i = _find(items, item.get("id"))
                 if i >= 0:
-                    items[i] = {**items[i], **item}
+                    items[i] = _merge_line(items[i], item)
                 else:
                     _place(items, item, op.get("after"))
             elif kind == "item_del":

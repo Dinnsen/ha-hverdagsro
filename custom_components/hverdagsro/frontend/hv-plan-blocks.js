@@ -13,6 +13,7 @@
    Data attributes the note listens to: data-line (an editable line: its id), data-kind (text, item, btitle, cell,
    cap), data-blk (the block), data-plan. */
 import { esc } from "./hv-core.js";
+import { richHtml } from "./hv-plan-rich.js";
 import { svg } from "./hv-icons.js";
 import { evCars, evDomain } from "./hv-energy.js";
 import { priceSlots, priceUnit } from "./hv-cheap.js";
@@ -52,12 +53,15 @@ export const UI = {
 };
 
 /* ---------------------------------------------------------------- small pieces */
-const ed = (ctx, p, edit, attrs, text, ph = "", cls = "") =>
-  `<div class="pn-ed ${cls}" ${edit ? 'contenteditable="true"' : ""} spellcheck="true" data-plan="${esc(p.id)}" ${attrs} data-ph="${esc(ph)}">${esc(text || "")}</div>`;
+const ed = (ctx, p, edit, attrs, text, ph = "", cls = "", fmt = null) =>
+  `<div class="pn-ed ${cls}" ${edit ? 'contenteditable="true"' : ""} spellcheck="true" lang="da" data-plan="${esc(p.id)}" ${attrs}${fmt ? ' data-rich="1"' : ""} data-ph="${esc(ph)}">${fmt ? richHtml(text, fmt) : esc(text || "")}</div>`;
 const handle = (ctx, edit) => (edit ? `<span class="pn-dh" aria-hidden="true">${svg("drag")}</span>` : "");
 export const checkBtn = (p, i, kind = "") =>
   `<button class="pn-cb${i.done ? " on" : ""}" data-act="pn-check" data-plan="${esc(p.id)}" data-id="${esc(i.id)}" aria-pressed="${!!i.done}" aria-label="${esc(i.text || "")}${kind}">${i.done ? svg("check") : ""}</button>`;
-const itemEd = (ctx, p, b, i, edit, ph = "", cls = "") => ed(ctx, p, edit, `data-line="${esc(i.id)}" data-kind="item" data-blk="${esc(b.id)}"`, i.text, ph, cls);
+const itemEd = (ctx, p, b, i, edit, ph = "", cls = "") =>
+  ed(ctx, p, edit, `data-line="${esc(i.id)}" data-kind="item" data-blk="${esc(b.id)}"`, i.text, ph, cls, RICH_LISTS.includes(b.type) ? i.fmt || [] : null);
+/* 0.73.0: the lines that can have fed, kursiv and the others (text and the plain lists) */
+export const RICH_LISTS = ["list", "bullet", "num"];
 export function dueText(ctx, iso) {
   const n = daysTo(iso);
   if (n === 0) return T(ctx, "i dag");
@@ -109,10 +113,18 @@ export function blockHtml(ctx, p, b, edit, day) {
   if (TEXTS[k]) {
     if (!edit && !b.text) return "";
     const ph = k === "p" ? T(ctx, "Skriv noget …") : T(ctx, TEXTS[k]);
-    return wrap(p, b, ed(ctx, p, edit, `data-line="${esc(b.id)}" data-kind="text" data-blk="${esc(b.id)}" role="${k === "p" ? "paragraph" : "heading"}"`, b.text, ph, `pn-tx-${k}`), "pn-txt");
+    return wrap(p, b, ed(ctx, p, edit, `data-line="${esc(b.id)}" data-kind="text" data-blk="${esc(b.id)}" role="${k === "p" ? "paragraph" : "heading"}"`, b.text, ph, `pn-tx-${k}`, b.fmt || []), `pn-txt${b.lv ? ` pn-lv${b.lv}` : ""}`);
   }
   if (k === "list" || k === "bullet" || k === "num") {
-    const r = (i, n) => row(ctx, p, b, i, `${k === "list" ? checkBtn(p, i) : k === "num" ? `<b class="pn-n">${n + 1}.</b>` : `<span class="pn-bul">•</span>`}${itemEd(ctx, p, b, i, edit, T(ctx, "Skriv …"))}`, { edit });
+    // 0.73.0: a line can be stepped in (lv 1–3); a numbered list counts each step for itself
+    const nums = [];
+    const r = (i) => {
+      const lv = Math.max(0, Math.min(3, i.lv || 0));
+      nums.length = lv + 1;
+      nums[lv] = (nums[lv] || 0) + 1;
+      const mark = k === "list" ? checkBtn(p, i) : k === "num" ? `<b class="pn-n">${nums[lv]}.</b>` : `<span class="pn-bul">${["•", "◦", "▪", "•"][lv]}</span>`;
+      return row(ctx, p, b, i, `${mark}${itemEd(ctx, p, b, i, edit, T(ctx, "Skriv …"))}`, { edit, cls: lv ? `pn-lv${lv}` : "" });
+    };
     // the heading is the list's name (the list type's name until it has one); it carries the ⋯ menu
     const head = edit ? blockHead(ctx, p, b, edit, "", null, T(ctx, LISTS[k])) : b.title ? `<h3 class="pn-lt">${esc(b.title)}</h3>` : "";
     return wrap(p, b, `${head}${items.map(r).join("")}${newLine(ctx, p, b, edit)}`, "pn-lst");
