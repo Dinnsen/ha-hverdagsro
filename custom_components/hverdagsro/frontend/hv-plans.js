@@ -872,7 +872,34 @@ const acts = {
     const p = P(ctx, el.dataset.plan);
     if (!canEdit(ctx, p) || !hasMr(ctx)) return;
     UI.exp = UI.exp === el.dataset.id ? null : el.dataset.id;
+    UI.qty = null;
     ctx.render(true);
+  },
+  /* 0.72.0: "2 stk" opens a big stepper; a tap anywhere else closes it again */
+  "pn-qopen"(el, e, ctx) {
+    const p = P(ctx, el.dataset.plan);
+    if (!canEdit(ctx, p)) return;
+    UI.qty = el.dataset.id;
+    ctx.render(true);
+    const host = ctx.host;
+    if (!host || host._pnQty) return;
+    const off = (ev) => {
+      if (ev.composedPath().some((x) => x.classList?.contains?.("pn-qs"))) return;
+      host.removeEventListener("pointerdown", off, true);
+      host._pnQty = null;
+      if (!UI.qty) return;
+      UI.qty = null;
+      setTimeout(() => ctx.render(true), 0);
+    };
+    host._pnQty = off;
+    host.addEventListener("pointerdown", off, true);
+  },
+  /* 0.72.0: a product chosen by mistake is taken off again in the chooser */
+  "pn-punset"(el, e, ctx) {
+    const p = P(ctx, el.dataset.plan);
+    const [b, it] = itemOf(p, el.dataset.id);
+    if (!it || !canEdit(ctx, p)) return;
+    L.op(ctx, p.id, [{ op: "item", block: b.id, item: { id: it.id, product: null } }]);
   },
   "pn-time"(el, e, ctx) {
     UI.timeEd = UI.timeEd === el.dataset.id ? null : el.dataset.id;
@@ -922,31 +949,46 @@ const acts = {
     const p = planOf(ctx, el.dataset.plan), b = blockOf(p, el.dataset.id);
     const open = (b?.items || []).filter((i) => !i.done);
     if (!open.length) return;
-    let n = 0;
-    if (hasMr(ctx)) {
-      for (const i of open.filter((x) => x.product)) {
+    const todo = (ctx.data.settings.todo || []).find((id) => /indk|shop|handle|grocer/i.test(`${id} ${ctx.name(id)}`)) || (ctx.data.settings.todo || [])[0];
+    const toTodo = async (items) => {
+      let k = 0;
+      for (const i of items) {
         try {
-          // to the shop (account) the product was found in, not whichever shop answers now
-          await mrCall(ctx, "middagsro/list/add", { product_id: Number(i.product.id), amount: Math.max(1, Math.round(i.qty || 1)), ...(i.product.entry ? { entry_id: i.product.entry } : {}) });
-          n++;
+          await ctx.call("todo", "add_item", { entity_id: todo, item: i.qty > 1 ? `${i.qty}× ${i.text}` : i.text });
+          k++;
         } catch (err) {
           console.error("Hverdagsro:", err);
         }
       }
+      return k;
+    };
+    if (hasMr(ctx)) {
+      // 0.72.0: every line goes: a chosen product as the product, the rest as text on the same shop's list
       const shop = open.find((x) => x.product?.store)?.product.store;
-      return ctx.toast(n ? (shop ? T(ctx, "{n} varer er sendt til {s}", { n, s: shop }) : T(ctx, "{n} varer er sendt til butikken", { n })) : T(ctx, "Vælg varer først"));
-    }
-    const shop = (ctx.data.settings.todo || []).find((id) => /indk|shop|handle|grocer/i.test(`${id} ${ctx.name(id)}`)) || (ctx.data.settings.todo || [])[0];
-    if (!shop) return ctx.toast(T(ctx, "Vælg en indkøbsliste under Lister først"));
-    for (const i of open) {
-      try {
-        await ctx.call("todo", "add_item", { entity_id: shop, item: i.qty > 1 ? `${i.qty}× ${i.text}` : i.text });
-        n++;
-      } catch (err) {
-        console.error("Hverdagsro:", err);
+      const entry = open.find((x) => x.product?.entry)?.product.entry;
+      let n = 0;
+      const left = [];
+      for (const i of open) {
+        const amount = Math.max(1, Math.round(i.qty || 1));
+        try {
+          if (i.product) await mrCall(ctx, "middagsro/list/add", { product_id: Number(i.product.id), amount, ...(i.product.entry ? { entry_id: i.product.entry } : {}) });
+          else if (i.text.trim()) await mrCall(ctx, "middagsro/list/add", { name: i.text.trim(), amount, ...(entry ? { entry_id: entry } : {}) });
+          else continue;
+          n++;
+        } catch (err) {
+          console.error("Hverdagsro:", err);
+          if (!i.product && i.text.trim()) left.push(i);
+        }
       }
+      // a shop that only takes products (a basket): the rest goes to the family's own shopping list
+      const m = left.length && todo ? await toTodo(left) : 0;
+      const where = shop ? T(ctx, "{n} varer er sendt til {s}", { n, s: shop }) : T(ctx, "{n} varer er sendt til butikken", { n });
+      if (!n && !m) return ctx.toast(T(ctx, "Varerne kunne ikke sendes"));
+      return ctx.toast(m ? `${n ? `${where} · ` : ""}${T(ctx, "{n} ting er på {list}", { n: m, list: ctx.name(todo) })}` : where);
     }
-    ctx.toast(T(ctx, "{n} ting er på {list}", { n, list: ctx.name(shop) }));
+    if (!todo) return ctx.toast(T(ctx, "Vælg en indkøbsliste under Lister først"));
+    const n = await toTodo(open);
+    ctx.toast(T(ctx, "{n} ting er på {list}", { n, list: ctx.name(todo) }));
   },
   "pn-car"(el, e, ctx) {
     const p = P(ctx, el.dataset.plan), b = B(p, el.dataset.id);
@@ -974,7 +1016,7 @@ const acts = {
     }
   },
   "pn-drivehelp"(el, e, ctx) {
-    ctx.sheet(`<div class="pn-sh"><h2>${esc(T(ctx, "Kørsel"))}</h2><p>${esc(T(ctx, "Stederne og ruten findes med OpenStreetMap: det I skriver og husets placering sendes til OpenStreetMaps tjenester (Photon, OSRM, Overpass), og kortet hentes fra CARTO."))}</p><p>${esc(T(ctx, "Ladestop regnes ud fra bilens batteri og et forbrug, der passer til årstiden. Bilen planlægges aldrig under 12 %, og der lades til højst 80 % på vejen."))}</p><p>${esc(T(ctx, "Med EV Planner kan bilen lades hjemme til de billigste timer, så den er klar til afgang."))}</p></div>`);
+    ctx.sheet(`<div class="pn-sh"><h2>${esc(T(ctx, "Kørsel"))}</h2><p>${esc(T(ctx, "Stederne og ruten findes med OpenStreetMap: det I skriver og husets placering sendes til OpenStreetMaps tjenester (Photon, OSRM, Overpass). Kortet er OpenStreetMaps, hentet gennem Home Assistant og gemt der en måned."))}</p><p>${esc(T(ctx, "Ladestop regnes ud fra bilens batteri og et forbrug, der passer til årstiden. Bilen planlægges aldrig under 12 %, og der lades til højst 80 % på vejen."))}</p><p>${esc(T(ctx, "Med EV Planner kan bilen lades hjemme til de billigste timer, så den er klar til afgang."))}</p></div>`);
   },
 };
 /* Focus a line made by a tap. The page is drawn at once, so the line is focused while the tap is still going on:
@@ -1326,6 +1368,9 @@ button.pn-prod { font-size: 12.5px; font-weight: 700; color: var(--muted); } but
 .pn-dhero { position: relative; }
 .pn-map { position: relative; width: 100%; aspect-ratio: 360 / 300; margin: 0; border-radius: 0; overflow: hidden; background: color-mix(in srgb, var(--surface-2) 80%, #1A2230); }
 .pn-tiles { position: absolute; inset: 0; } .pn-tiles img { position: absolute; display: block; max-width: none; }
+/* 0.72.0: OpenStreetMap's tiles (through Home Assistant); in dark mode a dark veil over them, no filter on the picture */
+.pn-tiles img:not([src]) { visibility: hidden; }
+.pn-map.dk .pn-tiles::after { content: ""; position: absolute; inset: 0; background: rgba(16, 14, 30, .62); }
 .pn-map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .pn-map .bgl { fill: none; stroke: rgba(10,8,20,.6); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; } .pn-map .fgl { fill: none; stroke: #8C6CFF; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
 .pn-map .ch { fill: #1F3A33; stroke: #3CCB83; stroke-width: 2; } .pn-map .st { fill: #3CCB83; stroke: #12101F; stroke-width: 3; } .pn-map .stb { fill: #12101F; }
@@ -1418,12 +1463,21 @@ button.pn-prod { font-size: 12.5px; font-weight: 700; color: var(--muted); } but
   .pn-note .pn-row:hover .pn-noone { visibility: visible; }
 }
 .pn-note .pn-row { border-bottom-color: color-mix(in srgb, var(--line) 80%, transparent); }
-/* Indkøb: "2 stk" under the price; the stepper only on the line you work on */
-.pn-note .pn-srow .pn-step { display: none; }
-.pn-note .pn-srow .pn-qtyt { display: block; }
-.pn-note .pn-srow:focus-within .pn-step, .pn-note .pn-srow.exp .pn-step { display: inline-flex; }
-.pn-note .pn-srow:focus-within .pn-qtyt, .pn-note .pn-srow.exp .pn-qtyt { display: none; }
-.pn-qtyt { display: none; color: var(--muted); font-size: 12.5px; font-weight: 700; }
+/* Indkøb (0.72.0): "2 stk" under the price is a button; it opens a big stepper that stays until you tap elsewhere */
+.pn-qbtn { min-height: 32px; min-width: 56px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.pn-qs { height: 40px; border-radius: 14px; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--violet) 55%, transparent); }
+.pn-qs button { width: 44px; height: 40px; } .pn-qs button:disabled { opacity: .35; cursor: default; }
+.pn-qs i { font-style: normal; font-weight: 800; font-size: 16px; min-width: 26px; text-align: center; }
+.pn-srow { padding-block: 7px; } .pn-srow .pn-qp { gap: 3px; } .pn-srow .pn-qp b { line-height: 1.2; }
+.pn-srow.qo { background: color-mix(in srgb, var(--violet) 6%, transparent); }
+/* the product is chosen from the picture: a dashed search tile when the line has none */
+.pn-pic.sm.pick { background: transparent; color: var(--gold, #E0A008); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--gold, #E0A008) 70%, transparent); border-radius: 12px; }
+.pn-pic.sm.pick svg { width: 20px; height: 20px; }
+.pn-srow.exp .pn-pic.sm { box-shadow: inset 0 0 0 2px var(--violet); }
+span.pn-prod { display: block; padding: 0 0 8px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.pn-pchh { display: flex; align-items: center; gap: 8px; } .pn-pchh b { flex: 1; min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pn-pchx { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; flex: none; }
+.pn-pchx svg { width: 15px; height: 15px; } .pn-pchx:not(.close) { color: var(--coral); }
 /* the days in the note: headings with their date, no boxes */
 .pn-note .pn-days { gap: 0; }
 .pn-note .pn-day { background: transparent; border-radius: 0; padding: 0 2px; border-top: 1px solid var(--line); }
@@ -1454,6 +1508,8 @@ const en = {
   Skriv: "Write", Mere: "More", "Planens navn": "The plan's name", Skabelon: "Template", Arkiveret: "Archived", "Planens dele": "Parts of the plan", Alt: "All", Dag: "Day",
   "Ret dagen": "Edit the day", "Ingen dato": "No date", "Tom dag. Tilføj en blok.": "Empty day. Add a block.", "{n} retter": "{n} dishes", "{n} mangler en": "{n} nobody yet", "{n} indkøb": "{n} to buy", tidsplan: "schedule", "Tom dag": "Empty day",
   "Flyt op": "Move up", "Flyt ned": "Move down", "Slet blokken": "Delete the block", "{n} klaret": "{n} done", "står i Opgaver": "shows in Tasks", "Ny opgave, fx »gøre rent @{name} fre«": "New task, e.g. »clean @{name} fri«", Tilføj: "Add",
+  "Antal: {n}. Tryk for at ændre": "Quantity: {n}. Tap to change", "Vælg vare til »{w}«": "Choose a product for »{w}«", "Fjern vare": "Remove product", Luk: "Close", "1 uden vare kommer på som tekst": "1 without a product goes on as text", "{n} uden vare kommer på som tekst": "{n} without a product go on as text",
+  "Varerne kunne ikke sendes": "The items could not be sent",
   "Vælg vare ›": "Choose product ›", Færre: "Fewer", Flere: "More", "{n} stk": "{n} pcs", "{a} tilbage · {b} købt": "{a} left · {b} bought", "Til REMA-listen · {n} varer": "To the REMA list · {n} items", "Til indkøbslisten · {n} varer": "To the shopping list · {n} items", "{n} mangler en vare": "{n} without a product",
   "Tilføj vare, fx »fløde 2«": "Add an item, e.g. »cream 2«", "{n} af {m} mangler en": "{n} of {m} nobody yet", "{n} i alt": "{n} in all", "Fx »Rejer: Mormor« eller »Mormor tager rejer«": "E.g. »Prawns: Grandma« or »Grandma brings prawns«", "Fx »17.00 Spise«": "E.g. »17.00 Dinner«",
   Mangler: "Missing", "Fx »Voksne 10«": "E.g. »Adults 10«", "i dag": "today", "i morgen": "tomorrow", "Ny liste i pakkelisten": "New list in the packing list", Person: "Person", "{n} mangler": "{n} to go", "Tilføj til {name}": "Add for {name}", "Tilføj en person eller en fælles liste.": "Add a person or a shared list.",
@@ -1588,7 +1644,7 @@ const en = {
   "Vælg en kalender under Kalender først": "Choose a calendar under Calendar first",
   "Kørsel til {to}": "Drive to {to}",
   "Kørslen er i kalenderen": "The drive is in the calendar",
-  "Stederne og ruten findes med OpenStreetMap: det I skriver og husets placering sendes til OpenStreetMaps tjenester (Photon, OSRM, Overpass), og kortet hentes fra CARTO.": "Places and the route come from OpenStreetMap: what you write and the home's location are sent to OpenStreetMap services (Photon, OSRM, Overpass), and the map comes from CARTO.",
+  "Stederne og ruten findes med OpenStreetMap: det I skriver og husets placering sendes til OpenStreetMaps tjenester (Photon, OSRM, Overpass). Kortet er OpenStreetMaps, hentet gennem Home Assistant og gemt der en måned.": "Places and the route come from OpenStreetMap: what you write and the home's location are sent to OpenStreetMap services (Photon, OSRM, Overpass). The map is OpenStreetMap's, fetched through Home Assistant and kept there for a month.",
   "Del {n} som note": "Share {n} as a note",
   "Det blev ikke gemt: {e}": "It was not saved: {e}",
   "Budget": "Budget",

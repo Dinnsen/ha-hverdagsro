@@ -773,6 +773,14 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
     fetchWithAuth: async (url, init = {}) => {
       const method = (init.method || "GET").toUpperCase();
       calls.push({ type: "fetch", method, url });
+      // 0.72.0: the route map's tiles through Home Assistant (maptiles.py): a small grey square
+      if (/^\/api\/hverdagsro\/planner\/tile\/\d+\/\d+\/\d+$/.test(String(url))) {
+        const c = Object.assign(document.createElement("canvas"), { width: 8, height: 8 });
+        const g = c.getContext("2d");
+        g.fillStyle = "#cfd6dc";
+        g.fillRect(0, 0, 8, 8);
+        return new Response(await new Promise((r) => c.toBlob(r, "image/png")), { headers: { "Content-Type": "image/png" } });
+      }
       const m = String(url).match(/^\/api\/hverdagsro\/model3d\/(glb|room\/([a-f0-9]+)|lib\/([a-f0-9]+))$/);
       if (!m) return fetch(url, init);
       const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });

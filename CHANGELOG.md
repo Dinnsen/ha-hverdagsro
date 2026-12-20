@@ -2,6 +2,18 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.72.0
+
+- Kørsel: the map under the route works again. The map service started to ask for a key, so the map showed an error.
+  The map is now OpenStreetMap's, fetched through Home Assistant (no key) and kept in Home Assistant's cache for a
+  month, so the phone never asks a map service itself.
+- Indkøb in a plan: every line is sent to the shop's list. A line without a chosen product goes on as text (to the
+  family's own shopping list when the shop only takes products).
+- Indkøb: the number is a button (»2 stk«) that opens a big stepper, which stays until you tap somewhere else.
+- Indkøb: the product is chosen from the picture to the left, so a tap on the line no longer opens the chooser by
+  mistake. The chooser has Luk and Fjern vare, and closes with a tap outside it or Esc. Its line no longer went away
+  while the chooser was open.
+
 ## 0.71.2
 
 - Kørsel: the charger search asks the main Overpass server once more after a short wait when it is full, asks one

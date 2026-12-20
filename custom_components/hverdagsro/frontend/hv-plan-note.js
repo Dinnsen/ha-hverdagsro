@@ -11,7 +11,7 @@
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import * as L from "./hv-plan-live.js";
-import { UI, blockHtml, todoRowsOnly, addField, productCards, PRODUCTS, loadImage, IMAGES, hmToMin, minToHm } from "./hv-plan-blocks.js";
+import { UI, blockHtml, todoRowsOnly, addField, productCards, PRODUCTS, loadImage, IMAGES, hmToMin, minToHm, fillTiles } from "./hv-plan-blocks.js";
 import {
   T,
   BLOCKS,
@@ -296,6 +296,7 @@ function after(ctx) {
     if (!id || IMAGES[id]) continue;
     loadImage(ctx, id).then(() => ctx.render(true));
   }
+  fillTiles(ctx, root);
   const pch = root.querySelector("[data-pch]");
   if (pch && !PRODUCTS.q[pch.dataset.q]) searchProducts(ctx, pch.dataset.q).then(() => fillChooser(ctx));
   syncBar(ctx);
@@ -335,7 +336,15 @@ function morphKeyed(a, b, keep) {
   if (focusedInput) return;
   if (a.tagName === "INPUT" && "value" in a && a.value !== (b.getAttribute("value") || "") && a.type !== "checkbox") a.value = b.getAttribute("value") || "";
   if (a.tagName === "INPUT" && a.type === "checkbox") a.checked = b.hasAttribute("checked");
-  const key = (n) => (n.nodeType === 1 ? n.getAttribute("data-block") || n.getAttribute("data-item") || n.getAttribute("data-line") || n.getAttribute("data-pch") || n.getAttribute("data-ted") : null);
+  // 0.72.0: the kind is part of the key (a line and its product chooser share the item's id)
+  const key = (n) => {
+    if (n.nodeType !== 1) return null;
+    for (const at of ["data-block", "data-item", "data-line", "data-pch", "data-ted"]) {
+      const v = n.getAttribute(at);
+      if (v) return `${at}:${v}`;
+    }
+    return null;
+  };
   const want = [...b.childNodes];
   const have = [...a.childNodes];
   const byKey = new Map();
@@ -1528,7 +1537,13 @@ export function initNote(ctx) {
         el.blur();
         return;
       }
-      if (e.key === "Escape") closeSlash(inNote(el));
+      if (e.key === "Escape") {
+        closeSlash(inNote(el));
+        if (UI.exp && inNote(el)) {
+          UI.exp = null;
+          ctx.render(true);
+        }
+      }
     },
     true
   );
@@ -1733,6 +1748,11 @@ export function initNote(ctx) {
       L.op(ctx, p.id, [{ op: "item", block: b.id, item: { id: it.id, product: shortName(h) } }]);
       if (remember && it.text) L.commit(ctx, (n) => (n.products[norm(it.text)] = shortName(h)));
       return;
+    }
+    // 0.72.0: the product chooser closes with a tap outside it and its line (and with Luk or Esc)
+    if (UI.exp && !e.target.closest(`[data-pch], .pn-row[data-item="${CSS.escape(UI.exp)}"], [data-act="pn-pexp"], [data-act="pn-punset"]`)) {
+      UI.exp = null;
+      ctx.render(true);
     }
     if (!e.target.closest(".pn-row")) closeSwipes();
     if (!e.target.closest(".pn-slash, .pn-kb, [data-line]")) closeSlash(note);
