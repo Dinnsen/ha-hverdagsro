@@ -1,6 +1,17 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-20 (0.73.1).
+Last updated: 2026-12-20 (0.73.2).
+
+## 0.73.2 – the bar on iPhone, second try (owner's videos 22:18–22:20, home screen app)
+- Focus moved from beforeinput/keydown did not give the new line the caret on his iPhone. Now Enter (splitLine) and
+  Backspace (backspace) keep the same element for text→text and list line→list line: Enter puts the words before
+  the caret in a NEW line above (`blockBefore`/`itemBefore`, `lineProps` copies tick/step) and the current line keeps
+  the rest; Backspace moves the line above INTO the current one and deletes the line above. `setLine` sets words and
+  caret. Moves across kinds (list → text) still use focusLine.
+- Enter is handled in keydown (doEnter; beforeinput stays as fallback).
+- Bar: mousedown preventDefault (iPhone moves focus at its late mousedown), `.pn-kb` is skipped by morphKeyed and
+  keeps its scroll (BAR.sx), link field focused in the click, list ctx shows bullet/check/num pressed; pressed = text.
+
 
 ## 0.73.1 – the bar on iPhone (owner's videos 20:53–21:00)
 - focusLine is synchronous (iPhone only moves the keyboard to a line focused in the same key press/tap); falls back

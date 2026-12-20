@@ -2,6 +2,16 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.73.2
+
+- Planlægger on iPhone (also the home screen app):
+  - Enter and Backspace keep the line you write in: the words before the caret go up as their own line, and
+    Backspace takes the line above into yours, so the caret and the keyboard stay. Enter is handled at the key press.
+  - A tap on the bar no longer drops the caret or the chosen words, and the bar stays where it was scrolled to.
+  - Link: the address field gets the keyboard in the same tap.
+- Lists: the bar has all three lists (bulleted, checklist, numbered) with the one you are in shown as on; a tap on it
+  makes the line text again. Enter on an empty line stepped in steps it out.
+
 ## 0.73.1
 
 - Planlægger on iPhone: Enter gives the new line the caret at once (it lost it, so you had to tap the line), and

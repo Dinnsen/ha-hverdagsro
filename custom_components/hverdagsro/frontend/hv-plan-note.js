@@ -221,8 +221,9 @@ function barHtml(ctx, kind, line) {
   if (kind === "sel") tools = `${fmtB}${B("a", "link", "Link", on.has("a"))}${B("m", "fmark", "Fremhæv", on.has("m"))}${aa}${lists}`;
   else if (kind === "text") tools = `${aa}${fmtB}${lists}${B("in", "indent", "Ryk ind")}${B("out", "outdent", "Ryk ud")}${B("table", "table", "Tabel")}${B("insert", "plus", "Indsæt")}`;
   else if (kind === "list") {
-    const other = b?.type === "list" ? ["to:bullet", "bullets", "Gør til punktliste"] : ["to:list", "checks", "Gør til tjekliste"];
-    tools = `${aa}${B("out", "outdent", "Ryk ud")}${B("in", "indent", "Ryk ind")}${B(...other)}${B("up", "mup", "Flyt op")}${B("down", "mdown", "Flyt ned")}${fmtB}${B("insert", "plus", "Indsæt")}`;
+    // 0.73.2: the three lists, the one you are in pressed (a tap on it makes the line text again, as in Noter)
+    const ls = `${B("to:bullet", "bullets", "Punktliste", b?.type === "bullet")}${B("to:list", "checks", "Tjekliste", b?.type === "list")}${B("to:num", "num", "Nummereret", b?.type === "num")}`;
+    tools = `${aa}${ls}${B("out", "outdent", "Ryk ud")}${B("in", "indent", "Ryk ind")}${B("up", "mup", "Flyt op")}${B("down", "mdown", "Flyt ned")}${fmtB}${B("insert", "plus", "Indsæt")}`;
   } else if (kind === "table") tools = `${B("row", "rowadd", "Ny række", null, "Række")}${B("col", "coladd", "Ny kolonne", null, "Kolonne")}${B("delrow", "trash", "Slet række", null, "Slet")}${B("insert", "plus", "Indsæt")}`;
   return `${strip}<div class="pn-kbs">${hist}${tools}</div>${ok}`;
 }
@@ -230,10 +231,18 @@ function paintBar(ctx, kb, line) {
   const kind = barKind(line);
   const html = barHtml(ctx, kind, line);
   if (kb.dataset.ctx === kind && kb._html === html) return;
+  // 0.73.2: the row stays where it was scrolled to (it jumped back to the start on every tap)
+  const was = kb.dataset.ctx === kind ? kb.querySelector(".pn-kbs")?.scrollLeft || BAR.sx || 0 : 0;
   kb.dataset.ctx = kind;
   kb._html = html;
   kb.classList.toggle("ctx", kind !== "other");
   kb.innerHTML = html;
+  const row = kb.querySelector(".pn-kbs");
+  BAR.sx = was;
+  if (row) {
+    if (was) row.scrollLeft = was;
+    row.addEventListener("scroll", () => (BAR.sx = row.scrollLeft), { passive: true });
+  }
 }
 const DESK = () => matchMedia("(pointer: fine) and (min-width: 900px)").matches;
 function placeBar(root) {
@@ -375,6 +384,7 @@ const noteRoot = (ctx) => ctx.$("main")?.querySelector(".pn-note");
 
 /* ---------------------------------------------------------------- live redraws: never under the cursor */
 function morphKeyed(a, b, keep) {
+  if (a.classList?.contains("pn-kb")) return; // 0.73.2: the bar is drawn by syncBar (and keeps where it is scrolled)
   if (a === keep) {
     // the line being written: its words stay; its other attributes follow
     for (const { name, value } of [...b.attributes]) if (name !== "contenteditable" && a.getAttribute(name) !== value) a.setAttribute(name, value);
@@ -591,10 +601,9 @@ function linkStart(ctx, el) {
   const cur = rich.fmt.find((f) => f[2] === "a" && f[0] <= a && f[1] >= Math.max(a + 1, b));
   BAR.link = { line: el.dataset.line, a, b, href: cur?.[3] || "" };
   syncBar(ctx);
-  requestAnimationFrame(() => {
-    noteRoot(ctx)?.querySelector("input[data-kb-link]")?.focus();
-    if (BAR.link) BAR.link.opened = true;
-  });
+  // 0.73.2: in the same tap (iPhone gives the keyboard to a field only then)
+  noteRoot(ctx)?.querySelector("input[data-kb-link]")?.focus();
+  if (BAR.link) BAR.link.opened = true;
 }
 /* The address set (or removed: null; undefined = cancel), and back to the line with the words still chosen. */
 function linkDone(ctx, href) {
@@ -656,8 +665,9 @@ function barAct(ctx, k) {
     return true;
   }
   if (k.startsWith("st:") || k.startsWith("to:")) {
-    const to = k.slice(3);
+    let to = k.slice(3);
     if (CUR.kind === "text" && b?.type === to) return true;
+    if (k.startsWith("to:") && CUR.kind === "item" && b?.type === to) to = "p"; // the list you are in: back to text
     convert(ctx, to);
     return true;
   }
@@ -711,6 +721,31 @@ function barAct(ctx, k) {
 function afterBlockId(p, bid) {
   return bid;
 }
+/* 0.73.2: on iPhone (the home screen app too) a line focused from a key press gets no keyboard and no caret. So for
+   Enter and Backspace inside the same kind of lines, the line you are in stays the same element: the words before
+   the caret become a new line above it (Enter), or the line above is taken into it (Backspace). */
+function setLine(el, r, caret) {
+  if (el.dataset.rich) el.innerHTML = richHtml(r.text, r.fmt || []);
+  else el.textContent = r.text;
+  DIRTY.delete(el.dataset.line);
+  clearTimeout(TYPING[el.dataset.line]);
+  try {
+    const sel = document.getSelection();
+    const c = caretAt(el, Math.min(caret, r.text.length));
+    c.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(c);
+  } catch (err) {
+    /* the browser keeps its caret */
+  }
+}
+const SAME_EL_LISTS = ["list", "bullet", "num", "pack"];
+const blockBefore = (p, id) => p.blocks[p.blocks.findIndex((x) => x.id === id) - 1]?.id ?? "";
+const itemBefore = (b, id) => (b.items || [])[(b.items || []).findIndex((x) => x.id === id) - 1]?.id ?? "";
+const lineProps = (it) => {
+  const { id, text, fmt, ...rest } = it;
+  return rest;
+};
 function splitLine(ctx, el, offset) {
   const info = lineInfo(el);
   const p = plan(ctx, info.pid);
@@ -740,11 +775,17 @@ function splitLine(ctx, el, offset) {
   }
   if (info.kind === "text") {
     const b = blk(p, info.blk);
-    const nb = blank("p", b?.day || null, { text: rest, ...fm(rr), ...(b?.lv ? { lv: b.lv } : {}) });
-    L.op(ctx, p.id, [{ op: "block", block: { id: info.blk, text: before, fmt: rb?.fmt || [] } }, { op: "block", block: nb, after: info.blk }]);
-    if (rb) el.innerHTML = richHtml(rb.text, rb.fmt);
-    else el.textContent = before;
-    return focusLine(ctx, nb.id, "start");
+    if (!b) return;
+    const lv = b.lv ? { lv: b.lv } : {};
+    if (!before) {
+      // Enter at the start: an empty line above, the caret stays with the words
+      L.op(ctx, p.id, [{ op: "block", block: blank("p", b.day || null, lv), after: blockBefore(p, b.id) }]);
+      return setLine(el, rr || { text: rest }, 0);
+    }
+    // the words before the caret go up as their own line (a heading stays a heading); this line goes on as text
+    const nb = blank(b.type, b.day || null, { text: before, ...fm(rb), ...lv });
+    L.op(ctx, p.id, [{ op: "block", block: nb, after: blockBefore(p, b.id) }, { op: "block", block: { id: b.id, type: b.type === "t" || b.type === "p" ? b.type : "p", text: rest, fmt: rr?.fmt || [] } }]);
+    return setLine(el, rr || { text: rest }, 0);
   }
   if (info.kind === "cell") {
     const b = blk(p, info.blk);
@@ -766,6 +807,11 @@ function splitLine(ctx, el, offset) {
       const add = noteRoot(ctx)?.querySelector(`[data-block="${CSS.escape(b.id)}"] input[data-pn-add]`);
       return add?.focus();
     }
+    if (!text.trim() && it.lv > 0) {
+      // an empty line stepped in: one step out (as in Noter)
+      L.op(ctx, p.id, [{ op: "item", block: b.id, item: { id: it.id, lv: it.lv - 1 } }]);
+      return setLine(el, { text: "" }, 0);
+    }
     if (!text.trim()) {
       // an empty list line: out of the list, to text
       const ops = [{ op: "item_del", block: b.id, id: it.id }];
@@ -777,6 +823,13 @@ function splitLine(ctx, el, offset) {
       return focusLine(ctx, nb.id, "start");
     }
     commitLine(ctx, el);
+    if (SAME_EL_LISTS.includes(b.type)) {
+      // the same element goes on: the words before the caret (with the line's tick, step and person) go up as a line
+      const keep = { lv: it.lv || 0, ...(b.type === "pack" ? { list: it.list } : {}) };
+      const up = before ? item({ ...lineProps(it), text: before, ...fm(rb) }) : item(keep);
+      L.op(ctx, p.id, [{ op: "item", block: b.id, item: up, after: itemBefore(b, it.id) }, ...(before ? [{ op: "item", block: b.id, item: { id: it.id, text: rest, fmt: rr?.fmt || [], done: false } }] : [])]);
+      return setLine(el, rr || { text: rest }, 0);
+    }
     if (rb) el.innerHTML = richHtml(rb.text, rb.fmt);
     else el.textContent = before;
     const ni = item({ text: rest, ...fm(rr), ...(it.lv ? { lv: it.lv } : {}), ...(b.type === "pack" ? { list: it.list } : {}) });
@@ -803,14 +856,25 @@ function backspace(ctx, el) {
   const text = getText(el);
   const prev = prevLine(ctx, el);
   const pinfo = prev ? lineInfo(prev) : null;
+  const mine = el.dataset.rich ? readRich(el) : { text, fmt: [] };
+  const theirs = () => (prev.dataset.rich ? readRich(prev) : { text: getText(prev), fmt: [] });
   if (info.kind === "item") {
     const b = blk(p, info.blk), it = itm(b, info.line);
     if (!b || !it) return false;
-    // 0.73.1: a line stepped in first goes one step back out (as in Noter)
+    // 0.73.1: a line stepped in first goes one step back out (as in Noter); the caret stays
     if (it.lv > 0) {
       sendLine(ctx, el, { now: true });
       L.op(ctx, p.id, [{ op: "item", block: b.id, item: { id: it.id, lv: it.lv - 1 } }]);
-      focusLine(ctx, it.id, "start");
+      return true;
+    }
+    // 0.73.2: the line above in the same list is taken into this one (the same element keeps the caret on iPhone)
+    const pit = pinfo?.kind === "item" && pinfo.blk === b.id ? itm(b, pinfo.line) : null;
+    if (pit && SAME_EL_LISTS.includes(b.type)) {
+      sendLine(ctx, el);
+      const pr = theirs();
+      const j = joinRich(pr, mine);
+      L.op(ctx, p.id, [{ op: "item", block: b.id, item: { ...lineProps(pit), id: it.id, text: j.text, fmt: j.fmt } }, { op: "item_del", block: b.id, id: pit.id }]);
+      setLine(el, j, pr.text.length);
       return true;
     }
     if (!text) {
@@ -818,10 +882,9 @@ function backspace(ctx, el) {
       if (prev) focusLine(ctx, pinfo.line, "end");
       return true;
     }
-    if (pinfo?.kind === "item" && pinfo.blk === b.id) {
+    if (pit) {
       const pt = getText(prev);
       sendLine(ctx, el);
-      // 0.73.0: the formatting of both lines comes along
       const j = el.dataset.rich && prev.dataset.rich ? joinRich(readRich(prev), readRich(el)) : null;
       L.op(ctx, p.id, [{ op: "item", block: b.id, item: { id: pinfo.line, text: pt + text, ...(j ? { fmt: j.fmt } : {}) } }, { op: "item_del", block: b.id, id: it.id }]);
       focusLine(ctx, pinfo.line, pt.length);
@@ -829,9 +892,8 @@ function backspace(ctx, el) {
     }
     // the first line of a plain list: it becomes text
     if (["list", "bullet", "num"].includes(b.type) && (b.items || [])[0]?.id === it.id) {
-      const f = el.dataset.rich ? readRich(el).fmt : [];
-      const nb = blank("p", b.day || null, { text, ...(f.length ? { fmt: f } : {}) });
-      const ops = [{ op: "item_del", block: b.id, id: it.id }, { op: "block", block: nb, after: p.blocks[p.blocks.findIndex((x) => x.id === b.id) - 1]?.id ?? "" }];
+      const nb = blank("p", b.day || null, { text, ...(mine.fmt.length ? { fmt: mine.fmt } : {}) });
+      const ops = [{ op: "item_del", block: b.id, id: it.id }, { op: "block", block: nb, after: blockBefore(p, b.id) }];
       if ((b.items || []).length === 1 && !b.title) ops.push({ op: "block_del", id: b.id });
       L.op(ctx, p.id, ops);
       focusLine(ctx, nb.id, "start");
@@ -844,21 +906,21 @@ function backspace(ctx, el) {
     if (tb?.lv > 0) {
       sendLine(ctx, el, { now: true });
       L.op(ctx, p.id, [{ op: "block", block: { id: tb.id, lv: tb.lv - 1 } }]);
-      focusLine(ctx, tb.id, "start");
+      return true;
+    }
+    const pb = pinfo?.kind === "text" ? blk(p, pinfo.blk) : null;
+    if (pb && tb) {
+      // 0.73.2: the text line above is taken into this one (its kind too); this element keeps the caret
+      sendLine(ctx, el);
+      const pr = theirs();
+      const j = joinRich(pr, mine);
+      L.op(ctx, p.id, [{ op: "block", block: { id: tb.id, type: pb.type, text: j.text, fmt: j.fmt, lv: pb.lv || 0 } }, { op: "block_del", id: pb.id }]);
+      setLine(el, j, pr.text.length);
       return true;
     }
     if (!text) {
-      const ops = [{ op: "block_del", id: info.blk }];
-      L.op(ctx, p.id, ops);
+      L.op(ctx, p.id, [{ op: "block_del", id: info.blk }]);
       if (prev) focusLine(ctx, pinfo.line, "end");
-      return true;
-    }
-    if (pinfo?.kind === "text") {
-      const pt = getText(prev);
-      sendLine(ctx, el);
-      const j = joinRich(readRich(prev), readRich(el));
-      L.op(ctx, p.id, [{ op: "block", block: { id: pinfo.blk, text: pt + text, fmt: j.fmt } }, { op: "block_del", id: info.blk }]);
-      focusLine(ctx, pinfo.line, pt.length);
       return true;
     }
   }
@@ -1672,6 +1734,20 @@ export function initNote(ctx) {
       el._t = setTimeout(() => places(ctx, el), 300);
     }
   });
+  // Enter: the "/" menu's first choice, or a new line (from keydown when the browser sends it – a key press lets
+  // iPhone move the keyboard – else from beforeinput)
+  const doEnter = (el, offset) => {
+    const box = inNote(el).querySelector(".pn-slash");
+    if (box && !box.hidden && box._run) {
+      const first = box.querySelector("[data-slash]")?.dataset.slash;
+      if (first) {
+        const run = box._run;
+        closeSlash(inNote(el));
+        return run(first);
+      }
+    }
+    splitLine(ctx, el, offset);
+  };
   root.addEventListener(
     "beforeinput",
     (e) => {
@@ -1680,17 +1756,8 @@ export function initNote(ctx) {
       const t = e.inputType;
       if (t === "insertParagraph" || (t === "insertLineBreak" && !(el.dataset.kind === "text" && SHIFT))) {
         e.preventDefault();
-        const box = inNote(el).querySelector(".pn-slash");
-        if (box && !box.hidden && box._run) {
-          const first = box.querySelector("[data-slash]")?.dataset.slash;
-          if (first) {
-            const run = box._run;
-            closeSlash(inNote(el));
-            return run(first);
-          }
-        }
         const r = e.getTargetRanges?.()[0];
-        splitLine(ctx, el, r ? caretOffset(el, r) : getText(el).length);
+        doEnter(el, r ? caretOffset(el, r) : getText(el).length);
       } else if (t === "deleteContentBackward") {
         const r = e.getTargetRanges?.()[0];
         const off = r ? caretOffset(el, r) : null;
@@ -1716,6 +1783,13 @@ export function initNote(ctx) {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && (k === "z" || k === "y")) {
         e.preventDefault();
         return doHistory(ctx, k === "y" || e.shiftKey ? "redo" : "undo");
+      }
+      // 0.73.2: Enter on a line is handled at the key press itself
+      if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && el.matches?.("[data-line]") && el.isContentEditable && !(e.shiftKey && el.dataset.kind === "text")) {
+        e.preventDefault();
+        const r = rangeIn(el);
+        if (r && !r.collapsed) r.deleteContents();
+        return doEnter(el, r ? offsetIn(el, r.startContainer, r.startOffset) : getText(el).length);
       }
       // 0.73.1: Backspace at the very start of a line: iPhone sends no beforeinput when there is nothing to delete
       if (e.key === "Backspace" && !e.isComposing && !e.shiftKey && el.matches?.("[data-line]") && el.isContentEditable) {
@@ -1795,6 +1869,15 @@ export function initNote(ctx) {
       }
       if (text.includes("\n") && ["text", "item", "ptitle"].includes(el.dataset.kind)) return pasteNote(ctx, el, text);
       document.execCommand?.("insertText", false, text.replace(/\s*\n\s*/g, " "));
+    },
+    true
+  );
+  // 0.73.2: iPhone moves the focus (and drops the caret and the chosen words) at the mousedown it sends after a tap:
+  // the bar's buttons keep the line
+  root.addEventListener(
+    "mousedown",
+    (e) => {
+      if (e.target.closest?.(".pn-kb button, .pn-slash button")) e.preventDefault();
     },
     true
   );
