@@ -1,6 +1,15 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-20 (0.73.2).
+Last updated: 2026-12-21 (0.73.3).
+
+## 0.73.3 – the real cause of the lost caret on iPhone
+- Safari follows the Selection spec: `addRange` with a range whose root is a shadow root is a no-op. Every place the
+  planner set the caret (setLine/Enter, applyKind/Fed, linkDone, focusLine, caretEnd) used addRange, so on iPhone the
+  caret vanished after each of them. Now all go through `putSel(el, a, b)` in hv-plan-rich.js
+  (setBaseAndExtent, which takes shadow-tree nodes in Safari 17 and Chrome; addRange only as fallback).
+- linkDone passes the saved words to applyKind (the line has no selection of its own after the address field).
+- BAR_RUN patches Selection.addRange to ignore shadow ranges like Safari; it failed on 0.73.2 and passes now.
+
 
 ## 0.73.2 – the bar on iPhone, second try (owner's videos 22:18–22:20, home screen app)
 - Focus moved from beforeinput/keydown did not give the new line the caret on his iPhone. Now Enter (splitLine) and

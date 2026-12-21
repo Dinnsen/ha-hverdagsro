@@ -189,6 +189,32 @@ export function rangeIn(el) {
   if (s?.rangeCount && inEl(s.getRangeAt(0))) return s.getRangeAt(0);
   return null;
 }
+/* 0.73.3: put the caret (or chosen words, a..b as characters) in a line. Safari follows the standard: a range in a
+   shadow tree given to addRange is ignored, so the caret was lost on iPhone after every redraw of a line (Enter,
+   Fed, a link). setBaseAndExtent takes nodes in a shadow tree (Safari 17, Chrome); addRange is the fallback. */
+export function putSel(el, a, b = a) {
+  const r1 = caretAt(el, a);
+  const r2 = b === a ? r1 : caretAt(el, b);
+  const s = document.getSelection();
+  try {
+    s.setBaseAndExtent(r1.startContainer, r1.startOffset, r2.startContainer, r2.startOffset);
+    const got = selOf(el);
+    if (got && got[0] === Math.min(a, b) && got[1] === Math.max(a, b)) return true;
+  } catch (err) {
+    /* an older browser: below */
+  }
+  try {
+    const own = el.getRootNode?.().getSelection?.() || s;
+    const r = document.createRange();
+    r.setStart(r1.startContainer, r1.startOffset);
+    r.setEnd(r2.startContainer, r2.startOffset);
+    own.removeAllRanges();
+    own.addRange(r);
+  } catch (err) {
+    return false;
+  }
+  return true;
+}
 /* Where the selection is in a line, as characters: [from, to] (to = from when nothing is chosen). */
 export function selOf(el) {
   const r = rangeIn(el);
@@ -239,12 +265,7 @@ export function applyKind(el, kind, href, keep = null) {
   else fmt.push([a, b, kind]);
   fmt = tidy(fmt, r.text.length);
   el.innerHTML = richHtml(r.text, fmt);
-  const s = el.getRootNode?.().getSelection?.() || document.getSelection();
-  const start = caretAt(el, sel[0]);
-  const end = caretAt(el, sel[1]);
-  start.setEnd(end.startContainer, end.startOffset);
-  s.removeAllRanges();
-  s.addRange(start);
+  putSel(el, sel[0], sel[1]);
   return true;
 }
 /* Which formats cover what is chosen (or the caret's place), for the bar. */

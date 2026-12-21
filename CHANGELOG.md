@@ -2,6 +2,12 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.73.3
+
+- Planlægger on iPhone: the caret was lost after Enter, after Fed/Kursiv/… and after a link, because Safari ignores
+  a selection set with addRange inside the panel. It is now set with setBaseAndExtent, so the caret (or the chosen
+  words) stays where it was. A link now lands on the words chosen when the address field opened.
+
 ## 0.73.2
 
 - Planlægger on iPhone (also the home screen app):
