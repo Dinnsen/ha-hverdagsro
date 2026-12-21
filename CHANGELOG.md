@@ -2,6 +2,15 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.74.1
+
+- Robot vacuum: Sikkerhed showed two robots when Husbyggeren's robot still named an older entity; it now follows
+  the robot's appliance, so there is one robot, driving where it is.
+- The room's picture: after another layer and back, the robot could be drawn on something else (a flat shape by the
+  wall) and its trail was gone. The robot's drawing now keeps to itself.
+- The robot's board: the map no longer jumps when the numbers change (the board is patched, not drawn again), and
+  the map shows the drawing only (no 3D house).
+
 ## 0.74.0
 
 - Robot vacuum (Roomba+): when the robot tells where it is (Roomba+'s device tracker with x/y), it is drawn where it

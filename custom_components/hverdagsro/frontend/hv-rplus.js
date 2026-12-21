@@ -323,7 +323,8 @@ function drawLive(ctx, g, ent) {
   const here = conv(p);
   // in a room picture only while it drives in that room
   if (A && (!act || !inside(here))) return g.replaceChildren();
-  if (!g.firstChild) g.innerHTML = `<path class="rp-ltrail" fill="none" stroke-linecap="round" stroke-linejoin="round"/><g class="rp-lbot"><g class="rp-lrot">${BOT}</g></g>`;
+  // drawn by us, or drawn again (a page that changed under it may have left something else in it)
+  if (g.children.length !== 2 || !g.firstElementChild.classList.contains("rp-ltrail") || !g.lastElementChild.classList.contains("rp-lbot")) g.innerHTML = `<path class="rp-ltrail" fill="none" stroke-linecap="round" stroke-linejoin="round"/><g class="rp-lbot"><g class="rp-lrot">${BOT}</g></g>`;
   const scale = A ? 0.22 / 14 : 1, f = (v) => (Math.round(v * 100) / 100).toString();
   // the trail of this trip (broken where it leaves a room picture)
   let d = "";
@@ -525,7 +526,7 @@ export const heroHtml = own("rplus", (ctx, a) => {
 /* the map lives in its own slot: kept between redraws when it shows the same (the 3D house is not built again) */
 const MAPC = { key: "", node: null, v3: false };
 function mapInner(ctx, P, Fit) {
-  const in3 = view3 && has3dHouse(ctx);
+  const in3 = false;
   return { html: in3 ? `<div class="rp-3d" data-e="${esc(P.entity)}">${houseHtml(ctx)}</div>` : plan2d(ctx, P, Fit, ctx.isParent ? "pick" : "board"), in3 };
 }
 export function after(ctx) {
@@ -536,10 +537,12 @@ export function after(ctx) {
   if (!P || !Fit?.f) return;
   const { html, in3 } = mapInner(ctx, P, Fit);
   const key = in3 ? "3d" : html;
-  if (MAPC.node && MAPC.key === key) slot.appendChild(MAPC.node);
-  else if (MAPC.node && !in3 && !MAPC.v3) {
+  // 0.74.1: the map is moved back only when it is not already standing there (moving it in again reloads it)
+  if (MAPC.node && MAPC.key === key) {
+    if (MAPC.node.parentNode !== slot || slot.childNodes.length !== 1) slot.replaceChildren(MAPC.node);
+  } else if (MAPC.node && !in3 && !MAPC.v3) {
     // 0.74.0: the same map with other words on it: patched, not drawn again (it jumped and blinked)
-    slot.replaceChildren(MAPC.node);
+    if (MAPC.node.parentNode !== slot || slot.childNodes.length !== 1) slot.replaceChildren(MAPC.node);
     morph(slot, html);
     MAPC.node = slot.firstElementChild;
     MAPC.key = key;
@@ -629,9 +632,10 @@ function mapTab(ctx, P, Fit, busy) {
   const e = esc(P.entity), parent = ctx.isParent;
   let out = "";
   if (Fit.f) {
-    const can3 = has3dHouse(ctx);
+    // 0.74.1: the board's map is the drawing only (the 3D house was taken out: it could not follow the robot)
+    const can3 = false;
     out += `<section class="rp-map"><div class="rp-mh">${can3 ? `<div class="rp-seg" role="group" aria-label="${esc(T(ctx, "Kortet"))}">${[["2D", T(ctx, "Tegning")], ["3D", T(ctx, "3D-hus")]].map(([k, l]) => `<button type="button" data-act="rp-view" data-id="${k}" aria-pressed="${(view3 ? "3D" : "2D") === k}">${esc(l)}</button>`).join("")}</div>` : `<span class="rp-mt">${esc(T(ctx, "Huskortet"))}</span>`}<span class="rp-legend" aria-hidden="true"><i class="lg-done"></i><i class="lg-now"></i><i class="lg-due"></i></span><button type="button" class="rp-q-help" data-act="rp-help" aria-label="${esc(T(ctx, "Hvad viser kortet?"))}">?</button></div>
-      <div class="rp-mapslot" data-e="${e}"></div>
+      <div class="rp-mapslot" data-live="" data-e="${e}"></div>
       <p class="rp-hint">${esc(view3 && can3 ? T(ctx, "Skift til Tegning for at vælge rum.") : !parent ? "" : busy ? T(ctx, "Tryk på rum for at sætte dem i kø til bagefter.") : T(ctx, "Tryk på rummene i den rækkefølge, robotten skal tage dem."))}</p></section>`;
   } else if (Fit.rooms.length) {
     out += `<section class="rp-sec"><div class="rp-list">${Fit.rooms.map((r) => `<button type="button" class="rp-r${picked(P).includes(r.name) ? " on" : ""}${r.due ? " due" : ""}" data-act="rp-pick-room" data-e="${e}" data-n="${esc(r.name)}"${parent ? "" : " disabled"}><b>${esc(r.name)}</b><small>${esc([r.est ? T(ctx, "ca. {n} min", { n: mins(r.est) }) : "", ago(ctx, r.last)].filter(Boolean).join(" · "))}</small></button>`).join("")}</div></section>`;
