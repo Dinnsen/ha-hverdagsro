@@ -76,7 +76,7 @@ export function readRich(el) {
   const open = [];
   const walk = (n, on) => {
     if (n.nodeType === 3) {
-      const s = n.data.replace(/\u00a0/g, " ");
+      const s = n.data.replace(/\u00a0/g, " ").replace(/\u200b/g, "");
       if (s) {
         for (const k of on) open.push([text.length, text.length + s.length, ...k]);
         text += s;
@@ -110,11 +110,16 @@ export function joinRich(a, b) {
   return { text: a.text + b.text, fmt: tidy([...(a.fmt || []), ...(b.fmt || []).map((f) => [f[0] + n, f[1] + n, ...f.slice(2)])], n + b.text.length) };
 }
 
+/* 0.73.5: an empty line being written holds one invisible character, so iPhone's keyboard sees text before the
+   caret and sends Backspace (it sends nothing in an empty line). It is not part of the words. */
+export const ZW = "\u200b";
+export const isGuard = (n) => n?.nodeType === 3 && n.data === ZW;
+
 /* The text pieces of a line in order: text nodes, and a <br> as one "\n" (as readRich reads them). */
 function pieces(el) {
   const out = [];
   const walk = (n) => {
-    if (n.nodeType === 3) out.push([n, n.data.length]);
+    if (n.nodeType === 3) out.push([n, isGuard(n) ? 0 : n.data.length]);
     else if (n.nodeName === "BR") out.push([n, 1]);
     else for (const c of n.childNodes) walk(c);
   };
@@ -147,6 +152,10 @@ export function caretAt(el, pos) {
   let last = null;
   for (const [p, len] of pieces(el)) {
     last = p;
+    if (isGuard(p) && left === 0) {
+      r.setStart(p, 1);
+      return r;
+    }
     if (p.nodeType === 3 && left <= len) {
       r.setStart(p, left);
       return r;

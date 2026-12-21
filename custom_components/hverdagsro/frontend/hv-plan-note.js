@@ -12,7 +12,7 @@ import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import * as L from "./hv-plan-live.js";
 import { UI, blockHtml, todoRowsOnly, addField, productCards, PRODUCTS, loadImage, IMAGES, hmToMin, minToHm, fillTiles, RICH_LISTS } from "./hv-plan-blocks.js";
-import { readRich, richHtml, sliceRich, joinRich, caretAt, offsetIn, applyKind, kindsHere, tidy, linkOk, rangeIn, selOf, putSel } from "./hv-plan-rich.js";
+import { readRich, richHtml, sliceRich, joinRich, caretAt, offsetIn, applyKind, kindsHere, tidy, linkOk, rangeIn, selOf, putSel, ZW, isGuard } from "./hv-plan-rich.js";
 import {
   T,
   BLOCKS,
@@ -466,8 +466,46 @@ export function updatePlan(ctx) {
 const getText = (el) => {
   let t = el.innerText ?? el.textContent ?? "";
   if (t === "\n") t = "";
+  t = t.replace(/\u200b/g, "");
+  if (t === "\n") t = "";
   return t.replace(/\u00a0/g, " ").replace(/\n$/, "");
 };
+/* 0.73.5: iPhone's keyboard sends no Backspace in an empty line (it thinks there is nothing to delete), so an empty
+   line being written holds one invisible character with the caret after it; it goes when words are written and when
+   the line is left. */
+function guardLine(el) {
+  if (!el?.isContentEditable || getText(el) !== "" || isGuard(el.firstChild)) return;
+  el.textContent = ZW;
+  try {
+    document.getSelection().setBaseAndExtent(el.firstChild, 1, el.firstChild, 1);
+  } catch (err) {
+    /* the caret is set by whoever focused the line */
+  }
+}
+function unguardLine(el, leaving) {
+  if (!el?.textContent?.includes(ZW)) return;
+  if (leaving) {
+    if (getText(el) === "") el.textContent = "";
+    return;
+  }
+  if (getText(el) === "") return;
+  const r = rangeIn(el);
+  const at = r?.collapsed ? r.startContainer : null;
+  let pos = r?.startOffset ?? 0;
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (!n.data.includes(ZW)) continue;
+    if (n === at) pos -= (n.data.slice(0, pos).match(/\u200b/g) || []).length;
+    n.data = n.data.replace(/\u200b/g, "");
+  }
+  if (at) {
+    try {
+      document.getSelection().setBaseAndExtent(at, Math.max(0, Math.min(pos, at.data?.length ?? 0)), at, Math.max(0, Math.min(pos, at.data?.length ?? 0)));
+    } catch (err) {
+      /* the caret stays where the browser put it */
+    }
+  }
+}
 function caretOffset(el, range) {
   if (el.dataset.rich) return offsetIn(el, range.startContainer, range.startOffset);
   try {
@@ -713,6 +751,7 @@ function afterBlockId(p, bid) {
 function setLine(el, r, caret) {
   if (el.dataset.rich) el.innerHTML = richHtml(r.text, r.fmt || []);
   else el.textContent = r.text;
+  if (!r.text && document.activeElement && el.getRootNode?.().activeElement === el) guardLine(el);
   DIRTY.delete(el.dataset.line);
   clearTimeout(TYPING[el.dataset.line]);
   try {
@@ -1652,6 +1691,7 @@ export function initNote(ctx) {
     const line = el.closest?.("[data-line]");
     const kb = inNote(el).querySelector(".pn-kb");
     if (line && line.isContentEditable) {
+      guardLine(line);
       CUR = lineInfo(line);
       L.presence(ctx, CUR.pid, CUR.line);
       if (kb) {
@@ -1666,7 +1706,10 @@ export function initNote(ctx) {
   root.addEventListener("focusout", (e) => {
     const el = e.target;
     if (!inNote(el)) return;
-    if (el.matches?.("[data-line]") && el.isContentEditable) commitLine(ctx, el);
+    if (el.matches?.("[data-line]") && el.isContentEditable) {
+      unguardLine(el, true);
+      commitLine(ctx, el);
+    }
     setTimeout(() => {
       const a = ctx.root.activeElement;
       const note = noteRoot(ctx);
@@ -1685,6 +1728,7 @@ export function initNote(ctx) {
     const el = e.target;
     if (!inNote(el)) return;
     if (el.matches?.("[data-line]") && el.isContentEditable) {
+      if (!e.isComposing) getText(el) === "" ? guardLine(el) : unguardLine(el);
       const id = el.dataset.line;
       DIRTY.add(id);
       clearTimeout(TYPING[id]);

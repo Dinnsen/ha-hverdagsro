@@ -2,6 +2,12 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.73.5
+
+- Planlægger on iPhone: Backspace in an empty line now works also when you come back to the note. iPhone's
+  keyboard sends nothing for Backspace in an empty line, so an empty line being written holds one invisible
+  character with the caret after it; it is never saved and goes away when you write or leave the line.
+
 ## 0.73.4
 
 - Planlægger: Backspace on an empty line always removes it, also when you come back to the note later. An empty

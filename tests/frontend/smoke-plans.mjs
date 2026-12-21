@@ -487,7 +487,13 @@ const BAR_RUN = `(async () => { ${SETUP}
   setR(R.caretAt(focused(), focused().textContent.length)); await wait(100);
   await window.__press('Enter'); await wait(800);
   const empty = focused();
-  must(empty && empty.textContent === '', 'no empty line after Enter');
+  must(empty && empty.textContent.replace(/\u200b/g, '') === '', 'no empty line after Enter');
+  // 0.73.5: an empty line being written holds one invisible character (iPhone sends no Backspace in an empty line)
+  must(empty.textContent === '\u200b' && R.selOf(empty)?.[0] === 0, 'no guard in the empty line: ' + JSON.stringify(empty.textContent));
+  await type('x'); await wait(700);
+  must(empty.textContent === 'x' && fresh().blocks.some((b) => b.id === empty.dataset.line && b.text === 'x'), 'the guard was not taken away: ' + JSON.stringify(empty.textContent));
+  await key('Backspace'); await wait(700);
+  must(empty.textContent === '\u200b', 'no guard after deleting the word: ' + JSON.stringify(empty.textContent));
   bar().querySelector('[data-kb="in"]').click(); await wait(800);
   must(fresh().blocks.some((x) => x.id === empty.dataset.line && x.lv === 1), 'the empty line was not stepped in');
   empty.blur(); document.getSelection().removeAllRanges(); await wait(200);
@@ -536,7 +542,7 @@ const BAR_RUN = `(async () => { ${SETUP}
   el = focused();
   setR(R.caretAt(el, el.textContent.length));
   await window.__press('Enter'); await wait(500);
-  must(focused() === el && el.textContent === '', 'Enter in a list line moved the element');
+  must(focused() === el && el.textContent.replace(/\u200b/g, '') === '', 'Enter in a list line moved the element');
   must(lb()?.items.length === 2, 'no new line in the list: ' + JSON.stringify(lb()?.items));
   el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, composed: true, cancelable: true })); await wait(600);
   must(lb()?.items.length === 1 && focused() === el && el.textContent.startsWith('Første'), 'Backspace did not take the line back: ' + JSON.stringify(lb()?.items));
