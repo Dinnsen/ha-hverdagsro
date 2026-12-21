@@ -1,6 +1,16 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-21 (0.73.4).
+Last updated: 2026-12-21 (0.73.5).
+
+## 0.73.5 – the iPhone keyboard and empty lines
+- Owner (07:46): empty `p` lines still could not be deleted after leaving and coming back. The data was a plain
+  empty `p` (no lv). iOS's keyboard does not call deleteBackward when the field has no text, so no keydown or
+  beforeinput fires at all. It only worked right after Enter because the keyboard still thought there was text.
+- Fix: a guard character (U+200B, `ZW`/`isGuard` in hv-plan-rich.js) in an empty focused line: `guardLine` on
+  focusin, after setLine with empty text and on input when the line becomes empty; `unguardLine` on input (keeps the
+  caret) and on focusout. `pieces` counts a guard node as 0 and `caretAt(…, 0)` puts the caret after it; readRich
+  and getText strip U+200B, so it is never saved.
+
 
 ## 0.73.4 – empty lines met again
 - The owner's note had an empty `p` with `lv: 1` (Enter on a stepped-in line copies lv). Backspace on it only
