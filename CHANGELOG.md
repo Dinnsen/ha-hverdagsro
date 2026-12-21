@@ -2,6 +2,17 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.74.2
+
+- Dishwasher, washer and dryer (Home Connect): "Start nu" now starts at once. Before, a machine that remembered an
+  earlier delayed start kept that delay, so the app said it was starting while the machine waited for hours.
+- While a delayed start waits, the board has "Start nu" next to "Fortryd planen"; the delay is stopped first. The
+  board and Kør billigst show the start time the machine itself has, not the time it was planned.
+- The programme you pick is the one shown and started: an old programme left over from an earlier run no longer
+  wins, so picking another programme works again.
+- A stored plan ends when the machine neither runs nor waits (stopped, finished, or the start never took), so it no
+  longer blocks the start buttons. If the machine still waits after "Start nu", the app says so.
+
 ## 0.74.1
 
 - Robot vacuum: Sikkerhed showed two robots when Husbyggeren's robot still named an older entity; it now follows

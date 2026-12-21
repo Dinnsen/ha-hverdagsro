@@ -180,7 +180,8 @@ export function startBilligst(ctx, a, opts = {}) {
   else if (mode === "time") P.view = [atT, atT + info.min * 60e3];
   const bars = sbBars(ctx, P);
   const planned = !!pl || ms.later;
-  const plStart = pl ? new Date(pl.start) : ms.later ? ms.start : null, plEnd = pl ? new Date(pl.end) : ms.finish;
+  // the machine's own delayed start wins over the stored plan (0.74.2)
+  const plStart = ms.later && ms.start ? ms.start : pl ? new Date(pl.start) : ms.later ? ms.start : null, plEnd = ms.later && ms.finish ? ms.finish : pl ? new Date(pl.end) : ms.finish;
   const run = ms.run;
   const fcNote = P.ahead && !w.known ? `<em class="sb-fc">${esc(t("efter prognosen"))}</em>` : "";
 
@@ -315,7 +316,8 @@ function rowHtml(ctx, a, cap, slots, now) {
     sub = t(verb) + (P.ms.finish && +P.ms.finish > +now ? " · " + t("færdig {t}", { t: clock(ctx, P.ms.finish) }) : "");
     cls = "run";
   } else if (P.plan) {
-    sub = t("Planlagt · {a}–{b}", { a: clock(ctx, new Date(P.plan.start)), b: clock(ctx, new Date(P.plan.end)) });
+    const ml = P.ms?.later ? P.ms : null;
+    sub = t("Planlagt · {a}–{b}", { a: clock(ctx, ml?.start || new Date(P.plan.start)), b: clock(ctx, ml?.finish || new Date(P.plan.end)) });
     cls = "plan";
   } else if (P.ms.later) {
     sub = P.ms.finish ? t("Starter senere · færdig {t}", { t: clock(ctx, P.ms.finish) }) : t("Starter senere");

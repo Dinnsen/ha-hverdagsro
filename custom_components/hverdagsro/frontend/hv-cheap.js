@@ -463,6 +463,11 @@ export function startCapability(ctx, a) {
     cap.programs = opts.filter(valid).map((key) => ({ key, label: progLabel(ctx, key, sel) }));
     cap.stop = e.stop;
     cap.state = e.state ? ctx.hass.states[e.state]?.state ?? null : null;
+    // Home Connect keeps the last programme in "active program" after it ended or a delayed start was stopped: it only
+    // counts while the machine runs, waits for its delayed start or is paused (0.74.2: the stale one won over the
+    // programme the family picked, and Start nu started it).
+    const op = String(cap.state ?? "").toLowerCase().replace(/\s+/g, "_");
+    if (cap.active && op && !["unknown", "unavailable"].includes(op) && !RUN_STATES.has(op) && !/^(delayed_?start|aborting|finishing)$/.test(op)) cap.active = null;
   }
   const own = ownStart(ctx, a);
   if (own) e.own = own;
@@ -480,8 +485,22 @@ export function startCapability(ctx, a) {
 /* The stored plan of a, while it has not ended. */
 export const planOf = (ctx, a, now = Date.now()) => {
   const p = a && ctx?.data?.plans?.[a.id];
-  return p && Date.parse(p.end) > +new Date(now) ? p : null;
+  if (!p || !(Date.parse(p.end) > +new Date(now))) return null;
+  // A Home Connect plan lives on the machine: when the machine neither runs nor waits for its delayed start (stopped,
+  // started and finished, or the start never took), the stored plan is over – a short grace for the machine to answer.
+  if (p.mode === "hc" && +new Date(now) - Date.parse(p.created || p.start) > PLAN_GRACE) {
+    const cap = startCapability(ctx, a);
+    if (cap.mode === "hc" && cap.state != null && !["unknown", "unavailable"].includes(String(cap.state))) {
+      const ms = machineState(ctx, a, cap);
+      if (!ms.run && !ms.later) return null;
+    }
+  }
+  return p;
 };
+const PLAN_GRACE = 3 * 60e3;
+let STOP_WAIT = 1500;
+/* Tests only: how long a start waits after stopping a delayed start. */
+export const _setStopWait = (ms) => (STOP_WAIT = ms);
 /* What the machine is doing, from its own entities: { run (running or paused), later (a delayed start is set),
    finish (Date or null), progress (0–100 or null) }. */
 const RUN_STATES = new Set(["run", "running", "pause", "paused", "actionrequired", "action_required"]);
@@ -548,6 +567,11 @@ export async function planStart(ctx, a, { program = null, start = Date.now(), mi
     if (cap.remote === false) return { ok: false, mode: "hc", reason: "remote" };
     if (!prog) return { ok: false, mode: "hc", reason: "program" };
     if (cap.power === false && cap.ents.power) await svc(ctx, "switch", "turn_on", { entity_id: cap.ents.power });
+    // A delayed start already waiting on the machine: stop it first, or the machine keeps its own (0.74.2).
+    if (cap.stop && machineState(ctx, a, cap).later) {
+      await svc(ctx, "button", "press", { entity_id: cap.stop });
+      await new Promise((r) => setTimeout(r, STOP_WAIT));
+    }
     const step = cap.step || 60;
     const data = { device_id: cap.device_id, affects_to: "active_program", program: prog };
     let opt = null, secs = 0;
@@ -558,8 +582,14 @@ export async function planStart(ctx, a, { program = null, start = Date.now(), mi
       secs = Math.round((at - now) / 1000 / step) * step;
       opt = "b_s_h_common_option_start_in_relative";
     }
-    if (secs > 0) data[opt] = secs;
+    // Start now sends "start in 0": without it the machine keeps the delay it was last given (0.74.2: "Start nu" at
+    // 14.11 waited eight hours). A machine that refuses the option starts without it.
+    if (secs > 0 || opt === "b_s_h_common_option_start_in_relative") data[opt] = Math.max(0, secs);
     let r = await svc(ctx, "home_connect", "set_program_and_options", data);
+    if (!r.ok && secs === 0 && opt in data) {
+      delete data[opt];
+      r = await svc(ctx, "home_connect", "set_program_and_options", data);
+    }
     if (!r.ok && cap.option === "finish_in" && secs > 0) {
       const alt = { ...data };
       delete alt[opt];

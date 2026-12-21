@@ -1,6 +1,20 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-21 (0.74.1).
+Last updated: 2026-12-21 (0.74.2).
+
+## 0.74.2 – Home Connect start now (owner 16:32: couldn't start the dishwasher, couldn't pick another programme)
+- His HA: at 14:11 "Start nu" sent set_program_and_options without start_in; the machine kept its own remembered
+  delay (number.*_start_in_relative ~27600 s, re-applied whenever a programme is selected) → delayedstart for 8 h,
+  while Hverdagsro toasted "går i gang" and stored a plan. At 16:26 the programme tiles did call select_option, but
+  the board showed the stale `active_program` (eco, left from 13:57) as chosen; the strip's buttons were disabled by
+  the old stored plan.
+- hv-cheap: startCapability drops `cap.active` unless the operation state is run/paused/delayed (RUN_STATES);
+  planOf drops an hc plan older than PLAN_GRACE (3 min) when machineState is neither run nor later; planStart stops a
+  waiting delayed start first (STOP_WAIT, `_setStopWait` for tests) and sends start_in_relative 0 when starting now
+  (retried without it if refused).
+- hv-appboard: planned mode has Start nu + Fortryd; planStart/planEnd from machineState when later; after a start,
+  a toast if the machine still waits after CHECK_START (8 s). hv-elpris: strip/row times from the machine when later.
+- Smoke: STALE run in smoke-appl.
 
 ## 0.74.1 – robot follow-ups (owner 12:40)
 - His Husbyggeren vacuum item has `ent: vacuum.roomba` (old core) but `appl: roomba` → vacuum.roomba_2; hAppl uses
