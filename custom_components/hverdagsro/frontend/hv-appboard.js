@@ -12,7 +12,7 @@
    primaryButtons(ctx, a, m)            → [{ t, icon, act, … }] the main controls
    buttonsHtml(ctx, list)               → html of a row of main controls
    ACCENT                               → kind → accent colour */
-import { esc } from "./hv-core.js";
+import { esc, morph } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import * as AP from "./hv-appliances.js";
 import * as Cheap from "./hv-cheap.js";
@@ -1275,7 +1275,9 @@ function refresh(ctx, me, force = false) {
   // Don't pull a select out from under a finger.
   const act = ctx.root.activeElement;
   if (live && !(act && live.contains(act) && /^(SELECT|INPUT)$/.test(act.tagName))) {
-    live.innerHTML = liveHtml(ctx, a, m);
+    // 0.74.1: a robot's board is patched (its map keeps standing: data-live), not drawn again every second
+    if (live.querySelector(".rp-mapslot")) morph(live, liveHtml(ctx, a, m));
+    else live.innerHTML = liveHtml(ctx, a, m);
     RP.after(ctx); // 0.67: the robot's map slot gets its kept map back
   }
 }

@@ -542,7 +542,7 @@ function morphKids(a, b) {
   have = [...a.childNodes];
   for (let i = want.length; i < have.length; i++) have[i].remove();
 }
-const sameKind = (o, n) => o.nodeType === n.nodeType && o.nodeName === n.nodeName && (o.nodeType !== 1 || (o.getAttribute("id") || "") === (n.getAttribute("id") || ""));
+const sameKind = (o, n) => o.nodeType === n.nodeType && o.nodeName === n.nodeName && (o.nodeType !== 1 || ((o.getAttribute("id") || "") === (n.getAttribute("id") || "") && o.hasAttribute("data-live") === n.hasAttribute("data-live")));
 function morphNode(o, n) {
   if (o.nodeType !== 1) {
     if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue;

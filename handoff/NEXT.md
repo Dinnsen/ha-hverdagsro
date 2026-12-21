@@ -1,6 +1,16 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-21 (0.74.0).
+Last updated: 2026-12-21 (0.74.1).
+
+## 0.74.1 – robot follow-ups (owner 12:40)
+- His Husbyggeren vacuum item has `ent: vacuum.roomba` (old core) but `appl: roomba` → vacuum.roomba_2; hAppl uses
+  the appliance's entity for the live robot, so the item's random route is not drawn beside the live one.
+- morph's sameKind now also compares `data-live`: a live placeholder is never morphed into another element (in the
+  room picture, switching layer made the robot's transform land on a Lyd-layer shape). drawLive rebuilds its two
+  children if they are not its own.
+- Board: `.rp-mapslot` is data-live; appboard refresh morphs `.apb-live` for robot boards; RP.after moves the kept
+  map back only when it is not already there; the board map is 2D only.
+
 
 ## 0.74.0 – the robot where it really is (owner 11:09: two robots on Sikkerhed, none in the room picture, the board's
 map jumps, the hero's brush on top)

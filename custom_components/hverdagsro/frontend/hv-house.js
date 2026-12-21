@@ -1045,7 +1045,9 @@ function hAppl(it, o, txt, cls, fx) {
         : `<rect x="-17" y="-12" width="34" height="24" rx="8" class="rb-m"/><rect x="-7" y="-7" width="14" height="14" rx="4" class="rb-m2"/><circle cx="13" r="2.4" class="rb-led"/><rect x="-15" y="-15" width="8" height="5" rx="2" class="rb-w"/><rect x="-15" y="10" width="8" height="5" rx="2" class="rb-w"/>`;
     s += `<g class="rb-dock"><rect x="${x - 15}" y="${y - 6}" width="30" height="12" rx="4"/><circle cx="${x}" cy="${y}" r="2.5" class="rb-dl"/></g>`;
     // 0.74.0: a robot that tells where it is drives where it really is, with the trail behind it (hv-rplus.js)
-    if (plan && it.type === "vacuum" && L.ent && RL.has?.(C, L.ent)) s += `<g class="rp-live" data-live="" data-src="item" data-e="${esc(L.ent)}"></g>`;
+    // (the robot's appliance names the entity: Husbyggeren's item may still point at an older one)
+    const liveEnt = it.type === "vacuum" && plan ? (C?.data?.appliances || []).find((a) => a.id === it.appl)?.entity || L.ent : null;
+    if (liveEnt && RL.has?.(C, liveEnt)) s += `<g class="rp-live" data-live="" data-src="item" data-e="${esc(liveEnt)}"></g>`;
     else if (plan && L.run) {
       const R = robotPath(it, CUR);
       s += `<path d="${R.d}" class="rb-route"/><g class="rb rb-${it.type}">${body}<animateMotion dur="${R.dur.toFixed(0)}s" repeatCount="indefinite" rotate="auto" path="${R.d}"/></g>`;

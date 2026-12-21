@@ -207,8 +207,15 @@ const LIVE = `(async () => { ${SETUP}
   must(bot.isConnected && bot.style.transform !== t0, 'the robot did not move: ' + t0);
   must(root.querySelector('.rp-plan svg.sec-plan') === plan, 'the map was drawn again');
   must((root.querySelector('.rp-plan .rp-ltrail').getAttribute('d') || '').split('L').length > d.split('L').length, 'the trail did not grow');
+  // 0.74.1: no 3D on the board's map; new numbers patch the board, the map stays the very same drawing
+  must(!root.querySelector('.rp-map [data-act="rp-view"]'), 'the board can still show the 3D house');
+  P.hass = { ...P.hass, states: { ...P.hass.states, 'sensor.robot_mission_progress': { ...P.hass.states['sensor.robot_mission_progress'], state: '41', last_updated: new Date(Date.now() + 2000).toISOString() } } };
+  await until(() => /41/.test(root.querySelector('.rp-chip.now')?.textContent || ''), 40);
+  must(/41/.test(root.querySelector('.rp-chip.now')?.textContent || ''), 'the board did not show the new numbers');
+  must(root.querySelector('.rp-plan svg.sec-plan') === plan && bot.isConnected, 'the map was drawn again for new numbers');
   root.querySelector('.apb-x[data-close]')?.click(); await wait(500);
-  // Sikkerhed with Apparater: one robot (Husbyggeren's), driving where it is
+  // Sikkerhed with Apparater: one robot (Husbyggeren's, also when its item still names an older entity), driving
+  const item = ctx.data.house.items.find((x) => x.type === 'vacuum'); item.ent = 'vacuum.gammel_robot';
   ctx.go('sikkerhed'); await wait(800);
   const lay = await until(() => root.querySelector('[data-act="sec-layer"][data-id="apparater"]'));
   if (lay && lay.getAttribute('aria-pressed') !== 'true') { lay.click(); await wait(600); }
@@ -219,6 +226,12 @@ const LIVE = `(async () => { ${SETUP}
   // the room's picture: the robot on Stue's floor
   ctx.go('rum:stue'); await wait(1200);
   const ib = await until(() => root.querySelector('.r5-room svg .rp-live .rp-lbot'), 30); must(ib, 'no robot in the room picture');
+  // another layer and back: still the robot and its trail, and nothing else moved by it
+  for (const k of ['lyd', 'app']) { root.querySelector('.r5-ly[data-k=' + k + ']')?.click(); await wait(1600); }
+  const lg = await until(() => { const g = root.querySelector('.r5-room svg .rp-live'); return g && g.children.length === 2 && g.querySelector(':scope > .rp-ltrail') && g.querySelector(':scope > .rp-lbot') && g; }, 30);
+  must(lg, 'the robot in the room is broken after another layer: ' + root.querySelector('.r5-room svg .rp-live')?.innerHTML.slice(0, 200));
+  const stray = [...root.querySelectorAll('.r5-room svg [style*="translate"]')].filter((x) => !x.closest('.rp-live'));
+  must(!stray.length, 'something else is moved by the robot: ' + stray.map((x) => x.outerHTML.slice(0, 80)).join(' | '));
   return 'live: one robot where it is, trail ' + d.split('L').length + ' → more points, Sikkerhed once, in the room'; })()`;
 
 export const runs = [
