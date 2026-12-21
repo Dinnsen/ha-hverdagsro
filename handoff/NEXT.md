@@ -1,6 +1,21 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-21 (0.73.5).
+Last updated: 2026-12-21 (0.74.0).
+
+## 0.74.0 – the robot where it really is (owner 11:09: two robots on Sikkerhed, none in the room picture, the board's
+map jumps, the hero's brush on top)
+- Roomba+ now has `device_tracker.<robot>` on the robot's device: attrs x_mm/y_mm (frame "cloud_map" while it runs,
+  "pose" docked) in the SAME millimetres as image.*_rooms_map outlines; updated about every 1.5 s. SIBS.pos/evStart.
+- hv-robotlive.js (registry, no import cycle): RL.has(ctx, ent), RL.ents(ctx), RL.tick(ctx), filled by hv-rplus.js.
+  Plans only leave `<g class="rp-live" data-live data-e>`: the overlay (planExtras/plan2d), Husbyggeren's vacuum item
+  (hv-house hAppl, data-src="item", preferred) and the room picture (hv-iso render: inside V.mF with data-a = plan →
+  room metres affine and data-wd). hv-rplus drawLive fills them every 0.7 s (ensureTick): trail path + .rp-lbot
+  (rb-v body, CSS transform transition). morph (hv-core) keeps the children of `data-live` elements.
+- Trail: TRAIL[entity] by vacuum attr mission_id; backfilled once via history/history_during_period from
+  event.*_mission_started. plusIds leaves out the tracker (the board's signature would change every second).
+- Board map: RP.after morphs the kept map instead of replacing it when only words changed.
+- Not done: the 3D house (m3h marks) shows the robot where it was at the last render, not moving.
+
 
 ## 0.73.5 – the iPhone keyboard and empty lines
 - Owner (07:46): empty `p` lines still could not be deleted after leaving and coming back. The data was a plain

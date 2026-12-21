@@ -15,7 +15,8 @@
      planExtras(ctx), robotMarks(ctx) → the robot on other plans (Sikkerhed's Huset 2D, the 3D house)
      cleanNames(ctx, P, names)  → starts the robot on rooms by the robot's room names
      after(ctx)                 → after a render: the 3D house's robot mark */
-import { esc } from "./hv-core.js";
+import { esc, morph } from "./hv-core.js";
+import { setRobotLive } from "./hv-robotlive.js";
 import { svg } from "./hv-icons.js";
 import { own } from "./hv-text.js";
 import * as House from "./hv-house.js";
@@ -32,6 +33,7 @@ const SIBS = {
   skip: /^button\..*skip_room$/, evac: /^button\..*_evac$/, health: /^sensor\..*health_score$/, window: /^sensor\..*next_likely_clean_window$/,
   locate: /^button\..*_locate$/, evDone: /^event\..*room_completed$/, evStuck: /^event\..*_stuck$/,
   battery: /^sensor\..*_battery(_\d+)?$/, bin: /^binary_sensor\..*bin_full(_\d+)?$/, nextClean: /^sensor\..*_next_clean$/, today: /^sensor\..*area_cleaned_today$/,
+  pos: /^device_tracker\./, evStart: /^event\..*mission_started$/,
   streak: /^sensor\..*clean_streak$/, m30: /^sensor\..*missions_last_30d$/, total: /^sensor\..*total_cleaned_area(_\d+)?$/, last: /^sensor\..*last_mission_summary$/,
 };
 export function plusOf(ctx, entity) {
@@ -51,7 +53,8 @@ export function plusOf(ctx, entity) {
 }
 export function plusIds(ctx, entity) {
   const P = plusOf(ctx, entity);
-  return P ? [...Object.values(P.ents), ...P.cfg, ...P.parts] : [];
+  // 0.74.0: not where it is (that moves every second and is drawn by itself, see live below)
+  return P ? [...Object.entries(P.ents).filter(([k]) => k !== "pos").map(([, v]) => v), ...P.cfg, ...P.parts] : [];
 }
 const st = (ctx, id) => (id ? ctx.hass.states[id] : null);
 const attr = (ctx, id, k) => st(ctx, id)?.attributes?.[k];
@@ -182,6 +185,11 @@ function overlay(ctx, P, Fit, states) {
       out += `<polygon class="rp-room rp-${s}" points="${poly(r.hv.pts)}" fill="${c}" fill-opacity="${o}" stroke="${c}" stroke-width="${(w * u).toFixed(1)}" stroke-linejoin="round"${s === "next" ? ` stroke-dasharray="${(10 * u).toFixed(1)} ${(8 * u).toFixed(1)}"` : ""}/>`;
       if (s === "now") out += `<polygon class="rp-glow" points="${poly(r.hv.pts)}" fill="none" stroke="#B9A6FF" stroke-width="${(18 * u).toFixed(1)}" stroke-opacity=".35" stroke-linejoin="round"/>`;
     }
+    // 0.74.0: a robot that tells where it is: a placeholder; the robot and the trail it drove are drawn into it (live)
+    if (posOf(ctx, P)) {
+      ensureTick(ctx);
+      return `<g class="rp-ov" pointer-events="none">${out}<g class="rp-live" data-live="" data-e="${esc(P.entity)}"></g></g>`;
+    }
     const at = robotAt(ctx, P, Fit);
     if (at) {
       const [x, y] = at, live = tripOf(ctx, P).run;
@@ -231,11 +239,176 @@ function lanesIn(pts, step) {
 /* where to draw the robot: its room's label point; docked or unknown: not drawn (the dock is not known) */
 function robotAt(ctx, P, Fit) {
   if (!Fit.f) return null;
+  const p = posOf(ctx, P);
+  if (p) return Fit.f(p[0], p[1]);
   const t = tripOf(ctx, P);
   const r = t.room && Fit.rooms.find((x) => x.name === t.room);
   if (!r || !Number.isFinite(r.x)) return null;
   return Fit.f(r.x, r.y);
 }
+/* ---------------------------------------------------------------- where it is, live (0.74.0)
+   Roomba+ tells where the robot is (a device tracker with x_mm/y_mm in the rooms map's millimetres, about every
+   second while it runs). The plans only leave a placeholder (g.rp-live); the robot, turned the way it drives, and the
+   trail it has driven this trip are drawn into it here and moved every 0.7 s, so the plan is not drawn again. */
+function posOf(ctx, P) {
+  const a = st(ctx, P.ents.pos)?.attributes;
+  if (!a || a.x_mm == null || a.y_mm == null) return null;
+  const x = +a.x_mm, y = +a.y_mm;
+  return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null;
+}
+const activeOf = (t) => t.run || t.back || t.paused || t.v === "error";
+const TRAIL = {}; // entity → { key, pts: [[x_mm, y_mm]], last, asked }
+function addPt(L, p) {
+  const q = L.pts[L.pts.length - 1];
+  if (q && Math.hypot(q[0] - p[0], q[1] - p[1]) < 30) return;
+  L.pts.push(p);
+  if (L.pts.length > 5000) L.pts.splice(0, L.pts.length - 5000);
+}
+function trailOf(ctx, P) {
+  const t = tripOf(ctx, P), key = String(attr(ctx, P.entity, "mission_id") || "");
+  let L = TRAIL[P.entity];
+  if (!L || L.key !== key) L = TRAIL[P.entity] = { key, pts: [], last: "", asked: false };
+  if (!activeOf(t)) {
+    if (t.docked && !key) L.pts = [];
+    return L;
+  }
+  const s = st(ctx, P.ents.pos), p = posOf(ctx, P);
+  if (p && s.last_updated !== L.last) {
+    L.last = s.last_updated;
+    addPt(L, p);
+  }
+  // opened while it runs: the trip so far from Home Assistant's history
+  if (!L.asked) {
+    L.asked = true;
+    backfill(ctx, P, L);
+  }
+  return L;
+}
+async function backfill(ctx, P, L) {
+  const ev = st(ctx, P.ents.evStart)?.state;
+  let from = ev && !/^(unknown|unavailable)$/.test(ev) ? new Date(ev) : null;
+  if (!from || isNaN(from) || Date.now() - from > 6 * 3600e3) from = new Date(Date.now() - 2 * 3600e3);
+  try {
+    const r = await ctx.hass.callWS({ type: "history/history_during_period", start_time: from.toISOString(), entity_ids: [P.ents.pos], minimal_response: false, no_attributes: false, significant_changes_only: false });
+    if (TRAIL[P.entity] !== L) return;
+    const old = { pts: [] };
+    for (const row of r?.[P.ents.pos] || []) {
+      const a = row.a || row.attributes;
+      if (a && Number.isFinite(+a.x_mm) && Number.isFinite(+a.y_mm) && a.x_mm != null && a.y_mm != null) addPt(old, [+a.x_mm, +a.y_mm]);
+    }
+    for (const p of L.pts) addPt(old, p);
+    L.pts = old.pts;
+  } catch (err) {
+    /* no history: the trail starts now */
+  }
+}
+let FITC = { key: "", data: null, val: null };
+function fitCached(ctx, P) {
+  const key = `${P.entity}|${st(ctx, P.ents.map)?.last_updated || ""}|${JSON.stringify(ctx.data?.settings?.robot_links?.[P.entity] || {})}`;
+  if (FITC.key !== key || FITC.data !== ctx.data) FITC = { key, data: ctx.data, val: fitOf(ctx, P) };
+  return FITC.val;
+}
+const BOT = '<circle r="14" class="rb-v"/><circle r="6.5" class="rb-v2"/><path d="M6 -10 A12 12 0 0 1 6 10" class="rb-bump"/><circle cx="9" r="2.4" class="rb-led"/>';
+function drawLive(ctx, g, ent) {
+  const P = plusOf(ctx, ent), Fit = P && fitCached(ctx, P), p = P && posOf(ctx, P);
+  if (!Fit?.f || !p) return g.replaceChildren();
+  const t = tripOf(ctx, P), L = trailOf(ctx, P), act = activeOf(t);
+  // a room picture (hv-iso.js): its floor in metres, from the plan by an affine (data-a) and the room's size (data-wd)
+  const A = g.dataset.a ? g.dataset.a.split(",").map(Number) : null, wd = g.dataset.wd ? g.dataset.wd.split(",").map(Number) : null;
+  const conv = (q) => {
+    const [x, y] = Fit.f(q[0], q[1]);
+    return A ? [A[0] * x + A[1] * y + A[2], A[3] * x + A[4] * y + A[5]] : [x, y];
+  };
+  const inside = (q) => !wd || (q[0] > -0.05 && q[1] > -0.05 && q[0] < wd[0] + 0.05 && q[1] < wd[1] + 0.05);
+  const here = conv(p);
+  // in a room picture only while it drives in that room
+  if (A && (!act || !inside(here))) return g.replaceChildren();
+  if (!g.firstChild) g.innerHTML = `<path class="rp-ltrail" fill="none" stroke-linecap="round" stroke-linejoin="round"/><g class="rp-lbot"><g class="rp-lrot">${BOT}</g></g>`;
+  const scale = A ? 0.22 / 14 : 1, f = (v) => (Math.round(v * 100) / 100).toString();
+  // the trail of this trip (broken where it leaves a room picture)
+  let d = "";
+  if (act && L.pts.length > 1) {
+    const step = Math.max(1, Math.ceil(L.pts.length / 800));
+    let pen = false;
+    for (let i = 0; i < L.pts.length; i += step) {
+      const q = conv(L.pts[i]);
+      if (!inside(q)) {
+        pen = false;
+        continue;
+      }
+      d += `${pen ? "L" : "M"}${f(q[0])} ${f(q[1])}`;
+      pen = true;
+    }
+    if (pen) d += `L${f(here[0])} ${f(here[1])}`;
+  }
+  const path = g.firstChild;
+  path.setAttribute("d", d);
+  path.setAttribute("stroke-width", A ? "0.3" : "24");
+  // turned the way it drives
+  let ang = g._ang || 0;
+  const prev = L.pts.length > 1 ? conv(L.pts[L.pts.length - 2]) : null;
+  if (prev && Math.hypot(here[0] - prev[0], here[1] - prev[1]) > (A ? 0.02 : 2)) {
+    const want = (Math.atan2(here[1] - prev[1], here[0] - prev[0]) * 180) / Math.PI;
+    ang += ((((want - ang) % 360) + 540) % 360) - 180;
+    g._ang = ang;
+  }
+  const bot = g.lastChild;
+  bot.style.transform = `translate(${f(here[0])}px, ${f(here[1])}px)`;
+  bot.firstChild.setAttribute("transform", `rotate(${f(ang)}) scale(${scale})`);
+  bot.classList.toggle("live", act);
+}
+/* fill every placeholder; in one drawing a robot is drawn once (Husbyggeren's robot first, then the plan's own) */
+function fillLive(ctx) {
+  const root = ctx?.root;
+  if (!root?.querySelectorAll) return 0;
+  const gs = [...root.querySelectorAll("g.rp-live")].sort((a, b) => (b.dataset.src === "item") - (a.dataset.src === "item"));
+  const taken = new Map();
+  let n = 0;
+  for (const g of gs) {
+    const host = g.ownerSVGElement || g.parentNode, ent = g.dataset.e;
+    const seen = taken.get(host) || new Set();
+    taken.set(host, seen);
+    if (seen.has(ent)) {
+      if (g.firstChild) g.replaceChildren();
+      continue;
+    }
+    seen.add(ent);
+    n++;
+    try {
+      drawLive(ctx, g, ent);
+    } catch (err) {
+      console.error("Hverdagsro:", err);
+    }
+  }
+  return n;
+}
+let TICK = null, TCTX = null, IDLE = 0;
+function ensureTick(ctx) {
+  TCTX = ctx;
+  if (TICK) return;
+  IDLE = 0;
+  TICK = setInterval(() => {
+    if (fillLive(TCTX)) IDLE = 0;
+    else if (++IDLE > 20) {
+      clearInterval(TICK);
+      TICK = null;
+    }
+  }, 700);
+  setTimeout(() => fillLive(TCTX), 0);
+}
+setRobotLive({
+  has(ctx, ent) {
+    const P = plusOf(ctx, ent);
+    if (!P || !posOf(ctx, P)) return false;
+    ensureTick(ctx);
+    return true;
+  },
+  ents: (ctx) => plusRobots(ctx).filter((P) => posOf(ctx, P)).map((P) => P.entity),
+  tick: (ctx) => {
+    ensureTick(ctx);
+    fillLive(ctx);
+  },
+});
 function statesOf(ctx, P, Fit, mode) {
   const s = {};
   const t = tripOf(ctx, P);
@@ -335,7 +508,7 @@ function botArt(s2, bat) {
   const parts = s2 === "clean" ? `<div class="rph-parts">${DUST.map(([x, y], i) => `<i style="--dx:${x}px;--dy:${y}px;animation-delay:${(i * 0.35).toFixed(2)}s"></i>`).join("")}</div>` : "";
   const dock = /^(charge|dock|back)$/.test(s2) ? `<div class="rph-dock"><i class="rph-pins"></i>${s2 === "back" ? '<i class="rph-wave"></i><i class="rph-wave w2"></i>' : ""}</div>` : "";
   const ring = s2 === "charge" || s2 === "dock" ? `<i class="rph-ring" style="--p:${Math.max(0, Math.min(100, bat ?? 100))}"></i>` : "";
-  return `${parts}${dock}<div class="rph-bot">${ring}<div class="rph-shell"><i class="rph-bump"></i><i class="rph-bin"></i><svg class="rph-brush" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="4"/><path d="M20 20V3M20 20l15 9M20 20 5 29"/></svg><i class="rph-cam"></i><i class="rph-btn"><i class="rph-led"></i>${s2 === "charge" ? `<i class="rph-bolt">${svg("bolt")}</i>` : ""}</i></div></div>`;
+  return `${parts}${dock}<div class="rph-bot">${ring}<svg class="rph-brush" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="4"/><path d="M20 20V3M20 20l15 9M20 20 5 29"/></svg><div class="rph-shell"><i class="rph-bump"></i><i class="rph-bin"></i><i class="rph-cam"></i><i class="rph-btn"><i class="rph-led"></i>${s2 === "charge" ? `<i class="rph-bolt">${svg("bolt")}</i>` : ""}</i></div></div>`;
 }
 export const heroHtml = own("rplus", (ctx, a) => {
   const P = plusOf(ctx, a.entity);
@@ -364,12 +537,19 @@ export function after(ctx) {
   const { html, in3 } = mapInner(ctx, P, Fit);
   const key = in3 ? "3d" : html;
   if (MAPC.node && MAPC.key === key) slot.appendChild(MAPC.node);
-  else {
+  else if (MAPC.node && !in3 && !MAPC.v3) {
+    // 0.74.0: the same map with other words on it: patched, not drawn again (it jumped and blinked)
+    slot.replaceChildren(MAPC.node);
+    morph(slot, html);
+    MAPC.node = slot.firstElementChild;
+    MAPC.key = key;
+  } else {
     slot.innerHTML = html;
     MAPC.node = slot.firstElementChild;
     MAPC.key = key;
   }
   MAPC.v3 = in3;
+  fillLive(ctx);
   if (in3) houseAfter(ctx, robotMarks(ctx).filter((m) => m.ent === P.entity));
 }
 
@@ -867,6 +1047,7 @@ const css = `
 .rp-stage.s-charge, .rp-stage.s-dock { --g: 60,203,131; } .rp-stage.s-back, .rp-stage.s-pause { --g: 246,194,67; } .rp-stage.s-err { --g: 255,107,94; }
 .rph { position: absolute; left: 50%; top: 45%; width: 0; height: 0; }
 .rph-bot { position: absolute; left: -60px; top: -60px; width: 120px; height: 120px; }
+.rp-lbot { transition: transform 1.1s linear; } .rp-ltrail { stroke: #9B83FF; stroke-opacity: .3; }
 .rph-shell { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 34% 28%, #FFFFFF 0%, #ECE9F6 32%, #C9C3DE 72%, #9D96B9 100%); box-shadow: 0 22px 40px rgba(0,0,0,.55), 0 4px 10px rgba(0,0,0,.35), inset 0 -6px 14px rgba(60,52,100,.35), inset 0 0 0 4px rgba(255,255,255,.55); }
 .rph-bump { position: absolute; left: 6%; right: 6%; top: 2%; height: 40%; border-radius: 50% 50% 0 0 / 100% 100% 0 0; border-top: 5px solid #2E2850; opacity: .85; }
 .rph-cam { position: absolute; left: 50%; top: 13%; width: 22px; height: 8px; margin-left: -11px; border-radius: 4px; background: linear-gradient(#3B3466, #1C1834); box-shadow: inset 0 1px 0 rgba(255,255,255,.25); }
@@ -875,7 +1056,7 @@ const css = `
 .rph-bolt { position: absolute; inset: 0; display: grid; place-items: center; color: rgb(var(--g)); animation: rpPulse 1.6s ease-in-out infinite; } .rph-bolt svg { width: 20px; height: 20px; }
 .rph-bin { position: absolute; left: 28%; right: 28%; bottom: 7%; height: 13%; border-radius: 0 0 40px 40px / 0 0 22px 22px; background: linear-gradient(#B7B0CF, #8E87AC); box-shadow: inset 0 2px 0 rgba(255,255,255,.4); }
 .binfull .rph-bin { background: linear-gradient(#FFB08A, #E8663F); box-shadow: 0 0 18px rgba(255,120,80,.8), inset 0 2px 0 rgba(255,255,255,.4); animation: rpPulse 1.4s ease-in-out infinite; }
-.rph-brush { position: absolute; left: -10px; top: -8px; width: 46px; height: 46px; fill: #4A4372; stroke: #6F6895; stroke-width: 2.2; stroke-linecap: round; }
+.rph-brush { position: absolute; left: -15px; top: -15px; width: 76px; height: 76px; fill: #4A4372; stroke: #6F6895; stroke-width: 2.2; stroke-linecap: round; }
 .rph-ring { position: absolute; inset: -18px; border-radius: 50%; background: conic-gradient(rgb(var(--g)) calc(var(--p) * 1%), rgba(255,255,255,.08) 0); -webkit-mask: radial-gradient(circle, transparent 73px, #000 74px, #000 78px, transparent 79px); mask: radial-gradient(circle, transparent 73px, #000 74px, #000 78px, transparent 79px); }
 .rph-ring::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 0deg, rgba(255,255,255,0) 0deg, rgba(255,255,255,.9) 18deg, rgba(255,255,255,0) 40deg); animation: rpSpin 2.6s linear infinite; }
 .s-dock .rph-ring::after { display: none; }
@@ -1045,6 +1226,7 @@ const css = `
 .rp-lk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 10px; align-items: center; min-height: 52px; }
 .rp-lk select { min-height: 44px; border-radius: 12px; border: 0; background: var(--surface-2); color: var(--ink); font: inherit; padding: 0 8px; }
 @media (prefers-reduced-motion: reduce) {
+  .rp-lbot { transition: none !important; }
   .rph *, .rph-bot, .rph-ring::after, .rp-glow, .rp-halo, .m3h-rb.live i, .rp-chip.num, .rp-bar2, .rp-mbot * { animation: none !important; }
   .rph-parts { display: none; }
 }

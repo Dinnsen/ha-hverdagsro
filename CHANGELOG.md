@@ -2,6 +2,16 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.74.0
+
+- Robot vacuum (Roomba+): when the robot tells where it is (Roomba+'s device tracker with x/y), it is drawn where it
+  really is, turned the way it drives, with the trail of this trip behind it (the trip so far is read from Home
+  Assistant's history when you open it mid-trip). It moves without the map being drawn again, so nothing jumps.
+  - The robot's board, Rum's map and Sikkerhed (Apparater) show one robot: the small one from Husbyggeren where it is
+    placed, otherwise the plan's own. No more made-up lanes.
+  - The room's picture (also in 3D) shows the robot driving on the floor while it is in that room.
+- The robot at the top of its board has its side brush under the robot, not on top of it.
+
 ## 0.73.5
 
 - Planlægger on iPhone: Backspace in an empty line now works also when you come back to the note. iPhone's

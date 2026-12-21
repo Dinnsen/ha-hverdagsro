@@ -562,6 +562,8 @@ function morphNode(o, n) {
     if (!focused && o.value !== n.value) o.value = n.value;
     return;
   }
+  // 0.74.0: a part that draws itself while the page stands (a robot driving) keeps what it drew
+  if (o.hasAttribute("data-live") && n.hasAttribute("data-live")) return;
   morphKids(o, n);
   if (o.tagName === "SELECT" && !focused) {
     const sel = n.querySelector("option[selected]");

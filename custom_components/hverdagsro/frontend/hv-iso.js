@@ -36,6 +36,7 @@ import { roomLights, roomCfg, hasArt, dedupePlayers, tvLike, isScreen, tvShow, p
 import { roomEnts, roomClimate, roomAir, roomSafety } from "./hv-roomkit.js";
 import { appliancesInRoom, status as applStatus } from "./hv-appliances.js";
 import { addTexts, own } from "./hv-text.js";
+import { RL } from "./hv-robotlive.js";
 
 const C = 0.8660254, HW = 2.5, SLAB = 0.22, TK = 0.14, PXM = 60;
 const BAD = new Set(["unavailable", "unknown"]);
@@ -2666,6 +2667,19 @@ ${FX.defs.join("")}</defs>`;
 
   const blend = layer === "lys" ? "mix-blend-mode:screen" : "";
   const data = [V.ox, V.oy, V.s, M.k, ...M.b, M.W, M.D].map((v) => Math.round(v * 1000) / 1000).join(",");
+  // 0.74.0: a robot that tells where it is drives across the floor when it is in this room (drawn by hv-rplus.js)
+  let liveG = "";
+  try {
+    const ents = interactive && !still ? RL.ents?.(ctx) || [] : [];
+    if (ents.length) {
+      const T = turnOf(M.k, M.b), o = T.to(0, 0), ex = T.to(1, 0), ey = T.to(0, 1);
+      const A = [ex[0] - o[0], ey[0] - o[0], o[0], ex[1] - o[1], ey[1] - o[1], o[1]].map((v) => Math.round(v * 1e6) / 1e6).join(",");
+      liveG = `<g transform="${V.mF}" pointer-events="none">${ents.map((e) => `<g class="rp-live" data-live="" data-e="${escA(e)}" data-a="${A}" data-wd="${T.W.toFixed(3)},${T.D.toFixed(3)}"></g>`).join("")}</g>`;
+      RL.tick?.(ctx);
+    }
+  } catch (err) {
+    liveG = "";
+  }
   const tvLit = layer === "lyd" ? M.tvs.map((t, i) => (st.tv[i]?.on && isBack(t.side) ? `<g transform="${V.mW(M.wallAt(t.side, t.at, (t.a0 + t.a1) / 2))}">${dyn["T" + i]}</g>` : "")).join("") : "";
   if (W3) {
     // the room itself is the 3D drawing under this: only the layer (not Lys: the 3D room shows its own light) and chips
@@ -2676,11 +2690,11 @@ ${FX.defs.join("")}</defs>`;
     const floor3 = f3 ? `<g clip-path="url(#${k}-clip3)"><g transform="${V.mF}">${FX.fxF.join("")}</g></g>` : `<g transform="${V.mF}" clip-path="url(#${k}-clipF)">${FX.fxF.join("")}</g>`;
     const wallsFx = [...FX.fxWalls].map(([w2, a]) => `<g transform="${V.mW(w2)}">${a.join("")}</g>`).join("");
     const fx3 = layer === "lys" ? "" : `<g class="iso-fx">${floor3}${wallsFx}${FX.fxS.join("")}</g>`;
-    return { svg: `<svg class="iso iso3d iso-${layer}${still ? " still" : ""}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" data-room="${escA(room.id)}" data-k="${k}" aria-hidden="true"><style>${CSS}</style>${defs}${clip3 ? `<defs>${clip3}</defs>` : ""}${fx3}${chips ? `<g class="iso-chips">${chips}</g>` : ""}</svg>` };
+    return { svg: `<svg class="iso iso3d iso-${layer}${still ? " still" : ""}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" data-room="${escA(room.id)}" data-k="${k}" aria-hidden="true"><style>${CSS}</style>${defs}${clip3 ? `<defs>${clip3}</defs>` : ""}${fx3}${liveG}${chips ? `<g class="iso-chips">${chips}</g>` : ""}</svg>` };
   }
   const svg = `<svg class="iso iso-${layer}${still ? " still" : ""}${xray ? " xray" : ""}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid ${cover ? "slice" : "meet"}" data-room="${escA(room.id)}" data-iso="${data}" data-k="${k}" role="img" aria-label="${escA(ctx.t("{name} som dukkehus", { name: room.name }))}"><style>${CSS}</style>${defs}
 <g class="iso-base" filter="url(#${k}-dim)">${body}</g>
-<g class="iso-fx" style="${blend}"><g transform="${V.mF}" clip-path="url(#${k}-clipF)">${FX.fxF.join("")}</g>${[...FX.fxWalls].map(([w2, a]) => `<g transform="${V.mW(w2)}">${a.join("")}</g>`).join("")}${FX.fxS.join("")}</g>${tvLit}
+<g class="iso-fx" style="${blend}"><g transform="${V.mF}" clip-path="url(#${k}-clipF)">${FX.fxF.join("")}</g>${[...FX.fxWalls].map(([w2, a]) => `<g transform="${V.mW(w2)}">${a.join("")}</g>`).join("")}${FX.fxS.join("")}</g>${tvLit}${liveG}
 ${hits ? `<g class="iso-hits">${hits}</g>` : ""}${chips ? `<g class="iso-chips">${chips}</g>` : ""}</svg>`;
   return {
     svg,

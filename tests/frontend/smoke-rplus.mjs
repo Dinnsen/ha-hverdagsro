@@ -172,6 +172,55 @@ const FIELD = `(async () => { ${SETUP}
   const c = window.__rp.find((x) => x.s === 'clean_room'); must(c && c.data.room_name.join() === 'Køkken,Stue', 'clean_room: ' + JSON.stringify(window.__rp));
   return 'the + field cleaned two rooms'; })()`;
 
+// 0.74.0: a robot that tells where it is (Roomba+'s device tracker in the rooms map's millimetres): one robot, where it
+// really is, the trail of the trip (from the history when opened mid-trip), moved without drawing the map again;
+// on Sikkerhed only once (Husbyggeren's robot drives there, the plan's own is not drawn); in the room's picture.
+const LIVE = `(async () => { ${SETUP}
+  const st0 = Object.values(P.hass.states['image.robot_rooms_map'].attributes.rooms).find((r) => r.room_id === 'stue'); const cx = st0.x, cy = st0.y;
+  const hist = [[cx - 300, cy - 200], [cx - 100, cy - 200], [cx + 100, cy - 100]];
+  const T = (x, y, at) => ({ entity_id: 'device_tracker.robot', state: 'Stue', attributes: { x_mm: x, y_mm: y, frame: 'cloud_map' }, last_updated: at, last_changed: at });
+  const ws2 = P.hass.callWS;
+  window.__hist = 0;
+  P.hass = { ...P.hass, callWS: async (m) => { if (m.type === 'history/history_during_period') { window.__hist++; return { [m.entity_ids[0]]: hist.map(([x, y]) => ({ s: 'Stue', a: { x_mm: x, y_mm: y, frame: 'cloud_map' }, lu: Date.now() / 1000 })) }; } return ws2(m); },
+    states: { ...P.hass.states, 'device_tracker.robot': T(cx, cy, new Date().toISOString()), [ent]: { ...P.hass.states[ent], attributes: { ...P.hass.states[ent].attributes, mission_id: 'M1' } } },
+    entities: { ...P.hass.entities, 'device_tracker.robot': { entity_id: 'device_tracker.robot', device_id: dev, platform: 'roomba_plus' } } };
+  await until(() => RP.roomsOf(ctx, RP.plusOf(ctx, ent)).some((r) => r.est));
+  must(RP.plusOf(ctx, ent).ents.pos === 'device_tracker.robot', 'no tracker');
+  must(!RP.plusIds(ctx, ent).includes('device_tracker.robot'), 'the board would be drawn again every second');
+  ctx.go('apparater'); await wait(500);
+  root.querySelector('[data-act="ap-open"][data-id="robot"]').click();
+  const hb = await until(() => root.querySelector('.rph-bot'));
+  const kids = [...hb.children].map((c) => c.getAttribute('class') || '');
+  must(kids.findIndex((c) => /rph-brush/.test(c)) >= 0 && kids.findIndex((c) => /rph-brush/.test(c)) < kids.findIndex((c) => /rph-shell/.test(c)), 'the brush is over the robot: ' + kids.join(','));
+  const plan = await until(() => root.querySelector('.rp-plan svg.sec-plan')); must(plan, 'no map');
+  const bot = await until(() => root.querySelector('.rp-plan .rp-live .rp-lbot')); must(bot, 'no live robot on the board');
+  must(!root.querySelector('.rp-plan .rp-lanes, .rp-plan .rp-mbot, .rp-plan .rp-bot'), 'the made-up robot is still drawn');
+  must(root.querySelectorAll('.rp-plan .rp-lbot').length === 1, 'two robots on the board');
+  await wait(1300);
+  const room = root.querySelector('.rp-room.rp-now').getBoundingClientRect(), b = bot.querySelector('.rb-v').getBoundingClientRect();
+  must(b.left + b.width / 2 > room.left && b.left + b.width / 2 < room.right && b.top + b.height / 2 > room.top && b.top + b.height / 2 < room.bottom, 'the robot is not in Stue');
+  const d = await until(() => (root.querySelector('.rp-plan .rp-ltrail')?.getAttribute('d') || '').split('L').length >= 3 && root.querySelector('.rp-plan .rp-ltrail').getAttribute('d'));
+  must(d && window.__hist === 1, 'no trail from the history: ' + root.querySelector('.rp-plan .rp-ltrail')?.getAttribute('d') + ' / ' + window.__hist);
+  const t0 = bot.style.transform;
+  P.hass = { ...P.hass, states: { ...P.hass.states, 'device_tracker.robot': T(cx + 400, cy + 300, new Date(Date.now() + 1000).toISOString()) } };
+  await until(() => bot.isConnected && bot.style.transform !== t0, 30);
+  must(bot.isConnected && bot.style.transform !== t0, 'the robot did not move: ' + t0);
+  must(root.querySelector('.rp-plan svg.sec-plan') === plan, 'the map was drawn again');
+  must((root.querySelector('.rp-plan .rp-ltrail').getAttribute('d') || '').split('L').length > d.split('L').length, 'the trail did not grow');
+  root.querySelector('.apb-x[data-close]')?.click(); await wait(500);
+  // Sikkerhed with Apparater: one robot (Husbyggeren's), driving where it is
+  ctx.go('sikkerhed'); await wait(800);
+  const lay = await until(() => root.querySelector('[data-act="sec-layer"][data-id="apparater"]'));
+  if (lay && lay.getAttribute('aria-pressed') !== 'true') { lay.click(); await wait(600); }
+  const sb = await until(() => root.querySelector('.sx-plan .rp-live .rp-lbot'), 30); must(sb, 'no live robot on Sikkerhed');
+  must(root.querySelectorAll('.sx-plan .rp-lbot').length === 1, 'robots on Sikkerhed: ' + root.querySelectorAll('.sx-plan .rp-lbot').length);
+  must(!root.querySelector('.sx-plan .rb-vacuum, .sx-plan .rp-bot'), 'a made-up robot on Sikkerhed too');
+  must(sb.closest('.rp-live').dataset.src === 'item', "not Husbyggeren's robot");
+  // the room's picture: the robot on Stue's floor
+  ctx.go('rum:stue'); await wait(1200);
+  const ib = await until(() => root.querySelector('.r5-room svg .rp-live .rp-lbot'), 30); must(ib, 'no robot in the room picture');
+  return 'live: one robot where it is, trail ' + d.split('L').length + ' → more points, Sikkerhed once, in the room'; })()`;
+
 export const runs = [
   ["--view", "apparater", "--narrow", "--width", "390", "--eval", FIELD],
   ["--view", "rum", "--narrow", "--width", "390", "--eval", RUM],
@@ -180,4 +229,5 @@ export const runs = [
   ["--view", "apparater", "--narrow", "--width", "390", "--dark", "--eval", PICK],
   ["--view", "apparater", "--width", "1280", "--lang", "en", "--eval", BOARD],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", HOME],
+  ["--view", "apparater", "--narrow", "--width", "390", "--eval", LIVE],
 ];
