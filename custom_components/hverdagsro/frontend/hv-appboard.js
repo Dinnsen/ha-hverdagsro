@@ -69,9 +69,11 @@ export function boardModel(ctx, a, { watch = true } = {}) {
   let finish = x.finish || (E.finish && !BAD.has(String(val(E.finish))) ? new Date(val(E.finish)) : null);
   if (finish && Number.isNaN(+finish)) finish = null;
   // waiting for a delayed start: the real finish (Home Connect's own counts from now, without the wait)
+  let msLater = null;
   try {
     const ms = Cheap.machineState(ctx, a, cap);
     if (ms.later && ms.finish) finish = ms.finish;
+    if (ms.later) msLater = ms;
   } catch (e) {
     /* not a machine */
   }
@@ -97,7 +99,8 @@ export function boardModel(ctx, a, { watch = true } = {}) {
   if (mode === "offline") left = null;
   const progKey = cap.active || (mode === "planned" ? plan?.program : null) || cap.selected || plan?.program || null;
   const progName = progKey ? progWords(Cheap.progLabel(ctx, progKey, E.selected || E.active)) : "";
-  const planStart = plan ? new Date(plan.start) : null, planEnd = plan?.end ? new Date(plan.end) : null;
+  // The machine's own delayed start is the truth (0.74.2: a start the machine kept for later said "Starter 14.11").
+  const planStart = msLater?.start || (plan ? new Date(plan.start) : null), planEnd = msLater?.finish || (msLater?.start ? new Date(+msLater.start + Cheap.progInfo(a, progKey || "", ctx).min * 60e3) : plan?.end ? new Date(plan.end) : null);
   const fs = stOf(ctx, fan);
   const fanPct = fs ? (fs.state === "on" ? num(fs.attributes.percentage) ?? 50 : 0) : null;
   const ls = stOf(ctx, light);
@@ -872,7 +875,11 @@ export function primaryButtons(ctx, a, m) {
   }
   const press = (id, t, icon, main) => B(t, icon, { act: "apb-call", d: "button", s: "press", e: id, main });
   const stop = canStop(ctx, a, m) ? E.stop : null;
-  if (m.mode === "planned") out.push(B(ctx.t("Fortryd planen"), "undo", { act: "apb-cancel", main: true }));
+  if (m.mode === "planned") {
+    // Waiting for a delayed start: start it now (the delay is stopped first) or cancel it.
+    if (LAUNDRY.includes(a.kind) && m.cap.mode === "hc" && !m.offline) out.push(B(ctx.t("Start nu"), I.play, { act: "apb-start", main: true, off: m.cap.remote === false || !m.progKey, aria: m.cap.remote === false ? ctx.t("Tryk Fjernstart på maskinen først") : "" }));
+    out.push(B(ctx.t("Fortryd planen"), "undo", { act: "apb-cancel", main: !out.length }));
+  }
   else if (m.mode === "run") {
     if (E.pause) out.push(press(E.pause, ctx.t("{_}Pause", { _: "" }), I.pause, true));
     if (stop) out.push(press(stop, ctx.t("Stop"), I.stop, !E.pause));
@@ -1287,6 +1294,7 @@ const redraw = (ctx) => {
 RP.setRepaint((ctx) => (open ? refresh(ctx, open, true) : ctx.render(true)));
 
 /* ------------------------------------------------------------------ actions */
+const CHECK_START = 8000;
 const appOf = (ctx, el) => findA(ctx, el.closest("[data-apb]")?.dataset.apb || el.closest("[data-appl]")?.dataset.appl || el.dataset.id);
 const acts = {
   "apb-call": async (el, e, ctx) => {
@@ -1319,7 +1327,17 @@ const acts = {
     if (!a || el.disabled) return;
     const m = boardModel(ctx, a);
     const r = await Cheap.planStart(ctx, a, { program: m.progKey, start: Date.now() });
-    if (r.ok) ctx.toast(ctx.t("{name} går i gang", { name: a.name || ctx.name(a.entity) }));
+    if (r.ok) {
+      ctx.toast(ctx.t("{name} går i gang", { name: a.name || ctx.name(a.entity) }));
+      // The machine has the last word: one that still waits for a delayed start says so instead of "går i gang".
+      setTimeout(() => {
+        try {
+          if (Cheap.machineState(ctx, a).later) ctx.toast(ctx.t("{name} venter stadig med at starte – tryk Start på maskinen", { name: a.name || ctx.name(a.entity) }));
+        } catch (e) {
+          /* gone */
+        }
+      }, CHECK_START);
+    }
     else if (r.reason === "remote") ctx.toast(ctx.t("Tryk Fjernstart på maskinen først"));
     else ctx.toast(ctx.t("{name} kunne ikke startes", { name: a.name || ctx.name(a.entity) }));
     redraw(ctx);
@@ -1670,7 +1688,7 @@ const en = {
   "Står klar i stationen": "Ready in its station", "Følger kablet hjem til stationen": "Following the wire home", "Står stille på plænen": "Standing still on the lawn", "Stopper ved kanten, drejer og kører videre": "Stops at the edge, turns and carries on", "Kabel hjem": "Wire home",
   "Udeluft ind": "Outdoor air in", "Til huset": "To the house", "Fra huset": "From the house", "Afkast ud": "Exhaust out", "Bypass · trin {n}": "Bypass · step {n}", "Auto · trin {n}": "Auto · step {n}", Bypass: "Bypass", "køler med udeluft": "cooling with outdoor air", genvundet: "recovered",
   Kompressor: "Compressor", Mål: "Target", "Kun blæser": "Fan only", Koldere: "Colder", Varmere: "Warmer", Ude: "Outdoor", Inde: "Indoors", "Venter · varmt nok": "Waiting · warm enough", "Køler ned": "Cooling down",
-  "{name} går i gang": "{name} is starting", "{name} kører hjem": "{name} is heading home", "{name} bipper": "{name} is beeping", "{name} kunne ikke startes": "{name} couldn't be started", "Planen er fortrudt": "The plan is cancelled",
+  "{name} går i gang": "{name} is starting", "{name} kører hjem": "{name} is heading home", "{name} bipper": "{name} is beeping", "{name} kunne ikke startes": "{name} couldn't be started", "{name} venter stadig med at starte – tryk Start på maskinen": "{name} is still waiting to start – press Start on the machine", "Planen er fortrudt": "The plan is cancelled",
 };
 
 // Its own English texts also when drawn inside another module's page (hv-text.js own()).
