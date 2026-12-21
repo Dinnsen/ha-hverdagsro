@@ -2,6 +2,12 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.73.4
+
+- Planlægger: Backspace on an empty line always removes it, also when you come back to the note later. An empty
+  text line that had been stepped in only stepped out (which shows nothing), and on iPhone a tap on an empty line
+  can leave no caret the page can read, so nothing happened.
+
 ## 0.73.3
 
 - Planlægger on iPhone: the caret was lost after Enter, after Fed/Kursiv/… and after a link, because Safari ignores
