@@ -453,23 +453,28 @@ const SWIPE_RUN = `(async () => { ${SETUP}
    strip, a checklist line stepped in, a link, a table's own buttons. */
 const BAR_RUN = `(async () => { ${SETUP}
   const R = await import('${FE}/hv-plan-rich.js');
+  // 0.73.3: as in Safari, a range in a shadow tree given to addRange is ignored (the caret was lost on iPhone)
+  const _ar = Selection.prototype.addRange;
+  Selection.prototype.addRange = function (r) { if (r.startContainer.getRootNode() instanceof ShadowRoot) return; return _ar.call(this, r); };
+  const setR = (r) => document.getSelection().setBaseAndExtent(r.startContainer, r.startOffset, r.endContainer, r.endOffset);
   ctx.go('plan:' + plan.id); await wait(600);
   root.querySelector('[data-act="pn-ghost"]').click(); await wait(500);
   await type('Første linje fed'); await wait(500);
   const bar = () => root.querySelector('.pn-kb');
   must(bar().dataset.ctx === 'text' && bar().querySelector('[data-kb="b"]') && bar().querySelector('[data-kb="to:list"]'), 'no text bar: ' + bar().dataset.ctx);
   let el = focused();
-  const pick = (a, b) => { const r = document.createRange(); r.setStart(el.firstChild, a); r.setEnd(el.firstChild, b); const s = document.getSelection(); s.removeAllRanges(); s.addRange(r); };
+  const pick = (a, b) => { const r = document.createRange(); r.setStart(el.firstChild, a); r.setEnd(el.firstChild, b); setR(r); };
   pick(13, 16); await wait(300);
   must(bar().dataset.ctx === 'sel' && bar().querySelector('[data-kb="u"]') && bar().querySelector('[data-kb="m"]'), 'no bar for a chosen word: ' + bar().dataset.ctx);
   bar().querySelector('[data-kb="b"]').click(); await wait(800);
+  must(focused() === el && JSON.stringify(R.selOf(el)) === '[13,16]', 'Fed lost the chosen words: ' + JSON.stringify(R.selOf(el)));
   const txt = () => fresh().blocks.find((x) => (x.text || '').startsWith('Første'));
   must(JSON.stringify(txt()?.fmt) === '[[13,16,"b"]]', 'bold not kept: ' + JSON.stringify(txt()));
   must(el.querySelector('b')?.textContent === 'fed', 'bold not drawn: ' + el.innerHTML);
   must(bar().querySelector('[data-kb="b"]').getAttribute('aria-pressed') === 'true', 'Fed not shown as on');
   // Enter before "fed": the new line is bold and has the caret at once (0.73.1: in the same key press, for iPhone);
   // Backspace joins them again with the bold in place
-  const c = R.caretAt(el, 13); const s = document.getSelection(); s.removeAllRanges(); s.addRange(c); await wait(100);
+  setR(R.caretAt(el, 13)); await wait(100);
   await window.__press('Enter');
   // 0.73.2: the line keeps its element and the caret (the words before it went up as their own line)
   must(focused() === el && el.textContent === 'fed' && R.selOf(el)?.[0] === 0, 'the line did not keep the caret: ' + focused()?.outerHTML?.slice(0, 80));
@@ -495,7 +500,7 @@ const BAR_RUN = `(async () => { ${SETUP}
   must(root.querySelector('.pn-row.pn-lv1[data-item="' + it.id + '"]'), 'not drawn stepped in');
   must(focused()?.dataset?.line === it.id, 'the caret left the line when it was stepped in');
   // Backspace at the start steps it back out first (and the bar has Fortryd and Gendan)
-  const cs = R.caretAt(focused(), 0); document.getSelection().removeAllRanges(); document.getSelection().addRange(cs);
+  setR(R.caretAt(focused(), 0));
   focused().dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, composed: true, cancelable: true })); await wait(600);
   must(!lb()?.items.find((i) => i.id === it.id)?.lv && focused()?.dataset?.line === it.id, 'Backspace did not step out: ' + JSON.stringify(lb()?.items));
   must(bar().querySelector('[data-kb="undo"]:not([disabled])') && bar().querySelector('[data-kb="redo"]'), 'no Fortryd/Gendan in the bar');
@@ -517,7 +522,7 @@ const BAR_RUN = `(async () => { ${SETUP}
   bar().querySelector('[data-kb="out"]').click(); await wait(600);
   // Enter in a list line keeps the element; Backspace on the empty line takes the line above back into it
   el = focused();
-  document.getSelection().removeAllRanges(); { const c2 = R.caretAt(el, el.textContent.length); document.getSelection().addRange(c2); }
+  setR(R.caretAt(el, el.textContent.length));
   await window.__press('Enter'); await wait(500);
   must(focused() === el && el.textContent === '', 'Enter in a list line moved the element');
   must(lb()?.items.length === 2, 'no new line in the list: ' + JSON.stringify(lb()?.items));
@@ -525,7 +530,7 @@ const BAR_RUN = `(async () => { ${SETUP}
   must(lb()?.items.length === 1 && focused() === el && el.textContent.startsWith('Første'), 'Backspace did not take the line back: ' + JSON.stringify(lb()?.items));
   // a link on a word: the bar becomes a field
   el = focused();
-  const r2 = document.createRange(); r2.setStart(el.firstChild, 0); r2.setEnd(el.firstChild, 6); document.getSelection().removeAllRanges(); document.getSelection().addRange(r2); await wait(300);
+  const r2 = document.createRange(); r2.setStart(el.firstChild, 0); r2.setEnd(el.firstChild, 6); setR(r2); await wait(300);
   bar().querySelector('[data-kb="a"]').click();
   const inp = root.querySelector('input[data-kb-link]');
   must(inp && root.activeElement === inp, 'the link field did not get the keyboard in the same tap');
@@ -534,6 +539,15 @@ const BAR_RUN = `(async () => { ${SETUP}
   inp.value = 'example.com'; inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true })); await wait(900);
   const it2 = lb()?.items.find((i) => i.text.startsWith('Første'));
   must(it2?.fmt?.some((f) => f[2] === 'a' && f[3] === 'https://example.com' && f[0] === 0 && f[1] === 6), 'link: ' + JSON.stringify(it2?.fmt));
+  must(focused() === el && JSON.stringify(R.selOf(el)) === '[0,6]', 'the words were not chosen again after the link: ' + JSON.stringify(R.selOf(el)));
+  // 0.73.3: the same with a tap on ✓, after the line lost its selection (as on iPhone)
+  { const n = el.textContent.length, x = R.caretAt(el, n - 3), y = R.caretAt(el, n); document.getSelection().setBaseAndExtent(x.startContainer, x.startOffset, y.startContainer, y.startOffset); } await wait(300);
+  bar().querySelector('[data-kb="a"]').click(); await wait(300);
+  document.getSelection().removeAllRanges();
+  root.querySelector('input[data-kb-link]').value = 'www.example.org';
+  bar().querySelector('[data-kb="link-ok"]').click(); await wait(900);
+  const it3 = lb()?.items.find((i) => i.text.startsWith('Første'));
+  must(it3?.fmt?.some((f) => f[2] === 'a' && f[3] === 'https://www.example.org' && f[1] === it3.text.length), 'link with ✓: ' + JSON.stringify(it3?.fmt));
   // a table has its own buttons
   root.querySelector('.pn-kb [data-kb="ok"]').click(); await wait(300);
   root.querySelector('[data-act="pn-ghost"]').click(); await wait(400);

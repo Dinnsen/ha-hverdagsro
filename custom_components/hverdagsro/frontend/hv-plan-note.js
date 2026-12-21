@@ -12,7 +12,7 @@ import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import * as L from "./hv-plan-live.js";
 import { UI, blockHtml, todoRowsOnly, addField, productCards, PRODUCTS, loadImage, IMAGES, hmToMin, minToHm, fillTiles, RICH_LISTS } from "./hv-plan-blocks.js";
-import { readRich, richHtml, sliceRich, joinRich, caretAt, offsetIn, applyKind, kindsHere, tidy, linkOk, rangeIn, selOf } from "./hv-plan-rich.js";
+import { readRich, richHtml, sliceRich, joinRich, caretAt, offsetIn, applyKind, kindsHere, tidy, linkOk, rangeIn, selOf, putSel } from "./hv-plan-rich.js";
 import {
   T,
   BLOCKS,
@@ -285,12 +285,7 @@ function doHistory(ctx, which) {
   });
 }
 function caretEnd(el) {
-  const r = document.createRange();
-  r.selectNodeContents(el);
-  r.collapse(false);
-  const s = getSelection();
-  s.removeAllRanges();
-  s.addRange(r);
+  putSel(el, getText(el).length);
 }
 /* The text a line has in the plan now. */
 function textOf(ctx, info) {
@@ -492,13 +487,8 @@ function focusLine(ctx, lineId, at = "end") {
     if (!el) return false;
     el.focus({ preventScroll: true });
     try {
-      const sel = document.getSelection();
       const len = getText(el).length;
-      const pos = at === "start" ? 0 : typeof at === "number" ? Math.min(at, len) : len;
-      const r = caretAt(el, pos);
-      r.collapse(true);
-      sel.removeAllRanges();
-      sel.addRange(r);
+      putSel(el, at === "start" ? 0 : typeof at === "number" ? Math.min(at, len) : len);
     } catch (err) {
       /* the browser places the caret */
     }
@@ -612,13 +602,9 @@ function linkDone(ctx, href) {
   const el = L0 ? noteRoot(ctx)?.querySelector(`[data-line="${CSS.escape(L0.line)}"]`) : null;
   if (!el) return syncBar(ctx);
   el.focus({ preventScroll: true });
-  const s = el.getRootNode?.().getSelection?.() || document.getSelection();
-  const r = caretAt(el, L0.a);
-  const e2 = caretAt(el, L0.b);
-  r.setEnd(e2.startContainer, e2.startOffset);
-  s.removeAllRanges();
-  s.addRange(r);
-  if (href !== undefined && applyKind(el, "a", href)) sendNow(ctx, el);
+  putSel(el, L0.a, L0.b);
+  // 0.73.3: the words chosen when the field opened (on iPhone the line has no selection of its own here)
+  if (href !== undefined && applyKind(el, "a", href, L0.a < L0.b ? [L0.a, L0.b] : null)) sendNow(ctx, el);
   syncBar(ctx);
 }
 function linkFix(v) {
@@ -730,11 +716,7 @@ function setLine(el, r, caret) {
   DIRTY.delete(el.dataset.line);
   clearTimeout(TYPING[el.dataset.line]);
   try {
-    const sel = document.getSelection();
-    const c = caretAt(el, Math.min(caret, r.text.length));
-    c.collapse(true);
-    sel.removeAllRanges();
-    sel.addRange(c);
+    putSel(el, Math.min(caret, r.text.length));
   } catch (err) {
     /* the browser keeps its caret */
   }
