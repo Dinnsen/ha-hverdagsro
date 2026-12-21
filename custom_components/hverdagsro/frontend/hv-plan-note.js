@@ -885,7 +885,8 @@ function backspace(ctx, el) {
   }
   if (info.kind === "text") {
     const tb = blk(p, info.blk);
-    if (tb?.lv > 0) {
+    // 0.73.4: an empty line goes away at once (an empty line stepped in looked like nothing happened)
+    if (tb?.lv > 0 && text) {
       sendLine(ctx, el, { now: true });
       L.op(ctx, p.id, [{ op: "block", block: { id: tb.id, lv: tb.lv - 1 } }]);
       return true;
@@ -1775,8 +1776,9 @@ export function initNote(ctx) {
       }
       // 0.73.1: Backspace at the very start of a line: iPhone sends no beforeinput when there is nothing to delete
       if (e.key === "Backspace" && !e.isComposing && !e.shiftKey && el.matches?.("[data-line]") && el.isContentEditable) {
-        const r = rangeIn(el);
-        if (r && r.collapsed && offsetIn(el, r.startContainer, r.startOffset) === 0 && backspace(ctx, el)) {
+        // 0.73.4: an empty line always (after a tap on an empty line iPhone may give no caret we can read)
+        const r = getText(el).length ? rangeIn(el) : null;
+        if ((!getText(el).length || (r && r.collapsed && offsetIn(el, r.startContainer, r.startOffset) === 0)) && backspace(ctx, el)) {
           e.preventDefault();
           return;
         }

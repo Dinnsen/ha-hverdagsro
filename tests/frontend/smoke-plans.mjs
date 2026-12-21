@@ -483,6 +483,18 @@ const BAR_RUN = `(async () => { ${SETUP}
   must(two.length === 2 && JSON.stringify(two[1].fmt) === '[[0,3,"b"]]', 'split: ' + JSON.stringify(two));
   await key('Backspace'); await wait(800);
   must(JSON.stringify(txt()?.fmt) === '[[13,16,"b"]]' && txt().text === 'Første linje fed', 'join: ' + JSON.stringify(txt()));
+  // 0.73.4: an empty line stepped in, met again later (no caret the page can read): one Backspace removes it
+  setR(R.caretAt(focused(), focused().textContent.length)); await wait(100);
+  await window.__press('Enter'); await wait(800);
+  const empty = focused();
+  must(empty && empty.textContent === '', 'no empty line after Enter');
+  bar().querySelector('[data-kb="in"]').click(); await wait(800);
+  must(fresh().blocks.some((x) => x.id === empty.dataset.line && x.lv === 1), 'the empty line was not stepped in');
+  empty.blur(); document.getSelection().removeAllRanges(); await wait(200);
+  empty.focus(); document.getSelection().removeAllRanges(); await wait(200);
+  empty.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, composed: true, cancelable: true })); await wait(800);
+  must(!fresh().blocks.some((x) => x.type === 'p' && !x.text), 'the empty line is still there: ' + JSON.stringify(fresh().blocks.map((x) => [x.type, x.text, x.lv])));
+  must(txt()?.text === 'Første linje fed' && JSON.stringify(txt()?.fmt) === '[[13,16,"b"]]' && focused() === empty && empty.textContent === 'Første linje fed', 'after removing the empty line: ' + JSON.stringify(txt()));
   // Aa: the style over the bar (the keyboard stays), the line becomes a heading
   bar().querySelector('[data-kb="aa"]').click(); await wait(300);
   must(bar().querySelector('.pn-kbaa') && !document.querySelector('.sheet, [role=dialog][open]'), 'no style strip');

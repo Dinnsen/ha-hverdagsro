@@ -1,6 +1,13 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-21 (0.73.3).
+Last updated: 2026-12-21 (0.73.4).
+
+## 0.73.4 – empty lines met again
+- The owner's note had an empty `p` with `lv: 1` (Enter on a stepped-in line copies lv). Backspace on it only
+  stepped it out (invisible on an empty text line), and after a tap on an empty line iPhone can give no readable
+  range, so keydown did nothing. Now keydown Backspace on an empty line calls backspace() without a range, and an
+  empty text line is joined at once (non-empty text lines and all list lines still step out first).
+
 
 ## 0.73.3 – the real cause of the lost caret on iPhone
 - Safari follows the Selection spec: `addRange` with a range whose root is a shadow root is a no-op. Every place the
