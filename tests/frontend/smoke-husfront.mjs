@@ -138,7 +138,13 @@ const SKYQ = ev(`
   for (const el of $$('.hv-skyq, .hv-skysw, .hv-skyh')) must(box(el).height >= 31.5, 'a small target');
   P.ctx.go('hjem'); must(await until(() => $('#hf.live')), 'no sky on Hjem'); must(m.skyInfo().quality === 'low', 'Hjem did not take Lav');
   localStorage.removeItem('hv-sky'); return 'sky quality ok';`);
+/* 0.74.3: going from a page's small top to Hjem, the decorations layer moves with the house (it stood still before). */
+const PYNTMOVE = `(async () => { ${H} const Q = window.__panel, r = Q.shadowRoot; Q.ctx.go('kalender'); await wait(1500); Q.ctx.go('hjem'); const d = []; for (let i = 0; i < 5; i++) { await wait(70); const h = r.querySelector('.hf-house').getBoundingClientRect(), p = r.querySelector('.hf-pynt').getBoundingClientRect(); d.push(Math.abs(h.top - p.top) + Math.abs(h.height - p.height)); } if (Math.max(...d) > 3) throw new Error('the decorations do not follow the house: ' + d.join(',')); return 'decorations follow the house'; })()`;
+const CABLE = `(async () => { const m = await import('/custom_components/hverdagsro/frontend/hv-husfront.js'); const a = m.softCable('M10 10 L12 20 L11 30 L20 40 L30 41 L40 50'); if (!/C/.test(a) || /L/.test(a)) throw new Error('a drawn cable is not smoothed: ' + a); const b = 'M0 0 C10 0 20 10 30 30'; if (m.softCable(b) !== b) throw new Error('a curved cable was changed'); return 'cables soft'; })()`;
+
 export const runs = [
+  ["--view", "hjem", "--mock", "husfront", "--narrow", "--width", "390", "--motion", "--eval", PYNTMOVE],
+  ["--view", "hjem", "--eval", CABLE],
   ["--view", "hjem", ...K, ...phone, "--dark", "--motion", "--eval", HOME],
   ["--view", "hjem", ...K, ...phone, "--lang", "en", "--eval", HOME],
   ["--view", "hjem", ...K, ...tablet, "--dark", "--eval", HOME],

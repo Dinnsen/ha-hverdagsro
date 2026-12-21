@@ -4,6 +4,8 @@ All notable changes to Hverdagsro. The version is the one in `custom_components/
 
 ## 0.74.3
 
+- Going from a page's small top to Hjem, the decorations (stars in the windows) now move with the house instead of
+  standing still while it slides in.
 - The house on Hjem is a little lighter in the evening and in bad weather.
 - A charging cable drawn as straight pieces now hangs as one soft curve (no small kinks).
 - The pages' top has the same living sky as Hjem: clouds, rain and stars no longer disappear under the page title.

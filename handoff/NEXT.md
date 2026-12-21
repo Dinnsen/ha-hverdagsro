@@ -11,7 +11,8 @@ Last updated: 2026-12-21 (0.74.3).
   › habit per hour in localStorage hverdagsro-music-habit) when Musik is opened after 5 min, unless picked by hand in
   the last 20 min; `.mu-why` mark with the reason.
 - run.mjs: `window.__shot(path)` for screenshots inside evals.
-- Open: window decorations "følger ikke billedet helt når det åbnes" – could not reproduce; asked the owner when.
+- hv-flow: the page-change glide of `.hf-house` (and the frame's zoom breath) is played on `.hf-pynt` too (the owner:
+  decorations stood still while the house slid from the small top to Hjem).
   Prototypes pending: Sikkerhed with a bigger map; the kitchen tablet (Lenovo Tab M10 FHD Plus, landscape).
 
 ## 0.74.2 – Home Connect start now (owner 16:32: couldn't start the dishwasher, couldn't pick another programme)

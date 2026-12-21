@@ -1,6 +1,7 @@
 /* Open the panel with a fake Home Assistant and take a screenshot.
    node tests/frontend/run.mjs --view hjem --user anna --out /tmp/x.png [--width 1280] [--narrow] [--dark] [--lang en]
      [--setup 0] [--as ida] [--click "selector"]... [--wait 900] [--full] [--touch (window.__swipe for evals)]
+   [--scale 2] (pixels per CSS pixel)
    Prints console errors and exits 1 if there were any. */
 import http from "node:http";
 import fs from "node:fs";
@@ -44,7 +45,7 @@ await new Promise((r) => server.listen(0, r));
 const port = server.address().port;
 // WebGL (the 3D rooms) in the headless browser: SwiftShader
 const browser = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"] });
-const page = await browser.newPage({ viewport: { width: +opt.width, height: +opt.height }, colorScheme: opt.dark ? "dark" : "light", reducedMotion: opt.motion ? "no-preference" : "reduce", ...(opt.touch ? { hasTouch: true, isMobile: true } : {}) });
+const page = await browser.newPage({ viewport: { width: +opt.width, height: +opt.height }, colorScheme: opt.dark ? "dark" : "light", reducedMotion: opt.motion ? "no-preference" : "reduce", ...(opt.touch ? { hasTouch: true, isMobile: true } : {}), ...(opt.scale ? { deviceScaleFactor: +opt.scale } : {}) });
 // --touch: a real finger for the evals, window.__swipe(x1, y1, x2, y2, ms) (Chrome's own touch events, so the page
 // scrolls as on a phone)
 if (opt.touch) {
