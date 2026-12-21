@@ -117,6 +117,63 @@ function zones(ctx, list) {
 
 const zoneName = (ctx, members) => (members.length > 2 ? `${ctx.name(members[0])} + ${members.length - 1}` : members.map((m) => ctx.name(m)).join(" + "));
 
+/* 0.74.3: Musik picks the speaker you most likely want when it is opened (after 5 minutes away), unless you chose
+   one yourself in the last 20 minutes: one that plays already (where there is movement, if several do) › the one in a
+   room with movement now or in the last 10 minutes › the one you use at this time of day (learned on this device) ›
+   the last one chosen. The reason is kept for the zone bar's small mark. */
+const LS_HABIT = "hverdagsro-music-habit";
+const MOTION = /^(motion|occupancy|presence)$/;
+let picked = 0, seen = 0, why = "";
+const habitOf = () => {
+  try {
+    return JSON.parse(localStorage.getItem(LS_HABIT) || "{}") || {};
+  } catch (e) {
+    return {};
+  }
+};
+function learn(id, at = new Date()) {
+  if (!id) return;
+  const H = habitOf(), h = at.getHours(), row = (H[id] ||= Array(24).fill(0));
+  row[h] = Math.min(50, (row[h] || 0) + 1);
+  // older habits fade a little, so a new routine wins in a week or two
+  for (const k of Object.keys(H)) if (k !== id) H[k] = H[k].map((v, i) => (i === h ? Math.round(v * 0.9 * 10) / 10 : v));
+  try {
+    localStorage.setItem(LS_HABIT, JSON.stringify(H));
+  } catch (e) {
+    /* private mode */
+  }
+}
+/* How recently there was movement in a speaker's area: 1 (now) … 0 (none in 10 minutes). */
+function movement(ctx, id, now = Date.now()) {
+  const area = ctx.area(id);
+  if (!area) return 0;
+  let best = 0;
+  for (const [eid, st] of Object.entries(ctx.hass.states)) {
+    if (!eid.startsWith("binary_sensor.") || !MOTION.test(st.attributes?.device_class || "") || ctx.area(eid) !== area) continue;
+    if (st.state === "on") return 1;
+    const ago = now - Date.parse(st.last_changed || 0);
+    if (st.state === "off" && ago < 10 * 60e3) best = Math.max(best, 1 - ago / (10 * 60e3));
+  }
+  return best;
+}
+export function guessZone(ctx, list, now = new Date()) {
+  const ok = list.filter((id) => !ctx.unavailable(id));
+  if (!ok.length) return { id: list[0] || null, why: "" };
+  const playing = ok.filter((id) => ctx.hass.states[id]?.state === "playing");
+  if (playing.length) {
+    const best = playing.map((id) => [id, movement(ctx, id, +now)]).sort((a, b) => b[1] - a[1])[0];
+    return { id: best[0], why: best[1] > 0 && playing.length > 1 ? "motion" : "playing" };
+  }
+  const moving = ok.map((id) => [id, movement(ctx, id, +now)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
+  if (moving.length) return { id: moving[0][0], why: "motion" };
+  const H = habitOf(), h = now.getHours(), score = (id) => {
+    const r = H[id] || [];
+    return (r[h] || 0) + 0.5 * ((r[(h + 23) % 24] || 0) + (r[(h + 1) % 24] || 0));
+  };
+  const used = ok.map((id) => [id, score(id)]).filter((x) => x[1] >= 2).sort((a, b) => b[1] - a[1]);
+  if (used.length) return { id: used[0][0], why: "habit" };
+  return { id: null, why: "" };
+}
 function pickZone(ctx, list) {
   if (!zone) {
     try {
@@ -125,9 +182,17 @@ function pickZone(ctx, list) {
       zone = null;
     }
   }
-  if (!zone || !list.includes(zone)) zone = list.find((id) => ctx.hass.states[id]?.state === "playing") || list[0] || null;
+  const now = Date.now();
+  if (now - seen > 5 * 60e3 && now - picked > 20 * 60e3) {
+    const g = guessZone(ctx, list);
+    if (g.id) (zone = g.id), (why = g.why);
+    else why = "";
+  }
+  seen = now;
+  if (!zone || !list.includes(zone)) (zone = list.find((id) => ctx.hass.states[id]?.state === "playing") || list[0] || null), (why = "");
   return zone;
 }
+const WHY = { playing: "Valgt fordi den spiller", motion: "Valgt fordi der er bevægelse i rummet", habit: "Valgt fordi I plejer at bruge den nu" };
 
 // The generated cover's seed, like the prototype: the station for live radio, else the album.
 function seedOf(ctx, s, id) {
@@ -439,7 +504,7 @@ function render(ctx) {
   const zoneBar = `<div class="mu-zones" role="tablist" aria-label="${esc(ctx.t("Vælg afspiller"))}">${zs
     .map((z) => {
       const zs_ = ctx.hass.states[z.id], on = z.members.includes(cur), pl = zs_?.state === "playing", act = ACTIVE.has(zs_?.state);
-      return `<button class="mu-z${act ? "" : " idle"}${on ? " on" : ""}${pl ? " playing" : ""}" role="tab" aria-selected="${on}" data-act="mu-zone" data-id="${esc(z.id)}"><span class="mu-zi dk-well">${spkImg(ctx, z.id)}</span><span><b>${esc(zoneName(ctx, z.members))}</b><small>${esc((on && tv.tv && tv.what) || stateText(ctx, zs_))}</small></span>${
+      return `<button class="mu-z${act ? "" : " idle"}${on ? " on" : ""}${pl ? " playing" : ""}" role="tab" aria-selected="${on}" data-act="mu-zone" data-id="${esc(z.id)}"><span class="mu-zi dk-well">${spkImg(ctx, z.id)}</span><span><b>${esc(zoneName(ctx, z.members))}${on && why ? `<i class="mu-why" role="img" aria-label="${esc(ctx.t(WHY[why]))}" title="${esc(ctx.t(WHY[why]))}">${svg("sparkle")}</i>` : ""}</b><small>${esc((on && tv.tv && tv.what) || stateText(ctx, zs_))}</small></span>${
         pl ? `<span class="mu-eq on sm"><i></i><i></i><i></i></span>` : act ? `<span class="mu-zp">${svg("pause")}</span>` : ""
       }</button>`;
     })
@@ -981,6 +1046,9 @@ export function playPause(ctx, l) {
 const join = (ctx, leader, ids) => (ids.length ? mp(ctx, "join", { entity_id: leader, group_members: ids }) : Promise.resolve(true));
 const setZone = (id) => {
   zone = id;
+  why = "";
+  picked = Date.now();
+  learn(id);
   try {
     localStorage.setItem(LS_ZONE, zone);
   } catch (err) {
@@ -1439,6 +1507,7 @@ button.mu-qm { cursor: pointer; }
 @media (max-width: 520px) { .sp-head .cover { width: 88px; height: 88px; } .sp-head h3 { font-size: 18px; } .sp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .mu-hero { isolation: isolate; }
 .mu-cover img.cover { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mu-why { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-left: 5px; vertical-align: -2px; border-radius: 50%; color: #fff; background: linear-gradient(135deg, #8E7BFF, #FF9F5A); } .mu-why svg { width: 11px; height: 11px; stroke: currentColor; fill: none; stroke-width: 2.6; }
 .mu-z img.cover { width: 42px; height: 42px; border-radius: 12px; flex: none; object-fit: cover; }
 .mu-q img.cover { width: 100%; aspect-ratio: 1; border-radius: 12px; display: block; object-fit: cover; }
 .mu-item[hidden] { display: none; }
@@ -1461,6 +1530,7 @@ button.mu-qm { cursor: pointer; }
 .mu-acc .av.sm { width: 20px; height: 20px; font-size: 10px; flex: none; }
 `;
 const en = {
+  "Valgt fordi den spiller": "Chosen because it is playing", "Valgt fordi der er bevægelse i rummet": "Chosen because there is movement in the room", "Valgt fordi I plejer at bruge den nu": "Chosen because you usually use it now",
   "{n} min": "{n} min",
   min: "min",
   "Hele køen": "The whole queue",

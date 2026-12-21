@@ -140,12 +140,26 @@ export function after(panel, snap, done) {
       const inn = box.querySelector(".hf-in"), hs0 = hs.style.transformOrigin;
       hs.style.transformOrigin = "0 0";
       if (snap.inH > inn.getBoundingClientRect().height) inn.style.height = `${snap.inH}px`;
-      const an = play(hs, [{ transform: `translate(${a.left - to.left}px,${y0}px) scale(${k})` }, { transform: "none" }], { easing: GLIDE });
+      const move = [{ transform: `translate(${a.left - to.left}px,${y0}px) scale(${k})` }, { transform: "none" }];
+      const an = play(hs, move, { easing: GLIDE });
+      // 0.74.3: the occasion's decorations (stars in the windows …) are a layer of their own over the house: they move
+      // with it, or they stood still while the house slid in under them
+      const py = box.querySelector(".hf-pynt"), py0 = py?.style.transformOrigin;
+      if (py) {
+        py.style.transformOrigin = "0 0";
+        play(py, move, { easing: GLIDE });
+      }
       // a breath of zoom on the way
-      if (Math.abs(y0) > 40) play(ctx.$("hf-frame"), [{ transform: "none" }, { transform: "scale(1.09)", offset: 0.4 }, { transform: "none" }], { duration: T + 60, easing: "ease-in-out" });
+      if (Math.abs(y0) > 40) {
+        const breath = [{ transform: "none" }, { transform: "scale(1.09)", offset: 0.4 }, { transform: "none" }];
+        play(ctx.$("hf-frame"), breath, { duration: T + 60, easing: "ease-in-out" });
+        const pf = py?.querySelector(".hf-frame");
+        if (pf) play(pf, breath, { duration: T + 60, easing: "ease-in-out" });
+      }
       const end = () => {
         inn.style.height = "";
         hs.style.transformOrigin = hs0;
+        if (py) py.style.transformOrigin = py0;
       };
       if (an) an.onfinish = an.oncancel = end;
       else end();

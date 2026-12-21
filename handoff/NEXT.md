@@ -1,6 +1,19 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-21 (0.74.2).
+Last updated: 2026-12-21 (0.74.3).
+
+## 0.74.3 – owner's list 22:07 (part 1)
+- hv-husfront: the house's darkening (g/f scrim) is lighter and the evening picture gets a "screen" lift (op `i` with
+  4th value 2); `softCable` (RDP 4 px + Catmull-Rom) for cables drawn as M/L polylines; the living sky
+  (headerSky, skyline cut) now also in mode "sub".
+- hv-deck: `.dk-big` level overlay while the knob turns (above the knob, under it if no room), name from data-name.
+- hv-music: `guessZone` (playing › movement in the speaker's area (binary_sensor motion/occupancy/presence, ≤10 min)
+  › habit per hour in localStorage hverdagsro-music-habit) when Musik is opened after 5 min, unless picked by hand in
+  the last 20 min; `.mu-why` mark with the reason.
+- run.mjs: `window.__shot(path)` for screenshots inside evals.
+- hv-flow: the page-change glide of `.hf-house` (and the frame's zoom breath) is played on `.hf-pynt` too (the owner:
+  decorations stood still while the house slid from the small top to Hjem).
+  Prototypes pending: Sikkerhed with a bigger map; the kitchen tablet (Lenovo Tab M10 FHD Plus, landscape).
 
 ## 0.74.2 – Home Connect start now (owner 16:32: couldn't start the dishwasher, couldn't pick another programme)
 - His HA: at 14:11 "Start nu" sent set_program_and_options without start_in; the machine kept its own remembered

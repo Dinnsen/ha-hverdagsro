@@ -63,8 +63,13 @@ const TV = ev(`
 `);
 
 const phone = ["--narrow", "--width", "390"];
+/* 0.74.3: Musik picks the speaker you most likely want: one that plays (where there is movement), else one with movement
+   in its room, else the one used at this hour; a speaker you picked yourself stays. */
+const GUESS = `(async () => { ${H} const ctx = window.__panel.ctx; const M = await import('/custom_components/hverdagsro/frontend/hv-music.js'); const S = window.__panel.hass.states, list = Object.keys(S).filter((id) => id.startsWith('media_player.') && !ctx.unavailable(id)); const area = (id) => ctx.area(id); const sp = list.filter((id) => area(id)); if (sp.length < 2) return 'skip: too few speakers with rooms'; const put = (id, st, extra) => (S[id] = { ...S[id], state: st, last_changed: new Date().toISOString(), ...(extra || {}) }); const mot = Object.keys(S).filter((id) => id.startsWith('binary_sensor.') && /motion|occupancy|presence/.test(S[id].attributes.device_class || '')); mot.forEach((id) => put(id, 'off', { last_changed: new Date(Date.now() - 3600e3).toISOString() })); list.forEach((id) => S[id].state === 'playing' && put(id, 'paused')); const a = sp.find((id) => !sp.some((x) => x !== id && area(x) === area(id))) || sp[1]; const room = area(a); const m = mot.find((id) => area(id) === room); let g = M.guessZone(ctx, list); if (m) { put(m, 'on'); g = M.guessZone(ctx, list); if (g.id !== a || g.why !== 'motion') throw new Error('movement in ' + room + ' did not pick ' + a + ': ' + JSON.stringify(g)); } const b = list.find((id) => id !== a && !ctx.unavailable(id)); put(b, 'playing'); g = M.guessZone(ctx, list); if (g.id !== b || g.why !== 'playing') throw new Error('a playing speaker did not win: ' + JSON.stringify(g)); return 'guess ok ' + (m ? 'with movement' : 'without a motion sensor in ' + room); })()`;
+
 export const runs = [
   ["--view", "musik", ...phone, "--eval", PLAYER],
+  ["--view", "musik", ...phone, "--eval", GUESS],
   ["--view", "musik", "--width", "1280", "--dark", "--eval", PLAYER],
   ["--view", "musik", "--width", "834", "--lang", "en"],
   ["--view", "musik", ...phone, "--dark", "--eval", SPEAKERS],
