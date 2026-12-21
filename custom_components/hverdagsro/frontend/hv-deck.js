@@ -70,7 +70,7 @@ export const knob = own("deck", (ctx, wanted) => {
     return `M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
   };
   const name = ids.map((id) => playerName(ctx, id)).join(" + ");
-  return `<div class="dk-kw" data-drag data-ids="${esc(ids.join(","))}"><svg viewBox="0 0 100 100" aria-hidden="true"><path class="dk-kt" d="${arc(a0, a1, 44)}" fill="none" stroke-width="7" stroke-linecap="round"/>${vol > 0 ? `<path class="dk-kf" d="${arc(a0, Math.max(a0 + 0.5, a), 44)}" fill="none" stroke-width="7" stroke-linecap="round"/>` : ""}</svg>
+  return `<div class="dk-kw" data-drag data-ids="${esc(ids.join(","))}" data-name="${esc(name)}"><svg viewBox="0 0 100 100" aria-hidden="true"><path class="dk-kt" d="${arc(a0, a1, 44)}" fill="none" stroke-width="7" stroke-linecap="round"/>${vol > 0 ? `<path class="dk-kf" d="${arc(a0, Math.max(a0 + 0.5, a), 44)}" fill="none" stroke-width="7" stroke-linecap="round"/>` : ""}</svg>
     <div class="dk-kr"><div class="dk-kn" style="transform:rotate(${(a - 270).toFixed(1)}deg)"><span></span></div><b>${vol}</b></div>
     <input class="dk-sr" type="range" min="0" max="100" value="${vol}" data-in="dk-vol" data-ids="${esc(ids.join(","))}" aria-label="${esc(ctx.t("Lydstyrke på {name}", { name }))}" aria-valuetext="${esc(ctx.t("{n} procent", { n: vol }))}"></div>`;
 });
@@ -167,7 +167,48 @@ function init(ctx) {
     const r = kw.getBoundingClientRect();
     return (Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180) / Math.PI;
   };
+  /* 0.74.3: while the knob is turned, the level stands big above it (the finger covers the knob's own number) */
+  const big = {
+    show(kw, v) {
+      let el = root.querySelector(".dk-big");
+      if (!el) {
+        el = document.createElement("div");
+        el.className = "dk-big";
+        el.setAttribute("aria-hidden", "true");
+        el.innerHTML = `<div class="dk-bn"><b></b><i>%</i></div><div class="dk-bb"><span></span></div><small></small>`;
+        (root.querySelector(".hv-app") || root).appendChild(el);
+      }
+      clearTimeout(el._t);
+      const r = kw.getBoundingClientRect(), H = 150, vh = window.visualViewport?.height || innerHeight;
+      // above the knob (the finger is on it); under it when there is no room above
+      const top = r.top - H - 22 >= 64 ? r.top - H - 22 : Math.min(vh - H - 12, r.bottom + 22);
+      el.style.top = `${Math.round(Math.max(12, top))}px`;
+      el.querySelector("small").textContent = kw.dataset.name || "";
+      el.classList.add("on");
+      big.set(el, v);
+    },
+    set(el, v) {
+      el ||= root.querySelector(".dk-big");
+      if (!el) return;
+      const b = el.querySelector(".dk-bn b");
+      if (b.textContent !== String(v)) {
+        b.textContent = v;
+        el.classList.remove("bump");
+        void el.offsetWidth;
+        el.classList.add("bump");
+      }
+      el.querySelector(".dk-bb span").style.width = `${v}%`;
+      el.style.setProperty("--dk-lv", v / 100);
+    },
+    hide() {
+      const el = root.querySelector(".dk-big");
+      if (!el) return;
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove("on"), 650);
+    },
+  };
   const paint = (kw, v) => {
+    if (g?.kw === kw) big.set(null, v);
     const b = kw.querySelector(".dk-kr b");
     if (b) b.textContent = v;
     const kn = kw.querySelector(".dk-kn");
@@ -180,6 +221,7 @@ function init(ctx) {
     const v0 = volOfKnob(kw);
     g = { kw, ids: idsOf(kw), pid: id, v: v0 >= 0 ? v0 : val(kw, p), v0, a: ang(kw, p), turn: 0 };
     ctx._busy = true;
+    big.show(kw, g.v);
   };
   const turn = (p) => {
     const a = ang(g.kw, p), r = g.kw.getBoundingClientRect();
@@ -197,6 +239,7 @@ function init(ctx) {
     const x = g;
     g = null;
     ctx._busy = false;
+    big.hide();
     // what was turned counts, also when the browser cancels the gesture
     if (x.v !== x.v0) Promise.resolve(setVols(ctx, x.ids, x.v)).then(() => ctx.render(true));
     else ctx.render(true);
@@ -311,6 +354,15 @@ const css = `
 .dk-tool { height: 62px; min-width: 0; border: 0; border-radius: 16px; padding: 0 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; background: rgba(255,255,255,.1); color: inherit; font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; transition: background .2s; }
 .dk-tool .ic { width: 20px; height: 20px; flex: none; } .dk-tool span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dk-tool[aria-pressed="true"] { background: #F1EFFA; color: #1B1530; }
+/* 0.74.3: the level, big, while the knob is turned */
+.dk-big { position: fixed; z-index: 60; left: 50%; width: min(300px, 82vw); height: 150px; box-sizing: border-box; padding: 14px 20px 16px; border-radius: 30px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; pointer-events: none; color: #fff; background: rgba(22,18,36,.88); box-shadow: 0 24px 60px rgba(10,6,24,.45), inset 0 1px 0 rgba(255,255,255,.1); opacity: 0; transform: translate(-50%, 14px) scale(.86); transition: opacity .22s ease, transform .32s cubic-bezier(.2,1.4,.4,1); }
+.dk-big.on { opacity: 1; transform: translate(-50%, 0) scale(1); }
+.dk-bn { display: flex; align-items: baseline; gap: 2px; line-height: .9; } .dk-bn b { font-size: 76px; font-weight: 800; letter-spacing: -3px; font-variant-numeric: tabular-nums; color: #fff; text-shadow: 0 0 calc(10px + var(--dk-lv, .5) * 26px) rgba(255,159,90,calc(.15 + var(--dk-lv, .5) * .5)); } .dk-bn i { font-style: normal; font-size: 30px; font-weight: 700; opacity: .7; }
+.dk-big.bump .dk-bn b { animation: dkbump .18s ease-out; }
+.dk-bb { width: 100%; height: 8px; border-radius: 4px; background: rgba(255,255,255,.14); overflow: hidden; } .dk-bb span { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #8E7BFF, #FF9F5A); transition: width .12s linear; }
+.dk-big small { font-size: 12px; font-weight: 600; opacity: .7; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes dkbump { from { transform: scale(1.08); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .dk-big, .dk-big.on { transition: opacity .15s; transform: translate(-50%, 0); } .dk-big.bump .dk-bn b { animation: none; } }
 .dk-kw { position: relative; width: 104px; height: 104px; flex: none; touch-action: none; cursor: grab; }
 .dk-kw svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .dk-kt { stroke: #3A3553; } .dk-kf { stroke: #8B6CFF; }

@@ -2,6 +2,16 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.74.3
+
+- The house on Hjem is a little lighter in the evening and in bad weather.
+- A charging cable drawn as straight pieces now hangs as one soft curve (no small kinks).
+- The pages' top has the same living sky as Hjem: clouds, rain and stars no longer disappear under the page title.
+- The record player's volume knob: while you turn it, the level stands big above it (the finger covers the knob).
+- Musik picks the speaker you most likely want when you open it: one that already plays (where there is movement),
+  one in a room with movement, or the one you usually use at this time of day. A small mark says why; a speaker
+  you pick yourself stays.
+
 ## 0.74.2
 
 - Dishwasher, washer and dryer (Home Connect): "Start nu" now starts at once. Before, a machine that remembered an

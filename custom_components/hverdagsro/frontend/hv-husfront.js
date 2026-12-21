@@ -179,6 +179,8 @@ function drawing(ctx, c, S, cars, occ) {
     if (okUrl(c.day)) img(c.day, S.v2);
   } else o.push(["f", `rgba(6,9,20,${(0.62 * S.dark).toFixed(2)})`]); // only a day picture: darkened in the evening
   if (okUrl(c.winter) && snowLies(ctx, c)) img(c.winter);
+  // 0.74.3: the evening picture lifted a little (screen), so the house is not lost in the dark
+  if (S.dark > 0.2) img(okUrl(c.winter) && snowLies(ctx, c) ? c.winter : base, 0.32 * S.dark, 2);
   const L = (c.layers || []).filter((l) => {
     if ((l.when || []).some((w) => holds(ctx, w) !== true)) return false;
     if (l.occasion && (!occ || l.occasion !== occ.key || S.dark < 0.3)) return false;
@@ -189,12 +191,13 @@ function drawing(ctx, c, S, cars, occ) {
     return b == null ? 1 : clamp(b / 255, 0.08, 1);
   };
   for (const l of L) if (l.at === "back") img(l.url);
-  o.push(["g", S.scrim.toFixed(2), Math.min(0.7, S.scrim + 0.18 * (1 - S.v1)).toFixed(2)]);
+  // 0.74.3: a little lighter than before (the owner: the house was a bit dark)
+  o.push(["g", (S.scrim * 0.72).toFixed(2), Math.min(0.55, S.scrim * 0.72 + 0.12 * (1 - S.v1)).toFixed(2)]);
   for (const l of L) if (l.at === "light") img(l.url, bright(l), 1);
   for (const k of cars) if (k.home) img(k.cfg.image);
   for (const k of cars) if (k.home && k.state !== "none") img(k.state === "charging" ? k.cfg.image_charging || k.cfg.image_plugged : k.cfg.image_plugged);
   for (const l of L) if (l.at === "mid" || !l.at) img(l.url, bright(l));
-  o.push(["f", `rgba(0,0,0,${(S.scrim * 0.45).toFixed(2)})`]);
+  o.push(["f", `rgba(0,0,0,${(S.scrim * 0.3).toFixed(2)})`]);
   for (const w of c.windows || []) {
     let col = [255, 190, 120], I = 0, lit = false;
     try {
@@ -296,7 +299,7 @@ async function paintHouse(size, list) {
           if (!im) continue;
           got++;
           g.globalAlpha = it[2];
-          if (it[3]) g.globalCompositeOperation = "lighten";
+          if (it[3]) g.globalCompositeOperation = it[3] === 2 ? "screen" : "lighten";
           g.drawImage(im, 0, 0, w, h);
         } else if (it[0] === "f") {
           // 0.63.5: tints only darken the house itself; a transparent sky in the picture stays transparent
@@ -418,11 +421,37 @@ function fallHtml(S, wide, occ, G, W, live) {
 }
 /* ------------------------------------------------------------------ over the house: cables, occasions, what can be tapped */
 const CAR_COL = { plugged: "#4FC3F7", charging: "#4ADE80", done: "#34D399" };
+/* 0.74.3: a cable drawn as straight pieces (M x y L x y …) hangs as one soft curve: the small zigzags of the drawing
+   are taken out (Ramer–Douglas–Peucker, 4 px) and the rest is drawn through as a Catmull-Rom curve. Paths with
+   curves of their own are kept as they are. */
+export function softCable(d) {
+  if (!/^\s*M[\d\s.,-]+(L[\d\s.,-]+)+$/i.test(d || "")) return d;
+  const n = (d.match(/-?\d+(?:\.\d+)?/g) || []).map(Number), P = [];
+  for (let i = 0; i + 1 < n.length; i += 2) P.push([n[i], n[i + 1]]);
+  if (P.length < 3) return d;
+  const keep = (a, b) => {
+    let far = -1, at = -1;
+    const [x1, y1] = P[a], [x2, y2] = P[b], L = Math.hypot(x2 - x1, y2 - y1) || 1;
+    for (let i = a + 1; i < b; i++) {
+      const dd = Math.abs((y2 - y1) * P[i][0] - (x2 - x1) * P[i][1] + x2 * y1 - y2 * x1) / L;
+      if (dd > far) (far = dd), (at = i);
+    }
+    return far > 4 ? [...keep(a, at), ...keep(at, b).slice(1)] : [P[a], P[b]];
+  };
+  const Q = keep(0, P.length - 1), f = (v) => Math.round(v * 10) / 10;
+  if (Q.length < 3) return `M${f(Q[0][0])} ${f(Q[0][1])} L${f(Q[1][0])} ${f(Q[1][1])}`;
+  let out = `M${f(Q[0][0])} ${f(Q[0][1])}`;
+  for (let i = 0; i < Q.length - 1; i++) {
+    const p0 = Q[i - 1] || Q[i], p1 = Q[i], p2 = Q[i + 1], p3 = Q[i + 2] || p2;
+    out += ` C${f(p1[0] + (p2[0] - p0[0]) / 6)} ${f(p1[1] + (p2[1] - p0[1]) / 6)} ${f(p2[0] - (p3[0] - p1[0]) / 6)} ${f(p2[1] - (p3[1] - p1[1]) / 6)} ${f(p2[0])} ${f(p2[1])}`;
+  }
+  return out;
+}
 function cableSvg(c, cars) {
   return cars
     .filter((k) => k.state !== "none" && k.cfg.cable)
     .map((k) => {
-      const col = CAR_COL[k.state], d = esc(k.cfg.cable), p = k.cfg.port;
+      const col = CAR_COL[k.state], d = esc(softCable(k.cfg.cable)), p = k.cfg.port;
       const line = (w, o, cls = "", st = col) => `<path${cls ? ` class="${cls}"` : ""} d="${d}" fill="none" stroke="${st}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" opacity="${o}"/>`;
       return `<g>${line(12, 0.28)}${line(4, 0.9)}${k.state === "charging" ? line(3, 1, "hf-flow", "#ECFFF2") : ""}${p ? `<circle${k.state === "charging" ? ' class="hf-pulse"' : ""} cx="${p[0]}" cy="${p[1]}" r="11" fill="${col}" opacity=".45"/><circle cx="${p[0]}" cy="${p[1]}" r="4" fill="#fff"/>` : ""}</g>`;
     })
@@ -658,7 +687,8 @@ function header(panel, { big }) {
   // 0.63.0: the living sky on Hjem, the picture's own sky cut away (its lowest sky row is the sky's horizon)
   const cutUrl = okUrl(c.day) || okUrl(c.night);
   let live = false, cut = null;
-  if (mode === "home") {
+  // 0.74.3: the sub pages' top has the same living sky (the owner: the clouds were gone under the page's title)
+  if (mode === "home" || mode === "sub") {
     cut = skyline(cutUrl, () => FRONT.mode && FRONT.panel?._header?.());
     const cv = ctx.$("hf-live"), H = cv?.clientHeight || 0;
     const hz = H ? clamp((H - G.HF + G.t + (cut ? cut.low : 0) * G.h) / H, 0.25, 0.97) : 0.6;
@@ -927,7 +957,7 @@ const css = `
 .hf-top.sub.side .hf-house { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14%, #000 90%, transparent 100%), linear-gradient(180deg, transparent 0, #000 14%, #000 62%, transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 14%, #000 90%, transparent 100%), linear-gradient(180deg, transparent 0, #000 14%, #000 62%, transparent 100%); -webkit-mask-composite: source-in; mask-composite: intersect; }
 .hf-frame { position: absolute; left: 0; right: 0; bottom: 0; aspect-ratio: var(--hf-ar); }
 .hf-top .hf-house canvas.hf-cv, .hf-svg { position: absolute; z-index: 0; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; } .hf-svg { overflow: visible; }
-.hero .hf-live { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 0; } .hf-top.sub .hf-live { display: none; } .hf-top.cut .hf-blend { display: none; }
+.hero .hf-live { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; z-index: 0; } .hf-top.cut .hf-blend { display: none; }
 .hf-blend { position: absolute; left: 0; right: 0; top: 0; height: 18%; background: linear-gradient(180deg, var(--hf-bot), var(--hf-bot0)); }
 /* the occasions (0.55): over the house as big as it, without its fade at the top (a flag stands up into the sky) */
 .hf-pynt { position: absolute; left: var(--hf-l); top: var(--hf-t); width: var(--hf-w); height: var(--hf-hh); overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .7s ease; } .hf-top.drawn .hf-pynt { opacity: 1; }

@@ -75,6 +75,8 @@ await page.route(/basemaps\.cartocdn\.com|tile\.openstreetmap\.org/, (r) => r.fu
 // contenteditable lines get real beforeinput events with target ranges)
 await page.exposeFunction("__type", async (text) => (await page.keyboard.type(text, { delay: 8 }), true));
 await page.exposeFunction("__press", async (key) => (await page.keyboard.press(key), true));
+// a camera for the evals: window.__shot("/tmp/x.png") (what the page shows right now, e.g. during an animation)
+await page.exposeFunction("__shot", async (p) => (await page.screenshot({ path: p }), true));
 const errors = [];
 page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && !/camera_proxy|favicon|Failed to load resource|GL Driver Message|WebGL-0x/.test(m.text()) && errors.push(`${m.type()}: ${m.text()}`));
 page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}\n${e.stack || ""}`));
