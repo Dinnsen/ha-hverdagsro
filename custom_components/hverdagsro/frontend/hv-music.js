@@ -1765,6 +1765,17 @@ export function kitchenBrowse(ctx, lead, at) {
 }
 export const kitchenPlay = (ctx, lead, item) => playItem(ctx, leaderOf(ctx, lead), item);
 export const kitchenThumb = (ctx, t) => thumbUrl(ctx, t);
+/* 0.77.0: the next songs in the queue (title, artist, cover, Sonos' place to play it from), null while loading. */
+export function kitchenQueue(ctx, lead) {
+  const l = leaderOf(ctx, lead), Q = queueOf(ctx, l);
+  if (!Q) return [];
+  if (Q.items === null) return null;
+  const a = ctx.hass.states[l]?.attributes || {}, now = { url: mediaPic(ctx, l), album: a.media_album_name || "" };
+  const rows = Q.items.filter((x) => x.title !== a.media_title || x.pos !== Number(a.queue_position) - 1).slice(0, 4);
+  wantCovers(ctx, rows, now);
+  return rows.map((x) => ({ title: x.title, artist: x.artist, pos: x.pos, sonos: Q.kind === "sonos", cover: rowCover(x, Q.items, now) }));
+}
+export const kitchenSetZone = (id) => setZone(id);
 
 export default {
   id: "music",

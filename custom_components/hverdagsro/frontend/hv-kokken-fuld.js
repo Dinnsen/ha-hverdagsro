@@ -14,10 +14,10 @@ import { esc, startOfDay } from "./hv-core.js";
 import { own } from "./hv-text.js";
 import { svg } from "./hv-icons.js";
 import { priceSlots, hourly, levelOf, priceUnit } from "./hv-cheap.js";
-import { evCars, priceColor, setCar } from "./hv-energy.js";
+import { evCars, priceColor, setCar, carWeek, carSheet } from "./hv-energy.js";
 import { status as applStatus, kindName } from "./hv-appliances.js";
 import { boardModel, heroHtml, primaryButtons } from "./hv-appboard.js";
-import { quickSpeakers, quickZone, kitchenSpeakers, kitchenJoin, kitchenSources, kitchenBrowse, kitchenPlay, kitchenThumb, cover } from "./hv-music.js";
+import { quickSpeakers, quickZone, kitchenSpeakers, kitchenJoin, kitchenSources, kitchenBrowse, kitchenPlay, kitchenThumb, kitchenQueue, kitchenSetZone, cover } from "./hv-music.js";
 import { deck, position, mmss as dkTime } from "./hv-deck.js";
 import { dinnerOn, mealsFor } from "./hv-lists.js";
 import { quickFor, qaVisible, routineName } from "./hv-quick.js";
@@ -28,7 +28,7 @@ import { isoRoom } from "./hv-iso.js";
 
 const pad = (n) => String(n).padStart(2, "0");
 const cap = (s) => String(s || "").charAt(0).toUpperCase() + String(s || "").slice(1);
-const F = { mt: "spil", src: null, path: [], urNew: false, ev: null, evWait: null, evCss: "" };
+const F = { mt: "spil", src: null, path: [], urNew: false, ev: null, evWait: null, evCss: "", pop: null, pm: "spil", wk: 0, zone: null };
 
 /* ------------------------------------------------------------------ pieces */
 function ring(size, pct, col, sw = 10, inner = "", track = "rgba(255,255,255,.1)") {
@@ -265,6 +265,7 @@ FACES.musik = (ctx) => {
   const dk = (w, x, y) => `<div class="kf-deck" style="left:${x}px;top:${y}px;width:${w}px">${deck(ctx, z.id, active ? picOf(ctx, z.id) : null)}</div>`;
   return {
     small: `${dk(76, 28, 34)}<b class="kk-v t">${esc(a.media_title || (play ? t("Spiller") : t("Stille")))}</b>`,
+    open: (c) => openMusic(c),
     big: () => {
       const tabs = `<div class="kf-tabs">${MT.map(([k, l, i]) => `<button data-act="kf-mt" data-v="${k}" aria-pressed="${F.mt === k}">${svg(i)}${esc(t(l))}</button>`).join("")}</div>`;
       let pane = "";
@@ -350,6 +351,7 @@ FACES.biler = (ctx) => {
   const first = cars.find((c) => c.charging) || cars[0];
   return {
     small: `${evBox(ctx, cars, 108, 12, 48)}<b class="kk-v num">${first.soc ?? "–"}<small> %</small></b>`,
+    open: (c) => openCars(c),
     big: () => {
       let h = evBox(ctx, cars, 408, 16, 0);
       cars.slice(0, 2).forEach((c, i) => {
@@ -409,6 +411,7 @@ FACES.mad = (ctx, card, H) => {
   const min = md?.total_minutes || null, rest = md?.type === "rester", steps = (md?.steps || []).length;
   return {
     small: `${at("left:38px;top:33px;width:56px;height:56px", `<div class="kf-float">${plate(title, 56)}</div>`)}<b class="kk-v t">${esc(title)}</b>`,
+    open: (c) => openMeals(c, H),
     big: () => {
       const wk = days.slice(1, 5).map((x) => `<div class="kf-wk"><span>${plate(x.title, 38)}</span><small>${esc(ctx.fmt.day(x.d).slice(0, 3).toUpperCase())}</small></div>`).join("");
       return `${at("left:8px;top:-4px;width:196px;height:196px", `<div class="kf-float">${plate(title, 196)}</div>`)}
@@ -636,6 +639,273 @@ FACES.affald = (ctx) => {
   };
 };
 
+
+/* ------------------------------------------------------------------ the popups (0.77.0) */
+/* A popup in the design's frame (the icon, the title and its line, tabs in the middle, Luk), drawn again on every paint
+   of the kitchen screen while it is open. */
+function openPop(ctx, key, { icon, col, title, sub, tabs = "", body }) {
+  const t = ctx.t;
+  const head = () => `<span class="kk-shi" style="--c:${col}">${svg(icon)}</span><div><h2>${esc(title())}</h2><small>${esc(sub())}</small></div>${tabs ? `<div class="kf-ptabs">${tabs()}</div>` : ""}<button class="kk-shx" data-close>${svg("x")}${esc(t("Luk"))}</button>`;
+  const s = ctx.sheet(`<div class="kk-sh kf-pop kf-pop-${key}"><div class="kk-shh" id="kf-ph">${head()}</div><div class="kk-shb kf-pb" id="kf-pb">${body()}</div></div>`, {
+    wide: true,
+    cls: "kk-sheet kf-psheet",
+    onClose: () => (F.pop = null),
+  });
+  F.pop = { key, el: s.el, head, body, h: "", b: "" };
+  paintEv(ctx, s.el);
+}
+export function fullPaint(ctx, morph) {
+  const P = F.pop;
+  if (!P || !P.el?.isConnected) return (F.pop = null);
+  const pb = P.el.querySelector("#kf-pb"), ph = P.el.querySelector("#kf-ph");
+  const focused = ctx.root.activeElement;
+  if (focused?.matches?.("input") && P.el.contains(focused)) return;
+  let h = "", b = "";
+  try {
+    h = P.head();
+    b = P.body();
+  } catch (e) {
+    console.error("Hverdagsro:", e);
+    return;
+  }
+  if (h !== P.h) morph(ph, (P.h = h));
+  if (b !== P.b) morph(pb, (P.b = b));
+}
+const repaint = (ctx, paint) => {
+  if (F.pop) F.pop.b = F.pop.h = "";
+  paint(ctx);
+};
+
+/* Musik: Afspiller (the record player, the speakers to play in and the queue), Højttalere and Udforsk */
+const PM = [["spil", "Afspiller", "play"], ["hojt", "Højttalere", "speaker"], ["udf", "Udforsk", "search"]];
+function popLead(ctx) {
+  let list = [];
+  try {
+    list = quickSpeakers(ctx);
+  } catch (e) {
+    list = [];
+  }
+  return list.find((x) => x.id === F.zone) || musicLead(ctx);
+}
+export function openMusic(ctx) {
+  const t = ctx.t;
+  F.zone = musicLead(ctx)?.id || null;
+  openPop(ctx, "musik", {
+    icon: "music",
+    col: "#FFA15C",
+    title: () => t("Musik"),
+    sub: () => {
+      const z = popLead(ctx), a = z ? ctx.hass.states[z.id]?.attributes || {} : {};
+      return [z?.name, a.media_artist || a.media_album_name || a.media_channel].filter(Boolean).join(" · ");
+    },
+    tabs: () => PM.map(([k, l, i]) => `<button data-act="kf-pm" data-v="${k}" aria-pressed="${F.pm === k}">${svg(i)}${esc(t(l))}</button>`).join(""),
+    body: () => {
+      const z = popLead(ctx);
+      if (!z) return `<p class="kf-pnone">${esc(t("Ingen højttalere"))}</p>`;
+      return F.pm === "hojt" ? popSpeakers(ctx, z) : F.pm === "udf" ? popExplore(ctx, z) : popPlayer(ctx, z);
+    },
+  });
+}
+function popPlayer(ctx, z) {
+  const t = ctx.t, S = ctx.hass.states[z.id], a = S?.attributes || {}, play = S?.state === "playing", active = play || S?.state === "paused";
+  const dur = Number(a.media_duration) || 0, pos = position(S), vol = a.volume_level != null ? Math.round(a.volume_level * 100) : null;
+  const L = `data-lead="${esc(z.id)}"`;
+  let zones = [];
+  try {
+    zones = quickSpeakers(ctx);
+  } catch (e) {
+    zones = [];
+  }
+  const zb = zones.slice(0, 3).map((x) => `<button class="kf-zb${x.id === z.id ? " on" : ""}" data-act="kf-zone" data-id="${esc(x.id)}">${svg("speaker")}<b>${esc(x.name)}</b>${x.state === "playing" ? `<small>${esc(t("spiller"))}</small>` : ""}</button>`).join("");
+  const all = zones.length > 1 ? `<button class="kf-zb" data-act="mu-all">${svg("speaker")}<b>${esc(t("Hele huset"))}</b></button>` : "";
+  let q = [];
+  try {
+    q = kitchenQueue(ctx, z.id);
+  } catch (e) {
+    q = [];
+  }
+  const qh = q === null ? Array.from({ length: 4 }, () => `<span class="kf-qi skel"></span>`).join("") : (q || []).map((x) => `<button class="kf-qi" ${x.sonos && x.pos != null ? `data-act="mu-qplay" data-id="${x.pos}"` : "data-act=\"mu-next\""} ${L}><span class="kf-qc">${x.cover}</span><span><b>${esc(x.title)}</b><small>${esc(x.artist)}</small></span></button>`).join("");
+  return `<div class="kfm-top"><div class="kfm-deck">${deck(ctx, z.id, active ? picOf(ctx, z.id) : null)}</div><div class="kfm-side">
+      <div class="kfm-title">${esc(a.media_title || t("Intet spiller"))}</div><div class="kfm-sub">${esc([a.media_artist || a.media_channel, a.media_album_name].filter(Boolean).join(" · "))}</div>
+      ${dur ? `<div class="kfm-bar"><i style="width:${((pos / dur) * 100).toFixed(1)}%"></i></div><div class="kfm-time"><span>${dkTime(pos)}</span><span>${dkTime(dur)}</span></div>` : ""}
+      <div class="kfm-ctl"><button class="kf-round" data-act="mu-shuffle" ${L} aria-label="${esc(t("Bland"))}"${a.shuffle ? ' aria-pressed="true"' : ""}>${svg("shuffle")}</button><button class="kf-round" data-act="mu-prev" ${L} aria-label="${esc(t("Forrige"))}">${svg("prev")}</button><button class="kf-round main" data-act="mu-play" ${L} aria-label="${esc(play ? t("Pause") : t("Afspil"))}">${svg(play ? "pause" : "play")}</button><button class="kf-round" data-act="mu-next" ${L} aria-label="${esc(t("Næste"))}">${svg("next")}</button><button class="kf-round" data-act="mu-repeat" ${L} aria-label="${esc(t("Gentag"))}"${a.repeat && a.repeat !== "off" ? ' aria-pressed="true"' : ""}>${svg("repeat")}</button></div>
+      ${vol != null ? `<label class="kf-vol big">${svg("speaker")}<span class="kf-vt" style="--p:${vol}%"><input type="range" min="0" max="100" value="${vol}" data-in="kf-vol" data-id="${esc(z.id)}" aria-label="${esc(t("Lydstyrke"))}"></span><b class="num">${vol}</b></label>` : ""}
+    </div></div>
+    <div class="kfm-bot"><div><h3>${esc(t("Spil i"))}</h3><div class="kfm-zones">${zb}${all}</div></div><div><h3>${esc(t("Næste i køen"))}</h3><div class="kfm-q">${qh || `<p class="kf-pnone sm">${esc(t("Køen er tom."))}</p>`}</div></div></div>`;
+}
+function popSpeakers(ctx, z) {
+  const t = ctx.t;
+  let L = [];
+  try {
+    L = kitchenSpeakers(ctx, z.id);
+  } catch (e) {
+    L = [];
+  }
+  L.sort((a, b) => b.with - a.with || (b.state === "playing") - (a.state === "playing"));
+  const cards = L.slice(0, 6).map((x) => {
+    const on = x.with, pl = x.state === "playing";
+    const sub = on && !x.lead ? t("Med i {name}", { name: z.name }) : pl ? [x.title, t("spiller")].filter(Boolean).join(" · ") : x.state === "paused" ? [t("Pause"), x.title].filter(Boolean).join(" · ") : t("Slukket");
+    return `<div class="kfs-c${on ? " on" : ""}"><div class="kfs-h"><span class="kfs-pic dk-well">${x.pic}</span><div><b>${svg(x.tv ? "tv" : "speaker")}${esc(x.name)}</b><small>${esc(sub)}</small></div><button class="kf-round${pl ? " main" : ""}" data-act="mu-spk" data-id="${esc(x.id)}" aria-label="${esc(pl ? t("Pause i {name}", { name: x.name }) : t("Afspil i {name}", { name: x.name }))}">${svg(pl ? "pause" : "play")}</button></div>
+      <div class="kfs-f">${x.vol != null ? `<label class="kf-vol">${svg("speaker")}<span class="kf-vt" style="--p:${x.vol}%"><input type="range" min="0" max="100" value="${x.vol}" data-in="kf-vol" data-id="${esc(x.id)}" aria-label="${esc(t("Lydstyrke {name}", { name: x.name }))}"></span><b class="num">${x.vol}</b></label>` : "<span></span>"}
+      ${x.group && !x.lead ? `<span class="kfs-g">${esc(t("Med i gruppen"))}<button class="kf-sw${on ? " on" : ""}" data-act="kf-join" data-id="${esc(x.id)}" data-lead="${esc(z.id)}" aria-pressed="${on}" aria-label="${esc(t("Spil med {name}", { name: z.name }))}"><i></i></button></span>` : ""}</div></div>`;
+  });
+  return `<div class="kfs">${cards.join("") || `<p class="kf-pnone">${esc(t("Ingen højttalere"))}</p>`}</div><div class="kfs-b"><button class="kf-btn white" style="height:60px;border-radius:20px;font-size:18px" data-act="mu-all">${svg("link")}${esc(t("Saml hele huset"))}</button></div>`;
+}
+function popExplore(ctx, z) {
+  const t = ctx.t;
+  let src = null;
+  try {
+    src = kitchenSources(ctx, z.id);
+  } catch (e) {
+    src = [];
+  }
+  if (src === null) return `<p class="kf-pnone">${esc(t("Henter …"))}</p>`;
+  if (!src.length) return `<p class="kf-pnone">${esc(t("Højttaleren kan ikke vise musik at vælge"))}</p>`;
+  if (!F.src || !src.some((x) => x.media_content_id === F.src)) {
+    F.src = src[0].media_content_id;
+    F.path = [];
+  }
+  const cur = src.find((x) => x.media_content_id === F.src);
+  const here = F.path.length ? F.path[F.path.length - 1] : { id: cur.media_content_id, type: cur.media_content_type };
+  let kids = null;
+  try {
+    kids = cur.root && !F.path.length ? kitchenBrowse(ctx, z.id, null) : kitchenBrowse(ctx, z.id, here);
+  } catch (e) {
+    kids = [];
+  }
+  F.items = kids || [];
+  const chips = `<div class="kfx-chips">${F.path.length ? `<button class="kf-chip" data-act="kf-up">${svg("chev")}${esc(t("Tilbage"))}</button>` : ""}${src.map((x) => `<button class="kf-chip big${x.media_content_id === F.src ? " on" : ""}" data-act="kf-src" data-id="${esc(x.media_content_id)}">${esc(x.title || "")}</button>`).join("")}</div>`;
+  const tiles = kids === null ? Array.from({ length: 12 }, () => `<span class="kfx-t skel"></span>`).join("") : kids.slice(0, 12).map((c, i) => `<button class="kfx-t" data-act="kf-item" data-i="${i}" data-lead="${esc(z.id)}"><span class="kfx-c">${c.thumbnail ? `<img src="${esc(kitchenThumb(ctx, c.thumbnail))}" alt="" loading="lazy">` : cover(c.title || String(i), "")}</span><b>${esc(c.title || "")}</b></button>`).join("");
+  const S = ctx.hass.states[z.id], a = S?.attributes || {}, play = S?.state === "playing";
+  const mini = a.media_title ? `<div class="kfx-mini"><span class="kf-qc">${picOf(ctx, z.id)()}</span><div><b>${esc(a.media_title)}</b><small>${esc(t("Spiller i {name}", { name: z.name }))}</small></div><button class="kf-round main" data-act="mu-play" data-lead="${esc(z.id)}" aria-label="${esc(play ? t("Pause") : t("Afspil"))}">${svg(play ? "pause" : "play")}</button></div>` : "";
+  return `${chips}<div class="kfx-grid">${tiles || `<p class="kf-pnone sm">${esc(t("Intet her"))}</p>`}</div>${mini}`;
+}
+
+/* Biler: I aften (the cars by the charger, tonight's charge, the next day's prices) and Bilernes uge */
+export function openCars(ctx) {
+  const t = ctx.t;
+  F.wk = 0;
+  openPop(ctx, "biler", {
+    icon: "car",
+    col: "#4ADE80",
+    title: () => t("Biler"),
+    sub: () => "EV Planner",
+    body: () => {
+      const cars = evCarsHere(ctx);
+      if (!cars.length) return `<p class="kf-pnone">${esc(t("Ingen biler"))}</p>`;
+      return `<div class="kfb">${carsTonight(ctx, cars)}${carsWeek(ctx, cars)}</div>`;
+    },
+  });
+}
+function carsTonight(ctx, cars) {
+  const t = ctx.t, now = Date.now();
+  const planOf = (c) => (c.plan?.start && new Date(c.plan.end || c.plan.start) > now ? c.plan : null);
+  const first = cars.find((c) => c.charging) || cars.find(planOf);
+  const hm = (d) => ctx.fmt.time(new Date(d));
+  const head = first
+    ? first.charging
+      ? t("{name} lader nu.", { name: first.name })
+      : t("{name} lader {from}–{to}.", { name: first.name, from: hm(planOf(first).start), to: planOf(first).end ? hm(planOf(first).end) : "" })
+    : t("Ingen bil skal lade i aften.");
+  const rest = cars.filter((c) => c !== first && !planOf(c) && !c.charging).map((c) => t("{name} skal ikke lade i nat.", { name: c.name }));
+  const sub = [first?.target != null ? t("Så har den {n} %.", { n: Math.round(first.target) }) : "", ...rest].filter(Boolean).join(" ");
+  let H = [];
+  try {
+    H = hourly(priceSlots(ctx), new Date(), 24).filter((x) => x.p != null);
+  } catch (e) {
+    H = [];
+  }
+  const { cur } = H.length ? priceUnit(ctx) : { cur: "kr" };
+  const night = H.filter((x) => x.at.getHours() >= 22 || x.at.getHours() < 6);
+  const nightP = night.length ? night.reduce((s, x) => s + x.p, 0) / night.length : null;
+  const run = H.length >= 4 ? cheapRun(H) : null;
+  const tiles = cars.slice(0, 2).map((c) => {
+    const pl = planOf(c);
+    const line = c.charging ? t("lader nu") : pl ? `${t("lader {from}–{to}", { from: hm(pl.start), to: pl.end ? hm(pl.end) : "" })}${pl.cost != null ? ` · ${ctx.fmt.num(pl.cost, 0)} kr.` : ""}` : c.deadline ? t("klar kl. {t}", { t: hm(c.deadline) }) : c.connected ? t("Tilsluttet") : t("ikke sat til");
+    return `<button class="kfb-car" style="--c:${c.color}" data-act="kk-car" data-id="${esc(c.key)}"><span class="kfb-cn"><b>${esc(c.name)}</b>${svg("chev")}</span><b class="kfb-cp num">${c.soc ?? "–"} %</b><small class="${c.charging || pl ? "ok" : ""}">${esc(line)}</small></button>`;
+  }).join("");
+  const top = H.length ? Math.max(...H.map((x) => x.p), 0.01) : 1;
+  const bars = H.map((x, i) => `<i style="height:${Math.max(6, (x.p / top) * 44).toFixed(0)}px;background:${priceColor(x.p)}"${i === 0 ? ' class="now"' : ""}></i>`).join("");
+  return `<section class="kfb-tn"><div class="kfb-th"><span class="kfb-moon">${svg("moon")}</span><div><b>${esc(t("I aften"))}</b><small>${esc(`${ctx.fmt.day(new Date())} ${new Date().getDate()}.${new Date().getMonth() + 1}`)}</small></div>${nightP != null ? `<span class="kfb-np"><b class="num">${ctx.fmt.num(nightP, 2)} ${esc(cur)}</b><small>${esc(t("nattens pris"))}</small></span>` : ""}</div>
+    <h3>${esc(head)}</h3>${sub ? `<p>${esc(sub)}</p>` : ""}
+    <div class="kfb-pic">${evBox(ctx, cars, 520, 0, 0)}</div>
+    <div class="kfb-cars">${tiles}</div>
+    ${H.length ? `<div class="kfb-pr"><div><span>${esc(t("Det næste døgns priser"))}</span>${run ? `<span>${esc(t("billigst {from}", { from: `${pad(H[run.i].at.getHours())}–${pad((H[run.i].at.getHours() + 4) % 24)}` }))} · ${ctx.fmt.num(H[run.i].p, 2)} ${esc(cur)}</span>` : ""}</div><div class="kfb-bars">${bars}</div></div>` : ""}</section>`;
+}
+function carsWeek(ctx, cars) {
+  const t = ctx.t;
+  const W = cars.slice(0, 3).map((c) => {
+    let days = [];
+    try {
+      days = carWeek(ctx, c);
+    } catch (e) {
+      days = [];
+    }
+    const s = c.raw?.settings || {};
+    const tgt = (x) => (x.fixed != null ? Math.round(x.fixed) : Math.round(Number(s.target_soc) || Number(c.target) || 80));
+    return { c, days, tgt };
+  }).filter((x) => x.days.length);
+  if (!W.length) return `<section class="kfb-wk"><div class="kfb-wh"><i></i><b>${esc(t("Bilernes uge"))}</b></div><p class="kf-pnone sm">${esc(t("EV Planner har ikke en uge for bilerne endnu."))}</p></section>`;
+  const days = W[0].days, sel = Math.min(F.wk, days.length - 1);
+  const DN = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
+  const tabs = days.map((x, i) => `<button class="kfb-dt${i === sel ? " on" : ""}" data-act="kf-wk" data-i="${i}"><b>${esc(t(DN[x.d.getDay()]))}</b><small>${x.d.getDate()}</small></button>`).join("");
+  // the chart: the days as columns, each car's target as a line through the days, the prices as a line, now marked
+  const CW = 500, CH = 160, cx = (i) => ((i + 0.5) / days.length) * CW, cy = (p) => CH - 14 - (p / 100) * (CH - 34);
+  let H = [];
+  try {
+    H = hourly(priceSlots(ctx), startOfDay(new Date()), 48).filter((x) => x.p != null);
+  } catch (e) {
+    H = [];
+  }
+  const hx = (d) => ((d - startOfDay(new Date())) / (days.length * 864e5)) * CW;
+  const top = H.length ? Math.max(...H.map((x) => x.p), 0.01) : 1;
+  const price = H.length ? `<polyline class="kfb-pl" points="${H.map((x) => `${hx(x.at).toFixed(1)},${(8 + (1 - x.p / top) * 60).toFixed(1)}`).join(" ")}"/>` : "";
+  const lines = W.map(({ c, days: dd, tgt }) => {
+    const pts = dd.map((x, i) => [cx(i), cy(x.time ? tgt(x) : 0)]);
+    return `<polyline points="${pts.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")}" fill="none" stroke="${c.color}" stroke-width="3"/>${pts.map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="#1B1730" stroke="${c.color}" stroke-width="2.5"/>`).join("")}`;
+  }).join("");
+  const cols = days.map((x, i) => `<rect x="${((i / days.length) * CW).toFixed(1)}" y="0" width="${(CW / days.length).toFixed(1)}" height="${CH}" fill="${i === sel ? "rgba(255,255,255,.07)" : i % 2 ? "rgba(255,255,255,.025)" : "transparent"}"/>`).join("");
+  const nx = hx(new Date());
+  const chart = `<svg class="kfb-ch" viewBox="0 0 ${CW} ${CH}" preserveAspectRatio="none" aria-hidden="true">${cols}<line x1="0" x2="${CW}" y1="${cy(0)}" y2="${cy(0)}" class="kfb-zero"/>${price}${lines}<line x1="${nx.toFixed(1)}" x2="${nx.toFixed(1)}" y1="0" y2="${CH}" class="kfb-now"/></svg>`;
+  const legend = `<span><i class="pr"></i>${esc(t("Pris"))}</span>${W.map(({ c }) => `<span><i style="background:${c.color}"></i>${esc(c.name)}</span>`).join("")}`;
+  const rows = W.map(({ c, days: dd, tgt }) => `<div class="kfb-row"><button class="kfb-rn" data-act="kk-car" data-id="${esc(c.key)}"><i style="background:${c.color}"></i><b>${esc(c.name)}</b>${svg("chev")}</button><div class="kfb-cells">${dd.map((x, i) => `<button class="kfb-cell${i === sel ? " on" : ""}${x.time ? "" : " off"}" style="--c:${c.color}" data-act="kf-wk" data-i="${i}"><small class="num">${x.time ? esc(String(x.time).slice(0, 5).replace(":", ".")) : "–"}</small><b class="num">${x.time ? tgt(x) : "–"}</b></button>`).join("")}</div></div>`).join("");
+  return `<section class="kfb-wk"><div class="kfb-wh"><i></i><b>${esc(t("Bilernes uge"))}</b></div><div class="kfb-leg">${legend}</div><div class="kfb-tabs">${tabs}</div><div class="kfb-chw">${chart}<span class="kfb-nu" style="left:${((nx / CW) * 100).toFixed(1)}%">${esc(t("nu"))}</span></div>${rows}</section>`;
+}
+
+/* Madplan: tonight's dish with how and what, and the next days */
+export function openMeals(ctx, H) {
+  const t = ctx.t;
+  openPop(ctx, "mad", {
+    icon: "food",
+    col: "#FF7A6B",
+    title: () => t("Madplan"),
+    sub: () => {
+      const st = ctx.load("kk:mr", () => ctx.hass.callWS({ type: "middagsro/state" }).catch(() => null), 10 * 60e3);
+      const wk = st?.latest_plan?.week;
+      return [wk ? t("Uge {n}", { n: wk }) : "", st?.latest_plan?.note || ""].filter(Boolean).join(" · ");
+    },
+    body: () => {
+      const days = mealDays(ctx, H), today = days[0], md = H.mrDay(ctx), src = md?.orig || md || {};
+      const steps = (md?.steps?.length ? md.steps : src.steps || []).slice(0, 3);
+      const ing = (md?.ingredients?.length ? md.ingredients : src.ingredients || []).slice(0, 8);
+      const min = md?.total_minutes, rest = md?.type === "rester";
+      const title = today.title || t("Ingen middag");
+      const right = days.map((x, i) => {
+        const m = x.md, sub = i === 0 ? [t("I aften"), m?.total_minutes ? t("{n} min", { n: m.total_minutes }) : "", m?.type === "rester" ? t("Rester") : ""].filter(Boolean).join(" · ") : m?.total_minutes ? t("{n} min", { n: m.total_minutes }) : m?.type === "rester" ? t("Rester") : "";
+        return `<div class="kfd-day${i === 0 ? " on" : ""}"><span class="kfd-dd"><small>${esc(ctx.fmt.day(x.d).slice(0, 3).toUpperCase())}</small><b class="num">${x.d.getDate()}</b></span><span class="kfd-pl">${plate(x.title, 60)}</span><span class="kfd-dt"><b>${esc(x.title || t("Ingen middag"))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></div>`;
+      }).join("");
+      return `<div class="kfd"><div class="kfd-l"><div class="kfd-plate">${plate(today.title, 300)}</div><div class="kfd-info">
+          <div class="kf-eyeb" style="color:#C9C0FF">${esc(`${t("I aften")} · ${cap(ctx.fmt.day(today.d)).slice(0, 3)} ${today.d.getDate()}. ${ctx.fmt.date(today.d, { month: "short" })}`.toUpperCase())}</div>
+          <h3>${esc(title)}</h3><div class="kf-tags">${min ? tag(t("{n} min", { n: min }), "rgba(255,255,255,.08)", "#F3F1FA", "clock") : ""}${rest ? tag(t("Rester"), "rgba(156,140,255,.18)", "#C9C0FF") : ""}</div>
+          ${steps.length ? `<h4>${esc(t("Sådan"))}</h4><ol class="kfd-steps">${steps.map((x) => `<li>${esc(x.text || x)}</li>`).join("")}</ol>` : ""}
+          ${ing.length ? `<h4>${esc(t("Det skal I bruge"))}</h4><div class="kfd-ing">${ing.map((x) => `<span>${esc(x.name || x)}</span>`).join("")}</div>` : ""}
+        </div></div>
+        <div class="kfd-r">${right}</div>
+        <div class="kfd-b">${(md?.steps || []).length ? `<button class="kf-btn white" style="height:64px;border-radius:20px;font-size:19px" data-act="kk-cook">${svg("flame")}${esc(t("Lav opskriften"))}</button>` : ""}<button class="kf-btn soft" style="height:64px;border-radius:20px;font-size:19px" data-act="kf-mealplan">${svg("cal")}${esc(t("Hele madplanen"))}</button></div></div>`;
+    },
+  });
+}
+
 /* ------------------------------------------------------------------ hook */
 /* The card's Fuld faces (small, and big as a function); null keeps the card as it is in Let. */
 export function faces(ctx, card, H) {
@@ -652,6 +922,23 @@ export function faces(ctx, card, H) {
 
 /* The kitchen screen's actions for the Fuld cards (paint: the screen's own redraw). */
 export const fullActs = (paint, H) => ({
+  "kf-pm": (el, ev, ctx) => {
+    F.pm = el.dataset.v;
+    repaint(ctx, paint);
+  },
+  "kf-zone": (el, ev, ctx) => {
+    F.zone = el.dataset.id;
+    kitchenSetZone(el.dataset.id);
+    repaint(ctx, paint);
+  },
+  "kf-wk": (el, ev, ctx) => {
+    F.wk = +el.dataset.i;
+    repaint(ctx, paint);
+  },
+  "kf-mealplan": (el, ev, ctx) => {
+    for (const b of ctx.root.querySelectorAll(".sheet-bg")) b.close?.();
+    H.page?.(ctx, "madplan");
+  },
   "kf-mt": (el, ev, ctx) => {
     F.mt = el.dataset.v;
     paint(ctx);
@@ -663,22 +950,22 @@ export const fullActs = (paint, H) => ({
   "kf-src": (el, ev, ctx) => {
     F.src = el.dataset.id;
     F.path = [];
-    paint(ctx);
+    repaint(ctx, paint);
   },
   "kf-up": (el, ev, ctx) => {
     F.path.pop();
-    paint(ctx);
+    repaint(ctx, paint);
   },
   "kf-item": async (el, ev, ctx) => {
     const it = (F.items || [])[+el.dataset.i];
     if (!it) return;
     if (!it.can_play && it.can_expand) {
       F.path.push({ id: it.media_content_id, type: it.media_content_type });
-      return paint(ctx);
+      return repaint(ctx, paint);
     }
     if (await kitchenPlay(ctx, el.dataset.lead, it)) {
-      F.mt = "spil";
-      paint(ctx);
+      F.mt = F.pm = "spil";
+      repaint(ctx, paint);
     }
   },
   "kf-evmode": async (el, ev, ctx) => {
@@ -929,5 +1216,201 @@ export const fullCss = `
 .kf-bin small { display: block; font-size: 14px; font-weight: 800; color: #B4AECB; }
 .kf-bin.on small { color: #8BD17C; }
 .kf-bin.on { animation: kffloat 5s ease-in-out infinite; }
+
+/* the popups */
+.kk-sheet.kf-psheet { height: min(752px, calc(100vh - 48px)); }
+.kf-pop { height: 100%; max-height: none; }
+.kf-pop .kk-shh { position: relative; padding: 28px 28px 20px 36px; }
+.kf-pop .kk-shh > div { flex: 0 1 auto; max-width: calc(50% - 360px); }
+.kf-pop .kk-shh > .kk-shx { margin-left: auto; }
+.kf-pop .kk-shh small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kf-ptabs { position: absolute; left: 50%; top: 34px; transform: translateX(-50%); width: min(540px, 44%); height: 56px; border-radius: 28px; background: rgba(255,255,255,.07); display: flex; padding: 5px; gap: 5px; }
+.kf-ptabs button { flex: 1; border: 0; border-radius: 23px; background: transparent; color: #D7D2EA; font: 800 16px var(--font-body, Inter, system-ui, sans-serif); display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
+.kf-ptabs button svg { width: 18px; height: 18px; }
+.kf-ptabs button[aria-pressed="true"] { background: #F3F1FA; color: #15121F; }
+.kf-pb { flex: 1; min-height: 0; position: relative; padding: 0 36px 28px; overflow: hidden; }
+.kf-pnone { margin: 40px 0; font-size: 18px; font-weight: 700; color: #B4AECB; }
+.kf-pnone.sm { margin: 8px 0; font-size: 15px; }
+.kf-pop h3 { margin: 0; }
+/* Musik */
+.kfm-top { display: grid; grid-template-columns: 560px 1fr; gap: 44px; align-items: start; }
+.kfm-deck .dk { border-radius: 22px; }
+.kfm-side { padding-top: 6px; min-width: 0; }
+.kfm-title { font-size: 64px; font-weight: 900; letter-spacing: -.03em; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kfm-sub { font-size: 22px; font-weight: 700; color: #B4AECB; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kfm-bar { height: 8px; border-radius: 4px; background: rgba(255,255,255,.12); margin-top: 28px; overflow: hidden; }
+.kfm-bar i { display: block; height: 100%; border-radius: 4px; background: #F3F1FA; }
+.kfm-time { display: flex; justify-content: space-between; font-size: 15px; font-weight: 700; color: #B4AECB; margin-top: 8px; }
+.kfm-ctl { display: flex; align-items: center; gap: 18px; margin-top: 18px; }
+.kfm-ctl .kf-round { width: 64px; height: 64px; }
+.kfm-ctl .kf-round svg { width: 24px; height: 24px; }
+.kfm-ctl .kf-round.main { width: 92px; height: 92px; }
+.kfm-ctl .kf-round.main svg { width: 34px; height: 34px; }
+.kf-round[aria-pressed="true"] { background: rgba(255,161,92,.25); color: #FFA15C; }
+.kf-vol.big { margin-top: 26px; gap: 14px; }
+.kf-vol.big > svg { width: 22px; height: 22px; }
+.kf-vol.big .kf-vt { height: 10px; border-radius: 5px; }
+.kf-vol.big .kf-vt input::-webkit-slider-thumb { width: 30px; height: 30px; margin-top: 0; }
+.kf-vol.big b { font-size: 22px; width: 34px; }
+.kfm-bot { position: absolute; left: 36px; right: 36px; bottom: 28px; display: grid; grid-template-columns: 560px 1fr; gap: 44px; }
+.kfm-bot h3, .kfd-info h4 { font-size: 15px; font-weight: 800; letter-spacing: .06em; color: #B4AECB; text-transform: uppercase; margin: 0 0 10px; }
+.kfm-zones { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.kf-zb { height: 64px; border-radius: 18px; border: 0; background: rgba(255,255,255,.07); color: #F3F1FA; display: flex; align-items: center; gap: 12px; padding: 0 20px; font: 800 19px var(--font-body, Inter, system-ui, sans-serif); cursor: pointer; min-width: 0; }
+.kf-zb svg { width: 20px; height: 20px; flex: none; }
+.kf-zb b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kf-zb small { margin-left: auto; font-size: 14px; color: #8C86A6; }
+.kf-zb.on { background: #F3F1FA; color: #15121F; }
+.kfm-q { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.kf-qi { height: 64px; border-radius: 18px; border: 0; background: rgba(255,255,255,.05); color: #F3F1FA; display: flex; align-items: center; gap: 12px; padding: 0 10px; cursor: pointer; text-align: left; min-width: 0; }
+.kf-qi.skel { animation: kfsk 1.2s ease-in-out infinite alternate; }
+.kf-qc { width: 44px; height: 44px; border-radius: 12px; overflow: hidden; flex: none; display: block; }
+.kf-qc img, .kf-qc svg, .kf-qc .cover { width: 100%; height: 100%; object-fit: cover; display: block; }
+.kf-qi > span:last-child { min-width: 0; }
+.kf-qi b, .kf-qi small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kf-qi b { font-size: 17px; font-weight: 800; }
+.kf-qi small { font-size: 14px; font-weight: 700; color: #B4AECB; }
+.kfs { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.kfs-c { height: 150px; border-radius: 26px; padding: 18px 20px; background: rgba(255,255,255,.045); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.06); display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
+.kfs-c.on { background: linear-gradient(150deg, rgba(255,161,92,.18), rgba(255,255,255,.04) 70%); box-shadow: inset 0 0 0 1.5px rgba(255,161,92,.45); }
+.kfs-h { display: flex; align-items: center; gap: 14px; }
+.kfs-h > div { flex: 1; min-width: 0; }
+.kfs-pic { width: 64px; height: 64px; border-radius: 16px; overflow: hidden; flex: none; display: grid; place-items: center; background: rgba(255,255,255,.06); }
+.kfs-pic img, .kfs-pic svg { max-width: 100%; max-height: 100%; }
+.kfs-h b { display: flex; align-items: center; gap: 8px; font-size: 21px; font-weight: 800; white-space: nowrap; overflow: hidden; }
+.kfs-h b svg { width: 20px; height: 20px; flex: none; }
+.kfs-c.on .kfs-h b svg { color: #FF9F5A; }
+.kfs-h small { display: block; font-size: 15px; font-weight: 700; color: #B4AECB; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kfs-h .kf-round { width: 52px; height: 52px; }
+.kfs-f { display: flex; align-items: center; gap: 14px; }
+.kfs-f .kf-vol { margin: 0; flex: 1; }
+.kfs-g { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 800; color: #B4AECB; white-space: nowrap; }
+.kfs-g .kf-sw { margin: 0; }
+.kfs-b { position: absolute; left: 36px; right: 36px; bottom: 28px; display: flex; gap: 12px; }
+.kfx-chips { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; }
+.kfx-chips::-webkit-scrollbar { display: none; }
+.kf-chip.big { height: 44px; padding: 0 20px; border-radius: 22px; font-size: 16px; max-width: 220px; }
+.kfx-grid { margin-top: 22px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; }
+.kfx-t { border: 0; padding: 0; background: none; color: #F3F1FA; text-align: left; cursor: pointer; min-width: 0; }
+.kfx-t.skel { aspect-ratio: 1; border-radius: 20px; background: rgba(255,255,255,.06); animation: kfsk 1.2s ease-in-out infinite alternate; }
+.kfx-c { display: block; aspect-ratio: 1; border-radius: 20px; overflow: hidden; box-shadow: 0 10px 24px rgba(0,0,0,.35); }
+.kfx-c img, .kfx-c svg, .kfx-c .cover { width: 100%; height: 100%; object-fit: cover; display: block; }
+.kfx-t b { display: block; font-size: 15px; font-weight: 800; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kfx-mini { position: absolute; left: 36px; right: 36px; bottom: 28px; height: 64px; border-radius: 22px; background: rgba(255,255,255,.05); display: flex; align-items: center; gap: 14px; padding: 0 10px; }
+.kfx-mini > div { flex: 1; min-width: 0; }
+.kfx-mini b, .kfx-mini small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kfx-mini b { font-size: 17px; font-weight: 800; }
+.kfx-mini small { font-size: 13px; font-weight: 700; color: #B4AECB; }
+.kfx-mini .kf-round.main { width: 48px; height: 48px; }
+/* Biler */
+.kfb { display: grid; grid-template-columns: 580px 1fr; gap: 24px; height: 100%; }
+.kfb-tn, .kfb-wk { border-radius: 28px; padding: 22px 24px; min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
+.kfb-tn { background: linear-gradient(170deg, rgba(110,90,200,.22), rgba(255,255,255,.03) 60%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); }
+.kfb-th { display: flex; align-items: center; gap: 16px; }
+.kfb-th > div { flex: 1; }
+.kfb-th b { display: block; font-size: 28px; font-weight: 800; }
+.kfb-th small { font-size: 16px; font-weight: 600; color: #B4AECB; }
+.kfb-moon { width: 56px; height: 56px; border-radius: 16px; background: rgba(110,90,200,.3); display: grid; place-items: center; color: #F5C84B; }
+.kfb-moon svg { width: 24px; height: 24px; }
+.kfb-np { padding: 8px 22px; border-radius: 14px; background: rgba(74,222,128,.14); text-align: center; }
+.kfb-np b { font-size: 22px; color: #4ADE80; }
+.kfb-np small { display: block; font-size: 13px; color: #8FE3AE; }
+.kfb-tn h3 { font-size: 26px; font-weight: 800; letter-spacing: -.01em; margin-top: 20px; }
+.kfb-tn p { margin: 6px 0 0; font-size: 16px; font-weight: 600; color: #B4AECB; }
+.kfb-pic { position: relative; height: 158px; margin-top: 6px; }
+.kfb-cars { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: auto; }
+.kfb-car { position: relative; border: 0; border-radius: 22px; padding: 16px 18px; background: rgba(255,255,255,.05); box-shadow: inset 0 2px 0 var(--c); color: #F3F1FA; text-align: left; cursor: pointer; min-width: 0; }
+.kfb-cn { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.kfb-cn b { font-size: 17px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kfb-cn svg { width: 16px; height: 16px; transform: rotate(-90deg); color: #B4AECB; flex: none; }
+.kfb-cp { display: block; font-size: 36px; font-weight: 800; letter-spacing: -.02em; margin-top: 4px; }
+.kfb-car small { display: block; font-size: 13px; font-weight: 700; color: #B4AECB; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kfb-car small.ok { color: #4ADE80; }
+.kfb-pr { margin-top: 12px; border-radius: 18px; background: rgba(255,255,255,.05); padding: 12px 16px; }
+.kfb-pr > div:first-child { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; color: #B4AECB; }
+.kfb-bars { display: flex; align-items: flex-end; gap: 3px; height: 44px; margin-top: 8px; }
+.kfb-bars i { flex: 1; border-radius: 3px 3px 1px 1px; }
+.kfb-bars i.now { box-shadow: -2px 0 0 #F3F1FA; }
+.kfb-wk { box-shadow: inset 0 0 0 1.5px rgba(74,222,128,.25); background: rgba(255,255,255,.02); }
+.kfb-wh { display: flex; align-items: center; gap: 12px; }
+.kfb-wh i { width: 12px; height: 12px; border-radius: 50%; background: #4ADE80; box-shadow: 0 0 0 4px rgba(74,222,128,.18); }
+.kfb-wh b { font-size: 26px; font-weight: 800; }
+.kfb-leg { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 10px; font-size: 15px; font-weight: 700; color: #D7D2EA; }
+.kfb-leg span { display: flex; align-items: center; gap: 8px; }
+.kfb-leg i { width: 12px; height: 12px; border-radius: 3px; }
+.kfb-leg i.pr { width: 18px; height: 3px; border-radius: 2px; background: #F3F1FA; }
+.kfb-tabs { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 14px; }
+.kfb-dt { border: 0; border-radius: 16px; background: transparent; color: #D7D2EA; padding: 8px 0; cursor: pointer; }
+.kfb-dt b, .kfb-dt small { display: block; }
+.kfb-dt b { font-size: 16px; font-weight: 800; }
+.kfb-dt small { font-size: 14px; font-weight: 700; }
+.kfb-dt.on { background: #F3F1FA; color: #15121F; }
+.kfb-chw { position: relative; margin-top: 10px; height: 150px; border-radius: 18px; overflow: hidden; background: rgba(255,255,255,.03); flex: none; }
+.kfb-ch { position: absolute; inset: 0; width: 100%; height: 100%; }
+.kfb-pl { fill: none; stroke: #F3F1FA; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.kfb-ch polyline, .kfb-ch circle { vector-effect: non-scaling-stroke; }
+.kfb-zero { stroke: rgba(255,255,255,.18); stroke-dasharray: 4 6; vector-effect: non-scaling-stroke; }
+.kfb-now { stroke: #F3F1FA; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.kfb-nu { position: absolute; bottom: 6px; transform: translateX(-50%); padding: 2px 10px; border-radius: 10px; background: #F3F1FA; color: #15121F; font-size: 12px; font-weight: 800; }
+.kfb-row { margin-top: 12px; }
+.kfb-rn { border: 0; background: none; color: #F3F1FA; display: flex; align-items: center; gap: 10px; padding: 0; cursor: pointer; font: inherit; }
+.kfb-rn i { width: 10px; height: 10px; border-radius: 50%; }
+.kfb-rn b { font-size: 19px; font-weight: 800; }
+.kfb-rn svg { width: 16px; height: 16px; transform: rotate(-90deg); color: #B4AECB; }
+.kfb-cells { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.kfb-cell { height: 66px; border: 0; border-radius: 16px; background: rgba(255,255,255,.04); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.12); color: #F3F1FA; cursor: pointer; }
+.kfb-cell small { display: block; font-size: 13px; font-weight: 700; color: #B4AECB; }
+.kfb-cell b { display: block; font-size: 22px; font-weight: 800; }
+.kfb-cell.on { box-shadow: inset 0 0 0 2px var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
+.kfb-cell.off b { color: #8C86A6; }
+/* Madplan */
+.kfd { display: grid; grid-template-columns: 1fr 430px; gap: 36px; height: 100%; }
+.kfd-l { display: grid; grid-template-columns: 300px 1fr; gap: 44px; align-items: start; min-width: 0; }
+.kfd-plate svg { display: block; width: 300px; height: 300px; filter: drop-shadow(0 18px 30px rgba(0,0,0,.4)); animation: kffloat 6s ease-in-out infinite; }
+.kfd-info { min-width: 0; }
+.kfd-info h3 { font-size: 54px; font-weight: 900; letter-spacing: -.03em; line-height: 1.05; margin: 4px 0 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.kfd-info .kf-tags { margin-top: 14px; }
+.kfd-info h4 { margin-top: 26px; }
+.kfd-steps { margin: 0; padding: 0; list-style: none; counter-reset: s; display: flex; flex-direction: column; gap: 12px; }
+.kfd-steps li { counter-increment: s; display: flex; gap: 14px; font-size: 18px; font-weight: 700; line-height: 1.3; }
+.kfd-steps li::before { content: counter(s); flex: none; width: 30px; height: 30px; border-radius: 50%; background: rgba(255,122,107,.18); color: #FF8A80; display: grid; place-items: center; font-size: 14px; font-weight: 800; }
+.kfd-ing { display: flex; flex-wrap: wrap; gap: 8px; }
+.kfd-ing span { height: 40px; padding: 0 14px; border-radius: 14px; background: rgba(255,255,255,.07); display: inline-flex; align-items: center; font-size: 15px; font-weight: 800; }
+.kfd-r { display: flex; flex-direction: column; gap: 12px; min-width: 0; overflow: hidden; }
+.kfd-day { display: flex; align-items: center; gap: 18px; padding: 14px 18px; border-radius: 22px; background: rgba(255,255,255,.05); }
+.kfd-day.on { background: rgba(156,140,255,.18); box-shadow: inset 0 0 0 2px #9C8CFF; }
+.kfd-dd { width: 50px; text-align: center; flex: none; }
+.kfd-dd small { display: block; font-size: 13px; font-weight: 800; color: #B4AECB; }
+.kfd-dd b { display: block; font-size: 28px; font-weight: 800; line-height: 1; }
+.kfd-pl svg { display: block; width: 60px; height: 60px; }
+.kfd-dt { min-width: 0; }
+.kfd-dt b, .kfd-dt small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kfd-dt b { font-size: 20px; font-weight: 800; }
+.kfd-dt small { font-size: 15px; font-weight: 700; color: #B4AECB; }
+.kfd-b { position: absolute; left: 36px; bottom: 28px; display: flex; gap: 12px; }
+/* Sikkerhed and Kalender: Hverdagsro's own pages, in the design's frame */
+.kf-pg-sikkerhed .sx { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); grid-template-areas: "plan status" "plan side"; grid-template-rows: auto 1fr; gap: 18px; }
+.kf-pg-sikkerhed .sx-grid { display: contents; }
+.kf-pg-sikkerhed .sx-status { grid-area: status; margin: 0; }
+.kf-pg-sikkerhed .sx-tabs { display: none; }
+.kf-pg-sikkerhed .sx-plan { grid-area: plan; margin: 0; }
+.kf-pg-sikkerhed .sx-side { grid-area: side; margin: 0; }
+@media (max-width: 1100px) { .kfm-top, .kfm-bot { grid-template-columns: 1fr 1fr; } .kfb { grid-template-columns: 1fr 1fr; } .kfd { grid-template-columns: 1fr 340px; } .kfd-l { grid-template-columns: 200px 1fr; } .kfd-plate svg { width: 200px; height: 200px; } .kfx-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* the quick menu (+): the design's big popup in the middle, the field at the top */
+.hv-app.kk-full .qs { left: 24px; right: 24px; top: 24px; bottom: 24px; margin: auto; width: auto; height: auto; max-width: 1232px; max-height: 752px; border-radius: 34px; padding: 28px 36px; background: linear-gradient(165deg, #221D38, #15121F 60%); box-shadow: 0 40px 90px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.07); }
+.hv-app.kk-full .qs-grab { display: none; }
+.hv-app.kk-full .qs-top { order: 0; cursor: default; }
+.hv-app.kk-full .qs-title h2 { font-size: 34px; }
+.hv-app.kk-full .qs-title small { font-size: 13px; }
+.hv-app.kk-full .qs-x { width: 56px; height: 56px; border-radius: 28px; background: rgba(255,255,255,.12); }
+.hv-app.kk-full .qs-bar { order: 1; margin: 12px 0 18px; min-height: 76px; border-radius: 24px; box-shadow: inset 0 0 0 2px #9C8CFF; background: rgba(255,255,255,.05); }
+.hv-app.kk-full .qs-bar input, .hv-app.kk-full .qs-ghost, .hv-app.kk-full .qs-hints { font-size: 22px; }
+.hv-app.kk-full .qs-body { order: 2; gap: 22px; }
+.hv-app.kk-full .qs-fill { margin-top: 0; }
+.hv-app.kk-full .qs-toast { order: 3; }
+.hv-app.kk-full .qs-h h3 { font-size: 15px; letter-spacing: .06em; text-transform: uppercase; color: #B4AECB; }
+.hv-app.kk-full .qs-cars { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.hv-app.kk-full .qs-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+.hv-app.kk-full .qs-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
 @media (prefers-reduced-motion: reduce) { .kk.full *, .kf-float, .kf-bin.on, .kf-ping { animation: none !important; } .kk.full .kk-c, .kk.full .kk-trk { transition: none !important; } }
 `;

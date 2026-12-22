@@ -1,6 +1,16 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-22 (0.75.0).
+Last updated: 2026-12-22 (0.77.0).
+
+## 0.77.0 (kitchen screen Fuld, part 2: popups)
+- hv-kokken-fuld.js: `openPop` (one popup with tabs, `F.pop`, painted by `fullPaint`), `openMusic` (Afspiller,
+  Højttalere, Udforsk), `openCars` (I aften, Bilernes uge via hv-energy `carWeek`), `openMeals` (dish, steps,
+  ingredients, next days, cooking and the meal plan page).
+- hv-kokken.js: `guardGo` wraps `ctx.go` while the kitchen is open ("rum:<id>" → `roomSheet`, other views → `pageOpen`);
+  `.hv-app.kk-full`; pages in Fuld get `kf-pgsheet kf-pg-<view>` and the dark kitchen colours.
+- hv-music: `kitchenQueue`, `kitchenSetZone`.
+- Smoke: `smoke-kk.mjs` FULLPOP (`--mock middagsro`) and GUARD (shared user `tablet`).
+- Open: a "Varianter" page in the design canvas; the M10 lockdown (Fully as Device Owner, owner is doing the reset).
 
 ## 0.76.0 (kitchen screen Fuld, part 1)
 - `hv-kokken-fuld.js`: the Fuld look's card faces (`faces`), actions (`fullActs`, `fullInputs`) and CSS (`fullCss`, prefix
@@ -12,8 +22,6 @@ Last updated: 2026-12-22 (0.75.0).
 - New exports: hv-music `kitchenSpeakers/kitchenJoin/kitchenSources/kitchenBrowse/kitchenPlay/kitchenThumb`,
   hv-security `kitchenSecurity`. Timers can be paused (`paused` = ms left), also respected by Let.
 - Tests: `smoke-kk.mjs` FULL; `run.mjs` serves EV Planner's frontend with `EV_STATIC=<folder>`.
-- Next (0.77.0): the design's popups for Musik, Biler (Bilernes uge), Madplan + cooking, Sikkerhed, Rum and the quick
-  menu "Hvad skal ske?" in Fuld.
 
 ### The variants
 | Variant | Where | Chosen by |
