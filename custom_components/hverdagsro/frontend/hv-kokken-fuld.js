@@ -378,10 +378,10 @@ FACES.biler = (ctx) => {
 };
 
 /* I aften: the dish on its plate; big with the week's next days */
-function plate(name, size) {
+export function plate(name, size) {
   return dishArt(name || "").replace("<svg ", `<svg width="${size}" height="${size}" `);
 }
-function mealDays(ctx, H) {
+export function mealDays(ctx, H) {
   const out = [];
   const st = ctx.load("kk:mr", () => ctx.hass.callWS({ type: "middagsro/state" }).catch(() => null), 10 * 60e3);
   const days = st?.latest_plan?.days || [];
@@ -644,11 +644,11 @@ FACES.affald = (ctx) => {
 /* A popup in the design's frame (the icon, the title and its line, tabs in the middle, Luk), drawn again on every paint
    of the kitchen screen while it is open. */
 function openPop(ctx, key, { icon, col, title, sub, tabs = "", body }) {
-  const t = ctx.t;
+  const t = ctx.t, still = !ctx.root.querySelector?.(".kk.full");
   const head = () => `<span class="kk-shi" style="--c:${col}">${svg(icon)}</span><div><h2>${esc(title())}</h2><small>${esc(sub())}</small></div>${tabs ? `<div class="kf-ptabs">${tabs()}</div>` : ""}<button class="kk-shx" data-close>${svg("x")}${esc(t("Luk"))}</button>`;
   const s = ctx.sheet(`<div class="kk-sh kf-pop kf-pop-${key}"><div class="kk-shh" id="kf-ph">${head()}</div><div class="kk-shb kf-pb" id="kf-pb">${body()}</div></div>`, {
     wide: true,
-    cls: "kk-sheet kf-psheet",
+    cls: `kk-sheet kf-psheet${still ? " kl-still" : ""}`,
     onClose: () => (F.pop = null),
   });
   F.pop = { key, el: s.el, head, body, h: "", b: "" };
@@ -687,9 +687,9 @@ function popLead(ctx) {
   }
   return list.find((x) => x.id === F.zone) || musicLead(ctx);
 }
-export function openMusic(ctx) {
+export function openMusic(ctx, zone = null) {
   const t = ctx.t;
-  F.zone = musicLead(ctx)?.id || null;
+  F.zone = zone || musicLead(ctx)?.id || null;
   openPop(ctx, "musik", {
     icon: "music",
     col: "#FFA15C",
@@ -873,7 +873,41 @@ function carsWeek(ctx, cars) {
 }
 
 /* Madplan: tonight's dish with how and what, and the next days */
-export function openMeals(ctx, H) {
+/* 0.80.0 (Let): Middagsro's shopping list (its to-do list) and the week's food budget (its sensor), when they are there */
+function shopInfo(ctx) {
+  const ents = ctx.hass.entities || {};
+  const id = (ctx.data.settings.todo || []).find((e) => ctx.hass.states[e] && (ents[e]?.platform === "middagsro" || /middagsro/i.test(e))) ||
+    (ctx.data.settings.todo || []).find((e) => ctx.hass.states[e] && /indk|shop|handle|grocer/i.test(`${e} ${ctx.name(e)}`));
+  if (!id) return null;
+  const n = Number(ctx.hass.states[id].state) || 0;
+  const items = ctx.load("todo:" + id, () => ctx.hass.callWS({ type: "todo/item/list", entity_id: id }).then((r) => r?.items || []), 30000);
+  return { id, n, items: (items || []).filter((x) => x.status !== "completed") };
+}
+function foodBudget(ctx) {
+  const ents = ctx.hass.entities || {};
+  const ids = Object.keys(ctx.hass.states).filter((e) => e.startsWith("sensor.") && /budget/i.test(e) && (ents[e]?.platform === "middagsro" || /middagsro/i.test(e)));
+  const id = ids.find((e) => ctx.hass.states[e].attributes.available != null) || ids.find((e) => /week|uge/i.test(e)) || ids[0];
+  const s = id && ctx.hass.states[id];
+  if (!s || Number.isNaN(Number(s.state))) return null;
+  const total = Number(s.attributes.available ?? s.attributes.budget ?? s.attributes.total ?? s.attributes.limit);
+  return { left: Number(s.state), total: total > 0 ? total : null, unit: s.attributes.unit_of_measurement || "kr" };
+}
+function mealMore(ctx, md, today) {
+  const t = ctx.t, shop = shopInfo(ctx), bud = foodBudget(ctx);
+  if (!shop && !bud) return "";
+  const box = [];
+  if (shop) {
+    const rows = shop.items.slice(0, 2).map((x) => `<div class="kfd-xr"><i></i><b>${esc(x.summary || "")}</b>${x.due ? `<small>${esc(cap(ctx.fmt.day(new Date(x.due))))}</small>` : ""}</div>`).join("");
+    const more = shop.n > 2 ? `<small class="kfd-xm">${esc(t("+ {n} varer mere", { n: shop.n - 2 }))}</small>` : "";
+    box.push(`<section class="kfd-xb"><div class="kfd-xh">${svg("cart")}<b>${esc(t("Indkøb"))}</b>${shop.n ? `<span>${esc(t("{n} mangler", { n: shop.n }))}</span>` : ""}</div>${rows || `<p class="kf-pnone sm">${esc(t("Alt er købt."))}</p>`}${more}<button class="kf-btn white" data-act="kf-shop">${svg("lists")}${esc(t("Indkøbslisten"))}</button></section>`);
+  }
+  if (bud) {
+    const used = bud.total ? Math.max(0, Math.min(1, 1 - bud.left / bud.total)) : null;
+    box.push(`<section class="kfd-xb"><div class="kfd-xh">${svg("coin")}<b>${esc(t("Ugens budget"))}</b></div><div class="kfd-xv"><b class="num">${ctx.fmt.num(bud.left, 0)}</b><small>${esc(bud.unit)} ${esc(t("tilbage"))}</small></div>${used != null ? `<div class="kfd-xbar"><i style="width:${(used * 100).toFixed(0)}%"></i></div><small class="kfd-xm">${esc(t("Brugt {a} af {b} {u}", { a: ctx.fmt.num(bud.total - bud.left, 0), b: ctx.fmt.num(bud.total, 0), u: bud.unit }))}</small>` : ""}</section>`);
+  }
+  return `<div class="kfd-x n${box.length}">${box.join("")}</div>`;
+}
+export function openMeals(ctx, H, more = false) {
   const t = ctx.t;
   openPop(ctx, "mad", {
     icon: "food",
@@ -890,18 +924,22 @@ export function openMeals(ctx, H) {
       const ing = (md?.ingredients?.length ? md.ingredients : src.ingredients || []).slice(0, 8);
       const min = md?.total_minutes, rest = md?.type === "rester";
       const title = today.title || t("Ingen middag");
+      const note = more ? String(md?.note || md?.description || md?.comment || src.note || src.description || "").trim() : "";
+      const extra = more ? mealMore(ctx, md, today) : "";
       const right = days.map((x, i) => {
         const m = x.md, sub = i === 0 ? [t("I aften"), m?.total_minutes ? t("{n} min", { n: m.total_minutes }) : "", m?.type === "rester" ? t("Rester") : ""].filter(Boolean).join(" · ") : m?.total_minutes ? t("{n} min", { n: m.total_minutes }) : m?.type === "rester" ? t("Rester") : "";
         return `<div class="kfd-day${i === 0 ? " on" : ""}"><span class="kfd-dd"><small>${esc(ctx.fmt.day(x.d).slice(0, 3).toUpperCase())}</small><b class="num">${x.d.getDate()}</b></span><span class="kfd-pl">${plate(x.title, 60)}</span><span class="kfd-dt"><b>${esc(x.title || t("Ingen middag"))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></div>`;
       }).join("");
-      return `<div class="kfd"><div class="kfd-l"><div class="kfd-plate">${plate(today.title, 300)}</div><div class="kfd-info">
+      return `<div class="kfd${more ? " more" : ""}${extra ? " xtra" : ""}"><div class="kfd-l"><div class="kfd-plate">${plate(today.title, 300)}</div><div class="kfd-info">
           <div class="kf-eyeb" style="color:#C9C0FF">${esc(`${t("I aften")} · ${cap(ctx.fmt.day(today.d)).slice(0, 3)} ${today.d.getDate()}. ${ctx.fmt.date(today.d, { month: "short" })}`.toUpperCase())}</div>
-          <h3>${esc(title)}</h3><div class="kf-tags">${min ? tag(t("{n} min", { n: min }), "rgba(255,255,255,.08)", "#F3F1FA", "clock") : ""}${rest ? tag(t("Rester"), "rgba(156,140,255,.18)", "#C9C0FF") : ""}</div>
-          ${steps.length ? `<h4>${esc(t("Sådan"))}</h4><ol class="kfd-steps">${steps.map((x) => `<li>${esc(x.text || x)}</li>`).join("")}</ol>` : ""}
+          <h3>${esc(title)}</h3><div class="kf-tags">${min ? tag(t("{n} min", { n: min }), "rgba(255,255,255,.08)", "#F3F1FA", "clock") : ""}${more && md?.servings ? tag(t("{n} personer", { n: md.servings }), "rgba(255,255,255,.08)", "#F3F1FA", "users") : ""}${rest ? tag(t("Rester"), "rgba(156,140,255,.18)", "#C9C0FF") : ""}${more && (md?.favorite || md?.is_favorite) ? tag(t("Favorit"), "rgba(255,255,255,.08)", "#F3F1FA", "heart") : ""}</div>
+          ${more && steps.length ? `<button class="kf-btn white kfd-cook" data-act="kk-cook">${svg("flame")}${esc(t("Lav opskriften"))}</button>` : ""}
+          ${more && !steps.length && note ? `<h4>${esc(t("Note"))}</h4><p class="kfd-note">${esc(note)}</p>` : ""}
+          ${steps.length && !more ? `<h4>${esc(t("Sådan"))}</h4><ol class="kfd-steps">${steps.map((x) => `<li>${esc(x.text || x)}</li>`).join("")}</ol>` : ""}
           ${ing.length ? `<h4>${esc(t("Det skal I bruge"))}</h4><div class="kfd-ing">${ing.map((x) => `<span>${esc(x.name || x)}</span>`).join("")}</div>` : ""}
         </div></div>
         <div class="kfd-r">${right}</div>
-        <div class="kfd-b">${(md?.steps || []).length ? `<button class="kf-btn white" style="height:64px;border-radius:20px;font-size:19px" data-act="kk-cook">${svg("flame")}${esc(t("Lav opskriften"))}</button>` : ""}<button class="kf-btn soft" style="height:64px;border-radius:20px;font-size:19px" data-act="kf-mealplan">${svg("cal")}${esc(t("Hele madplanen"))}</button></div></div>`;
+        ${extra}<div class="kfd-b">${(md?.steps || []).length ? `<button class="kf-btn white" style="height:64px;border-radius:20px;font-size:19px" data-act="kk-cook">${svg("flame")}${esc(t("Lav opskriften"))}</button>` : ""}<button class="kf-btn soft" style="height:64px;border-radius:20px;font-size:19px" data-act="kf-mealplan">${svg("cal")}${esc(t("Hele madplanen"))}</button></div></div>`;
     },
   });
 }
@@ -938,6 +976,10 @@ export const fullActs = (paint, H) => ({
   "kf-mealplan": (el, ev, ctx) => {
     for (const b of ctx.root.querySelectorAll(".sheet-bg")) b.close?.();
     H.page?.(ctx, "madplan");
+  },
+  "kf-shop": (el, ev, ctx) => {
+    for (const b of ctx.root.querySelectorAll(".sheet-bg")) b.close?.();
+    H.page?.(ctx, "lister");
   },
   "kf-mt": (el, ev, ctx) => {
     F.mt = el.dataset.v;
@@ -1387,6 +1429,32 @@ export const fullCss = `
 .kfd-dt b { font-size: 20px; font-weight: 800; }
 .kfd-dt small { font-size: 15px; font-weight: 700; color: #B4AECB; }
 .kfd-b { position: absolute; left: 36px; bottom: 28px; display: flex; gap: 12px; }
+/* 0.80.0 (Let): Madplan with more, the shopping list and the budget */
+.kfd.more .kfd-l { grid-template-columns: 230px 1fr; gap: 26px; }
+.kfd.more .kfd-plate svg { width: 230px; height: 230px; }
+.kfd-cook { height: 52px; border-radius: 18px; font-size: 17px; margin-top: 16px; }
+.kfd-note { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.4; color: #D7D2EA; }
+.kfd-x { position: absolute; left: 36px; bottom: 28px; width: calc(100% - 72px - 466px); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.kfd-x.n1 { grid-template-columns: 1fr; }
+.kfd.xtra .kfd-b { display: none; }
+.kfd-xb { position: relative; border-radius: 26px; background: rgba(255,255,255,.045); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); padding: 18px 20px; min-height: 232px; display: flex; flex-direction: column; gap: 8px; }
+.kfd-xh { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 800; margin-bottom: 4px; }
+.kfd-xh svg { width: 20px; height: 20px; color: #4ADE80; }
+.kfd-xb:nth-child(2) .kfd-xh svg { color: #F5C84B; }
+.kfd-xh span { margin-left: auto; height: 28px; padding: 0 12px; border-radius: 14px; background: rgba(74,222,128,.16); color: #7BEAA4; font-size: 14px; font-weight: 800; display: inline-flex; align-items: center; }
+.kfd-xr { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 12px; border-radius: 12px; background: rgba(255,255,255,.04); font-size: 15px; font-weight: 700; }
+.kfd-xr i { width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 2px rgba(255,255,255,.3); flex: none; }
+.kfd-xr b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kfd-xr small { margin-left: auto; color: #B4AECB; font-size: 14px; }
+.kfd-xm { font-size: 14px; font-weight: 700; color: #B4AECB; padding: 0 2px; }
+.kfd-xb .kf-btn { margin-top: auto; height: 48px; border-radius: 16px; justify-content: center; font-size: 16px; }
+.kfd-xv { display: flex; align-items: baseline; gap: 8px; }
+.kfd-xv b { font-size: 38px; font-weight: 800; letter-spacing: -.02em; }
+.kfd-xv small { font-size: 16px; font-weight: 700; color: #B4AECB; }
+.kfd-xbar { height: 10px; border-radius: 5px; background: rgba(255,255,255,.1); }
+.kfd-xbar i { display: block; height: 100%; border-radius: 5px; background: #F5C84B; }
+/* Let's popups stand still */
+.kl-still *, .kl-still *::before, .kl-still *::after { animation: none !important; transition: none !important; }
 /* Sikkerhed and Kalender: Hverdagsro's own pages, in the design's frame */
 .kf-pg-sikkerhed .sx { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); grid-template-areas: "plan status" "plan side"; grid-template-rows: auto 1fr; gap: 18px; }
 .kf-pg-sikkerhed .sx-grid { display: contents; }

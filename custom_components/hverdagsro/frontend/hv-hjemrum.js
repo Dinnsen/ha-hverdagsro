@@ -125,7 +125,7 @@ const haIcon = () => {
     return false;
   }
 };
-function roomIcon(ctx, r, cls = "") {
+export function roomIcon(ctx, r, cls = "") {
   const ai = r.area && ctx.hass?.areas?.[r.area]?.icon;
   if (ai && haIcon()) return `<ha-icon class="hj-i hj-ha ${cls}" icon="${esc(ai)}" aria-hidden="true"></ha-icon>`;
   return P(ICON[r.rtype] || ICON.other, cls, 1.8);
