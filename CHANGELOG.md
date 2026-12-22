@@ -2,6 +2,17 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.77.0
+
+### Added
+- Kitchen screen Fuld: the design's popups.
+  - **Musik**: Afspiller with the record player, the controls, the rooms it plays in and what comes next; Højttalere with every speaker's volume, play together and "Saml hele huset"; Udforsk with sources and covers.
+  - **Biler**: I aften (the night's price, the plan and each car) and **Bilernes uge** (the week's prices, each car's target and the days it charges).
+  - **Madplan**: the dish on its plate, the steps and ingredients, the next days, cooking with the screen kept on, and the meal plan.
+  - Pages opened from the kitchen (Sikkerhed, Kalender and the others) show as dark popups in the design's layout; a room opens its own popup with the room's layers.
+  - The quick menu "Hvad skal ske?" is centred and fills the screen.
+- Kitchen screen: links inside a popup that go to another page open it as a popup too, instead of leaving the kitchen screen.
+
 ## 0.76.0
 
 ### Added

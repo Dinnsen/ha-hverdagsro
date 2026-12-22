@@ -32,7 +32,7 @@ import { status as applStatus, kindName } from "./hv-appliances.js";
 import { boardModel, heroHtml, openBoard } from "./hv-appboard.js";
 import { quickSpeakers, quickZone } from "./hv-music.js";
 import { dinnerOn, mealsFor } from "./hv-lists.js";
-import { faces, fullActs, fullInputs, fullCss, paintEv } from "./hv-kokken-fuld.js";
+import { faces, fullActs, fullInputs, fullCss, paintEv, fullPaint } from "./hv-kokken-fuld.js";
 
 const SM = 132, BIG = 440, GAP = 10, BH = 360, IDLE = 120e3;
 const C = { strom: "#F5C84B", appl: "#62B6FF", musik: "#FFA15C", biler: "#4ADE80", mad: "#FF7A6B", rut: "#9C8CFF", sik: "#4ADE80", rum: "#F5C84B", kal: "#F98BC4", vejr: "#62B6FF", ur: "#FFA15C", affald: "#4ADE80" };
@@ -436,7 +436,11 @@ function cRum(ctx) {
     k: "rum", label: t("Rum"), icon: "room",
     small: `<span class="kk-rooms">${m.list.slice(0, 9).map((c) => `<i class="${c.x?.lit ? "on" : ""}"></i>`).join("")}</span><b class="kk-v num">${lit}<small> ${esc(t("tændt"))}</small></b>`,
     big: `<div class="kk-rk">${roomCards(ctx)}</div>`,
-    open: null,
+    // 0.77.0: the room shown on the card, in its popup with its layers (Lys, Lyd, Tryghed, Luft, Apparater)
+    open: (c) => {
+      const id = c.root.querySelector('.kk-c[data-kk="rum"] .rk-slide.cur')?.dataset.id || m.list.find((x) => x.here)?.id || m.list[0].id;
+      roomSheet(c, id);
+    },
   };
 }
 
@@ -750,7 +754,12 @@ function paint(ctx) {
   }
   el.classList.toggle("has", !!K.focus);
   el.classList.toggle("full", K.full);
-  if (K.full) paintEv(ctx, el, () => paint(ctx));
+  if (K.full) {
+    paintEv(ctx, el, () => paint(ctx));
+    fullPaint(ctx, morph);
+    const pop = ctx.root.querySelector(".kf-psheet");
+    if (pop) paintEv(ctx, pop, () => paint(ctx));
+  }
   pagePaint(ctx);
   // the timers ring when they are done (once each)
   const L = timers(), now = Date.now();
@@ -787,8 +796,10 @@ export function open(ctx) {
   K.open = true;
   K.full = isFull(ctx);
   ctx.kitchen = true;
+  guardGo(ctx);
   K.last = Date.now();
   ctx.$("app")?.classList.add("kk-on");
+  ctx.$("app")?.classList.toggle("kk-full", K.full);
   ctx.panel?.classList?.add("kk-host");
   shell(ctx).hidden = false;
   paint(ctx);
@@ -799,11 +810,41 @@ export function open(ctx) {
 export function close(ctx) {
   K.open = false;
   ctx.kitchen = false;
+  if (K.go0) {
+    ctx.go = K.go0;
+    K.go0 = null;
+  }
   clearInterval(K.timer);
   if (K.el) K.el.hidden = true;
-  ctx.$("app")?.classList.remove("kk-on");
+  ctx.$("app")?.classList.remove("kk-on", "kk-full");
   ctx.panel?.classList?.remove("kk-host");
   ctx.render(true);
+}
+/* A room in its popup with its layers (the room cards' own), dark like the kitchen screen. */
+function roomSheet(ctx, id) {
+  ctx.acts["rk-more"]?.({ dataset: { id } }, null, ctx);
+  const all = ctx.root.querySelectorAll(".sheet.rk-sheet");
+  all[all.length - 1]?.classList.add("kk-dark");
+}
+/* 0.77.0: while the kitchen screen is shown, a link to a page (from a popup, a room's layers …) opens the page as a
+   popup on a kitchen tablet or for someone who is not a member, and a room as the room's popup with its layers; it
+   never asks "Hvem er du?". A member on a computer leaves for the page, with the button back. */
+function guardGo(ctx) {
+  if (K.go0) return;
+  K.go0 = ctx.go;
+  ctx.go = (view) => {
+    if (!K.open) return K.go0(view);
+    const [v, ...rest] = String(view).split(":"), arg = rest.join(":");
+    if (v === "rum" && arg) {
+      for (const b of ctx.root.querySelectorAll(".sheet-bg")) b.close?.();
+      return roomSheet(ctx, arg);
+    }
+    if (!(kiosk(ctx) || !ctx.me)) return leave(ctx, view);
+    if (ctx.views[v] && !arg) {
+      for (const b of ctx.root.querySelectorAll(".sheet-bg")) b.close?.();
+      return pageOpen(ctx, v);
+    }
+  };
 }
 /* 0.75.1: a page (Musik, Sikkerhed, Kalender, Madplan) opens as a popup over the kitchen screen, drawn by the page's
    own module and kept up to date on every paint. A kitchen tablet often has no member of its own, and a page of its
@@ -827,7 +868,7 @@ function pageOpen(ctx, view) {
     title = view;
   }
   const html = draw();
-  const s = ctx.sheet(`<div class="kk-sh"><div class="kk-shh"><span class="kk-shi" style="--c:${C[PAGE_K[view]] || "#9C8CFF"}">${svg(PAGE_I[view] || "home")}</span><div><h2>${esc(title)}</h2></div><button class="kk-shx" data-close>${svg("x")}${esc(ctx.t("Luk"))}</button></div><div class="kk-shb kk-pg" id="kk-pg">${html}</div></div>`, { wide: true, cls: "kk-sheet kk-pgsheet", onClose: () => (K.page = null) });
+  const s = ctx.sheet(`<div class="kk-sh"><div class="kk-shh"><span class="kk-shi" style="--c:${C[PAGE_K[view]] || "#9C8CFF"}">${svg(PAGE_I[view] || "home")}</span><div><h2>${esc(title)}</h2></div><button class="kk-shx" data-close>${svg("x")}${esc(ctx.t("Luk"))}</button></div><div class="kk-shb kk-pg" id="kk-pg">${html}</div></div>`, { wide: true, cls: `kk-sheet kk-pgsheet${K.full ? ` kf-pgsheet kf-pg-${view}` : ""}`, onClose: () => (K.page = null) });
   K.page = { view, el: s.el.querySelector("#kk-pg"), draw, html };
   try {
     (mod ? own(mod, v.after || (() => {})) : v.after || (() => {}))(ctx);
@@ -849,8 +890,9 @@ function pagePaint(ctx) {
 /* A page of its own: the kitchen screen steps aside, with a button back to it (only outside a kiosk). */
 function leave(ctx, view) {
   if (kiosk(ctx) || !ctx.me) return pageOpen(ctx, view);
+  const go = K.go0 || ctx.go;
   close(ctx);
-  ctx.go(view);
+  go(view);
   if (!ctx.$("kk-back")) {
     const b = document.createElement("button");
     b.id = "kk-back";
@@ -959,7 +1001,7 @@ const cook = own("kokken", (ctx) => {
 
 /* ------------------------------------------------------------------ acts */
 const acts = {
-  ...fullActs((ctx) => paint(ctx), { timers, saveTimers, addTimer }),
+  ...fullActs((ctx) => paint(ctx), { timers, saveTimers, addTimer, page: (c, v) => pageOpen(c, v) }),
   "kk-focus": (el, ev, ctx) => {
     K.focus = K.focus === el.dataset.k ? null : el.dataset.k;
     paint(ctx);
@@ -1209,6 +1251,8 @@ const css = `
 .kk-bin b { font-size: 16px; }
 .kk-bin small { font-size: 13px; color: #B4AECB; font-weight: 700; }
 /* the popups (weather, cooking) */
+/* 0.77.0: the pages and popups over the kitchen screen are always dark, like the screen under them */
+.kk-pgsheet, .kk-sheet, .rk-sheet.kk-dark { --bg: #15121F; --surface: #1F1A33; --surface-2: #29233F; --ink: #F1EFFA; --muted: #A7A3BD; --line: #2D2A42; --petrol: #2CC4B8; --violet: #9B83FF; --coral: #FF8E70; --good: #3CCB83; --warn: #F0A93A; --bad: #F06A5E; --gold: #F6C243; --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 28px rgba(0,0,0,.28); color-scheme: dark; color: var(--ink); }
 .kk-sheet.sheet { outline: none; border: 0; width: min(1232px, calc(100vw - 48px)); max-width: none; max-height: calc(100vh - 48px); padding: 0; border-radius: 34px; overflow: hidden; background: linear-gradient(165deg, #221D38, #15121F 60%); color: #F3F1FA; }
 .kk-sh { display: flex; flex-direction: column; max-height: calc(100vh - 48px); }
 .kk-shh { display: flex; align-items: center; gap: 14px; padding: 28px 28px 16px 36px; }
@@ -1336,6 +1380,10 @@ const en = {
   "Luk den, før I tilkobler.": "Close it before you arm.", "Lydstyrke {name}": "Volume {name}", "Med i {name}": "With {name}", "Ny timer": "New timer", "Om {h} t {m} min": "In {h} h {m} min", "Om {n} min": "In {n} min", "Planlagt": "Planned", "På pause": "Paused",
   "Regn {from}–{to}": "Rain {from}–{to}", "Slukket": "Off", "Spil med {name}": "Play with {name}", "Tilbage": "Back", "Tilkobl hjemme": "Arm at home", "Tilkobl ude": "Arm away", "Tilkoblet": "Armed", "færdig {t}": "done {t}", "ikke sat til": "not plugged in",
   "lader nu": "charging now", "lader {from}–{to}": "charging {from}–{to}", "min": "min", "spiller": "playing", "{n} dør ulåst": "{n} door unlocked", "Smart": "Smart", "Lad nu": "Charge now", "Afspiller": "Player", "Højttalere": "Speakers", "Udforsk": "Explore",
+  "Afspil i {name}": "Play in {name}", "Bilernes uge": "The cars' week", "Bland": "Shuffle", "Det næste døgns priser": "The next 24 hours' prices", "EV Planner har ikke en uge for bilerne endnu.": "EV Planner has no week for the cars yet.", "Gentag": "Repeat",
+  "Hele huset": "The whole house", "Hele madplanen": "The whole meal plan", "Ingen bil skal lade i aften.": "No car needs to charge tonight.", "Ingen biler": "No cars", "Ingen middag": "No dinner", "Køen er tom.": "The queue is empty.", "Madplan": "Meal plan",
+  "Med i gruppen": "In the group", "Næste i køen": "Next in the queue", "Pause i {name}": "Pause in {name}", "Pris": "Price", "Saml hele huset": "Gather the whole house", "Spil i": "Play in", "Spiller i {name}": "Playing in {name}", "Så har den {n} %.": "Then it has {n} %.",
+  "Sådan": "How", "Uge {n}": "Week {n}", "billigst {from}": "cheapest {from}", "klar kl. {t}": "ready at {t}", "nattens pris": "tonight's price", "nu": "now", "{name} lader nu.": "{name} is charging now.", "{name} lader {from}–{to}.": "{name} charges {from}–{to}.", "{name} skal ikke lade i nat.": "{name} doesn't need to charge tonight.",
 };
 
 export default { id: "kokken", views: {}, acts, inputs, css: css + fullCss, en };

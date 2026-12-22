@@ -479,6 +479,9 @@ function weekDays(ctx, c) {
   return out;
 }
 
+/* 0.77.0: the car's week for the kitchen screen's Fuld look (Bilernes uge). */
+export const carWeek = (ctx, c) => weekDays(ctx, c);
+
 function weekHtml(ctx, c, openDay) {
   const days = weekDays(ctx, c);
   const s = c.raw?.settings || {};

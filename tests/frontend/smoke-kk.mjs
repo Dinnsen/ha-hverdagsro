@@ -137,7 +137,36 @@ const FULL = `(async () => { ${READY} p.setAttribute('udgave', 'fuld'); p.setAtt
   return 'Fuld: art, deck, dish, glass, ' + spk + ' speakers, cars, the timer pauses';
 })()`;
 
+/* 0.77.0: the Fuld popups: Musik (three tabs), Biler (I aften and Bilernes uge), Madplan, Sikkerhed in the design's
+   layout; and a link to a page while the kitchen screen is shown opens it as a popup on a shared tablet. */
+const FULLPOP = `(async () => { ${READY} p.setAttribute('udgave', 'fuld'); p.setAttribute('screen', 'koekken'); p._kkStarted = false; p.requestRender(true); await wait(1500);
+  const card = (k) => root.querySelector('.kk-c[data-kk=' + k + ']');
+  const open = async (k) => { card(k).querySelector('.kk-hit').click(); await wait(1300); card(k).querySelector('.kk-open').click(); await wait(1200); };
+  const shut = async () => { root.querySelectorAll('.sheet-bg').forEach((b) => b.close()); await wait(400); };
+  await open('musik'); let s = root.querySelector('.kf-psheet .kf-pop-musik'); if (!s || !s.querySelector('.kfm-deck .dk')) throw new Error('no Musik popup');
+  root.querySelector('[data-act=kf-pm][data-v=hojt]').click(); await wait(700); if (!root.querySelector('.kfs .kfs-c')) throw new Error('no speakers in the popup');
+  root.querySelector('[data-act=kf-pm][data-v=udf]').click(); await wait(900); if (!root.querySelector('.kfx-chips .kf-chip')) throw new Error('no sources in the popup');
+  await shut();
+  await open('biler'); s = root.querySelector('.kf-pop-biler'); if (!s?.querySelector('.kfb-tn h3') || !s.querySelector('.kfb-wk')) throw new Error('no Biler popup');
+  if (s.querySelectorAll('.kfb-car').length < 1) throw new Error('no cars tonight');
+  await shut();
+  await open('mad'); s = root.querySelector('.kf-pop-mad'); if (!s?.querySelector('.kfd-info h3') || s.querySelectorAll('.kfd-day').length < 2) throw new Error('no Madplan popup');
+  if (!s.querySelector('.kfd-steps li')) throw new Error('no steps');
+  await shut();
+  await open('sik'); if (!root.querySelector('.kf-pg-sikkerhed .sx-status')) throw new Error('no Sikkerhed popup');
+  await shut();
+  return 'Fuld popups: Musik, Biler, Madplan, Sikkerhed';
+})()`;
+const GUARD = `(async () => { ${OPEN}
+  p.ctx.go('musik'); await wait(900);
+  if (!root.querySelector('.kk-pgsheet')) throw new Error('a page link did not open a popup');
+  if (root.querySelector('#kk').hidden || p.ctx.view === 'musik') throw new Error('the kitchen screen stepped aside');
+  return 'page link → popup';
+})()`;
+
 export const runs = [
+  ["--mock", "middagsro", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", FULLPOP],
+  ["--user", "tablet", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", GUARD],
   ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", FULL],
   ["--user", "tablet", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", SHARED],
   ["--mock", "middagsro", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", COOK],
