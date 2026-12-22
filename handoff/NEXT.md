@@ -1,6 +1,17 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-22 (0.78.1).
+Last updated: 2026-12-22 (0.80.0).
+
+## 0.80.0 (kitchen screen Let 3, design "Let 3: store kort og popups" on the runde 8 canvas, boards L4_*)
+- Let opens Fuld's popups still: `openMusic(ctx, zone)` (three tabs), `openCars`, `openMeals(ctx, H, more)`; `openPop`
+  adds `kl-still` (no animation or transition) when the kitchen is not Fuld. `more` = bigger plate, people, favourite,
+  a note when there is no recipe, and `mealMore` (Indkøb from Middagsro's todo list, Ugens budget from a sensor with
+  "budget" in its id).
+- hv-kokken-let.js: `popWide` (a Fuld-sized popup frame), Sikkerhed (`secData`, `sikWide`: alarm modes via
+  `ctx.acts.alarm`, `kitchenSecEvents` from hv-security) and Rum (`rumWide`: room chips, lamps, `kl-rbri` slider via
+  `letInputs`, scenes in the room's area, "Sluk alt" = every lit lamp in the house). Phone rules at max-width 720px.
+- hv-kokken.js: `letBig` for Biler (`.kl-bb`) and Mad (`.kl-mb`); `html` uses it in Let (`.kk-b.kl-bigf`).
+- Smoke: LET checks the big cards and the four popups; LEAVE checks Musik's tabs in Let; SHARED uses a page link.
 
 ## 0.79.0 (kitchen screen Let 2, design "Let 2: minikort" on the runde 8 canvas, board L2_Pos)
 - hv-kokken.js: each maker returns `let` (a function giving the small face in Let) and `lc` (Sikkerhed's colour when

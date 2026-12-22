@@ -602,6 +602,14 @@ export function kitchenSecList(ctx) {
   rows.sort((a, b) => rank(a) - rank(b) || String(a.name).localeCompare(String(b.name), ctx.locale?.()));
   return { look: alarmLook(ctx), rows };
 }
+/* 0.80.0: the last day's events for the kitchen screen's Sikkerhed (Let): time, kind and the sentence. */
+export function kitchenSecEvents(ctx, n = 3) {
+  try {
+    return events(ctx, sensors(ctx)).map((e) => ({ when: e.when, kind: e.kind, text: evText(ctx, e), icon: EV_ICON[e.kind] || "bell" })).filter((e) => e.text).slice(0, n);
+  } catch (e) {
+    return [];
+  }
+}
 export function kitchenSecurity(ctx) {
   const t = ctx.t, list = sensors(ctx), st = list.map((s) => ({ ...s, ...sState(ctx, s) }));
   const of = (k) => st.filter((s) => s.kind === k);

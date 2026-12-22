@@ -2,6 +2,15 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.80.0
+
+### Changed
+- Kitchen screen (Let): Musik's popup has three tabs as on the phone (Afspiller, Højttalere, Udforsk) instead of one long page, and Biler's popup is the EV Planner view with tonight and the cars' week. Nothing in Let's popups moves.
+- Kitchen screen (Let): the big Biler card shows which car charges and when, each car's battery against its goal, the next day's prices with the cheapest hours, and Smart / Lad nu.
+- Kitchen screen (Let): the big "I aften" card shows the dish on its plate, its time and people, tomorrow's dish, the rest of the week and buttons for the recipe and the shopping list. Its popup also shows the shopping list and the week's budget (when Middagsro has one), even without a recipe.
+- Kitchen screen (Let): Sikkerhed's popup shows the house's state with the alarm (Hjemme, Ude, Frakobl), the last day's events and doors, windows, locks and smoke in four boxes. Rum's popup has a chip per room, the room's lamps with a switch each, a slider for the whole room, its moods and "Sluk alt" for the whole house.
+- The big popups work on a phone too: one column that scrolls.
+
 ## 0.79.0
 
 ### Changed

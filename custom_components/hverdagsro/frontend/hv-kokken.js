@@ -34,8 +34,8 @@ import { quickSpeakers, quickZone, areaSpeakers, cover } from "./hv-music.js";
 import { deck } from "./hv-deck.js";
 import { dishArt } from "./hv-dish.js";
 import { dinnerOn, mealsFor } from "./hv-lists.js";
-import { faces, fullActs, fullInputs, fullCss, paintEv, fullPaint } from "./hv-kokken-fuld.js";
-import { openCarsLet, openSikLet, openRoomsLet, roomsBig, roomsLite, letPaint, letActs, letCss, lf, lBars, lAppl, lDeck, lDish, lCars, lShield, lRooms, lWx, lBins } from "./hv-kokken-let.js";
+import { faces, fullActs, fullInputs, fullCss, paintEv, fullPaint, openMusic, openCars, openMeals, plate, mealDays } from "./hv-kokken-fuld.js";
+import { openCarsLet, openSikLet, openRoomsLet, roomsBig, roomsLite, letPaint, letActs, letInputs, letCss, lf, lBars, lAppl, lDeck, lDish, lCars, lShield, lRooms, lWx, lBins } from "./hv-kokken-let.js";
 
 const SM = 132, BIG = 440, GAP = 10, BH = 360, IDLE = 120e3;
 const C = { strom: "#F5C84B", appl: "#62B6FF", musik: "#FFA15C", biler: "#4ADE80", mad: "#FF7A6B", rut: "#9C8CFF", sik: "#4ADE80", rum: "#F5C84B", kal: "#F98BC4", vejr: "#62B6FF", ur: "#FFA15C", affald: "#4ADE80" };
@@ -339,7 +339,7 @@ function cMusik(ctx) {
       let: K.full ? null : () => lf(lDeck(deck(ctx, z.id, null)).replace('class="kl-deck"', 'class="kl-deck off"'), esc(z.name), t("Svarer ikke")),
       small: `<span class="kk-disc">${svg("speaker")}</span><b class="kk-v t">${esc(t("Svarer ikke"))}</b>`,
       big: `<div class="kk-mu"><span class="kk-cover">${svg("speaker")}</span><div class="kk-mut"><b>${esc(z.name)}</b><small>${esc(t("Højttaleren svarer ikke lige nu"))}</small></div></div>`,
-      open: (c) => leave(c, "musik"),
+      open: (c) => (K.full ? leave(c, "musik") : openMusic(c, z.id)),
     };
   }
   const s = ctx.st(z.id), a = s?.attributes || {}, play = s?.state === "playing";
@@ -360,7 +360,8 @@ function cMusik(ctx) {
     big: `<div class="kk-mu"><span class="kk-cover${play ? " spin" : ""}">${pic}</span><div class="kk-mut"><b>${esc(a.media_title || t("Intet spiller"))}</b><small>${esc([a.media_artist, z.name].filter(Boolean).join(" · "))}</small>
       <div class="kk-mub"><button data-act="kk-media" data-id="${esc(z.id)}" data-s="media_previous_track" aria-label="${esc(t("Forrige"))}">${svg("prev")}</button><button class="pp" data-act="kk-media" data-id="${esc(z.id)}" data-s="media_play_pause" aria-label="${esc(play ? t("Pause") : t("Afspil"))}">${svg(play ? "pause" : "play")}</button><button data-act="kk-media" data-id="${esc(z.id)}" data-s="media_next_track" aria-label="${esc(t("Næste"))}">${svg("next")}</button></div>
       ${vol != null ? `<label class="kk-vol">${svg("speaker")}<input type="range" min="0" max="100" value="${vol}" data-in="kk-vol" data-id="${esc(z.id)}" aria-label="${esc(t("Lydstyrke"))}"><b class="num">${vol}</b></label>` : ""}</div></div>`,
-    open: (c) => leave(c, "musik"),
+    // 0.80.0 (Let): Musik's popup with its three tabs (Afspiller, Højttalere, Udforsk), standing still
+    open: (c) => (K.full ? leave(c, "musik") : openMusic(c, z.id)),
   };
 }
 
@@ -384,12 +385,51 @@ function cBiler(ctx) {
     const sub = first.target ? t("{name} · mål {n} %", { name: first.name, n: first.target }) : first.name;
     return lf(lCars(cars.slice(0, 2)), esc(first.charging ? t("Lader nu") : word(first)), sub, !!first.charging);
   };
+  // 0.80.0 (Let): the big card in EV Planner's way: tonight in a line, a tile per car (battery, goal, ready), the next
+  // day's prices with the charging window under them, and Smart / Lad nu
+  const letBig = () => {
+    const now = Date.now(), hm = (d) => ctx.fmt.time(new Date(d));
+    const planOf = (c) => (c.plan?.start && new Date(c.plan.end || c.plan.start) > now ? c.plan : null);
+    const lead = cars.find((c) => c.charging) || cars.find(planOf);
+    const pl = lead && planOf(lead);
+    const head = lead ? (lead.charging ? t("{name} lader nu", { name: lead.name }) : t("{name} lader {from}–{to}", { name: lead.name, from: hm(pl.start), to: pl.end ? hm(pl.end) : "" })) : t("Ingen bil skal lade i nat");
+    const rest = cars.filter((c) => c !== lead && !planOf(c) && !c.charging).map((c) => t("{name} skal ikke lade", { name: c.name }));
+    const sub = [...rest, pl?.cost != null ? t("{n} kr. i alt", { n: ctx.fmt.num(pl.cost, 0) }) : ""].filter(Boolean).join(" · ");
+    const tiles = cars.slice(0, 2).map((c) => {
+      const p = Math.max(0, Math.min(100, c.soc ?? 0)), tg = c.target != null ? Math.max(0, Math.min(100, Math.round(c.target))) : null;
+      const line = [c.deadline ? t("klar {t}", { t: hm(c.deadline) }) : c.charging ? t("lader nu") : c.connected ? t("tilsluttet") : c.home === false ? t("ude") : t("hjemme"), tg != null ? t("mål {n} %", { n: tg }) : ""].filter(Boolean).join(" · ");
+      return `<button class="kl-bc" style="--c:${esc(c.color || "#4ADE80")}" data-act="kl-bcars"><span class="kl-bcn">${svg(c.charging ? "bolt" : "car")}<b>${esc(c.name)}</b></span><b class="kl-bcp num">${c.soc ?? "–"} %</b><span class="kl-bcb"><i style="width:${p}%"></i>${tg != null ? `<u style="left:${tg}%"></u>` : ""}</span><small>${esc(line)}</small></button>`;
+    }).join("");
+    let H = [];
+    try {
+      H = hourly(priceSlots(ctx), new Date(), 24).filter((x) => x.p != null);
+    } catch (e) {
+      H = [];
+    }
+    let pr = "";
+    if (H.length) {
+      const { cur } = priceUnit(ctx), top = Math.max(...H.map((x) => x.p), 0.01), lo = Math.min(0, ...H.map((x) => x.p));
+      const bars = H.map((x, i) => `<i style="height:${Math.max(4, ((x.p - lo) / (top - lo)) * 34).toFixed(0)}px;background:${priceColor(x.p)}"${i === 0 ? ' class="now"' : ""}></i>`).join("");
+      const t0 = H[0].at.getTime(), span = 24 * 36e5;
+      const win = pl ? (() => {
+        const a = Math.max(0, (new Date(pl.start) - t0) / span), b = Math.min(1, (new Date(pl.end || pl.start) - t0) / span);
+        return b > a ? `<i style="left:${(a * 100).toFixed(1)}%;width:${((b - a) * 100).toFixed(1)}%;background:${esc(lead.color || "#4ADE80")}"></i>` : "";
+      })() : "";
+      const min = H.reduce((a, b) => (b.p < a.p ? b : a));
+      pr = `<div class="kl-bpr"><div><span>${esc(t("Det næste døgn"))}</span><span>${esc(t("billigst kl. {h}", { h: pad(min.at.getHours()) }))} · ${ctx.fmt.num(min.p, 2)} ${esc(cur)}</span></div><div class="kl-bbars">${bars}</div><div class="kl-bwin">${win}</div></div>`;
+    }
+    const mode = lead?.settings?.mode || cars[0].settings?.mode || "smart", mc = lead || cars[0];
+    const seg = mc.vehicleId ? `<div class="kl-bseg">${[["smart", "Smart", "sparkle"], ["charge_now", "Lad nu", "bolt"]].map(([k, l, i]) => `<button data-act="kl-evmode" data-id="${esc(mc.key)}" data-v="${k}" aria-pressed="${mode === k}">${svg(i)}${esc(t(l))}</button>`).join("")}</div>` : "";
+    return `<div class="kl-bb"><div class="kl-bbh"><b>${esc(head)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div><div class="kl-bcs">${tiles}</div>${pr}${seg}</div>`;
+  };
   return {
     k: "biler", label: t("Biler"), icon: "car",
     let: K.full ? null : letFace,
+    letBig: K.full ? null : letBig,
     small: `<span class="kk-cars">${cars.slice(0, 2).map((c) => `<i style="--c:${c.color || "#4ADE80"}" class="${c.charging ? "ch" : ""}">${svg("car")}</i>`).join("")}</span><b class="kk-v num">${first.soc ?? "–"}<small> %</small></b>`,
     big: `<div class="kk-carl">${cars.slice(0, 3).map((c) => `<button class="kk-car" data-act="${K.full ? "kk-car" : "kl-cars"}" data-id="${esc(c.key)}">${ring(c)}<span><b>${esc(c.name)}</b><small>${esc(word(c))}${c.target ? ` · ${esc(t("mål {n} %", { n: c.target }))}` : ""}</small></span>${svg("chev")}</button>`).join("")}</div>`,
-    open: (c) => (K.full ? carSheet(c, first.key) : openCarsLet(c)),
+    // 0.80.0 (Let): EV Planner's popup (I aften and Bilernes uge), standing still
+    open: (c) => (K.full ? carSheet(c, first.key) : openCars(c)),
   };
 }
 
@@ -421,15 +461,35 @@ function cMad(ctx) {
   const min = md?.total_minutes || +(String(dn?.desc || "").match(/(\d+)\s*min/i)?.[1] || 0) || null;
   const rest = md?.type === "rester" || /rester/i.test(dn?.desc || "");
   const steps = (md?.steps || []).length;
+  // 0.80.0 (Let): the big card in Middagsro's way: the dish on its plate, its tags, tomorrow, the week as small plates
+  const letBig = () => {
+    let days = [];
+    try {
+      days = mealDays(ctx, HELP);
+    } catch (e) {
+      days = [];
+    }
+    const tm = days[1];
+    const wk = days.slice(1, 6).map((x) => `<div class="kl-mwd"><span>${x.title ? plate(x.title, 44) : "<i></i>"}</span><small>${esc(ctx.fmt.day(x.d).slice(0, 3).toUpperCase())}</small></div>`).join("");
+    const shop = (ctx.data.settings.todo || []).find((e) => ctx.hass.states[e] && (ctx.hass.entities?.[e]?.platform === "middagsro" || /middagsro/i.test(e)));
+    const n = shop ? Number(ctx.hass.states[shop].state) || 0 : 0;
+    return `<div class="kl-mb"><span class="kl-mbp">${plate(title, 156)}</span><div class="kl-mbi"><b class="kl-mbt">${esc(title)}</b>
+      <div class="kl-mbtags">${min ? `<span>${svg("clock")}${esc(t("{n} min", { n: min }))}</span>` : ""}${rest ? `<span class="r">${esc(t("Rester"))}</span>` : ""}${md?.servings ? `<span>${svg("users")}${esc(String(md.servings))}</span>` : ""}</div>
+      ${tm?.title ? `<div class="kl-mbtm"><span>${plate(tm.title, 40)}</span><div><small>${esc(t("I morgen"))}</small><b>${esc(tm.title)}</b></div></div>` : ""}</div>
+      <div class="kl-mbw">${wk}</div>
+      <div class="kl-mbb">${steps ? `<button class="w" data-act="kk-cook">${svg("flame")}${esc(t("Lav opskriften"))}</button>` : `<button class="w" data-act="kk-open-mad">${svg("food")}${esc(t("Madplanen"))}</button>`}${shop ? `<button data-act="kf-shop">${svg("cart")}${esc(n ? t("Indkøb · {n}", { n }) : t("Indkøb"))}</button>` : ""}</div></div>`;
+  };
   return {
     k: "mad", label: t("I aften"), icon: "food",
+    letBig: K.full ? null : letBig,
     // 0.79.0 (Let): the dish drawn on its plate, as in Middagsro
     let: K.full ? null : () => lf(lDish(dishArt(title, "kl-dsvg")), esc(title), [min ? t("{n} min", { n: min }) : t("Aftensmad"), rest ? t("rester") : ""].filter(Boolean).join(" · ")),
     small: `<span class="kk-plate"><i></i></span><b class="kk-v t">${esc(title)}</b>`,
     big: `<div class="kk-mad"><span class="kk-plate big"><i></i></span><div><small class="kk-k">${esc(t("I aften"))} · ${esc(cap(ctx.fmt.day(new Date())))}</small><b class="kk-dish">${esc(title)}</b>
       <div class="kk-tags">${min ? `<span>${svg("clock")}${esc(t("{n} min", { n: min }))}</span>` : ""}${rest ? `<span>${esc(t("Rester"))}</span>` : ""}${md?.servings ? `<span>${esc(t("{n} pers.", { n: md.servings }))}</span>` : ""}</div>
       ${steps ? `<button class="kk-go" data-act="kk-cook">${svg("play")}${esc(t("Lav opskriften"))}</button>` : ""}</div></div>`,
-    open: steps ? (c) => cook(c) : (c) => leave(c, "madplan"),
+    // 0.80.0 (Let): Madplan's popup with more (the note, the shopping list, the budget), standing still
+    open: K.full ? (steps ? (c) => cook(c) : (c) => leave(c, "madplan")) : (c) => openMeals(c, HELP, true),
   };
 }
 
@@ -722,7 +782,7 @@ function html(ctx) {
       <span class="kk-h">${head(c.k, c.icon, c.label.toUpperCase())}</span>
       ${c.open ? `<button class="kk-open" data-act="kk-open" data-k="${c.k}" tabindex="${big ? 0 : -1}">${esc(t("Åbn"))}${svg("chev")}</button>` : ""}
       <div class="kk-s${lt ? " kl2" : ""}" aria-hidden="${big}">${lt ? c.let() : c.small}</div>
-      <div class="kk-b" ${big ? "" : 'aria-hidden="true"'}>${big ? (typeof c.big === "function" ? c.big() : c.big) : ""}</div></div>`;
+      <div class="kk-b${lt && c.letBig ? " kl-bigf" : ""}" ${big ? "" : 'aria-hidden="true"'}>${big ? (lt && c.letBig ? c.letBig() : typeof c.big === "function" ? c.big() : c.big) : ""}</div></div>`;
   }).join("");
   const tip = fo < 0 ? t("Tryk på et kort · swipe for flere") : t("Swipe til næste · tryk på huset for at gøre det lille igen");
   return `<button class="kk-bg" data-act="kk-unfocus" aria-label="${esc(t("Gør kortet lille"))}" tabindex="-1"></button>
@@ -870,12 +930,11 @@ function paint(ctx) {
   }
   el.classList.toggle("has", !!K.focus);
   el.classList.toggle("full", K.full);
-  if (K.full) {
-    paintEv(ctx, el, () => paint(ctx));
-    fullPaint(ctx, morph);
-    const pop = ctx.root.querySelector(".kf-psheet");
-    if (pop) paintEv(ctx, pop, () => paint(ctx));
-  }
+  if (K.full) paintEv(ctx, el, () => paint(ctx));
+  // 0.80.0: Fuld's popups open in Let too (Musik, Biler, Madplan), so they are painted in both
+  fullPaint(ctx, morph);
+  const pop = ctx.root.querySelector(".kf-psheet");
+  if (pop) paintEv(ctx, pop, () => paint(ctx));
   if (!K.full) letPaint(ctx, morph);
   pagePaint(ctx);
   // the timers ring when they are done (once each)
@@ -1139,6 +1198,8 @@ const acts = {
   "kk-board": (el, ev, ctx) => openBoard(ctx, el.dataset.id),
   "kk-car": (el, ev, ctx) => carSheet(ctx, el.dataset.id),
   "kk-cook": (el, ev, ctx) => cook(ctx),
+  "kl-bcars": (el, ev, ctx) => openCars(ctx),
+  "kk-open-mad": (el, ev, ctx) => openMeals(ctx, HELP, true),
   "kk-alarm": (el, ev, ctx) => ctx.acts.alarm?.(null, null, ctx),
   "kk-run": (el, ev, ctx) => {
     const q = (ctx.data.quick || []).find((x) => x.id === el.dataset.id);
@@ -1162,6 +1223,7 @@ const acts = {
 };
 const inputs = {
   ...fullInputs,
+  ...letInputs,
   "kk-vol": (el, ev, ctx) => {
     const b = el.parentElement?.querySelector("b");
     if (b) b.textContent = el.value;
@@ -1478,6 +1540,7 @@ const css = `
 `;
 
 const en = {
+  "{name} lader nu": "{name} is charging now", "{name} lader {from}–{to}": "{name} charges {from}–{to}", "Ingen bil skal lade i nat": "No car needs to charge tonight", "{name} skal ikke lade": "{name} doesn't need to charge", "{n} kr. i alt": "{n} kr. in all", "klar {t}": "ready {t}", "tilsluttet": "plugged in", "ude": "away", "hjemme": "home", "Det næste døgn": "The next 24 hours", "billigst kl. {h}": "cheapest at {h}", "Madplanen": "The meal plan", "Indkøb · {n}": "Shopping · {n}", "Indkøb": "Shopping", "Døre lukket": "Doors closed", "Vinduer lukket": "Windows closed", "Låst": "Locked", "Røg OK": "Smoke OK", "Alarm": "Alarm", "Seneste døgn": "Last 24 hours", "Døre": "Doors", "Vinduer": "Windows", "Låse": "Locks", "Røg og vand": "Smoke and water", "{n} ulåst": "{n} unlocked", "Tjek nu": "Check now", "Alle låst": "All locked", "Alt OK": "All OK", "Alle lukket": "All closed", "Lås": "Lock", "+ {n} mere": "+ {n} more", "Ingen døre eller vinduer er sat op": "No doors or windows are set up", "{n} af {m} rum med lys tændt": "{n} of {m} rooms with lights on", "Dør": "Door", "åben": "open", "{n} af {m} tændt": "{n} of {m} on", "Ingen lamper": "No lamps", "Sluk alt": "All off", "Sluk {name}": "Turn off {name}", "Tænd {name}": "Turn on {name}", "Hele rummet": "The whole room", "Tændt": "On", "Lysstyrke i {name}": "Brightness in {name}", "Stemninger": "Moods", "Også i rummet": "Also in the room", "Lys": "Lights", "Ingen rum": "No rooms", "+ {n} varer mere": "+ {n} more items", "{n} mangler": "{n} missing", "Alt er købt.": "Everything is bought.", "Indkøbslisten": "The shopping list", "Ugens budget": "The week's budget", "tilbage": "left", "Brugt {a} af {b} {u}": "Spent {a} of {b} {u}", "{n} personer": "{n} people", "Favorit": "Favourite", "Note": "Note",
   "Billigst {from}–{to}": "Cheapest {from}–{to}", "t": "h", "Færdig {t}": "Done {t}", "Kan tømmes": "Ready to empty", "Starter da": "Starts then", "på pause": "paused", "stille": "quiet", "Lader nu": "Charging now", "{name} · mål {n} %": "{name} · goal {n} %", "Aftensmad": "Dinner", "rester": "leftovers", "af {n}": "of {n}", "rum med lys tændt": "rooms with lights on",
   "Køkkenskærm": "Kitchen screen", "Tryk på et kort · swipe for flere": "Tap a card · swipe for more", "Swipe til næste · tryk på huset for at gøre det lille igen": "Swipe to the next · tap the house to make it small again",
   "Gør kortet lille": "Make the card small", "Vask": "Laundry", "Tørring": "Drying", "Opvask": "Dishes", "Ovn": "Oven", "Kogeplade": "Hob", "Airfryer": "Air fryer", "Kaffe": "Coffee", "Støvsuger": "Vacuum", "Græsslåning": "Mowing", "Apparater": "Appliances", "Åbn": "Open", "Strøm": "Power", "Billig": "Cheap", "Mellem": "Medium", "Dyr": "Expensive", "Billigst {from}": "Cheapest {from}", "dyrest {from}": "dearest {from}",
