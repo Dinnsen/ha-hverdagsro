@@ -1,6 +1,24 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-21 (0.74.3).
+Last updated: 2026-12-22 (0.75.0).
+
+## 0.75.0 – Køkkenskærmen (owner 08:10: "Byg det", the approved round-8 canvas page "Huset fylder 2")
+- hv-kokken.js: a layer (`.kk`, z 50) over the panel, not a view. While open, `_render` skips the page (`.hv-app.kk-on`
+  hides everything but `#fab`) and only calls `Kk.onRender` (+ buildFab). Started by the panel's `screen` attribute
+  (app.html `?skaerm=koekken`, kept in localStorage `hverdagsro-screen`) or the profile menu (`data-pm="kk:open"`).
+  With `screen`: no Luk, idle 2 min (IDLE) closes sheets and big cards and returns from a page (`leave` + `#kk-back`);
+  app.html blocks Home Assistant navigation and more-info.
+- Cards (MAKERS) are plain data { k, label, icon, small, big, open }; each comes only when the household has it. Big
+  Rum = hv-rumkort roomCards (the phone's card). Biler = evCars/carSheet, Strøm = priceSlots/openElpriser, appliance =
+  boardModel/heroHtml/openBoard, Mad = Middagsro's `middagsro/state` latest_plan.days[date=today] (steps,
+  ingredients) → cooking sheet (`cook`, navigator.wakeLock + Fully Kiosk's `fully.turnScreenOn`).
+- The house: hv-husfront `housePicture(ctx)` (the top's drawing list, sky colours, decorations) + `paintInto(canvas)`.
+  No living sky canvas (CPU on the M10); rain/snow are 40 CSS drops.
+- Weather popup `openWeather` (also from the panel's weather button when innerWidth ≥ 900).
+- Design deviation for speed: no backdrop blur on the cards (solid rgba).
+- Smoke: tests/frontend/smoke-kk.mjs (--only kk). The mock's Middagsro plan now has dates, steps and ingredients.
+- The owner's tablet: Lenovo Tab M10 FHD Plus (TB-X606F) in Fully Kiosk Browser (Fully Kiosk integration in his HA:
+  motion detection on, screen off after 120 s); start URL was his HA dashboard /tablet-lite/tablet.
 
 ## 0.74.3 – owner's list 22:07 (part 1)
 - hv-husfront: the house's darkening (g/f scrim) is lighter and the evening picture gets a "screen" lift (op `i` with

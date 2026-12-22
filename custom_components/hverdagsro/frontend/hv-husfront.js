@@ -1084,5 +1084,77 @@ const en = {
 };
 
 const _header = own("husfront", header), _chips = own("husfront", chipsHtml), _cards = own("husfront", cardsHtml), _card = own("husfront", card), _greeting = own("husfront", dayGreeting), _weather = own("husfront", weatherSheet);
+
+/* ------------------------------------------------------------------ 0.75.0: the house for the kitchen screen */
+/* What the top draws, for another place (hv-kokken.js): the picture's size, its list (the same as the top's, without
+   the living sky's cut), the scene and the occasion's decorations in the picture's own pixels. null without a house. */
+export function housePicture(ctx) {
+  const c = on(ctx);
+  if (!c) return null;
+  const size = sizeOf(c);
+  if (!size) return null;
+  const S = scene(ctx, c);
+  const occAll = ctx.panel?._decor?.() || [], occ = occAll.find((d) => PYNT.has(d.key)) || null;
+  let cars = [];
+  try {
+    cars = carsOf(ctx, c);
+  } catch (e) {
+    cars = [];
+  }
+  const today = !!occ && occ.d0 <= 0 && !occ.past;
+  const deco = occ ? pyntHtml(occ.key, { ...c, size }, { lit: S.dark >= 0.35, flag: today && S.hour >= 8 && S.el > -0.83, fire: today && S.dark >= 0.35, seen: [0, size[0]] }) : "";
+  return { size, list: drawing(ctx, c, S, cars, occ), S, deco, sky: [rgb(S.top), rgb(mix(S.top, S.bot, 0.55)), rgb(S.bot)] };
+}
+/* Paints a list into a canvas (the newest list wins; at most 1600 px wide). */
+const INTO = new WeakMap();
+export async function paintInto(cv, size, list) {
+  const sig = JSON.stringify([size, list]);
+  const job = INTO.get(cv) || {};
+  job.want = sig;
+  INTO.set(cv, job);
+  if (job.busy || job.sig === sig) return;
+  job.busy = true;
+  try {
+    while (job.want !== job.sig) {
+      const my = job.want, [w, h] = size, k = Math.min(1, 1600 / w);
+      const off = Object.assign(document.createElement("canvas"), { width: Math.round(w * k), height: Math.round(h * k) }), g = off.getContext("2d");
+      g.scale(off.width / w, off.height / h);
+      let got = 0;
+      for (const it of list) {
+        g.globalAlpha = 1;
+        g.globalCompositeOperation = "source-over";
+        if (it[0] === "i") {
+          const im = await loadImg(it[1]);
+          if (!im) continue;
+          got++;
+          g.globalAlpha = it[2];
+          if (it[3]) g.globalCompositeOperation = it[3] === 2 ? "screen" : "lighten";
+          g.drawImage(im, 0, 0, w, h);
+        } else if (it[0] === "f") {
+          g.globalCompositeOperation = "source-atop";
+          g.fillStyle = it[1];
+          g.fillRect(0, 0, w, h);
+        } else if (it[0] === "g") {
+          g.globalCompositeOperation = "source-atop";
+          const f = g.createLinearGradient(0, 0, 0, h);
+          f.addColorStop(0.4, `rgba(0,0,0,${it[1]})`);
+          f.addColorStop(1, `rgba(0,0,0,${it[2]})`);
+          g.fillStyle = f;
+          g.fillRect(0, 0, w, h);
+        } else if (it[0] === "w") paintWindow(g, it);
+      }
+      if (job.want !== my) continue;
+      job.sig = my;
+      if (!got) break;
+      cv.width = off.width;
+      cv.height = off.height;
+      cv.getContext("2d").drawImage(off, 0, 0);
+      cv.classList.add("drawn");
+    }
+  } finally {
+    job.busy = false;
+  }
+}
+
 export { _header as header, _chips as chips, _cards as cards, _card as card, _greeting as greeting, _weather as weather };
 export default { id: "husfront", views: {}, acts, inputs, css: css + skyCss + pyntCss, en };

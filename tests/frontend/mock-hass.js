@@ -269,7 +269,13 @@ async function middagsroState() {
     mrState ||= {
       entry_id: "mr1",
       budget: { week: { week: 49, budget: 1200, spent: 640 } },
-      latest_plan: { id: "p1", week: 49, days: ["Lasagne", "Fiskefrikadeller", "Kylling i karry"].map((dish, i) => ({ dish, total_minutes: 30 + i * 10 })), shopping: [] },
+      latest_plan: { id: "p1", week: 49, days: ["Lasagne", "Fiskefrikadeller", "Kylling i karry"].map((dish, i) => {
+        // 0.75.0: the day's date and the recipe (the kitchen screen's cooking mode)
+        const d = new Date(Date.now() + i * 864e5), date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        return { dish, date, total_minutes: 30 + i * 10, servings: 4, type: "normal",
+          ingredients: [{ name: "hakket oksekød", amount: "500 g" }, { name: "løg", amount: "2 stk" }, { name: "lasagneplader", amount: "1 pk" }],
+          steps: [{ text: "Steg løg og kød på en stor pande.", minutes: 0 }, { text: "Kom tomat i, og lad det simre.", minutes: 15 }, { text: "Læg lasagnen sammen og bag den i ovnen.", minutes: 40 }] };
+      }), shopping: [] },
       rema_list: { name: "Indkøb", items: [{ name: "Mælk", amount: 1, bought: false }, { name: "Bananer", amount: 6, bought: false }] },
       settings: {},
     };

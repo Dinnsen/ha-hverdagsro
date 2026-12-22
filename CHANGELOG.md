@@ -2,6 +2,25 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.75.0
+
+- New: the kitchen screen (Køkkenskærm), for a tablet in the kitchen. The house fills the whole screen with the clock
+  and the weather over it, and one row of small cards along the bottom: Strøm, the appliance that runs, Musik, Biler,
+  I aften, Næste routine, Sikkerhed, Rum, Kalender, Regn, Køkkenur and Affald (each only when you have it). Tap a card
+  to make it big; swipe to the next; tap the house to make it small again. "Åbn" opens the card's popup or page.
+  The + button is the quick menu, as on the phone.
+- Open it from the profile menu (Køkkenskærm), or give a kiosk tablet the app's address with `?skaerm=koekken`
+  (`/hverdagsro_app/app.html?skaerm=koekken`). Then it starts by itself, comes back after two minutes without a touch,
+  and Home Assistant's own pages are never opened from it. `?skaerm=` alone stops it again on that tablet.
+- I aften: "Lav opskriften" shows Middagsro's recipe one step at a time in big letters, with the ingredients to tick
+  off and a timer for each step, and keeps the screen on while you cook.
+- Køkkenur: timers of 3–30 minutes on the screen; it rings and wakes the screen when one is done.
+- New weather popup: the weather now and what it feels like, when it rains and stops, what to wear, frost tonight,
+  the sun's day, the next 24 hours (temperature, rain, dark hours, wind) and the week. It also opens when you tap the
+  weather on a wide screen.
+- Made for slow tablets: the page under the kitchen screen is not drawn, nothing is blurred, and only transforms and
+  fades are animated.
+
 ## 0.74.3
 
 - Going from a page's small top to Hjem, the decorations (stars in the windows) now move with the house instead of

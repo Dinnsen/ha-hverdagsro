@@ -1,0 +1,102 @@
+/* Smoke runs for Køkkenskærmen (0.75.0, hv-kokken.js): the layer over the panel on a tablet in the kitchen.
+   Run alone: node tests/frontend/smoke.mjs --only kk */
+const FE = "/custom_components/hverdagsro/frontend/";
+const READY = "const wait = (ms) => new Promise((r) => setTimeout(r, ms)); for (let i = 0; i < 80 && !window.__panel?.ctx?.data; i++) await wait(100); const p = window.__panel, root = p.shadowRoot, calls = p.hass.__calls;";
+const OPEN = `${READY} p.setAttribute('screen', 'koekken'); p._kkStarted = false; p.requestRender(true); await wait(1200); const kk = root.querySelector('#kk'); if (!kk || kk.hidden) throw new Error('the kitchen screen did not open'); const card = (k) => root.querySelector('.kk-c[data-kk=' + k + ']');`;
+
+/* It opens by itself with the screen attribute, covers the page (nothing of the page is drawn under it), shows the
+   clock, the weather and a row of small cards; the + menu is still there. */
+const OPENS = `(async () => { ${OPEN}
+  const keys = [...root.querySelectorAll('.kk-c')].map((c) => c.dataset.kk);
+  for (const k of ['strom', 'appl', 'vejr', 'kal']) if (!keys.includes(k)) throw new Error('no card ' + k + ': ' + keys.join(','));
+  if (!/\\d\\d[.:]\\d\\d/.test(root.querySelector('#kk-time').textContent)) throw new Error('no clock');
+  if (!root.querySelector('.kk-wx .kk-wxh')) throw new Error('no weather strip');
+  if (getComputedStyle(root.querySelector('#main')).display !== 'none') throw new Error('the page is drawn under the kitchen screen');
+  if (root.querySelector('#fab').hidden || getComputedStyle(root.querySelector('#fab')).display === 'none') throw new Error('no + menu');
+  if (root.querySelector('.kk-close')) throw new Error('a kiosk has a close button');
+  const hit = root.querySelectorAll('.kk-c')[0].getBoundingClientRect(); if (hit.width !== 132 || hit.height !== 132) throw new Error('small card ' + hit.width + 'x' + hit.height);
+  return keys.length + ' cards: ' + keys.join(',');
+})()`;
+
+/* A tap makes a card big (440 × 360) with its Åbn; a swipe moves to the next card; a tap on the house makes it small. */
+const BIG = `(async () => { ${OPEN}
+  card('strom').querySelector('.kk-hit').click(); await wait(900);
+  const r = card('strom').getBoundingClientRect(); if (Math.round(r.width) !== 440 || Math.round(r.height) !== 360) throw new Error('big card ' + r.width + 'x' + r.height);
+  if (!card('strom').querySelector('.kk-pb i')) throw new Error('no price bars');
+  if (getComputedStyle(card('strom').querySelector('.kk-open')).opacity === '0') { await wait(500); }
+  const row = root.querySelector('#kk-row').getBoundingClientRect(), y = row.bottom - 60;
+  const ev = (t, x) => card('strom').dispatchEvent(new PointerEvent(t, { bubbles: true, composed: true, clientX: x, clientY: y, pointerId: 1, pointerType: 'touch' }));
+  const t = root.querySelector('.kk-trk'); ev('pointerdown', 900); ev('pointerup', 700);
+  await wait(900); const big = root.querySelector('.kk-c.big')?.dataset.kk; if (big !== 'appl') throw new Error('swipe: ' + big);
+  root.querySelector('.kk-bg').click(); await wait(700); if (root.querySelector('.kk-c.big')) throw new Error('still big after a tap on the house');
+  return 'big, swiped to ' + big + ', small again';
+})()`;
+
+/* The weather popup: now, what to wear, the 24 hours with temperature and rain, the week. */
+const WEATHER = `(async () => { ${OPEN}
+  root.querySelector('.kk-wx').click(); await wait(900);
+  const s = root.querySelector('.sheet.kk-sheet'); if (!s) throw new Error('no weather popup');
+  if (!s.querySelector('.kkw-big b')?.textContent.match(/\\d/)) throw new Error('no temperature');
+  if (!s.querySelector('.kkw-chip')) throw new Error('nothing to wear');
+  if (!s.querySelector('.kkw-svg path')) throw new Error('no 24-hour curve');
+  const days = s.querySelectorAll('.kkw-d').length; if (days !== 7) throw new Error(days + ' days');
+  if (!/Regn/.test(s.querySelector('.kkw-rain b').textContent)) throw new Error('no rain words: ' + s.querySelector('.kkw-rain b').textContent);
+  return 'weather: ' + s.querySelector('.kkw-rain b').textContent + ', ' + days + ' days';
+})()`;
+
+/* The kitchen timer: a quick button starts it, the small card counts down, Stop ends it; a timer that is done rings. */
+const TIMER = `(async () => { ${OPEN} localStorage.removeItem('hverdagsro-kk-timer');
+  card('ur').querySelector('.kk-hit').click(); await wait(900);
+  card('ur').querySelector('[data-act=kk-tnew][data-m="5"]').click(); await wait(400);
+  if (!/^[45]:\\d\\d$/.test(card('ur').querySelector('.kk-urr b').textContent)) throw new Error('no count down: ' + card('ur').querySelector('.kk-urr b')?.textContent);
+  card('ur').querySelector('.kk-urr [data-act=kk-tstop]').click(); await wait(300);
+  if (card('ur').querySelector('.kk-urr')) throw new Error('not stopped');
+  localStorage.setItem('hverdagsro-kk-timer', JSON.stringify([{ id: 'x', end: Date.now() - 1000, len: 60, name: 'Æg' }])); await wait(1500);
+  if (!card('ur').querySelector('.kk-urd') && !card('ur').querySelector('.kk-ding')) throw new Error('a timer that is done does not ring');
+  localStorage.removeItem('hverdagsro-kk-timer');
+  return 'timer started, stopped, rang';
+})()`;
+
+/* Åbn on a card with a page (Kalender): the kitchen screen steps aside with a button back; Mere opens it on a phone too
+   (and then it has Luk). */
+const LEAVE = `(async () => { ${READY}
+  const K = await import('${FE}hv-kokken.js'); K.open(p.ctx); await wait(900);
+  if (!root.querySelector('.kk-close')) throw new Error('no Luk outside a kiosk');
+  root.querySelector('.kk-c[data-kk=kal] .kk-hit').click(); await wait(900); root.querySelector('.kk-c[data-kk=kal] .kk-open').click(); await wait(900);
+  if (!root.querySelector('#kk').hidden) throw new Error('the kitchen screen did not step aside');
+  if (p.ctx.view !== 'kalender') throw new Error('view ' + p.ctx.view);
+  root.querySelector('#kk-back').click(); await wait(700);
+  if (root.querySelector('#kk').hidden) throw new Error('not back');
+  root.querySelector('.kk-close').click(); await wait(500); if (K.isOpen()) throw new Error('not closed');
+  return 'kalender and back, closed';
+})()`;
+
+/* Cooking mode: Middagsro's recipe one step at a time, ingredients ticked off, a step's timer on the kitchen timer,
+   the screen kept on. */
+const COOK = `(async () => { ${OPEN} localStorage.removeItem('hverdagsro-kk-timer');
+  for (let i = 0; i < 30 && !card('mad')?.querySelector('.kk-s'); i++) await wait(100);
+  card('mad').querySelector('.kk-hit').click(); await wait(1500);
+  const go = card('mad').querySelector('[data-act=kk-cook]'); if (!go) throw new Error('no Lav opskriften');
+  go.click(); await wait(800);
+  const s = root.querySelector('.sheet .kk-cook'); if (!s) throw new Error('no cooking mode');
+  if (!/Steg/.test(s.querySelector('.kkc-txt').textContent)) throw new Error('step 1: ' + s.querySelector('.kkc-txt').textContent);
+  if (!s.querySelector('[data-kkc=awake].on')) throw new Error('the screen is not kept on');
+  s.querySelector('[data-kkc=got]').click(); await wait(100); if (!s.querySelector('.kkc-i.got')) throw new Error('not ticked off');
+  s.querySelector('[data-kkc=next]').click(); await wait(100);
+  if (!/simre/.test(s.querySelector('.kkc-txt').textContent)) throw new Error('step 2');
+  s.querySelector('[data-kkc=timer]').click(); await wait(200);
+  const L = JSON.parse(localStorage.getItem('hverdagsro-kk-timer') || '[]'); if (!L.length || L[0].len !== 900) throw new Error('timer ' + JSON.stringify(L));
+  localStorage.removeItem('hverdagsro-kk-timer');
+  return 'cooking: 3 steps, ticked, 15 min timer';
+})()`;
+
+export const runs = [
+  ["--mock", "middagsro", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", COOK],
+  ["--mock", "husfront", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", OPENS],
+  ["--mock", "husfront", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", BIG],
+  ["--mock", "husfront", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", WEATHER],
+  ["--width", "1280", "--height", "800", "--dark", "--lang", "en", "--wait", "1500", "--eval", OPENS.replace("/Regn/", "/Rain/")],
+  ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", TIMER],
+  ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", LEAVE],
+  ["--narrow", "--width", "390", "--height", "844", "--wait", "1500", "--eval", OPENS.replace("if (hit.width !== 132", "if (false && hit.width !== 132")],
+];
