@@ -66,6 +66,16 @@ const LOOK_KEY = "hverdagsro-kk-udgave";
     else localStorage.removeItem(LOOK_KEY);
   } catch {}
 })();
+// 0.78.0: the room the screen stands in (?rum=<area id>): its speakers and its room on the kitchen screen. Kept on the device; ?rum= alone forgets it.
+(() => {
+  const q = new URLSearchParams(location.search);
+  if (!q.has("rum")) return;
+  try {
+    const v = (q.get("rum") || "").trim();
+    if (v) localStorage.setItem("hverdagsro-screen-area", v);
+    else localStorage.removeItem("hverdagsro-screen-area");
+  } catch {}
+})();
 const LOOK = (() => { try { return localStorage.getItem(LOOK_KEY) || ""; } catch { return ""; } })();
 const PANEL = "hverdagsro";
 const root = document.documentElement;

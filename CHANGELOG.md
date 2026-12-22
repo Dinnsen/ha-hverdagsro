@@ -2,6 +2,19 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.78.0
+
+### Changed
+- Kitchen screen Let (the light look for a slow tablet) is lighter and simpler:
+  - Fewer cards: Næste, Kalender and Køkkenur are gone (Fuld keeps them), and the + menu is not shown.
+  - The small cards fit the screen without scrolling.
+  - Biler, Sikkerhed and Rum open simple popups made of rows: each car with its battery, tonight's plan and Smart / Lad nu; the alarm and every door, window, lock and smoke alarm, with what is wrong first (a lock can be locked, not unlocked); each room with one switch for its light. The big Rum card has the same switches instead of the drawn rooms.
+  - The weather card is called Vejr.
+- Kitchen screen: Musik plays in the screen's own room, never on a TV. The room comes from Fully Kiosk Browser (its device's area in Home Assistant), from Browser Mod, or from the app address `?rum=<area id>`.
+
+### Fixed
+- Kitchen screen: the house fills the screen again when the tablet turns (it stayed zoomed in until the next update).
+
 ## 0.77.0
 
 ### Added

@@ -302,10 +302,40 @@ function browserModArea(ctx) {
   }
   return dev?.area_id ? { area: dev.area_id, id } : null;
 }
+/* 0.78.0: Fully Kiosk Browser: its device id (JavaScript interface) → the fully_kiosk device in Home Assistant → its
+   area. And the app's address ?rum=<area id> (kept on the device), for a kiosk without the JavaScript interface. */
+function fullyArea(ctx) {
+  let id = null;
+  try {
+    id = window.fully?.getDeviceId?.() || null;
+  } catch (e) {
+    id = null;
+  }
+  if (!id) return null;
+  const dev = Object.values(ctx.hass.devices || {}).find((d) => Array.isArray(d.identifiers) && d.identifiers.some((x) => x?.[0] === "fully_kiosk" && x?.[1] === id));
+  return dev?.area_id || null;
+}
+const K_SCREEN_AREA = "hverdagsro-screen-area";
+/* The area this screen stands in (Browser Mod, Fully Kiosk, ?rum=, or the room chosen for this device), or null. */
+export function screenArea(ctx) {
+  if (!ctx?.hass) return null;
+  const bm = browserModArea(ctx);
+  if (bm?.area) return bm.area;
+  const fa = fullyArea(ctx);
+  if (fa) return fa;
+  const own = LS.get(K_SCREEN_AREA);
+  if (own && ctx.hass.areas?.[own]) return own;
+  const mine = LS.get(K_SCREEN);
+  const r = mine && K.allRooms(ctx).find((x) => x.id === mine);
+  return r?.area || null;
+}
 function screenSource(ctx, rooms) {
   const bm = browserModArea(ctx);
   const viaBm = bm && roomForArea(rooms, bm.area);
   if (viaBm) return { room: viaBm, via: "browser_mod" };
+  const fa = fullyArea(ctx) || LS.get(K_SCREEN_AREA);
+  const viaFa = fa && roomForArea(rooms, fa);
+  if (viaFa) return { room: viaFa, via: "own" };
   const mine = LS.get(K_SCREEN);
   const r = mine && rooms.find((x) => x.id === mine);
   return r ? { room: r, via: "own" } : null;

@@ -25,14 +25,15 @@ import { priceSlots, hourly, levelOf, priceUnit } from "./hv-cheap.js";
 import { openElpriser } from "./hv-elpris.js";
 import { evCars, carSheet, priceColor } from "./hv-energy.js";
 import { roomCards } from "./hv-rumkort.js";
-import { cardRooms } from "./hv-hjemrum.js";
+import { cardRooms, screenArea } from "./hv-hjemrum.js";
 import { openCount } from "./hv-security.js";
 import { alarmState, alarmLabel, quickFor, qaVisible, runQA, routineName } from "./hv-quick.js";
 import { status as applStatus, kindName } from "./hv-appliances.js";
 import { boardModel, heroHtml, openBoard } from "./hv-appboard.js";
-import { quickSpeakers, quickZone } from "./hv-music.js";
+import { quickSpeakers, quickZone, areaSpeakers } from "./hv-music.js";
 import { dinnerOn, mealsFor } from "./hv-lists.js";
 import { faces, fullActs, fullInputs, fullCss, paintEv, fullPaint } from "./hv-kokken-fuld.js";
+import { openCarsLet, openSikLet, openRoomsLet, roomsBig, roomsLite, letPaint, letActs, letCss } from "./hv-kokken-let.js";
 
 const SM = 132, BIG = 440, GAP = 10, BH = 360, IDLE = 120e3;
 const C = { strom: "#F5C84B", appl: "#62B6FF", musik: "#FFA15C", biler: "#4ADE80", mad: "#FF7A6B", rut: "#9C8CFF", sik: "#4ADE80", rum: "#F5C84B", kal: "#F98BC4", vejr: "#62B6FF", ur: "#FFA15C", affald: "#4ADE80" };
@@ -293,15 +294,25 @@ function cAppl(ctx) {
 function cMusik(ctx) {
   const t = ctx.t;
   if (!ctx.on("music")) return null;
-  let list = [], zone = null;
+  let list = [], zone = null, here = [];
   try {
-    list = quickSpeakers(ctx);
-    zone = quickZone(ctx);
+    // 0.78.0: the speakers in the screen's own room (its area); else the speaker Musik would pick, never a TV
+    here = areaSpeakers(ctx, screenArea(ctx));
+    list = here.length ? here : quickSpeakers(ctx);
+    zone = here.length ? null : quickZone(ctx);
   } catch (e) {
     return null;
   }
   if (!list.length) return null;
-  const z = list.find((x) => x.state === "playing") || list.find((x) => x.id === zone) || list[0];
+  const z = here.length ? here.find((x) => x.state === "playing") || here.find((x) => !x.off) || here[0] : list.find((x) => x.state === "playing") || list.find((x) => x.id === zone) || list[0];
+  if (z.off) {
+    return {
+      k: "musik", label: t("Musik"), icon: "music",
+      small: `<span class="kk-disc">${svg("speaker")}</span><b class="kk-v t">${esc(t("Svarer ikke"))}</b>`,
+      big: `<div class="kk-mu"><span class="kk-cover">${svg("speaker")}</span><div class="kk-mut"><b>${esc(z.name)}</b><small>${esc(t("Højttaleren svarer ikke lige nu"))}</small></div></div>`,
+      open: (c) => leave(c, "musik"),
+    };
+  }
   const s = ctx.st(z.id), a = s?.attributes || {}, play = s?.state === "playing";
   const pic = a.entity_picture ? `<img src="${esc(a.entity_picture)}" alt="" loading="lazy">` : svg("music");
   const vol = a.volume_level != null ? Math.round(a.volume_level * 100) : null;
@@ -333,8 +344,8 @@ function cBiler(ctx) {
   return {
     k: "biler", label: t("Biler"), icon: "car",
     small: `<span class="kk-cars">${cars.slice(0, 2).map((c) => `<i style="--c:${c.color || "#4ADE80"}" class="${c.charging ? "ch" : ""}">${svg("car")}</i>`).join("")}</span><b class="kk-v num">${first.soc ?? "–"}<small> %</small></b>`,
-    big: `<div class="kk-carl">${cars.slice(0, 3).map((c) => `<button class="kk-car" data-act="kk-car" data-id="${esc(c.key)}">${ring(c)}<span><b>${esc(c.name)}</b><small>${esc(word(c))}${c.target ? ` · ${esc(t("mål {n} %", { n: c.target }))}` : ""}</small></span>${svg("chev")}</button>`).join("")}</div>`,
-    open: (c) => carSheet(c, first.key),
+    big: `<div class="kk-carl">${cars.slice(0, 3).map((c) => `<button class="kk-car" data-act="${K.full ? "kk-car" : "kl-cars"}" data-id="${esc(c.key)}">${ring(c)}<span><b>${esc(c.name)}</b><small>${esc(word(c))}${c.target ? ` · ${esc(t("mål {n} %", { n: c.target }))}` : ""}</small></span>${svg("chev")}</button>`).join("")}</div>`,
+    open: (c) => (K.full ? carSheet(c, first.key) : openCarsLet(c)),
   };
 }
 
@@ -417,7 +428,7 @@ function cSik(ctx) {
     big: `<div class="kk-sik"><span class="kk-shield big${open ? " warn" : ""}" style="--c:${esc(col)}">${svg(armed ? "lock" : "shield")}</span><div><small class="kk-k" style="color:${esc(col)}">${esc(label)}</small>
       <b class="kk-dish">${esc(open ? (open === 1 ? t("1 ting står åben") : t("{n} ting står åbne", { n: open })) : t("Alt er lukket"))}</b>
       ${al ? `<button class="kk-go${armed ? "" : " soft"}" data-act="kk-alarm">${svg(armed ? "unlock" : "lock")}${esc(armed ? t("Frakobl") : t("Tilkobl"))}</button>` : ""}</div></div>`,
-    open: (c) => leave(c, "sikkerhed"),
+    open: (c) => (K.full ? leave(c, "sikkerhed") : openSikLet(c)),
   };
 }
 
@@ -426,7 +437,7 @@ function cRum(ctx) {
   if (!ctx.on("house")) return null;
   let m = null;
   try {
-    m = cardRooms(ctx);
+    m = K.full ? cardRooms(ctx) : roomsLite(ctx);
   } catch (e) {
     m = null;
   }
@@ -435,9 +446,11 @@ function cRum(ctx) {
   return {
     k: "rum", label: t("Rum"), icon: "room",
     small: `<span class="kk-rooms">${m.list.slice(0, 9).map((c) => `<i class="${c.x?.lit ? "on" : ""}"></i>`).join("")}</span><b class="kk-v num">${lit}<small> ${esc(t("tændt"))}</small></b>`,
-    big: `<div class="kk-rk">${roomCards(ctx)}</div>`,
+    // 0.78.0: Let draws the rooms as plain rows with a switch (no isometric rooms)
+    big: K.full ? `<div class="kk-rk">${roomCards(ctx)}</div>` : () => roomsBig(ctx),
     // 0.77.0: the room shown on the card, in its popup with its layers (Lys, Lyd, Tryghed, Luft, Apparater)
     open: (c) => {
+      if (!K.full) return openRoomsLet(c);
       const id = c.root.querySelector('.kk-c[data-kk="rum"] .rk-slide.cur')?.dataset.id || m.list.find((x) => x.here)?.id || m.list[0].id;
       roomSheet(c, id);
     },
@@ -471,7 +484,7 @@ function cVejr(ctx) {
   const r = rw.r;
   const small = r ? `<b class="kk-v num">${pad(r.from.getHours())}<small>–${pad(r.to.getHours())}</small></b>` : `<b class="kk-v num">${deg(W.temp)}</b>`;
   return {
-    k: "vejr", label: r ? t("Regn") : t("Vejret"), icon: r ? "rain" : weatherKind(W.cond),
+    k: "vejr", label: t("Vejr"), icon: r ? "rain" : weatherKind(W.cond),
     small: `<span class="kk-rbars">${bars}</span>${small}`,
     big: `<div class="kk-wxb"><b class="kk-dish">${esc(rw.head)}</b>${rw.sub ? `<small class="kk-sub">${svg("drop")}${esc(rw.sub)}</small>` : ""}
       <div class="kk-wxbars">${H.map((x, i) => `<i style="height:${Math.max(4, (rain[i] / hi) * 90).toFixed(0)}px" class="${rain[i] >= 0.1 ? "w" : ""}"></i>`).join("")}</div>
@@ -566,9 +579,12 @@ function cAffald(ctx) {
 }
 
 const MAKERS = [cStrom, cAppl, cMusik, cBiler, cMad, cRut, cSik, cRum, cKal, cVejr, cUr, cAffald];
+/* 0.78.0: Let (a slow tablet) shows fewer cards: no Næste, Kalender or Køkkenur. */
+const LET_OFF = new Set([cRut, cKal, cUr]);
 function cards(ctx) {
   const out = [];
   for (const f of MAKERS) {
+    if (!K.full && LET_OFF.has(f)) continue;
     try {
       const c = own("kokken", f)(ctx);
       if (c) out.push(K.full ? own("kokken", faces)(ctx, c, HELP) : c);
@@ -595,9 +611,16 @@ function isFull(ctx) {
 
 /* ------------------------------------------------------------------ the screen */
 function rowWidth() {
-  return Math.max(320, innerWidth - (innerWidth > 700 ? 130 : 24));
+  // 0.78.0: Let has no + button, so the row has the whole width
+  return Math.max(320, innerWidth - (innerWidth > 700 && K.full ? 130 : 48));
+}
+/* 0.78.0: in Let the small cards fit the row (no scrolling): they get a little smaller when there are many. */
+function smSize(n) {
+  if (K.full || n < 2) return SM;
+  return Math.max(96, Math.min(SM, Math.floor((rowWidth() - 28 - (n - 1) * GAP) / n)));
 }
 function trackLeft(n, fo) {
+  const SM = K.sm || 132;
   const VW = rowWidth(), all = n * SM + (n - 1) * GAP;
   if (fo < 0) return all <= VW ? (VW - all) / 2 : Math.max(VW - all - 14, 14 - K.pg * (VW - 160));
   const tot = (n - 1) * SM + BIG + (n - 1) * GAP, cx = fo * (SM + GAP) + BIG / 2;
@@ -618,6 +641,7 @@ function html(ctx) {
   const t = ctx.t, L = cards(ctx), n = L.length;
   let fo = K.focus ? L.findIndex((c) => c.k === K.focus) : -1;
   if (fo < 0) K.focus = null;
+  K.sm = smSize(n);
   const left = trackLeft(n, fo);
   const row = L.map((c, i) => {
     const big = i === fo;
@@ -632,7 +656,7 @@ function html(ctx) {
   return `<button class="kk-bg" data-act="kk-unfocus" aria-label="${esc(t("Gør kortet lille"))}" tabindex="-1"></button>
     <div class="kk-top">${topHtml(ctx)}</div>
     <div class="kk-tip">${esc(tip)}</div>
-    <div class="kk-row" id="kk-row"><div class="kk-trk" style="transform:translateX(${left.toFixed(0)}px)">${row}</div></div>
+    <div class="kk-row" id="kk-row"><div class="kk-trk" style="transform:translateX(${left.toFixed(0)}px);--kk-sm:${K.sm}px">${row}</div></div>
     ${kiosk(ctx) ? "" : `<button class="kk-close" data-act="kk-close">${svg("x")}${esc(t("Luk"))}</button>`}`;
 }
 
@@ -686,12 +710,25 @@ function shell(ctx) {
     const L = [...el.querySelectorAll(".kk-c")].map((c) => c.dataset.kk), i = L.indexOf(K.focus);
     if (i >= 0) K.focus = L[Math.max(0, Math.min(L.length - 1, i + (dx < 0 ? 1 : -1)))];
     else {
-      const all = L.length * SM + (L.length - 1) * GAP, pages = Math.max(0, Math.ceil((all - rowWidth()) / (rowWidth() - 160)));
+      const all = L.length * (K.sm || SM) + (L.length - 1) * GAP, pages = Math.max(0, Math.ceil((all - rowWidth()) / (rowWidth() - 160)));
       K.pg = Math.max(0, Math.min(pages, K.pg + (dx < 0 ? 1 : -1)));
     }
     ui0(el);
     paint(ctx);
   });
+  // 0.78.0: the house fills the screen again when the screen turns or changes size (a kiosk browser can report the
+  // size before it has turned, and the house stayed zoomed in until the next paint)
+  let rz = null;
+  const resized = () => {
+    clearTimeout(rz);
+    rz = setTimeout(() => {
+      if (!K.open) return;
+      ui0(el);
+      paint(ctx);
+    }, 250);
+  };
+  window.addEventListener("resize", resized);
+  window.addEventListener("orientationchange", resized);
   // clicks after a swipe are not taps
   el.addEventListener("click", (e) => {
     if (Date.now() - K.swiped < 350) {
@@ -760,6 +797,7 @@ function paint(ctx) {
     const pop = ctx.root.querySelector(".kf-psheet");
     if (pop) paintEv(ctx, pop, () => paint(ctx));
   }
+  if (!K.full) letPaint(ctx, morph);
   pagePaint(ctx);
   // the timers ring when they are done (once each)
   const L = timers(), now = Date.now();
@@ -1002,6 +1040,8 @@ const cook = own("kokken", (ctx) => {
 /* ------------------------------------------------------------------ acts */
 const acts = {
   ...fullActs((ctx) => paint(ctx), { timers, saveTimers, addTimer, page: (c, v) => pageOpen(c, v) }),
+  ...letActs,
+  "kl-cars": (el, ev, ctx) => openCarsLet(ctx),
   "kk-focus": (el, ev, ctx) => {
     K.focus = K.focus === el.dataset.k ? null : el.dataset.k;
     paint(ctx);
@@ -1053,6 +1093,7 @@ const inputs = {
 /* ------------------------------------------------------------------ the look */
 const css = `
 .hv-app.kk-on > :not(.fab) { display: none !important; }
+.hv-app.kk-on:not(.kk-full) > .fab { display: none !important; }
 :host(.kk-host) { overflow: hidden !important; }
 .kk { position: fixed; inset: 0; z-index: 50; overflow: hidden; color: #F3F1FA; font-family: var(--font-body, Inter, system-ui, sans-serif); background: #120F1E; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
 .kk[hidden] { display: none; }
@@ -1094,10 +1135,11 @@ const css = `
 .kk-wxh b { font-size: 15px; font-weight: 800; line-height: 1; }
 .kk-tip { position: absolute; left: 50%; bottom: ${24 + SM + 14}px; transform: translateX(-50%); padding: 8px 16px; border-radius: 18px; background: rgba(14,12,28,.72); font-size: 14px; font-weight: 700; color: #D7D2EA; white-space: nowrap; pointer-events: none; transition: bottom .34s cubic-bezier(.2,.8,.2,1); }
 .kk.has .kk-tip { bottom: ${24 + BH + 14}px; }
+.kk:not(.full) .kk-row { width: calc(100% - 48px) !important; }
 .kk-row { position: absolute; left: 0; width: calc(100% - 130px); bottom: calc(24px + env(safe-area-inset-bottom, 0px)); height: ${BH}px; overflow: hidden; touch-action: pan-y; pointer-events: none; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent); }
 .kk-trk { position: absolute; left: 0; bottom: 0; height: ${BH}px; display: flex; align-items: flex-end; gap: ${GAP}px; transition: transform .38s cubic-bezier(.2,.8,.2,1); pointer-events: auto; will-change: transform; }
 .kk-trk.drag { transition: none; }
-.kk-c { position: relative; flex: none; width: ${SM}px; height: ${SM}px; border-radius: 26px; background: rgba(24,20,40,.86); box-shadow: inset 0 0 0 1px rgba(255,255,255,.13), 0 18px 40px rgba(0,0,0,.3); overflow: hidden; transition: width .34s cubic-bezier(.2,.8,.2,1), height .34s cubic-bezier(.2,.8,.2,1), background .3s; contain: layout paint; }
+.kk-c { position: relative; flex: none; width: var(--kk-sm, ${SM}px); height: var(--kk-sm, ${SM}px); border-radius: 26px; background: rgba(24,20,40,.86); box-shadow: inset 0 0 0 1px rgba(255,255,255,.13), 0 18px 40px rgba(0,0,0,.3); overflow: hidden; transition: width .34s cubic-bezier(.2,.8,.2,1), height .34s cubic-bezier(.2,.8,.2,1), background .3s; contain: layout paint; }
 .kk-c::before { content: ""; position: absolute; left: 18px; right: 18px; top: 0; height: 3px; border-radius: 0 0 3px 3px; background: var(--c); opacity: .9; }
 .kk-c.big { width: ${BIG}px; height: ${BH}px; background: rgba(28,24,46,.95); }
 .kk-hit { position: absolute; inset: 0; border: 0; background: transparent; cursor: pointer; z-index: 3; }
@@ -1110,7 +1152,7 @@ const css = `
 .kk-open { position: absolute; right: 12px; top: 10px; height: 34px; padding: 0 10px 0 14px; border-radius: 17px; border: 0; background: rgba(255,255,255,.1); font-size: 13px; font-weight: 800; display: flex; align-items: center; gap: 4px; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 4; }
 .kk-open svg { width: 16px; height: 16px; transform: rotate(-90deg); }
 .kk-c.big .kk-open { opacity: 1; pointer-events: auto; transition: opacity .2s .15s; }
-.kk-s { position: absolute; left: 0; top: 0; width: ${SM}px; height: ${SM}px; pointer-events: none; transition: opacity .12s; }
+.kk-s { position: absolute; left: 0; top: 0; width: var(--kk-sm, ${SM}px); height: var(--kk-sm, ${SM}px); pointer-events: none; transition: opacity .12s; }
 .kk-c.big .kk-s { opacity: 0; }
 .kk-b { position: absolute; left: 0; top: 56px; right: 0; bottom: 0; padding: 0 20px 18px; opacity: 0; transform: translateY(8px); transition: opacity .1s, transform .2s; z-index: 2; }
 .kk-c.big .kk-b { opacity: 1; transform: none; transition: opacity .2s .12s, transform .3s .1s cubic-bezier(.2,.8,.2,1); }
@@ -1386,4 +1428,4 @@ const en = {
   "Sådan": "How", "Uge {n}": "Week {n}", "billigst {from}": "cheapest {from}", "klar kl. {t}": "ready at {t}", "nattens pris": "tonight's price", "nu": "now", "{name} lader nu.": "{name} is charging now.", "{name} lader {from}–{to}.": "{name} charges {from}–{to}.", "{name} skal ikke lade i nat.": "{name} doesn't need to charge tonight.",
 };
 
-export default { id: "kokken", views: {}, acts, inputs, css: css + fullCss, en };
+export default { id: "kokken", views: {}, acts, inputs, css: css + fullCss + letCss, en };
