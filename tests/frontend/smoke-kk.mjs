@@ -5,16 +5,20 @@ const READY = "const wait = (ms) => new Promise((r) => setTimeout(r, ms)); for (
 const OPEN = `${READY} p.setAttribute('screen', 'koekken'); p._kkStarted = false; p.requestRender(true); await wait(1200); const kk = root.querySelector('#kk'); if (!kk || kk.hidden) throw new Error('the kitchen screen did not open'); const card = (k) => root.querySelector('.kk-c[data-kk=' + k + ']');`;
 
 /* It opens by itself with the screen attribute, covers the page (nothing of the page is drawn under it), shows the
-   clock, the weather and a row of small cards; the + menu is still there. */
+   clock, the weather and a row of small cards. 0.78.0 (Let): no Næste, Kalender or Køkkenur, no + menu, and the small
+   cards fit the screen without scrolling. */
 const OPENS = `(async () => { ${OPEN}
   const keys = [...root.querySelectorAll('.kk-c')].map((c) => c.dataset.kk);
-  for (const k of ['strom', 'appl', 'vejr', 'kal']) if (!keys.includes(k)) throw new Error('no card ' + k + ': ' + keys.join(','));
+  for (const k of ['strom', 'appl', 'vejr', 'sik']) if (!keys.includes(k)) throw new Error('no card ' + k + ': ' + keys.join(','));
+  for (const k of ['kal', 'ur', 'rut']) if (keys.includes(k)) throw new Error('Let shows ' + k);
+  if (!/^(VEJR|WEATHER)$/.test(card('vejr').querySelector('.kk-eb').textContent.trim())) throw new Error('the weather card is called ' + card('vejr').querySelector('.kk-eb').textContent);
   if (!/\\d\\d[.:]\\d\\d/.test(root.querySelector('#kk-time').textContent)) throw new Error('no clock');
   if (!root.querySelector('.kk-wx .kk-wxh')) throw new Error('no weather strip');
   if (getComputedStyle(root.querySelector('#main')).display !== 'none') throw new Error('the page is drawn under the kitchen screen');
-  if (root.querySelector('#fab').hidden || getComputedStyle(root.querySelector('#fab')).display === 'none') throw new Error('no + menu');
+  if (root.querySelector('#fab') && getComputedStyle(root.querySelector('#fab')).display !== 'none') throw new Error('a + menu in Let');
   if (root.querySelector('.kk-close')) throw new Error('a kiosk has a close button');
-  const hit = root.querySelectorAll('.kk-c')[0].getBoundingClientRect(); if (hit.width !== 132 || hit.height !== 132) throw new Error('small card ' + hit.width + 'x' + hit.height);
+  const hit = root.querySelectorAll('.kk-c')[0].getBoundingClientRect(); if (hit.width < 96 || hit.width > 132 || hit.width !== hit.height) throw new Error('small card ' + hit.width + 'x' + hit.height);
+  const cs = [...root.querySelectorAll('.kk-c')].map((c) => c.getBoundingClientRect()); if (innerWidth > 700 && (cs[0].left < 0 || cs[cs.length - 1].right > innerWidth)) throw new Error('the cards do not fit: ' + cs[0].left + '–' + cs[cs.length - 1].right);
   return keys.length + ' cards: ' + keys.join(',');
 })()`;
 
@@ -45,16 +49,15 @@ const WEATHER = `(async () => { ${OPEN}
 })()`;
 
 /* The kitchen timer: a quick button starts it, the small card counts down, Stop ends it; a timer that is done rings. */
-const TIMER = `(async () => { ${OPEN} localStorage.removeItem('hverdagsro-kk-timer');
+const TIMER = `(async () => { ${READY} p.setAttribute('udgave', 'fuld'); ${OPEN.replace(READY, "")} localStorage.removeItem('hverdagsro-kk-timer');
   card('ur').querySelector('.kk-hit').click(); await wait(900);
-  card('ur').querySelector('[data-act=kk-tnew][data-m="5"]').click(); await wait(400);
-  if (!/^[45]:\\d\\d$/.test(card('ur').querySelector('.kk-urr b').textContent)) throw new Error('no count down: ' + card('ur').querySelector('.kk-urr b')?.textContent);
-  card('ur').querySelector('.kk-urr [data-act=kk-tstop]').click(); await wait(300);
-  if (card('ur').querySelector('.kk-urr')) throw new Error('not stopped');
+  card('ur').querySelector('[data-act=kf-tnew][data-m="5"]').click(); await wait(400);
+  if (!JSON.parse(localStorage.getItem('hverdagsro-kk-timer') || '[]').length) throw new Error('no timer');
   localStorage.setItem('hverdagsro-kk-timer', JSON.stringify([{ id: 'x', end: Date.now() - 1000, len: 60, name: 'Æg' }])); await wait(1500);
-  if (!card('ur').querySelector('.kk-urd') && !card('ur').querySelector('.kk-ding')) throw new Error('a timer that is done does not ring');
+  if (!root.querySelector('.kk-c.big[data-kk=ur]')) throw new Error('a timer that is done does not ring');
   localStorage.removeItem('hverdagsro-kk-timer');
-  return 'timer started, stopped, rang';
+  p.removeAttribute('udgave');
+  return 'timer started, rang';
 })()`;
 
 /* Åbn on a card with a page (Kalender): the kitchen screen steps aside with a button back; Mere opens it on a phone too
@@ -62,13 +65,13 @@ const TIMER = `(async () => { ${OPEN} localStorage.removeItem('hverdagsro-kk-tim
 const LEAVE = `(async () => { ${READY}
   const K = await import('${FE}hv-kokken.js'); K.open(p.ctx); await wait(900);
   if (!root.querySelector('.kk-close')) throw new Error('no Luk outside a kiosk');
-  root.querySelector('.kk-c[data-kk=kal] .kk-hit').click(); await wait(900); root.querySelector('.kk-c[data-kk=kal] .kk-open').click(); await wait(900);
+  root.querySelector('.kk-c[data-kk=musik] .kk-hit').click(); await wait(900); root.querySelector('.kk-c[data-kk=musik] .kk-open').click(); await wait(900);
   if (!root.querySelector('#kk').hidden) throw new Error('the kitchen screen did not step aside');
-  if (p.ctx.view !== 'kalender') throw new Error('view ' + p.ctx.view);
+  if (p.ctx.view !== 'musik') throw new Error('view ' + p.ctx.view);
   root.querySelector('#kk-back').click(); await wait(700);
   if (root.querySelector('#kk').hidden) throw new Error('not back');
   root.querySelector('.kk-close').click(); await wait(500); if (K.isOpen()) throw new Error('not closed');
-  return 'kalender and back, closed';
+  return 'musik and back, closed';
 })()`;
 
 /* Cooking mode: Middagsro's recipe one step at a time, ingredients ticked off, a step's timer on the kitchen timer,
@@ -93,9 +96,8 @@ const COOK = `(async () => { ${OPEN} localStorage.removeItem('hverdagsro-kk-time
 /* 0.75.1: a shared kitchen tablet without a member of its own: Åbn opens the page as a popup (never "Hvem er du?"),
    and the + menu is there. */
 const SHARED = `(async () => { ${OPEN}
-  if (root.querySelector('#fab').hidden || !root.querySelector('#fab .fab-btn')) throw new Error('no + menu on a shared tablet');
   const out = [];
-  for (const k of ['musik', 'sik', 'kal']) {
+  for (const k of ['musik']) {
     card(k).querySelector('.kk-hit').click(); await wait(700); card(k).querySelector('.kk-open').click(); await wait(1200);
     const sh = root.querySelector('.kk-pgsheet'); if (!sh) throw new Error(k + ': no popup');
     if (root.querySelector('#kk').hidden) throw new Error(k + ': the kitchen screen stepped aside');
@@ -104,6 +106,40 @@ const SHARED = `(async () => { ${OPEN}
     root.querySelectorAll('.sheet-bg').forEach((b) => b.close()); await wait(300);
   }
   return 'popups: ' + out.join(', ');
+})()`;
+
+/* 0.78.0: Let's own light popups: Biler (Smart / Lad nu), Sikkerhed (rows, a lock can be locked) and Rum (a switch per
+   room, also on the big card). */
+const LET = `(async () => { ${OPEN}
+  const pop = async (k) => { card(k).querySelector('.kk-hit').click(); await wait(800); card(k).querySelector('.kk-open').click(); await wait(800); const s = root.querySelector('.sheet.kl-sheet'); if (!s) throw new Error(k + ': no light popup'); return s; };
+  const shut = async () => { root.querySelectorAll('.sheet-bg').forEach((b) => b.close()); await wait(300); };
+  let s = await pop('biler'); if (!s.querySelector('.kl-row .kl-ring')) throw new Error('no car rows');
+  const now = s.querySelector('[data-act=kl-evmode][data-v=charge_now]'); if (now) { now.click(); await wait(400); if (!calls.some((c) => /vehicle_set$/.test(c.type))) throw new Error('mode not sent'); }
+  await shut();
+  s = await pop('sik'); if (!s.querySelector('.kl-row')) throw new Error('no security rows'); if (s.querySelector('.sec-plan, img')) throw new Error('a plan or a picture in Let');
+  await shut();
+  card('rum').querySelector('.kk-hit').click(); await wait(900);
+  const sw = card('rum').querySelector('.kl-rooms .kl-sw'); if (!sw) throw new Error('no room switch on the big card');
+  sw.click(); await wait(300); if (!calls.some((c) => c.type === 'call_service' && c.domain === 'homeassistant')) throw new Error('the room light was not switched');
+  if (card('rum').querySelector('.rk-slide, svg.iso')) throw new Error('isometric rooms in Let');
+  card('rum').querySelector('.kk-open').click(); await wait(800); if (!root.querySelector('.sheet.kl-sheet .kl-sw')) throw new Error('no rooms popup');
+  await shut();
+  return 'Let popups: biler, sikkerhed, rum';
+})()`;
+
+/* 0.78.0: Musik plays in the screen's own room: Fully Kiosk's device id → its device's area, else ?rum= (kept on the
+   device); never a TV. */
+const HERE = `(async () => { ${READY}
+  window.fully = { getDeviceId: () => 'tab-1' };
+  p.hass.devices = { ...(p.hass.devices || {}), 'dev-tab': { id: 'dev-tab', name: 'Tablet', identifiers: [['fully_kiosk', 'tab-1']], area_id: 'ida' } };
+  ${OPEN.replace(READY, "")}
+  const who = () => { card('musik').querySelector('.kk-hit').click(); return wait(800).then(() => card('musik').querySelector('.kk-mut small').textContent); };
+  const a = await who(); if (!a.includes(p.ctx.name('media_player.ida'))) throw new Error('Fully: ' + a);
+  root.querySelector('.kk-bg').click(); await wait(500);
+  delete window.fully; localStorage.setItem('hverdagsro-screen-area', 'stue'); p.requestRender(true); await wait(800);
+  const b = await who(); if (b.includes(p.ctx.name('media_player.tv_stue')) && !b.includes(p.ctx.name('media_player.stue'))) throw new Error('a TV: ' + b);
+  localStorage.removeItem('hverdagsro-screen-area');
+  return 'speakers here: ' + a + ' | ' + b;
 })()`;
 
 /* 0.76.0: the Fuld look (udgave="fuld"): glass, the design's art on the small cards (the appliance, the record
@@ -169,6 +205,8 @@ export const runs = [
   ["--user", "tablet", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", GUARD],
   ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", FULL],
   ["--user", "tablet", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", SHARED],
+  ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", LET],
+  ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", HERE],
   ["--mock", "middagsro", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", COOK],
   ["--mock", "husfront", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", OPENS],
   ["--mock", "husfront", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", BIG],

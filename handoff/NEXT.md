@@ -1,6 +1,15 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-22 (0.77.0).
+Last updated: 2026-12-22 (0.78.0).
+
+## 0.78.0 (kitchen screen Let, lighter)
+- hv-kokken-let.js: Let's own popups as plain rows (`openCarsLet`, `openSikLet`, `openRoomsLet`), the big Rum card
+  (`roomsBig`), `roomsLite` (cardRooms at most once a second), `letPaint`, `letActs`, `letCss` (prefix kl-).
+- hv-kokken.js: Let skips `LET_OFF` (Næste, Kalender, Køkkenur), hides the + (`.hv-app.kk-on:not(.kk-full) > .fab`),
+  sizes the small cards to fit (`smSize`, `--kk-sm`), repaints on resize/orientationchange; the weather card is "Vejr".
+- The screen's area: hv-hjemrum `screenArea` (Browser Mod, Fully's `getDeviceId` → fully_kiosk device's area,
+  `?rum=` kept as localStorage `hverdagsro-screen-area`, the room chosen for the device); hv-music `areaSpeakers`.
+- Smoke: `smoke-kk.mjs` LET and HERE; TIMER runs in Fuld.
 
 ## 0.77.0 (kitchen screen Fuld, part 2: popups)
 - hv-kokken-fuld.js: `openPop` (one popup with tabs, `F.pop`, painted by `fullPaint`), `openMusic` (Afspiller,

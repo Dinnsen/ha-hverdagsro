@@ -1731,6 +1731,16 @@ export function quickSpeakers(ctx) {
     return { id: z.id, name: zoneName(ctx, z.members), area: ctx.area(z.id), state: s?.state, title: s?.attributes?.media_title || "" };
   });
 }
+/* 0.78.0: the speakers that stand in an area (the kitchen screen plays in its own room): no TV, no streaming account,
+   not the tablet itself; one zone per group, also when it does not answer. */
+export function areaSpeakers(ctx, area) {
+  if (!area) return [];
+  const ids = ctx.entities("media_player").filter((id) => ctx.area(id) === area && !["tv", "cloud"].includes(kindOf(ctx, id)) && ctx.platform(id) !== "fully_kiosk");
+  return zones(ctx, ids).map((z) => {
+    const s = ctx.hass.states[z.id];
+    return { id: z.id, name: zoneName(ctx, z.members), area, state: s?.state, title: s?.attributes?.media_title || "", off: ctx.unavailable(z.id) };
+  });
+}
 export function quickZone(ctx) {
   const list = quickSpeakers(ctx).map((z) => z.id);
   return pickZone(ctx, list);

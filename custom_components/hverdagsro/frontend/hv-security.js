@@ -592,6 +592,16 @@ function render(ctx) {
 
 /* 0.76.0: Sikkerhed in a few words for the kitchen screen's Fuld look (hv-kokken-fuld.js): the head line, the status
    chips, the alarm, the plan (2D, the security layer), the first camera and the latest event. */
+/* 0.78.0: the kitchen screen's light Sikkerhed popup: the alarm and every door, window, gate, lock and smoke alarm as
+   a row (what is wrong first). No plan and no camera. */
+export function kitchenSecList(ctx) {
+  const rows = sensors(ctx)
+    .filter((s) => ["door", "window", "port", "lock", "smoke", "leak"].includes(s.kind))
+    .map((s) => ({ id: s.ent, kind: s.kind, name: s.name, ...sState(ctx, s) }));
+  const rank = (r) => (r.bad ? 0 : r.off ? 1 : 2);
+  rows.sort((a, b) => rank(a) - rank(b) || String(a.name).localeCompare(String(b.name), ctx.locale?.()));
+  return { look: alarmLook(ctx), rows };
+}
 export function kitchenSecurity(ctx) {
   const t = ctx.t, list = sensors(ctx), st = list.map((s) => ({ ...s, ...sState(ctx, s) }));
   const of = (k) => st.filter((s) => s.kind === k);
