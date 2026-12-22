@@ -590,6 +590,40 @@ function render(ctx) {
     <div class="sx-grid">${plan}<div class="sx-side">${camCard}${evCard}</div></div></div>`;
 }
 
+/* 0.76.0: Sikkerhed in a few words for the kitchen screen's Fuld look (hv-kokken-fuld.js): the head line, the status
+   chips, the alarm, the plan (2D, the security layer), the first camera and the latest event. */
+export function kitchenSecurity(ctx) {
+  const t = ctx.t, list = sensors(ctx), st = list.map((s) => ({ ...s, ...sState(ctx, s) }));
+  const of = (k) => st.filter((s) => s.kind === k);
+  const openD = of("door").filter((s) => s.bad).length, openW = of("window").filter((s) => s.bad).length, openC = of("port").filter((s) => s.bad).length;
+  const lockDoors = (houseData(ctx).items || []).filter((i) => (i.type === "door" || i.type === "window") && i.lockOn && i.lock && ctx.hass.states[i.lock]);
+  const looseLocks = !lockDoors.length ? of("lock") : [];
+  const unlD = lockDoors.filter((d) => ctx.hass.states[d.lock].state !== "locked").length + looseLocks.filter((x) => x.bad).length;
+  const smokeBad = st.filter((x) => (x.kind === "smoke" || x.kind === "leak") && x.bad).length;
+  const n = openD + openW + openC;
+  const chips = [
+    openD || of("door").length ? { ic: "door", bad: !!openD, txt: openD ? t(openD === 1 ? "{n} dør åben" : "{n} døre åbne", { n: openD }) : t("Døre lukket") } : null,
+    openW || of("window").length ? { ic: "window", bad: !!openW, txt: openW ? t(openW === 1 ? "{n} vindue åbent" : "{n} vinduer åbne", { n: openW }) : t("Vinduer lukket") } : null,
+    lockDoors.length || looseLocks.length ? { ic: "lock", bad: !!unlD, txt: unlD ? t("{n} dør ulåst", { n: unlD }) : t("Døre låst") } : null,
+    of("smoke").length ? { ic: "smoke", bad: !!smokeBad, txt: smokeBad ? t("Røg!") : t("Røgalarmer OK") } : null,
+  ].filter(Boolean).sort((a, b) => b.bad - a.bad);
+  let plan = "";
+  const hp = H("housePlan");
+  if (hp && hasHouse(ctx)) {
+    try {
+      plan = hp(ctx, { layers: ["sikkerhed"] });
+    } catch (err) {
+      plan = "";
+    }
+  }
+  const C = cams(ctx);
+  const cam = C.length ? { id: C[0], name: camItem(ctx, C[0]).name || ctx.name(C[0]), src: camSrc(ctx, C[0]) } : null;
+  const ev = events(ctx, list)
+    .map((e) => ({ when: e.when, text: evText(ctx, e) }))
+    .find((e) => e.text);
+  return { n, unlD, smokeBad, chips, look: alarmLook(ctx), plan, cam, ev: ev || null, any: !!(st.length || lockDoors.length) };
+}
+
 /* Zoom and pan on the plan: one finger (or the mouse) drags it, two fingers pinch, the wheel zooms. The viewBox of
    the svg changes, and the view is kept while the page is drawn again with new states (it was reset at every update,
    and on a phone one finger only scrolled when zoomed in, so the plan could not be moved). A drag does not open the

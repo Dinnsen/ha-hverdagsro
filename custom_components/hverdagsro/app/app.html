@@ -55,6 +55,18 @@ const SCREEN_KEY = "hverdagsro-screen";
   } catch {}
 })();
 const SCREEN = (() => { try { return localStorage.getItem(SCREEN_KEY) || ""; } catch { return ""; } })();
+// 0.76.0: the kitchen screen's look (?udgave=fuld: the design 1:1 for a screen with power to spare; ?udgave=let or
+// ?udgave= alone: the light look for a slow tablet). Kept on the device like the screen.
+const LOOK_KEY = "hverdagsro-kk-udgave";
+(() => {
+  const q = new URLSearchParams(location.search);
+  if (!q.has("udgave")) return;
+  try {
+    if ((q.get("udgave") || "").toLowerCase() === "fuld") localStorage.setItem(LOOK_KEY, "fuld");
+    else localStorage.removeItem(LOOK_KEY);
+  } catch {}
+})();
+const LOOK = (() => { try { return localStorage.getItem(LOOK_KEY) || ""; } catch { return ""; } })();
 const PANEL = "hverdagsro";
 const root = document.documentElement;
 const msg = document.getElementById("msg");
@@ -240,6 +252,7 @@ async function start() {
   element.setAttribute("app", "");
   // The kitchen screen: Hverdagsro only, never Home Assistant's own pages.
   if (SCREEN) element.setAttribute("screen", SCREEN);
+  if (LOOK) element.setAttribute("udgave", LOOK);
   element.panel = panel;
   element.narrow = innerWidth < 870;
 

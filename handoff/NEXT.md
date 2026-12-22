@@ -2,6 +2,27 @@
 
 Last updated: 2026-12-22 (0.75.0).
 
+## 0.76.0 (kitchen screen Fuld, part 1)
+- `hv-kokken-fuld.js`: the Fuld look's card faces (`faces`), actions (`fullActs`, `fullInputs`) and CSS (`fullCss`, prefix
+  `kf-`). hv-kokken.js uses them when `K.full` (panel attribute `udgave="fuld"`, set by app.html from `?udgave=fuld`,
+  kept in localStorage `hverdagsro-kk-udgave`).
+- Art: Apparater's hero (`heroHtml`, framed by `art()`), the record player (`deck`), EV Planner's `heroPicture` from
+  `/ev_household_planner_static/ev-planner-insight.js` (drawn into its own shadow root by `paintEv`), `hv-dish.js`
+  (Middagsro's dish drawings), `isoRoom` for the small Rum card.
+- New exports: hv-music `kitchenSpeakers/kitchenJoin/kitchenSources/kitchenBrowse/kitchenPlay/kitchenThumb`,
+  hv-security `kitchenSecurity`. Timers can be paused (`paused` = ms left), also respected by Let.
+- Tests: `smoke-kk.mjs` FULL; `run.mjs` serves EV Planner's frontend with `EV_STATIC=<folder>`.
+- Next (0.77.0): the design's popups for Musik, Biler (Bilernes uge), Madplan + cooking, Sikkerhed, Rum and the quick
+  menu "Hvad skal ske?" in Fuld.
+
+### The variants
+| Variant | Where | Chosen by |
+|---|---|---|
+| Telefon | iPhone | width under 700 px |
+| PC/tablet | PC, iPad | wider |
+| Køkkenskærm Let | M10 in Fully | `app.html?skaerm=koekken` (Fully's start URL) |
+| Køkkenskærm Fuld | faster screen | `app.html?skaerm=koekken&udgave=fuld` |
+
 ## 0.75.1 (kitchen screen fixes)
 - Pages from the kitchen screen open as popups (`pageOpen`/`pagePaint` in hv-kokken.js, drawn by the page's own module).
   A real page (`leave`) is only used outside a kiosk and when the user is a member.

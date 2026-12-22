@@ -106,7 +106,39 @@ const SHARED = `(async () => { ${OPEN}
   return 'popups: ' + out.join(', ');
 })()`;
 
+/* 0.76.0: the Fuld look (udgave="fuld"): glass, the design's art on the small cards (the appliance, the record
+   player, the plate) and the design's big cards (Musik with its three tabs, the cars with Smart / Lad nu, the timer's
+   ring). Let keeps its own faces. */
+const FULL = `(async () => { ${READY} p.setAttribute('udgave', 'fuld'); p.setAttribute('screen', 'koekken'); p._kkStarted = false; p.requestRender(true); await wait(1500);
+  const kk = root.querySelector('#kk'); if (!kk?.classList.contains('full')) throw new Error('not the Fuld look');
+  const card = (k) => root.querySelector('.kk-c[data-kk=' + k + ']');
+  if (!card('appl')?.querySelector('.kk-s .kf-art .apb-hero')) throw new Error('no appliance art');
+  if (!card('musik')?.querySelector('.kk-s .kf-deck .dk')) throw new Error('no record player');
+  if (!card('mad')?.querySelector('.kk-s .kf-dish')) throw new Error('no dish');
+  if (!card('strom')?.querySelector('.kk-s .kf-bars i')) throw new Error('no price bars');
+  if (getComputedStyle(card('strom')).backdropFilter.indexOf('blur') < 0) throw new Error('no glass');
+  card('musik').querySelector('.kk-hit').click(); await wait(1400);
+  if (!card('musik').querySelector('.kk-b .kf-deck .dk')) throw new Error('no big record player');
+  card('musik').querySelector('[data-act=kf-mt][data-v=hojt]').click(); await wait(700);
+  const spk = card('musik').querySelectorAll('.kf-spk').length; if (!spk) throw new Error('no speakers');
+  card('musik').querySelector('[data-act=kf-mt][data-v=udf]').click(); await wait(900);
+  if (!card('musik').querySelector('.kf-chips .kf-chip')) throw new Error('no sources');
+  card('musik').querySelector('[data-act=kf-mt][data-v=spil]').click(); await wait(400);
+  card('biler').querySelector('.kk-hit').click(); await wait(1400);
+  if (card('biler').querySelectorAll('.kf-car').length < 1) throw new Error('no cars');
+  calls.length = 0; card('biler').querySelector('[data-act=kf-evmode][data-v=charge_now]')?.click(); await wait(300);
+  card('ur').querySelector('.kk-hit').click(); await wait(1400);
+  card('ur').querySelector('[data-act=kf-tnew][data-m="5"]').click(); await wait(500);
+  if (!card('ur').querySelector('[data-act=kf-tpause]')) throw new Error('no pause for the timer');
+  card('ur').querySelector('[data-act=kf-tpause]').click(); await wait(1300);
+  const a = card('ur').querySelector('.kf-urt b').textContent; await wait(1200); if (card('ur').querySelector('.kf-urt b').textContent !== a) throw new Error('a paused timer ran on');
+  card('ur').querySelector('[data-act=kf-tpause]').click(); await wait(300);
+  localStorage.removeItem('hverdagsro-kk-timer');
+  return 'Fuld: art, deck, dish, glass, ' + spk + ' speakers, cars, the timer pauses';
+})()`;
+
 export const runs = [
+  ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", FULL],
   ["--user", "tablet", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", SHARED],
   ["--mock", "middagsro", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", COOK],
   ["--mock", "husfront", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", OPENS],

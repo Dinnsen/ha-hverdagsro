@@ -32,8 +32,10 @@ const server = http.createServer((req, res) => {
   // Middagsro's panel code: a small stand-in, or the real one with MIDDAGSRO_STATIC=<its frontend folder>
   // (and its state with MIDDAGSRO_STATE=<a middagsro/state answer as JSON>).
   const mr = rel.match(/^\/middagsro_static\/(.+)$/);
-  const base = mr ? path.resolve(process.env.MIDDAGSRO_STATIC || path.join(ROOT, "tests/frontend/fake-middagsro")) : ROOT;
-  const p = rel === "/middagsro_state.json" && process.env.MIDDAGSRO_STATE ? path.resolve(process.env.MIDDAGSRO_STATE) : mr ? path.join(base, mr[1]) : path.join(ROOT, rel);
+  // EV Planner's frontend (the cars by the charger on the kitchen screen's Fuld look) with EV_STATIC=<its folder>
+  const ev = process.env.EV_STATIC && rel.match(/^\/ev_household_planner_static\/(.+)$/);
+  const base = ev ? path.resolve(process.env.EV_STATIC) : mr ? path.resolve(process.env.MIDDAGSRO_STATIC || path.join(ROOT, "tests/frontend/fake-middagsro")) : ROOT;
+  const p = rel === "/middagsro_state.json" && process.env.MIDDAGSRO_STATE ? path.resolve(process.env.MIDDAGSRO_STATE) : ev ? path.join(base, ev[1]) : mr ? path.join(base, mr[1]) : path.join(ROOT, rel);
   if (!(p.startsWith(base) || p === path.resolve(process.env.MIDDAGSRO_STATE || "-")) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) {
     res.writeHead(404);
     return res.end();
