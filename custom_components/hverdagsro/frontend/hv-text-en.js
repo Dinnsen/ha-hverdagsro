@@ -146,6 +146,7 @@ export default {
   Skema: "Timetable",
   Ønsker: "Wishes",
   "Faste rutiner": "Routines",
+  "Køkkenskærm": "Kitchen screen", "Huset på hele skærmen, til en tablet i køkkenet": "The house on the whole screen, for a tablet in the kitchen",
   "Mit værelse": "My room",
   Regn: "Rain",
   Skyet: "Cloudy",

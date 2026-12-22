@@ -45,6 +45,7 @@ import klima from "./hv-klima.js";
 import elpris from "./hv-elpris.js";
 import r5app from "./hv-r5-app.js";
 import appboard from "./hv-appboard.js";
+import kokken, * as Kk from "./hv-kokken.js";
 import apphouse from "./hv-apphouse.js";
 // 0.38.0: 3D-hus (the family's own 3D file of the house)
 import m3, { resetTurns } from "./hv-m3.js";
@@ -61,7 +62,7 @@ import husbyg, * as Husbyg from "./hv-husbyg.js";
 
 /* The version this code was loaded as (its folder in the panel's url, see panel.py). */
 const LOADED = (String(import.meta.url).match(/\/([0-9][^/]*)\/hverdagsro-panel\.js/) || [])[1] || "";
-const MODULES = [home, lists, deck, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse, m3, m3import, m3edit, m3house, husbyg, rumkort, forside, himmel, roomba, opret, rplus, plans];
+const MODULES = [home, lists, deck, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse, m3, m3import, m3edit, m3house, husbyg, rumkort, forside, himmel, roomba, opret, rplus, plans, kokken];
 
 /* The tabs, in order. [view, label, icon, module flag (or null), who] */
 const PARENT_TABS = [
@@ -426,6 +427,24 @@ class HverdagsroPanel extends HTMLElement {
     this._clayTop();
     const ctx = this.ctx;
     if (!ctx.data) return;
+    // 0.75.0: the kitchen screen (hv-kokken.js) – a tablet with the app's ?skaerm=koekken starts there; while it is
+    // shown the page under it is not drawn
+    if (this.hasAttribute("screen") && !this._kkStarted && ctx.data.setup_done) {
+      this._kkStarted = true;
+      Kk.open(ctx);
+    }
+    if (Kk.isOpen()) {
+      this._lastRender = performance.now();
+      this._dirty = false;
+      ctx._watch = new Set();
+      Kk.onRender(ctx);
+      try {
+        buildFab(ctx, ctx.$("fab"), new Date().getHours() + new Date().getMinutes() / 60);
+      } catch (err) {
+        console.error("Hverdagsro:", err);
+      }
+      return;
+    }
     this._lastRender = performance.now();
     this._dirty = false;
     const valid = this._validView();
@@ -633,7 +652,8 @@ class HverdagsroPanel extends HTMLElement {
     ctx.$("alarm-btn").addEventListener("click", () => ctx.acts.alarm?.(null, null, ctx));
     ctx.$("waste-hit").addEventListener("click", () => this._wasteSheet());
     ctx.$("wx-btn").addEventListener("click", () => {
-      if (this._front) return Front.weather(ctx, this);
+      // 0.75.0: on a wide screen the weather opens as the kitchen screen's big weather popup
+      if (this._front) return innerWidth >= 900 ? Kk.openWeather(ctx) : Front.weather(ctx, this);
       if (ctx.view !== this._homeView()) {
         this._wxOpen = true;
         ctx.go(this._homeView());
@@ -1162,6 +1182,7 @@ class HverdagsroPanel extends HTMLElement {
       ${ctx.isParent ? `${me ? `<button class="pm-i" data-pm="person:${esc(me.id)}">${svg("user")}<span><b>${esc(ctx.t("Min side"))}</b><small>${esc(ctx.t("Opgaver og ugen"))}</small></span></button>` : ""}
       ${ctx.views.rutiner ? `<button class="pm-i" data-pm="rutiner">${svg("repeat")}<span><b>${esc(ctx.t("Faste rutiner"))}</b><small>${esc(ctx.t("Opgaver, hent og bring, rutinetavler"))}</small></span></button>` : ""}
       ${ctx.views.hus ? `<button class="pm-i" data-pm="hus">${svg("house")}<span><b>${esc(ctx.t("Husbygger"))}</b><small>${esc(ctx.t("Tegning, 3D og billeder af huset"))}</small></span></button>` : ""}
+      <button class="pm-i" data-pm="kk:open">${svg("tablet")}<span><b>${esc(ctx.t("Køkkenskærm"))}</b><small>${esc(ctx.t("Huset på hele skærmen, til en tablet i køkkenet"))}</small></span></button>
       <button class="pm-i fam" data-pm="indstillinger">${svg("shield")}<span><b>${esc(ctx.t("Familieindstillinger"))}</b><small>${esc(ctx.t("Funktioner, quick actions og alarm"))}</small></span></button>` : ""}
       ${others.length ? `<button class="pm-i" data-pm="who">${svg("users")}<span><b>${esc(ctx.t("Skift bruger"))}</b><small>${esc(others.map((x) => x.name).join(", "))}</small></span></button>` : ""}</div>`;
     ctx.root.appendChild(bg);
@@ -1177,6 +1198,7 @@ class HverdagsroPanel extends HTMLElement {
       if (b) {
         close();
         if (b.dataset.pm === "who") this._whoSheet();
+        else if (b.dataset.pm === "kk:open") Kk.open(ctx);
         else ctx.go(b.dataset.pm);
       } else if (!e.target.closest(".pm")) close();
     });
@@ -1391,6 +1413,8 @@ class HverdagsroPanel extends HTMLElement {
   _bindMain() {
     const ctx = this.ctx;
     const root = this.shadowRoot;
+    // every touch counts for the kitchen screen's idle time (it returns by itself on a kitchen tablet)
+    root.addEventListener("pointerdown", () => Kk.touched(), true);
     root.addEventListener("click", (e) => {
       if (e.target.closest(".sheet") && !e.target.closest("[data-act],[data-go]")) return;
       const go = e.target.closest("[data-go]");

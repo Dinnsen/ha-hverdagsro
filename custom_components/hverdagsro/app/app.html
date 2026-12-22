@@ -42,6 +42,19 @@ import {
 } from "./haws-9.4.0.js"; // bundled in the integration, no CDN
 
 const KEY = "hverdagsro-hass-tokens";
+// 0.75.0: a screen of its own (?skaerm=koekken: the kitchen screen on a tablet in a kiosk browser). Kept, so it
+// survives Home Assistant's sign-in (which returns to the page without the query); ?skaerm= alone stops it.
+const SCREEN_KEY = "hverdagsro-screen";
+(() => {
+  const q = new URLSearchParams(location.search);
+  if (!q.has("skaerm")) return;
+  try {
+    const v = (q.get("skaerm") || "").toLowerCase();
+    if (v === "koekken" || v === "køkken") localStorage.setItem(SCREEN_KEY, "koekken");
+    else localStorage.removeItem(SCREEN_KEY);
+  } catch {}
+})();
+const SCREEN = (() => { try { return localStorage.getItem(SCREEN_KEY) || ""; } catch { return ""; } })();
 const PANEL = "hverdagsro";
 const root = document.documentElement;
 const msg = document.getElementById("msg");
@@ -131,6 +144,7 @@ function formatter(language) {
 }
 
 // ------------------------------------------------------------------ start
+const APP_PATH = location.pathname + location.search;
 async function start() {
   let auth;
   try {
@@ -224,6 +238,8 @@ async function start() {
   const element = document.createElement(custom.name || "hverdagsro-panel");
   // In the app: no menu button (there is no sidebar to open) and no "add to home screen" of the sidebar's page.
   element.setAttribute("app", "");
+  // The kitchen screen: Hverdagsro only, never Home Assistant's own pages.
+  if (SCREEN) element.setAttribute("screen", SCREEN);
   element.panel = panel;
   element.narrow = innerWidth < 870;
 
@@ -279,11 +295,15 @@ async function start() {
   // The panel opens Home Assistant's own pages (EV Planner, Middagsro, a list) as in the sidebar: here they open
   // in Home Assistant's frontend, and back returns to the app.
   addEventListener("location-changed", () => {
-    if (!location.pathname.startsWith("/hverdagsro_app/")) location.reload();
+    if (location.pathname.startsWith("/hverdagsro_app/")) return;
+    // a kiosk stays in Hverdagsro: back to the app's own address, nothing else happens
+    if (SCREEN) history.replaceState(null, "", APP_PATH);
+    else location.reload();
   });
   // An entity's details: Home Assistant's history of it.
   element.addEventListener("hass-more-info", (ev) => {
     const id = ev.detail?.entityId;
+    if (SCREEN) return;
     if (id) location.assign(`/history?entity_id=${encodeURIComponent(id)}`);
   });
 

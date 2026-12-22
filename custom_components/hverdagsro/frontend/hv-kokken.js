@@ -1,0 +1,1233 @@
+/* Hverdagsro – Køkkenskærmen (0.75.0, the approved "Huset fylder 2" for a tablet in the kitchen).
+
+   The house fills the screen (the same picture as Hjem's top: hv-husfront.js housePicture), with the clock and the
+   weather over it and one row of small cards along the bottom. A tap on a card makes it big where it is; a swipe goes
+   to the next card (or the next page of cards); a tap on the house makes it small again. "Åbn" opens the card's own
+   popup or page: the weather (openWeather, below), Elpriser, the appliance's board, the car, the room (the room
+   cards from Hjem), the meal tonight in cooking mode (from Middagsro, the screen kept on), Sikkerhed, Musik, Kalender
+   and the waste. The quick menu is Hverdagsro's own + button, bottom right.
+
+   It is a layer over the panel (not a page): the page under it is not drawn while it is shown, so an old tablet only
+   draws this. Started with the app's address ?skaerm=koekken (app.html sets the panel's screen attribute; a kiosk
+   browser shows it and nothing else), or from Mere › Køkkenskærm. With the screen attribute it comes back by itself
+   after two minutes without a touch, and Home Assistant's own pages are never opened.
+
+   Kept light for a slow tablet: no backdrop blur, only transforms and opacity animate, the house is one canvas painted
+   when its picture changes, and everything stops while the screen is off (document hidden).
+
+   CSS prefix kk-. */
+import { esc, morph, startOfDay } from "./hv-core.js";
+import { svg } from "./hv-icons.js";
+import { own } from "./hv-text.js";
+import { weatherKind } from "./hv-sky.js";
+import { housePicture, paintInto } from "./hv-husfront.js";
+import { priceSlots, hourly, levelOf, priceUnit } from "./hv-cheap.js";
+import { openElpriser } from "./hv-elpris.js";
+import { evCars, carSheet, priceColor } from "./hv-energy.js";
+import { roomCards } from "./hv-rumkort.js";
+import { cardRooms } from "./hv-hjemrum.js";
+import { openCount } from "./hv-security.js";
+import { alarmState, alarmLabel, quickFor, qaVisible, runQA } from "./hv-quick.js";
+import { status as applStatus, kindName } from "./hv-appliances.js";
+import { boardModel, heroHtml, openBoard } from "./hv-appboard.js";
+import { quickSpeakers, quickZone } from "./hv-music.js";
+import { dinnerOn, mealsFor } from "./hv-lists.js";
+
+const SM = 132, BIG = 440, GAP = 10, BH = 360, IDLE = 120e3;
+const C = { strom: "#F5C84B", appl: "#62B6FF", musik: "#FFA15C", biler: "#4ADE80", mad: "#FF7A6B", rut: "#9C8CFF", sik: "#4ADE80", rum: "#F5C84B", kal: "#F98BC4", vejr: "#62B6FF", ur: "#FFA15C", affald: "#4ADE80" };
+const K = { ctx: null, open: false, focus: null, pg: 0, el: null, timer: null, last: 0, away: false, x: null, swiped: 0, wake: null, ring: null };
+const pad = (n) => String(n).padStart(2, "0");
+const BAD = new Set(["unknown", "unavailable", "", undefined, null]);
+const cap = (s) => String(s || "").charAt(0).toUpperCase() + String(s || "").slice(1);
+const kiosk = (ctx) => ctx.panel?.hasAttribute?.("screen");
+
+/* ------------------------------------------------------------------ the weather */
+const WXT = { "clear-night": "Klart", sunny: "Sol", partlycloudy: "Delvis skyet", cloudy: "Skyet", fog: "Tåge", rainy: "Regn", pouring: "Kraftig regn", snowy: "Sne", "snowy-rainy": "Slud", windy: "Blæsende", "windy-variant": "Blæsende", lightning: "Torden", "lightning-rainy": "Torden", hail: "Hagl", exceptional: "Usædvanligt vejr" };
+const icoOf = (cond, at) => {
+  const k = weatherKind(cond);
+  if (k === "sun" && at) {
+    const h = new Date(at).getHours();
+    if (h < 7 || h >= 17) return "moon";
+  }
+  return k;
+};
+function wxNow(ctx) {
+  const id = ctx.data.settings.weather || ctx.entities("weather")[0];
+  const st = id ? ctx.st(id) : null;
+  if (!st || BAD.has(st.state)) return null;
+  const a = st.attributes || {};
+  const f = ctx.forecast || {};
+  const now = Date.now();
+  const hours = (f.hourly || []).filter((x) => +new Date(x.datetime) > now - 3600e3).slice(0, 25);
+  return { id, st, a, cond: st.state, temp: a.temperature, unit: a.wind_speed_unit || "m/s", hours, days: (f.daily || []).slice(0, 7) };
+}
+const ms = (v, unit) => (v == null || !Number.isFinite(+v) ? null : /km/.test(unit) ? +v / 3.6 : /mph/.test(unit) ? +v * 0.447 : +v);
+const wet = (x) => (x.precipitation || 0) >= 0.2 || (x.precipitation_probability ?? 0) >= 60;
+/* When it rains next (or now) and when it stops again, within the hours given. */
+function rainSpell(hours) {
+  const i = hours.findIndex(wet);
+  if (i < 0) return null;
+  let j = i;
+  while (j + 1 < hours.length && wet(hours[j + 1])) j++;
+  const part = hours.slice(i, j + 1), top = part.reduce((a, b) => ((b.precipitation || 0) > (a.precipitation || 0) ? b : a), part[0]);
+  return { from: new Date(hours[i].datetime), to: new Date(+new Date(hours[j].datetime) + 3600e3), now: i === 0, mm: part.reduce((s, x) => s + (x.precipitation || 0), 0), top: new Date(top.datetime) };
+}
+const deg = (v) => (v == null || !Number.isFinite(+v) ? "–" : `${Math.round(+v)}°`);
+/* Day length for a date at a latitude (hours), as an almanac does it (the sun's declination). */
+function dayLength(d, lat) {
+  const n = Math.round((startOfDay(d) - new Date(d.getFullYear(), 0, 0)) / 864e5);
+  const decl = 23.44 * Math.sin(((2 * Math.PI) / 365) * (n - 81)) * (Math.PI / 180), phi = (lat * Math.PI) / 180;
+  const c = (Math.sin((-0.833 * Math.PI) / 180) - Math.sin(phi) * Math.sin(decl)) / (Math.cos(phi) * Math.cos(decl));
+  return c >= 1 ? 0 : c <= -1 ? 24 : (2 * Math.acos(c) * 180) / Math.PI / 15;
+}
+/* What to wear, from the hours of the day ahead (07–21). */
+function wear(ctx, W) {
+  const t = ctx.t, out = [], day = W.hours.filter((x) => {
+    const h = new Date(x.datetime).getHours();
+    return h >= 7 && h <= 21;
+  }).slice(0, 14);
+  const L = day.length ? day : W.hours.slice(0, 12);
+  const feels = Math.min(...L.map((x) => x.apparent_temperature ?? x.temperature).filter(Number.isFinite), W.a.apparent_temperature ?? W.temp ?? 99);
+  const rain = L.some(wet), heavy = L.some((x) => (x.precipitation || 0) >= 1.5), snow = L.some((x) => /snow/.test(x.condition || ""));
+  const uv = Math.max(0, ...L.map((x) => x.uv_index || 0), W.a.uv_index || 0);
+  if (snow) out.push(["snow", t("Varmt tøj og støvler"), "#B3A6FF"]);
+  else if (rain) out.push(["rain", t("Regnjakke"), "#62B6FF"]);
+  if (feels <= 3) out.push(["snow", t("Hue og vanter"), "#B3A6FF"]);
+  else if (feels <= 12 && !rain) out.push(["walk", t("Jakke"), "#9C8CFF"]);
+  if (rain && heavy && !snow) out.push(["walk", t("Gummistøvler"), "#5CD6A6"]);
+  if (uv >= 3) out.push(["sun", t("Solcreme"), "#F5C84B"]);
+  if (!out.length) out.push(["sun", t("Let tøj"), "#F5C84B"]);
+  return out;
+}
+/* Worth knowing: frost tonight, strong wind, the sun's day. */
+function worth(ctx, W) {
+  const t = ctx.t, out = [];
+  const night = W.hours.slice(0, 24).filter((x) => {
+    const h = new Date(x.datetime).getHours();
+    return h >= 20 || h <= 8;
+  });
+  const low = Math.min(...night.map((x) => x.temperature).filter(Number.isFinite));
+  if (Number.isFinite(low) && low <= 0.5) out.push(["snow", "#9AD0FF", t("Frost i nat ned til {t}", { t: deg(low) }), t("Bilruderne kan fryse til i morgen tidlig")]);
+  const gust = Math.max(0, ...W.hours.slice(0, 18).map((x) => ms(x.wind_gust_speed ?? x.wind_speed, W.unit) || 0));
+  if (gust >= 14) out.push(["air", "#FFA15C", t("Kraftig vind, stød op til {n} m/s", { n: Math.round(gust) }), t("Tag ting ind fra haven")]);
+  const sun = ctx.hass.states["sun.sun"]?.attributes || {};
+  const rise = sun.next_rising ? new Date(sun.next_rising) : null, set = sun.next_setting ? new Date(sun.next_setting) : null;
+  if (rise && set) {
+    const lat = +ctx.hass.config?.latitude || 56, now = new Date();
+    const a = dayLength(now, lat), b = dayLength(new Date(+now + 864e5), lat), diff = Math.round((b - a) * 60);
+    const len = `${Math.floor(a)} t ${Math.round((a % 1) * 60)} min`;
+    const sub = diff > 0 ? t("Dagene bliver længere · +{n} min i morgen", { n: diff }) : diff < 0 ? t("Dagene bliver kortere · {n} min i morgen", { n: diff }) : t("Lige så lang i morgen");
+    out.push(["sunrise", "#F5C84B", `${t("Sol")} ${ctx.fmt.time(rise)}–${ctx.fmt.time(set)} · ${len}`, sub]);
+  }
+  return out;
+}
+function chart(ctx, W) {
+  const H = W.hours.slice(0, 24);
+  if (H.length < 4) return "";
+  const w = 704, h = 170, cw = w / H.length, temps = H.map((x) => x.temperature);
+  const lo = Math.min(...temps) - 1, hi = Math.max(...temps) + 1, base = h - 40;
+  const ty = (v) => 26 + (1 - (v - lo) / (hi - lo || 1)) * (h - 120);
+  const pts = H.map((x, i) => [i * cw + cw / 2, ty(x.temperature)]);
+  let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) {
+    const mx = ((pts[i - 1][0] + pts[i][0]) / 2).toFixed(1);
+    d += ` C${mx},${pts[i - 1][1].toFixed(1)} ${mx},${pts[i][1].toFixed(1)} ${pts[i][0].toFixed(1)},${pts[i][1].toFixed(1)}`;
+  }
+  // dark hours: from the sun's setting to its rising, within the 24 hours
+  const sun = ctx.hass.states["sun.sun"]?.attributes || {}, t0 = +new Date(H[0].datetime);
+  const xs = (at) => ((+at - t0) / 3600e3) * cw;
+  let night = "";
+  if (sun.next_setting && sun.next_rising) {
+    const set = new Date(sun.next_setting), rise = new Date(sun.next_rising);
+    const a = rise < set ? 0 : xs(set), b = rise < set ? xs(rise) : Math.min(w, xs(rise));
+    if (rise < set && b > 0) night += `<rect x="0" y="0" width="${Math.min(w, b).toFixed(0)}" height="${h - 34}" rx="14" class="kkw-night"/>`;
+    const s2 = rise < set ? xs(set) : a, e2 = rise < set ? xs(new Date(+rise + 864e5)) : b;
+    if (s2 < w) night += `<rect x="${Math.max(0, s2).toFixed(0)}" y="0" width="${(Math.min(w, rise < set ? e2 : e2 > s2 ? e2 : w) - Math.max(0, s2)).toFixed(0)}" height="${h - 34}" rx="14" class="kkw-night"/>`;
+  }
+  const bars = H.map((x, i) => {
+    const mm = x.precipitation || 0, p = x.precipitation_probability;
+    if (mm < 0.05 && !(p >= 40)) return "";
+    const bh = Math.min(70, mm * 30 + 6);
+    return `<rect x="${(i * cw + 4).toFixed(1)}" y="${(base - bh).toFixed(1)}" width="${(cw - 8).toFixed(1)}" height="${bh.toFixed(1)}" rx="5" fill="#62B6FF" opacity="${(0.35 + (p ?? 70) / 160).toFixed(2)}"/>`;
+  }).join("");
+  const labels = H.map((x, i) => (i % 3 ? "" : `<text x="${pts[i][0].toFixed(0)}" y="${(pts[i][1] - 14).toFixed(0)}" class="kkw-t">${deg(x.temperature)}</text><text x="${pts[i][0].toFixed(0)}" y="${base + 22}" class="kkw-h">${i === 0 ? esc(ctx.t("Nu")) : pad(new Date(x.datetime).getHours())}</text>`)).join("");
+  const icons = H.map((x, i) => (i % 3 ? "" : `<span class="kkw-ic" style="left:${(18 + i * cw + cw / 2 - 13).toFixed(0)}px">${svg(icoOf(x.condition, x.datetime))}</span>`)).join("");
+  const wind = H.map((x, i) => {
+    if (i % 3) return "";
+    const v = ms(x.wind_speed, W.unit);
+    return `<span class="kkw-wd" style="left:${(18 + i * cw + cw / 2 - 20).toFixed(0)}px"><svg width="16" height="16" viewBox="0 0 16 16" style="transform:rotate(${((x.wind_bearing ?? 0) + 180) % 360}deg)"><path d="M8 2 L13 13 L8 10 L3 13 Z"/></svg><b class="num">${v == null ? "–" : Math.round(v)}</b></span>`;
+  }).join("");
+  return `<svg class="kkw-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><defs><linearGradient id="kkwg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F5B21E" stop-opacity=".45"/><stop offset="1" stop-color="#F5B21E" stop-opacity="0"/></linearGradient></defs>${night}${bars}
+    <path d="${d} L${pts[pts.length - 1][0].toFixed(1)},${base} L${pts[0][0].toFixed(1)},${base} Z" fill="url(#kkwg)" opacity=".5"/><path d="${d}" fill="none" stroke="#F5B21E" stroke-width="4" stroke-linecap="round"/>
+    <line x1="${pts[0][0].toFixed(0)}" y1="8" x2="${pts[0][0].toFixed(0)}" y2="${base}" stroke="#fff" stroke-width="2" stroke-dasharray="3 5"/><circle cx="${pts[0][0].toFixed(0)}" cy="${pts[0][1].toFixed(0)}" r="7" fill="#fff" stroke="#F5B21E" stroke-width="3"/>${labels}</svg>${icons}${wind}`;
+}
+function rainWords(ctx, W) {
+  const t = ctx.t, r = rainSpell(W.hours.slice(0, 24));
+  if (!r) return { head: t("Tørt det næste døgn"), sub: "", r };
+  const mm = ctx.fmt.num(r.mm, r.mm < 10 ? 1 : 0);
+  const tom = startOfDay(r.to) > startOfDay(new Date());
+  const head = r.now ? t("Regn nu, til ca. kl. {to}", { to: pad(r.to.getHours()) }) : t("Regn fra kl. {from} til ca. {to}", { from: pad(r.from.getHours()), to: pad(r.to.getHours()) });
+  return { head, sub: `${t("Mest kl. {h}", { h: pad(r.top.getHours()) })} · ${mm} mm ${t("i alt")}${tom ? "" : ` · ${t("tørt bagefter")}`}`, r };
+}
+function weatherHtml(ctx) {
+  const t = ctx.t, W = wxNow(ctx);
+  if (!W) return `<div class="kkw-empty">${esc(t("Vejret er ikke sat op."))}</div>`;
+  const a = W.a, feels = a.apparent_temperature, wind = ms(a.wind_speed, W.unit), gust = ms(a.wind_gust_speed, W.unit);
+  const rw = rainWords(ctx, W);
+  const hrs = rw.r && !rw.r.now ? Math.max(1, Math.round((rw.r.from - Date.now()) / 3600e3)) : 0;
+  const now = `<div class="kkw-now ${esc(weatherKind(W.cond))}"><div class="kkw-anim" aria-hidden="true">${svg(icoOf(W.cond, new Date()))}${weatherKind(W.cond) === "rain" ? "<i></i><i></i><i></i><i></i>" : ""}</div>
+    <div class="kkw-big"><b class="num">${deg(W.temp)}</b><span>${esc(t(WXT[W.cond] || "Vejret"))}</span><small>${esc([feels != null ? t("Føles som {t}", { t: deg(feels) }) : "", wind != null ? `${Math.round(wind)} m/s` : ""].filter(Boolean).join(" · "))}</small></div>
+    <div class="kkw-rain">${svg("drop")}<div><b>${esc(rw.head)}</b>${rw.sub ? `<small>${esc(rw.sub)}</small>` : ""}</div></div>
+    ${hrs ? `<div class="kkw-k">${esc(t("Tørt nu · {n} timer til regn", { n: hrs }))}</div>` : ""}</div>`;
+  const chips = wear(ctx, W).map(([i, n, c]) => `<span class="kkw-chip" style="--c:${c}">${svg(i)}${esc(n)}</span>`).join("");
+  const facts = worth(ctx, W).map(([i, c, h, s]) => `<div class="kkw-fact">${svg(i)}<span><b>${esc(h)}</b><small>${esc(s)}</small></span></div>`).join("");
+  const dew = a.dew_point;
+  const tiles = [
+    ["wave", t("Vind"), wind != null ? `${Math.round(wind)} m/s` : "–", [gust != null ? t("Stød {n}", { n: Math.round(gust) }) : "", a.wind_bearing != null ? t("fra {d}", { d: bearing(ctx, a.wind_bearing) }) : ""].filter(Boolean).join(" · ")],
+    ["drop", t("Fugt"), a.humidity != null ? `${Math.round(a.humidity)} %` : "–", dew != null ? t("Dugpunkt {t}", { t: deg(dew) }) : ""],
+    ["sun", "UV", a.uv_index != null ? ctx.fmt.num(a.uv_index, 0) : "–", (a.uv_index ?? 0) >= 6 ? t("Høj – brug solcreme") : (a.uv_index ?? 0) >= 3 ? t("Moderat") : t("Lav")],
+  ].map(([i, n, v, s]) => `<div class="kkw-tile">${svg(i)}<div><small>${esc(n)}</small><b class="num">${esc(v)}</b><em>${esc(s)}</em></div></div>`).join("");
+  const days = W.days;
+  let week = "";
+  if (days.length) {
+    const lo = Math.min(...days.map((d) => d.templow ?? d.temperature)), hi = Math.max(...days.map((d) => d.temperature)), span = hi - lo || 1, t0 = +startOfDay(new Date());
+    week = days.map((d) => {
+      const mn = d.templow ?? d.temperature, mx = d.temperature, dd = +startOfDay(new Date(d.datetime));
+      const nm = dd === t0 ? t("I dag") : cap(ctx.fmt.day(d.datetime)), mm = d.precipitation || 0, k = weatherKind(d.condition);
+      return `<div class="kkw-d"><span>${esc(nm)}</span><i class="kkw-di ${k}">${svg(k)}</i><em class="num${(d.precipitation_probability ?? (mm >= 2 ? 80 : 0)) >= 50 ? " wet" : ""}">${mm >= 0.1 ? `${ctx.fmt.num(mm, 1)} mm` : ""}</em><small class="num">${deg(mn)}</small><span class="kkw-bar"><i style="left:${(((mn - lo) / span) * 100).toFixed(0)}%;right:${(100 - ((mx - lo) / span) * 100).toFixed(0)}%"></i></span><b class="num">${deg(mx)}</b></div>`;
+    }).join("");
+  }
+  return `<div class="kkw">
+    <div class="kkw-l">${now}
+      <div class="kkw-sec">${esc(t("Det skal I have på"))}</div><div class="kkw-chips">${chips}</div>
+      ${facts ? `<div class="kkw-sec">${esc(t("Værd at vide"))}</div>${facts}` : ""}</div>
+    <div class="kkw-r">
+      <div class="kkw-24"><div class="kkw-sec">${esc(t("De næste 24 timer"))}</div><div class="kkw-leg"><span><i class="t"></i>${esc(t("Temperatur"))}</span><span><i class="r"></i>${esc(t("Regn"))}</span><span><i class="n"></i>${esc(t("Mørkt"))}</span></div>
+        <div class="kkw-chart">${chart(ctx, W) || `<p class="kkw-wait">${esc(t("Vejrudsigten er ikke hentet endnu."))}</p>`}</div></div>
+      <div class="kkw-row2"><div class="kkw-tiles">${tiles}</div>${week ? `<div class="kkw-week"><div class="kkw-sec">${esc(t("Ugen"))}</div>${week}</div>` : ""}</div>
+    </div></div>`;
+}
+const DIRS = ["N", "NØ", "Ø", "SØ", "S", "SV", "V", "NV"], DIRS_EN = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+const bearing = (ctx, b) => (ctx.lang() === "da" ? DIRS : DIRS_EN)[Math.round((((+b % 360) + 360) % 360) / 45) % 8];
+
+/* The weather as a popup: here on the kitchen screen, and on a wide screen when the weather is tapped (panel). */
+export const openWeather = own("kokken", (ctx) => {
+  const t = ctx.t, W = wxNow(ctx);
+  const upd = W?.st?.last_updated ? ctx.fmt.time(W.st.last_updated) : "";
+  const s = ctx.sheet(`<div class="kk-sh"><div class="kk-shh"><span class="kk-shi" style="--c:#62B6FF">${svg("cloudy")}</span><div><h2>${esc(t("Vejret"))}</h2><small>${esc([W ? ctx.name(W.id) : "", upd ? t("opdateret {t}", { t: upd }) : ""].filter(Boolean).join(" · "))}</small></div><button class="kk-shx" data-close>${svg("x")}${esc(t("Luk"))}</button></div><div class="kk-shb" id="kkw-body">${weatherHtml(ctx)}</div></div>`, { wide: true, cls: "kk-sheet" });
+  const tick = setInterval(() => {
+    if (!s.el.isConnected) return clearInterval(tick);
+    const b = s.el.querySelector("#kkw-body");
+    if (b) morph(b, own("kokken", weatherHtml)(ctx));
+  }, 60e3);
+  return s;
+});
+
+/* ------------------------------------------------------------------ the cards */
+const head = (k, icon, label) => `<span class="kk-eb">${svg(icon)}${esc(label)}</span>`;
+
+function cStrom(ctx) {
+  const t = ctx.t;
+  if (!ctx.data.settings.price) return null;
+  let slots = [];
+  try {
+    slots = priceSlots(ctx);
+  } catch (e) {
+    return null;
+  }
+  if (!slots.length) return null;
+  const now = new Date(), H = hourly(slots, now, 24).filter((x) => x.p != null);
+  if (!H.length) return null;
+  const { cur } = priceUnit(ctx), p = H[0].p, list = H.map((x) => x.p), lv = levelOf(p, list);
+  const min = H.reduce((a, b) => (b.p < a.p ? b : a)), max = H.reduce((a, b) => (b.p > a.p ? b : a));
+  const lo = Math.min(...list), hi = Math.max(...list), span = hi - lo || 1;
+  const barsS = H.slice(0, 18).map((x) => `<i style="height:${(8 + ((x.p - lo) / span) * 40).toFixed(0)}px;background:${priceColor(x.p)}"></i>`).join("");
+  const barsB = H.map((x, i) => `<i class="${i === 0 ? "now" : ""}${x === min ? " min" : ""}" style="height:${(10 + ((x.p - lo) / span) * 110).toFixed(0)}px;background:${priceColor(x.p)}"></i>`).join("");
+  const labs = H.filter((x, i) => i % 3 === 0).map((x) => `<span>${pad(x.at.getHours())}</span>`).join("");
+  const word = { cheap: t("Billig"), mid: t("Mellem"), dear: t("Dyr") }[lv];
+  return {
+    k: "strom", label: t("Strøm"), icon: "bolt",
+    small: `<div class="kk-pbars">${barsS}</div><b class="kk-v num">${ctx.fmt.num(p, 2)}<small> ${esc(cur)}</small></b>`,
+    big: `<div class="kk-bh"><b class="kk-huge num">${ctx.fmt.num(p, 2)}</b><span class="kk-u">${esc(priceUnit(ctx).unit)}</span><span class="kk-tag lv-${lv}">${esc(word)}</span></div>
+      <div class="kk-bs"><b class="ok">${esc(t("Billigst {from}", { from: ctx.fmt.time(min.at) }))}</b> · ${ctx.fmt.num(min.p, 2)} ${esc(cur)} · ${esc(t("dyrest {from}", { from: ctx.fmt.time(max.at) }))}</div>
+      <div class="kk-pb">${barsB}</div><div class="kk-pl">${labs}</div>`,
+    open: (c) => openElpriser(c),
+  };
+}
+
+function pickAppliance(ctx) {
+  const list = (ctx.data.appliances || []).filter((a) => a?.entity && ["washer", "dryer", "dish", "oven", "airfryer", "coffee", "vacuum", "mower", "hob"].includes(a.kind));
+  if (!list.length) return null;
+  const rank = (a) => {
+    const s = applStatus(ctx, a);
+    return { run: 0, paused: 1, scheduled: 2, done: 3, ready: 4, error: 0 }[s.key] ?? 9;
+  };
+  return { a: [...list].sort((x, y) => rank(x) - rank(y))[0], list };
+}
+const SHORT = { washer: "Vask", dryer: "Tørring", dish: "Opvask", oven: "Ovn", hob: "Kogeplade", airfryer: "Airfryer", coffee: "Kaffe", vacuum: "Støvsuger", mower: "Græsslåning" };
+function cAppl(ctx) {
+  const t = ctx.t, P = pickAppliance(ctx);
+  if (!P) return null;
+  const a = P.a, s = applStatus(ctx, a);
+  let m = null, hero = "";
+  try {
+    m = boardModel(ctx, a);
+    hero = heroHtml(ctx, a, m, { card: true });
+  } catch (e) {
+    hero = "";
+  }
+  const name = a.name || kindName(a.kind);
+  const others = P.list.filter((x) => x !== a).slice(0, 3).map((x) => {
+    const st = applStatus(ctx, x);
+    return `<button class="kk-mini" data-act="kk-board" data-id="${esc(x.id)}">${svg(x.kind)}<span><b>${esc(x.name || kindName(x.kind))}</b><small>${esc(st.txt)}</small></span></button>`;
+  }).join("");
+  return {
+    k: "appl", label: t(SHORT[a.kind] || "Apparater"), icon: a.kind,
+    small: `<span class="kk-sart">${svg(a.kind)}</span><b class="kk-v t">${esc(s.txt.length > 11 ? s.txt.split(" ").slice(-1)[0] : s.txt)}</b>`,
+    big: `<div class="kk-appl">${hero || `<div class="kk-applf">${svg(a.kind)}<b>${esc(s.txt)}</b></div>`}</div>${others ? `<div class="kk-minis">${others}</div>` : ""}`,
+    open: (c) => openBoard(c, a.id),
+  };
+}
+
+function cMusik(ctx) {
+  const t = ctx.t;
+  if (!ctx.on("music")) return null;
+  let list = [], zone = null;
+  try {
+    list = quickSpeakers(ctx);
+    zone = quickZone(ctx);
+  } catch (e) {
+    return null;
+  }
+  if (!list.length) return null;
+  const z = list.find((x) => x.state === "playing") || list.find((x) => x.id === zone) || list[0];
+  const s = ctx.st(z.id), a = s?.attributes || {}, play = s?.state === "playing";
+  const pic = a.entity_picture ? `<img src="${esc(a.entity_picture)}" alt="" loading="lazy">` : svg("music");
+  const vol = a.volume_level != null ? Math.round(a.volume_level * 100) : null;
+  return {
+    k: "musik", label: t("Musik"), icon: "music",
+    small: `<span class="kk-disc${play ? " spin" : ""}">${pic}</span><b class="kk-v t">${esc(a.media_title || (play ? t("Spiller") : t("Stille")))}</b>`,
+    big: `<div class="kk-mu"><span class="kk-cover${play ? " spin" : ""}">${pic}</span><div class="kk-mut"><b>${esc(a.media_title || t("Intet spiller"))}</b><small>${esc([a.media_artist, z.name].filter(Boolean).join(" · "))}</small>
+      <div class="kk-mub"><button data-act="kk-media" data-id="${esc(z.id)}" data-s="media_previous_track" aria-label="${esc(t("Forrige"))}">${svg("prev")}</button><button class="pp" data-act="kk-media" data-id="${esc(z.id)}" data-s="media_play_pause" aria-label="${esc(play ? t("Pause") : t("Afspil"))}">${svg(play ? "pause" : "play")}</button><button data-act="kk-media" data-id="${esc(z.id)}" data-s="media_next_track" aria-label="${esc(t("Næste"))}">${svg("next")}</button></div>
+      ${vol != null ? `<label class="kk-vol">${svg("speaker")}<input type="range" min="0" max="100" value="${vol}" data-in="kk-vol" data-id="${esc(z.id)}" aria-label="${esc(t("Lydstyrke"))}"><b class="num">${vol}</b></label>` : ""}</div></div>`,
+    open: (c) => leave(c, "musik"),
+  };
+}
+
+function cBiler(ctx) {
+  const t = ctx.t;
+  let cars = [];
+  try {
+    cars = evCars(ctx);
+  } catch (e) {
+    return null;
+  }
+  if (!cars.length) return null;
+  const word = (c) => (c.charging ? t("Lader") : c.connected ? t("Tilsluttet") : c.home === false ? t("Ude") : t("Hjemme"));
+  const ring = (c, r = 30) => {
+    const p = Math.max(0, Math.min(100, c.soc ?? 0)), L = 2 * Math.PI * r;
+    return `<svg width="${r * 2 + 10}" height="${r * 2 + 10}" viewBox="0 0 ${r * 2 + 10} ${r * 2 + 10}" class="kk-ring"><circle cx="${r + 5}" cy="${r + 5}" r="${r}" stroke-width="7" class="tr"/><circle cx="${r + 5}" cy="${r + 5}" r="${r}" stroke-width="7" stroke="${c.color || "#4ADE80"}" stroke-dasharray="${((p / 100) * L).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 ${r + 5} ${r + 5})" stroke-linecap="round"/><text x="${r + 5}" y="${r + 10}" text-anchor="middle">${c.soc == null ? "–" : c.soc}</text></svg>`;
+  };
+  const first = cars.find((c) => c.charging) || cars[0];
+  return {
+    k: "biler", label: t("Biler"), icon: "car",
+    small: `<span class="kk-cars">${cars.slice(0, 2).map((c) => `<i style="--c:${c.color || "#4ADE80"}" class="${c.charging ? "ch" : ""}">${svg("car")}</i>`).join("")}</span><b class="kk-v num">${first.soc ?? "–"}<small> %</small></b>`,
+    big: `<div class="kk-carl">${cars.slice(0, 3).map((c) => `<button class="kk-car" data-act="kk-car" data-id="${esc(c.key)}">${ring(c)}<span><b>${esc(c.name)}</b><small>${esc(word(c))}${c.target ? ` · ${esc(t("mål {n} %", { n: c.target }))}` : ""}</small></span>${svg("chev")}</button>`).join("")}</div>`,
+    open: (c) => carSheet(c, first.key),
+  };
+}
+
+/* Middagsro's meal plan with the recipe (steps and ingredients), when Middagsro is there. */
+function mrDay(ctx) {
+  const st = ctx.load("kk:mr", () => ctx.hass.callWS({ type: "middagsro/state" }).catch(() => null), 10 * 60e3);
+  const today = ctx.fmt.iso(new Date());
+  const day = st?.latest_plan?.days?.find((d) => d.date === today) || null;
+  if (!day) return null;
+  let src = day;
+  if (day.uses_leftovers_from && !(day.ingredients || []).length) {
+    const orig = st.latest_plan.days.find((d) => d.date === day.uses_leftovers_from);
+    if (orig) src = { ...day, orig };
+  }
+  return src;
+}
+function cMad(ctx) {
+  const t = ctx.t;
+  if (!ctx.on("meals") || !ctx.data.settings.meals_calendar) return null;
+  let dn = null;
+  try {
+    dn = dinnerOn(mealsFor(ctx), new Date());
+  } catch (e) {
+    dn = null;
+  }
+  const md = mrDay(ctx);
+  const title = String(md?.dish || dn?.title || "").replace(/^\W+\s*/u, "").trim();
+  if (!title) return null;
+  const min = md?.total_minutes || +(String(dn?.desc || "").match(/(\d+)\s*min/i)?.[1] || 0) || null;
+  const rest = md?.type === "rester" || /rester/i.test(dn?.desc || "");
+  const steps = (md?.steps || []).length;
+  return {
+    k: "mad", label: t("I aften"), icon: "food",
+    small: `<span class="kk-plate"><i></i></span><b class="kk-v t">${esc(title)}</b>`,
+    big: `<div class="kk-mad"><span class="kk-plate big"><i></i></span><div><small class="kk-k">${esc(t("I aften"))} · ${esc(cap(ctx.fmt.day(new Date())))}</small><b class="kk-dish">${esc(title)}</b>
+      <div class="kk-tags">${min ? `<span>${svg("clock")}${esc(t("{n} min", { n: min }))}</span>` : ""}${rest ? `<span>${esc(t("Rester"))}</span>` : ""}${md?.servings ? `<span>${esc(t("{n} pers.", { n: md.servings }))}</span>` : ""}</div>
+      ${steps ? `<button class="kk-go" data-act="kk-cook">${svg("play")}${esc(t("Lav opskriften"))}</button>` : ""}</div></div>`,
+    open: steps ? (c) => cook(c) : (c) => leave(c, "madplan"),
+  };
+}
+
+function nextRoutine(ctx) {
+  const hour = new Date().getHours() + new Date().getMinutes() / 60;
+  const all = ctx.me ? quickFor(ctx, ctx.me) : ctx.data.quick || [];
+  const now = all.filter((q) => qaVisible(ctx, q, hour));
+  if (now.length) return { q: now[0], at: null };
+  const later = all.filter((q) => q.cond?.kind === "time" || q.cond?.from != null).map((q) => ({ q, from: +q.cond.from })).filter((x) => Number.isFinite(x.from) && x.from > hour).sort((a, b) => a.from - b.from)[0];
+  return later ? { q: later.q, at: later.from } : all[0] ? { q: all[0], at: null } : null;
+}
+function cRut(ctx) {
+  const t = ctx.t;
+  if (!ctx.on("quick")) return null;
+  const n = nextRoutine(ctx);
+  if (!n) return null;
+  const q = n.q, when = n.at != null ? `${pad(Math.floor(n.at))}.${pad(Math.round((n.at % 1) * 60))}` : t("Nu");
+  return {
+    k: "rut", label: t("Næste"), icon: q.icon || "homeout",
+    small: `<span class="kk-rsm" style="--c:${esc(q.color || "#9C8CFF")}">${svg(q.icon || "homeout")}</span><b class="kk-v t">${esc(q.label)}</b>`,
+    big: `<div class="kk-rut"><span class="kk-rbig" style="--c:${esc(q.color || "#9C8CFF")}">${svg(q.icon || "homeout")}</span><div><small class="kk-k">${esc(n.at != null ? t("Kl. {t}", { t: when }) : t("Nu"))}</small><b class="kk-dish">${esc(q.label)}</b>
+      <button class="kk-go" data-act="kk-run" data-id="${esc(q.id)}">${svg("play")}${esc(t("Kør nu"))}</button></div></div>`,
+    open: null,
+  };
+}
+
+function cSik(ctx) {
+  const t = ctx.t;
+  if (!ctx.on("security")) return null;
+  let open = 0;
+  try {
+    open = openCount(ctx);
+  } catch (e) {
+    open = 0;
+  }
+  const al = alarmState(ctx);
+  const [label, col] = al ? alarmLabel(ctx, al) : [t("Ingen alarm"), "#8C86A6"];
+  const armed = al && al.state !== "disarmed";
+  return {
+    k: "sik", label: t("Sikkerhed"), icon: "shield",
+    small: `<span class="kk-shield${open ? " warn" : ""}">${svg(armed ? "lock" : open ? "door" : "shield")}</span><b class="kk-v t">${esc(open ? t("{n} åben", { n: open }) : t("Alt lukket"))}</b>`,
+    big: `<div class="kk-sik"><span class="kk-shield big${open ? " warn" : ""}" style="--c:${esc(col)}">${svg(armed ? "lock" : "shield")}</span><div><small class="kk-k" style="color:${esc(col)}">${esc(label)}</small>
+      <b class="kk-dish">${esc(open ? (open === 1 ? t("1 ting står åben") : t("{n} ting står åbne", { n: open })) : t("Alt er lukket"))}</b>
+      ${al ? `<button class="kk-go${armed ? "" : " soft"}" data-act="kk-alarm">${svg(armed ? "unlock" : "lock")}${esc(armed ? t("Frakobl") : t("Tilkobl"))}</button>` : ""}</div></div>`,
+    open: (c) => leave(c, "sikkerhed"),
+  };
+}
+
+function cRum(ctx) {
+  const t = ctx.t;
+  if (!ctx.on("house")) return null;
+  let m = null;
+  try {
+    m = cardRooms(ctx);
+  } catch (e) {
+    m = null;
+  }
+  if (!m?.list?.length) return null;
+  const lit = m.list.filter((c) => c.x?.lit).length;
+  return {
+    k: "rum", label: t("Rum"), icon: "room",
+    small: `<span class="kk-rooms">${m.list.slice(0, 9).map((c) => `<i class="${c.x?.lit ? "on" : ""}"></i>`).join("")}</span><b class="kk-v num">${lit}<small> ${esc(t("tændt"))}</small></b>`,
+    big: `<div class="kk-rk">${roomCards(ctx)}</div>`,
+    open: null,
+  };
+}
+
+function cKal(ctx) {
+  const t = ctx.t;
+  if (!ctx.on("calendar")) return null;
+  const cals = [...new Set([...(ctx.data.settings.calendars || []), ...ctx.members().map((m) => m.calendar)].filter(Boolean))];
+  if (!cals.length) return null;
+  const s = startOfDay(new Date()), ev = ctx.events(cals, s, new Date(+s + 2 * 864e5)) || [];
+  const now = Date.now();
+  const list = ev.filter((e) => +e.end > now || (e.allDay && +startOfDay(e.start) === +s)).sort((a, b) => a.start - b.start).slice(0, 5);
+  const color = (e) => ctx.members().find((m) => m.calendar === e.calendar)?.color || "#F98BC4";
+  const first = list.find((e) => !e.allDay) || list[0];
+  return {
+    k: "kal", label: t("Kalender"), icon: "cal",
+    small: `<span class="kk-kbars">${list.slice(0, 3).map((e) => `<i style="background:${esc(color(e))}"></i>`).join("") || "<i></i>"}</span><b class="kk-v ${first && !first.allDay ? "num" : "t"}">${first ? esc(first.allDay ? t("I dag") : ctx.fmt.time(first.start)) : esc(t("Fri"))}</b>`,
+    big: `<div class="kk-kal">${list.length ? list.map((e) => `<div class="kk-ev" style="--c:${esc(color(e))}"><small class="num">${esc(e.allDay ? (+startOfDay(e.start) === +s ? t("Hele dagen") : t("I morgen")) : `${+startOfDay(e.start) === +s ? "" : `${t("I morgen")} `}${ctx.fmt.time(e.start)}`)}</small><b>${esc(e.title)}</b></div>`).join("") : `<p class="kk-none">${esc(t("Intet i kalenderen i dag"))}</p>`}</div>`,
+    open: (c) => leave(c, "kalender"),
+  };
+}
+
+function cVejr(ctx) {
+  const t = ctx.t, W = wxNow(ctx);
+  if (!W) return null;
+  const rw = rainWords(ctx, W), H = W.hours.slice(0, 16);
+  const rain = H.map((x) => x.precipitation || 0), hi = Math.max(1, ...rain);
+  const bars = H.map((x, i) => `<i style="height:${Math.max(4, (rain[i] / hi) * 44).toFixed(0)}px" class="${rain[i] >= 0.1 ? "w" : ""}"></i>`).join("");
+  const r = rw.r;
+  const small = r ? `<b class="kk-v num">${pad(r.from.getHours())}<small>–${pad(r.to.getHours())}</small></b>` : `<b class="kk-v num">${deg(W.temp)}</b>`;
+  return {
+    k: "vejr", label: r ? t("Regn") : t("Vejret"), icon: r ? "rain" : weatherKind(W.cond),
+    small: `<span class="kk-rbars">${bars}</span>${small}`,
+    big: `<div class="kk-wxb"><b class="kk-dish">${esc(rw.head)}</b>${rw.sub ? `<small class="kk-sub">${svg("drop")}${esc(rw.sub)}</small>` : ""}
+      <div class="kk-wxbars">${H.map((x, i) => `<i style="height:${Math.max(4, (rain[i] / hi) * 90).toFixed(0)}px" class="${rain[i] >= 0.1 ? "w" : ""}"></i>`).join("")}</div>
+      <div class="kk-pl">${H.filter((x, i) => i % 4 === 0).map((x) => `<span>${pad(new Date(x.datetime).getHours())}</span>`).join("")}</div>
+      <div class="kk-chips">${wear(ctx, W).slice(0, 3).map(([i, n, c]) => `<span style="--c:${c}">${svg(i)}${esc(n)}</span>`).join("")}</div></div>`,
+    open: (c) => openWeather(c),
+  };
+}
+
+/* ------------------------------------------------------------------ the kitchen timer */
+const TKEY = "hverdagsro-kk-timer";
+const timers = () => {
+  try {
+    return JSON.parse(localStorage.getItem(TKEY) || "[]").filter((x) => x && x.end);
+  } catch (e) {
+    return [];
+  }
+};
+const saveTimers = (l) => {
+  try {
+    localStorage.setItem(TKEY, JSON.stringify(l.slice(0, 4)));
+  } catch (e) {
+    /* private mode */
+  }
+};
+const mmss = (s) => `${Math.floor(s / 60)}:${pad(Math.floor(s % 60))}`;
+function cUr(ctx) {
+  const t = ctx.t, L = timers(), now = Date.now();
+  const run = L.filter((x) => x.end > now).sort((a, b) => a.end - b.end), done = L.filter((x) => x.end <= now);
+  const first = run[0];
+  const ring = (x, r) => {
+    const left = Math.max(0, x.end - now) / 1000, p = Math.min(1, left / Math.max(1, x.len)), Lc = 2 * Math.PI * r;
+    return `<svg width="${r * 2 + 12}" height="${r * 2 + 12}" class="kk-ring" aria-hidden="true"><circle cx="${r + 6}" cy="${r + 6}" r="${r}" stroke-width="8" class="tr"/><circle cx="${r + 6}" cy="${r + 6}" r="${r}" stroke-width="8" stroke="#FFA15C" stroke-dasharray="${(p * Lc).toFixed(1)} ${Lc.toFixed(1)}" transform="rotate(-90 ${r + 6} ${r + 6})" stroke-linecap="round"/></svg>`;
+  };
+  return {
+    k: "ur", label: t("Køkkenur"), icon: "timer",
+    small: done.length ? `<span class="kk-ding">${svg("bell")}</span><b class="kk-v t">${esc(t("Færdig!"))}</b>` : first ? `<span class="kk-urs">${ring(first, 22)}</span><b class="kk-v num" data-kk-left="${first.end}">${mmss((first.end - now) / 1000)}</b>` : `<span class="kk-urs">${svg("timer")}</span><b class="kk-v t">${esc(t("Timer"))}</b>`,
+    big: `<div class="kk-ur">${done.map((x) => `<button class="kk-urd" data-act="kk-tstop" data-id="${esc(x.id)}">${svg("bell")}<b>${esc(x.name || t("Timeren er færdig"))}</b><span>${esc(t("Stop"))}</span></button>`).join("")}
+      ${run.map((x) => `<div class="kk-urr">${ring(x, 30)}<div><b class="num" data-kk-left="${x.end}">${mmss((x.end - now) / 1000)}</b><small>${esc(x.name || t("Timer"))}</small></div><button data-act="kk-tadd" data-id="${esc(x.id)}">+1 min</button><button data-act="kk-tstop" data-id="${esc(x.id)}" aria-label="${esc(t("Stop"))}">${svg("x")}</button></div>`).join("")}
+      <div class="kk-urq">${[3, 5, 10, 15, 20, 30].map((m) => `<button data-act="kk-tnew" data-m="${m}">${m} min</button>`).join("")}</div></div>`,
+    open: null,
+  };
+}
+function addTimer(min, name = "") {
+  const l = timers();
+  l.push({ id: Math.random().toString(36).slice(2, 8), end: Date.now() + min * 60e3, len: min * 60, name });
+  saveTimers(l);
+}
+let BEEP = null;
+function ding() {
+  try {
+    BEEP ||= new (window.AudioContext || window.webkitAudioContext)();
+    const g = BEEP.createGain();
+    g.connect(BEEP.destination);
+    for (let i = 0; i < 3; i++) {
+      const o = BEEP.createOscillator(), t0 = BEEP.currentTime + i * 0.35;
+      o.frequency.value = 880;
+      o.connect(g);
+      g.gain.setValueAtTime(0.25, t0);
+      o.start(t0);
+      o.stop(t0 + 0.2);
+    }
+  } catch (e) {
+    /* no sound */
+  }
+  try {
+    window.fully?.turnScreenOn?.();
+  } catch (e) {
+    /* not Fully Kiosk */
+  }
+}
+
+function cAffald(ctx) {
+  const t = ctx.t;
+  let L = [];
+  try {
+    L = ctx.waste?.() || [];
+  } catch (e) {
+    L = [];
+  }
+  if (!L.length) return null;
+  const first = L[0], when = (w) => (w.days === 0 ? t("i dag") : w.days === 1 ? t("i morgen") : w.days < 7 ? ctx.fmt.day(w.date) : ctx.fmt.date(w.date, { day: "numeric", month: "short" }));
+  const bin = (c, size) => `<svg width="${size}" height="${size * 1.2}" viewBox="0 0 20 24" aria-hidden="true"><rect x="2" y="2" width="16" height="4" rx="1.5" fill="${esc(c || "#4ADE80")}"/><path d="M3.5 7h13l-1.3 15H4.8z" fill="${esc(c || "#4ADE80")}" opacity=".85"/></svg>`;
+  return {
+    k: "affald", label: t("Affald"), icon: "trash",
+    small: `<span class="kk-bins">${L.slice(0, 4).map((w, i) => `<i class="${i === 0 ? "f" : ""}">${bin(w.color, 18)}</i>`).join("")}</span><b class="kk-v t">${esc(first.name)}</b>`,
+    big: `<div class="kk-bin">${L.slice(0, 4).map((w, i) => `<div class="${i === 0 && w.days <= 1 ? "soon" : ""}">${bin(w.color, 52)}<b>${esc(w.name)}</b><small>${esc(cap(when(w)))}</small></div>`).join("")}</div>`,
+    open: (c) => c.wasteSheet?.(),
+  };
+}
+
+const MAKERS = [cStrom, cAppl, cMusik, cBiler, cMad, cRut, cSik, cRum, cKal, cVejr, cUr, cAffald];
+function cards(ctx) {
+  const out = [];
+  for (const f of MAKERS) {
+    try {
+      const c = own("kokken", f)(ctx);
+      if (c) out.push(c);
+    } catch (e) {
+      console.error("Hverdagsro:", e);
+    }
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ the screen */
+function rowWidth() {
+  return Math.max(320, innerWidth - (innerWidth > 700 ? 130 : 24));
+}
+function trackLeft(n, fo) {
+  const VW = rowWidth(), all = n * SM + (n - 1) * GAP;
+  if (fo < 0) return all <= VW ? (VW - all) / 2 : Math.max(VW - all - 14, 14 - K.pg * (VW - 160));
+  const tot = (n - 1) * SM + BIG + (n - 1) * GAP, cx = fo * (SM + GAP) + BIG / 2;
+  return Math.max(VW - tot - 14, Math.min(14, VW / 2 - cx));
+}
+function topHtml(ctx) {
+  const t = ctx.t, now = new Date(), W = wxNow(ctx);
+  const day = `${cap(ctx.fmt.day(now))} ${ctx.fmt.date(now, { day: "numeric", month: "long" })}`;
+  let wx = "";
+  if (W) {
+    const rw = rainWords(ctx, W), hrs = W.hours.filter((x, i) => i % 2 === 0).slice(0, 8);
+    wx = `<button class="kk-wx" data-act="kk-weather" aria-label="${esc(t("Vejret"))}"><span class="kk-wxn">${svg(icoOf(W.cond, now))}<b class="num">${deg(W.temp)}</b></span><span class="kk-wxs">${esc(rw.r ? (rw.r.now ? t("Regn nu") : t("Regn fra kl. {h}", { h: pad(rw.r.from.getHours()) })) : t(WXT[W.cond] || "Vejret"))}</span>
+      ${hrs.length ? `<span class="kk-wxh">${hrs.map((x) => `<span><small class="num">${pad(new Date(x.datetime).getHours())}</small>${svg(icoOf(x.condition, x.datetime))}<b class="num">${deg(x.temperature)}</b></span>`).join("")}</span>` : ""}</button>`;
+  }
+  return `<div class="kk-clock"><b class="num" id="kk-time">${ctx.fmt.time(now)}</b><span>${esc(day)}</span></div>${wx}`;
+}
+function html(ctx) {
+  const t = ctx.t, L = cards(ctx), n = L.length;
+  let fo = K.focus ? L.findIndex((c) => c.k === K.focus) : -1;
+  if (fo < 0) K.focus = null;
+  const left = trackLeft(n, fo);
+  const row = L.map((c, i) => {
+    const big = i === fo;
+    return `<div class="kk-c${big ? " big" : ""}" data-kk="${c.k}" style="--c:${C[c.k]}">
+      <button class="kk-hit" data-act="kk-focus" data-k="${c.k}" aria-label="${esc(c.label)}" ${big ? "hidden" : ""}></button>
+      <span class="kk-h">${head(c.k, c.icon, c.label.toUpperCase())}</span>
+      ${c.open ? `<button class="kk-open" data-act="kk-open" data-k="${c.k}" tabindex="${big ? 0 : -1}">${esc(t("Åbn"))}${svg("chev")}</button>` : ""}
+      <div class="kk-s" aria-hidden="${big}">${c.small}</div>
+      <div class="kk-b" ${big ? "" : 'aria-hidden="true"'}>${big ? c.big : ""}</div></div>`;
+  }).join("");
+  const tip = fo < 0 ? t("Tryk på et kort · swipe for flere") : t("Swipe til næste · tryk på huset for at gøre det lille igen");
+  return `<button class="kk-bg" data-act="kk-unfocus" aria-label="${esc(t("Gør kortet lille"))}" tabindex="-1"></button>
+    <div class="kk-top">${topHtml(ctx)}</div>
+    <div class="kk-tip">${esc(tip)}</div>
+    <div class="kk-row" id="kk-row"><div class="kk-trk" style="transform:translateX(${left.toFixed(0)}px)">${row}</div></div>
+    ${kiosk(ctx) ? "" : `<button class="kk-close" data-act="kk-close">${svg("x")}${esc(t("Luk"))}</button>`}`;
+}
+
+function shell(ctx) {
+  if (K.el?.isConnected) return K.el;
+  const el = document.createElement("div");
+  el.className = "kk";
+  el.id = "kk";
+  el.innerHTML = `<div class="kk-sky" id="kk-sky"></div><div class="kk-house"><div class="kk-frame" id="kk-frame"><canvas id="kk-cv" width="2" height="2"></canvas><div class="kk-deco" id="kk-deco"></div></div></div><div class="kk-fx" id="kk-fx" aria-hidden="true"></div><div class="kk-shade"></div><div class="kk-ui" id="kk-ui"></div>`;
+  ctx.root.appendChild(el);
+  K.el = el;
+  // a swipe along the row: the next page of cards, or the next card when one is big
+  const row = () => el.querySelector("#kk-row");
+  el.addEventListener("pointerdown", (e) => {
+    K.last = Date.now();
+    K.x = row()?.contains(e.target) ? { x: e.clientX, y: e.clientY } : null;
+  });
+  el.addEventListener("pointerup", (e) => {
+    const d = K.x;
+    K.x = null;
+    if (!d) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return;
+    K.swiped = Date.now();
+    const L = [...el.querySelectorAll(".kk-c")].map((c) => c.dataset.kk), i = L.indexOf(K.focus);
+    if (i >= 0) K.focus = L[Math.max(0, Math.min(L.length - 1, i + (dx < 0 ? 1 : -1)))];
+    else {
+      const all = L.length * SM + (L.length - 1) * GAP, pages = Math.max(0, Math.ceil((all - rowWidth()) / (rowWidth() - 160)));
+      K.pg = Math.max(0, Math.min(pages, K.pg + (dx < 0 ? 1 : -1)));
+    }
+    paint(ctx);
+  });
+  // clicks after a swipe are not taps
+  el.addEventListener("click", (e) => {
+    if (Date.now() - K.swiped < 350) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }, true);
+  return el;
+}
+function paintHouse(ctx) {
+  const P = housePicture(ctx);
+  const el = K.el, frame = el.querySelector("#kk-frame");
+  el.classList.toggle("nohouse", !P);
+  const sky = P?.sky || ["#1B2440", "#2D3A5E", "#3C4A6E"];
+  el.style.setProperty("--kk-sky", `linear-gradient(180deg, ${sky[0]}, ${sky[1]} 55%, ${sky[2]})`);
+  const S = P?.S;
+  el.classList.toggle("rain", !!S && S.kind === "rain");
+  el.classList.toggle("snow", !!S && S.kind === "snow");
+  if (!P) return;
+  const [w, h] = P.size, Wd = innerWidth, Hd = innerHeight, k = Math.max(Wd / w, Hd / h);
+  const l = (Wd - w * k) / 2, tp = (Hd - h * k) * 0.72;
+  const tf = `width:${w}px;height:${h}px;transform:translate(${l.toFixed(1)}px,${tp.toFixed(1)}px) scale(${k.toFixed(5)})`;
+  if (frame.style.cssText !== tf) frame.style.cssText = tf;
+  const deco = el.querySelector("#kk-deco");
+  if (deco._h !== P.deco) {
+    deco._h = P.deco;
+    deco.innerHTML = P.deco;
+  }
+  paintInto(el.querySelector("#kk-cv"), P.size, P.list);
+}
+function fx() {
+  const box = K.el?.querySelector("#kk-fx");
+  if (!box || box.firstChild) return;
+  // the rain: 40 drops, each its own CSS animation (transform only)
+  let s = "";
+  for (let i = 0; i < 40; i++) s += `<i style="left:${((i * 37) % 100).toFixed(1)}%;animation-delay:-${((i * 0.173) % 1.4).toFixed(2)}s;animation-duration:${(0.9 + ((i * 7) % 5) * 0.12).toFixed(2)}s"></i>`;
+  box.innerHTML = s;
+}
+
+function paint(ctx) {
+  if (!K.open || !ctx.data) return;
+  const el = shell(ctx);
+  try {
+    paintHouse(ctx);
+  } catch (e) {
+    console.error("Hverdagsro:", e);
+  }
+  fx();
+  const ui = el.querySelector("#kk-ui"), h = own("kokken", html)(ctx);
+  if (ui._h !== h) {
+    ui._h = h;
+    const focused = ctx.root.activeElement;
+    if (focused?.matches?.("input[type=range]") && ui.contains(focused)) return; // don't move a slider under a finger
+    morph(ui, h);
+  }
+  el.classList.toggle("has", !!K.focus);
+  // the timers ring when they are done (once each)
+  const L = timers(), now = Date.now();
+  for (const x of L) if (x.end <= now && !x.rang) {
+    x.rang = true;
+    saveTimers(L);
+    ding();
+    ctx.toast(ctx.t("{name} er færdig", { name: x.name || ctx.t("Timeren") }));
+    K.focus = "ur";
+  }
+}
+function tick(ctx) {
+  if (!K.open || document.hidden) return;
+  const el = K.el;
+  const tm = el?.querySelector("#kk-time");
+  if (tm) tm.textContent = ctx.fmt.time(new Date());
+  for (const b of el?.querySelectorAll("[data-kk-left]") || []) b.textContent = mmss(Math.max(0, +b.dataset.kkLeft - Date.now()) / 1000);
+  if (timers().some((x) => x.end <= Date.now() && !x.rang)) paint(ctx);
+  // two minutes without a touch on a kitchen tablet: back to the kitchen screen, the cards small, popups closed
+  if (kiosk(ctx) && Date.now() - K.last > IDLE && (K.focus || ctx.root.querySelector(".sheet-bg"))) {
+    K.focus = null;
+    for (const b of ctx.root.querySelectorAll(".sheet-bg")) b.close?.();
+    paint(ctx);
+  }
+}
+
+/* ------------------------------------------------------------------ open, close, leave for a page */
+export function isOpen() {
+  return K.open;
+}
+export function open(ctx) {
+  K.ctx = ctx;
+  if (K.open) return paint(ctx);
+  K.open = true;
+  K.last = Date.now();
+  ctx.$("app")?.classList.add("kk-on");
+  ctx.panel?.classList?.add("kk-host");
+  shell(ctx).hidden = false;
+  paint(ctx);
+  clearInterval(K.timer);
+  K.timer = setInterval(() => tick(ctx), 1000);
+  ctx.$("kk-back")?.remove();
+}
+export function close(ctx) {
+  K.open = false;
+  clearInterval(K.timer);
+  if (K.el) K.el.hidden = true;
+  ctx.$("app")?.classList.remove("kk-on");
+  ctx.panel?.classList?.remove("kk-host");
+  ctx.render(true);
+}
+/* A page of its own (Musik, Sikkerhed …): the kitchen screen steps aside, with a button back to it. */
+function leave(ctx, view) {
+  close(ctx);
+  ctx.go(view);
+  if (!ctx.$("kk-back")) {
+    const b = document.createElement("button");
+    b.id = "kk-back";
+    b.className = "kk-back";
+    b.innerHTML = `${svg("back")}<span>${esc(ctx.t("Køkkenskærm"))}</span>`;
+    b.addEventListener("click", () => {
+      b.remove();
+      open(ctx);
+    });
+    ctx.root.appendChild(b);
+  }
+  K.away = Date.now();
+}
+/* The panel calls this on every render: keeps the layer up to date, and brings a kiosk back after a while. */
+export function onRender(ctx) {
+  if (K.open) return paint(ctx);
+  if (kiosk(ctx) && K.away && Date.now() - (K.lastAny || K.away) > IDLE) {
+    K.away = 0;
+    open(ctx);
+  }
+}
+/* Every touch anywhere counts (the idle timer). */
+export function touched() {
+  K.last = Date.now();
+  K.lastAny = Date.now();
+}
+setInterval(() => {
+  if (!K.open && K.ctx && K.away && kiosk(K.ctx) && Date.now() - (K.lastAny || K.away) > IDLE && !document.hidden) {
+    K.away = 0;
+    for (const b of K.ctx.root.querySelectorAll(".sheet-bg")) b.close?.();
+    open(K.ctx);
+  }
+}, 5000);
+
+/* ------------------------------------------------------------------ cooking mode */
+const cook = own("kokken", (ctx) => {
+  const t = ctx.t, md = mrDay(ctx);
+  if (!md) return leave(ctx, "madplan");
+  const src = md.orig && !(md.steps || []).length ? md.orig : md;
+  const steps = (md.steps || []).length ? md.steps : src.steps || [];
+  const ing = (src.ingredients || []).filter((x) => x?.name);
+  const S = { i: 0, awake: true, got: new Set() };
+  const title = String(md.dish || "").replace(/^\W+\s*/u, "");
+  const s = ctx.sheet(`<div class="kk-sh kk-cook"><div class="kk-shh"><span class="kk-shi" style="--c:#FF7A6B">${svg("food")}</span><div><h2>${esc(title)}</h2><small id="kkc-n"></small></div><button class="kk-awake" data-kkc="awake"></button><button class="kk-shx" data-close>${svg("check")}${esc(t("Færdig"))}</button></div><div class="kk-shb kkc" id="kkc"></div></div>`, { wide: true, cls: "kk-sheet", onClose: () => sleep() });
+  const body = s.el.querySelector("#kkc");
+  let lock = null, poke = null;
+  const awake = async () => {
+    try {
+      lock = await navigator.wakeLock?.request?.("screen");
+    } catch (e) {
+      lock = null;
+    }
+    clearInterval(poke);
+    // Fully Kiosk Browser keeps the screen on when the page asks it to
+    poke = setInterval(() => {
+      try {
+        window.fully?.turnScreenOn?.();
+        window.fully?.stopScreensaver?.();
+      } catch (e) {
+        /* not Fully */
+      }
+    }, 30e3);
+  };
+  const sleep = () => {
+    try {
+      lock?.release?.();
+    } catch (e) {
+      /* gone */
+    }
+    lock = null;
+    clearInterval(poke);
+  };
+  const draw = () => {
+    const st = steps[S.i] || {};
+    s.el.querySelector("#kkc-n").textContent = steps.length ? t("Lav opskriften · trin {i} af {n}", { i: S.i + 1, n: steps.length }) : "";
+    const aw = s.el.querySelector("[data-kkc=awake]");
+    aw.innerHTML = `${svg(S.awake ? "sun" : "moon")}<span>${esc(S.awake ? t("Skærmen holdes tændt") : t("Skærmen slukker selv"))}</span>`;
+    aw.classList.toggle("on", S.awake);
+    body.innerHTML = `<div class="kkc-ing"><div class="kkw-sec">${esc(t("Det skal I bruge"))}</div>${ing.length ? ing.map((x, i) => `<button class="kkc-i${S.got.has(i) ? " got" : ""}" data-kkc="got" data-i="${i}"><i>${svg("check")}</i><span><b>${esc(x.name)}</b>${x.amount ? `<small>${esc(x.amount)}</small>` : ""}</span></button>`).join("") : `<p class="kk-none">${esc(t("Ingen ingredienser"))}</p>`}</div>
+      <div class="kkc-step"><div class="kkc-no">${esc(t("Trin {i}", { i: S.i + 1 }))}</div><p class="kkc-txt">${esc(st.text || "")}</p>
+        ${st.minutes ? `<button class="kk-go" data-kkc="timer">${svg("timer")}${esc(t("Start timer · {n} min", { n: st.minutes }))}</button>` : `<button class="kk-go soft" data-kkc="timer5">${svg("timer")}${esc(t("Timer"))}</button>`}
+        <div class="kkc-nav"><button class="kk-go soft" data-kkc="prev" ${S.i ? "" : "disabled"}>${svg("back")}${esc(t("Forrige"))}</button><span class="kkc-dots">${steps.map((x, i) => `<i class="${i === S.i ? "on" : i < S.i ? "done" : ""}"></i>`).join("")}</span><button class="kk-go" data-kkc="next" ${S.i < steps.length - 1 ? "" : "disabled"}>${esc(t("Næste trin"))}${svg("go")}</button></div></div>`;
+  };
+  s.el.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-kkc]");
+    if (!b) return;
+    const k = b.dataset.kkc;
+    if (k === "next") S.i = Math.min(steps.length - 1, S.i + 1);
+    else if (k === "prev") S.i = Math.max(0, S.i - 1);
+    else if (k === "got") {
+      const i = +b.dataset.i;
+      S.got.has(i) ? S.got.delete(i) : S.got.add(i);
+    } else if (k === "awake") {
+      S.awake = !S.awake;
+      S.awake ? awake() : sleep();
+    } else if (k === "timer" || k === "timer5") {
+      const m = k === "timer" ? steps[S.i]?.minutes || 5 : 5;
+      addTimer(m, `${title} · ${t("trin {i}", { i: S.i + 1 })}`);
+      ctx.toast(t("Køkkenuret går · {n} min", { n: m }));
+    }
+    draw();
+  });
+  awake();
+  draw();
+});
+
+/* ------------------------------------------------------------------ acts */
+const acts = {
+  "kk-focus": (el, ev, ctx) => {
+    K.focus = K.focus === el.dataset.k ? null : el.dataset.k;
+    paint(ctx);
+  },
+  "kk-unfocus": (el, ev, ctx) => {
+    if (!K.focus) return;
+    K.focus = null;
+    paint(ctx);
+  },
+  "kk-open": (el, ev, ctx) => {
+    const c = cards(ctx).find((x) => x.k === el.dataset.k);
+    c?.open?.(ctx);
+  },
+  "kk-weather": (el, ev, ctx) => openWeather(ctx),
+  "kk-close": (el, ev, ctx) => close(ctx),
+  "kk-board": (el, ev, ctx) => openBoard(ctx, el.dataset.id),
+  "kk-car": (el, ev, ctx) => carSheet(ctx, el.dataset.id),
+  "kk-cook": (el, ev, ctx) => cook(ctx),
+  "kk-alarm": (el, ev, ctx) => ctx.acts.alarm?.(null, null, ctx),
+  "kk-run": (el, ev, ctx) => {
+    const q = (ctx.data.quick || []).find((x) => x.id === el.dataset.id);
+    if (q) runQA(ctx, q, ctx.$("fab"));
+  },
+  "kk-media": (el, ev, ctx) => ctx.call("media_player", el.dataset.s, { entity_id: el.dataset.id }),
+  "kk-tnew": (el, ev, ctx) => {
+    addTimer(+el.dataset.m);
+    paint(ctx);
+  },
+  "kk-tadd": (el, ev, ctx) => {
+    const l = timers(), x = l.find((y) => y.id === el.dataset.id);
+    if (x) (x.end += 60e3), (x.len += 60);
+    saveTimers(l);
+    paint(ctx);
+  },
+  "kk-tstop": (el, ev, ctx) => {
+    saveTimers(timers().filter((y) => y.id !== el.dataset.id));
+    paint(ctx);
+  },
+};
+const inputs = {
+  "kk-vol": (el, ev, ctx) => {
+    const b = el.parentElement?.querySelector("b");
+    if (b) b.textContent = el.value;
+    if (ev.type === "change") ctx.call("media_player", "volume_set", { entity_id: el.dataset.id, volume_level: +el.value / 100 });
+  },
+};
+
+/* ------------------------------------------------------------------ the look */
+const css = `
+.hv-app.kk-on > :not(.fab) { display: none !important; }
+:host(.kk-host) { overflow: hidden !important; }
+.kk { position: fixed; inset: 0; z-index: 50; overflow: hidden; color: #F3F1FA; font-family: var(--font-body, Inter, system-ui, sans-serif); background: #120F1E; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+.kk[hidden] { display: none; }
+.kk *, .kk-sheet * { box-sizing: border-box; }
+.kk button { font: inherit; color: inherit; }
+.kk-sky { position: absolute; inset: 0; background: var(--kk-sky, #1B2440); }
+.kk-house { position: absolute; inset: 0; pointer-events: none; }
+.kk-frame { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.kk-frame canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .8s ease; }
+.kk-frame canvas.drawn { opacity: 1; }
+.kk-deco { position: absolute; inset: 0; }
+.kk.nohouse .kk-house { display: none; }
+.kk-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(18,15,30,.62), rgba(18,15,30,0) 32%, rgba(18,15,30,0) 56%, rgba(18,15,30,.82)); }
+.kk-fx { position: absolute; inset: 0 0 25% 0; pointer-events: none; overflow: hidden; display: none; }
+.kk.rain .kk-fx, .kk.snow .kk-fx { display: block; }
+.kk-fx i { position: absolute; top: -40px; width: 2px; height: 26px; border-radius: 2px; background: linear-gradient(rgba(180,210,255,0), rgba(180,210,255,.55)); animation: kkrain 1s linear infinite; will-change: transform; }
+.kk.snow .kk-fx i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.8); animation-name: kksnow; animation-duration: 6s !important; }
+@keyframes kkrain { to { transform: translate(-30px, 115vh); } }
+@keyframes kksnow { to { transform: translate(40px, 110vh); } }
+.kk-bg { position: absolute; inset: 0; border: 0; background: transparent; cursor: default; }
+.kk-ui { position: absolute; inset: 0; }
+.kk-top { position: absolute; left: 40px; right: 40px; top: calc(24px + env(safe-area-inset-top, 0px)); display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; }
+.kk-clock { text-shadow: 0 4px 30px rgba(0,0,0,.5); }
+.kk-clock b { display: block; font-size: clamp(64px, 9vw, 112px); font-weight: 800; letter-spacing: -.03em; line-height: 1; }
+.kk-clock span { display: block; font-size: clamp(18px, 2vw, 26px); font-weight: 700; margin-top: 8px; }
+.kk-wx { pointer-events: auto; border: 0; background: transparent; text-align: right; display: flex; flex-direction: column; align-items: flex-end; cursor: pointer; padding: 0; text-shadow: 0 4px 30px rgba(0,0,0,.5); }
+.kk-wxn { display: flex; align-items: center; gap: 12px; }
+.kk-wxn svg { width: 56px; height: 56px; }
+.kk-wxn b { font-size: clamp(56px, 7vw, 92px); font-weight: 800; line-height: 1; }
+.kk-wxs { font-size: 22px; font-weight: 700; }
+.kk-wxh { margin-top: 14px; display: flex; gap: 2px; padding: 10px 12px; border-radius: 22px; background: rgba(20,16,36,.72); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); text-shadow: none; }
+.kk-wxh > span { width: 46px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.kk-wxh small { font-size: 12px; font-weight: 700; color: #B4AECB; }
+.kk-wxh svg { width: 22px; height: 22px; }
+.kk-wxh b { font-size: 15px; font-weight: 800; line-height: 1; }
+.kk-tip { position: absolute; left: 50%; bottom: ${24 + SM + 14}px; transform: translateX(-50%); padding: 8px 16px; border-radius: 18px; background: rgba(14,12,28,.72); font-size: 14px; font-weight: 700; color: #D7D2EA; white-space: nowrap; pointer-events: none; transition: bottom .6s cubic-bezier(.2,.8,.2,1); }
+.kk.has .kk-tip { bottom: ${24 + BH + 14}px; }
+.kk-row { position: absolute; left: 0; width: calc(100% - 130px); bottom: calc(24px + env(safe-area-inset-bottom, 0px)); height: ${BH}px; overflow: hidden; touch-action: pan-y; pointer-events: none; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent); }
+.kk-trk { position: absolute; left: 0; bottom: 0; height: ${BH}px; display: flex; align-items: flex-end; gap: ${GAP}px; transition: transform .6s cubic-bezier(.2,.8,.2,1); pointer-events: auto; }
+.kk-c { position: relative; flex: none; width: ${SM}px; height: ${SM}px; border-radius: 26px; background: rgba(24,20,40,.86); box-shadow: inset 0 0 0 1px rgba(255,255,255,.13), 0 18px 40px rgba(0,0,0,.3); overflow: hidden; transition: width .55s cubic-bezier(.2,.8,.2,1), height .55s cubic-bezier(.2,.8,.2,1), background .5s; contain: layout paint; }
+.kk-c::before { content: ""; position: absolute; left: 18px; right: 18px; top: 0; height: 3px; border-radius: 0 0 3px 3px; background: var(--c); opacity: .9; }
+.kk-c.big { width: ${BIG}px; height: ${BH}px; background: rgba(28,24,46,.95); }
+.kk-hit { position: absolute; inset: 0; border: 0; background: transparent; cursor: pointer; z-index: 3; }
+.kk-h { position: absolute; left: 12px; top: 13px; pointer-events: none; z-index: 2; }
+.kk-eb { max-width: 110px; overflow: hidden; display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 800; letter-spacing: .07em; color: var(--c); white-space: nowrap; transition: font-size .4s; }
+.kk-eb svg { width: 14px; height: 14px; }
+.kk-c.big .kk-h { left: 20px; top: 18px; }
+.kk-c.big .kk-eb { font-size: 14px; max-width: 300px; }
+.kk-c.big .kk-eb svg { width: 18px; height: 18px; }
+.kk-open { position: absolute; right: 12px; top: 10px; height: 34px; padding: 0 10px 0 14px; border-radius: 17px; border: 0; background: rgba(255,255,255,.1); font-size: 13px; font-weight: 800; display: flex; align-items: center; gap: 4px; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 4; }
+.kk-open svg { width: 16px; height: 16px; transform: rotate(-90deg); }
+.kk-c.big .kk-open { opacity: 1; pointer-events: auto; transition: opacity .4s .35s; }
+.kk-s { position: absolute; left: 0; top: 0; width: ${SM}px; height: ${SM}px; pointer-events: none; transition: opacity .25s; }
+.kk-c.big .kk-s { opacity: 0; }
+.kk-b { position: absolute; left: 0; top: 56px; right: 0; bottom: 0; padding: 0 20px 18px; opacity: 0; transform: translateY(14px); transition: opacity .25s, transform .4s; z-index: 2; }
+.kk-c.big .kk-b { opacity: 1; transform: none; transition: opacity .45s .3s, transform .6s .25s cubic-bezier(.2,.8,.2,1); }
+.kk-v { position: absolute; left: 12px; right: 10px; bottom: 12px; font-size: 29px; font-weight: 800; letter-spacing: -.02em; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kk-v.t { font-size: 20px; }
+.kk-v small { font-size: 15px; color: #B4AECB; }
+.kk-close { position: absolute; right: 24px; top: 24px; display: none; }
+.kk-close { display: flex; align-items: center; gap: 6px; position: absolute; left: 50%; top: 18px; right: auto; transform: translateX(-50%); height: 40px; padding: 0 16px; border-radius: 20px; border: 0; background: rgba(14,12,28,.72); font-size: 14px; font-weight: 800; cursor: pointer; }
+.kk-close svg { width: 16px; height: 16px; }
+.hv-app.kk-on .fab .fab-btn { width: 84px; height: 84px; background: linear-gradient(140deg, #4C8DFF, #8E5BFF); box-shadow: 0 18px 40px rgba(76,141,255,.45), inset 0 1px 0 rgba(255,255,255,.3); color: #fff; }
+.hv-app.kk-on .fab .fab-btn svg { width: 36px; height: 36px; }
+.hv-app.kk-on .fab { right: 24px; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+.hv-app.kk-on .fab-scrim, .hv-app.kk-on .qs-scrim { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.kk-back { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 58; display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 22px 0 16px; border-radius: 26px; border: 0; background: #1E1934; color: #F3F1FA; font: 800 16px var(--font-body, Inter, system-ui, sans-serif); box-shadow: 0 14px 30px rgba(0,0,0,.35); cursor: pointer; }
+.kk-back svg { width: 20px; height: 20px; }
+/* small faces */
+.kk-pbars { position: absolute; left: 12px; right: 12px; top: 40px; height: 48px; display: flex; align-items: flex-end; gap: 2px; }
+.kk-pbars i { flex: 1; border-radius: 2px; }
+.kk-sart, .kk-urs, .kk-ding { position: absolute; left: 12px; top: 36px; width: 52px; height: 52px; border-radius: 16px; background: color-mix(in srgb, var(--c) 18%, transparent); display: grid; place-items: center; color: var(--c); }
+.kk-sart svg, .kk-ding svg { width: 30px; height: 30px; }
+.kk-urs { background: none; width: auto; }
+.kk-urs > svg:not(.kk-ring) { width: 40px; height: 40px; color: var(--c); }
+.kk-ding { animation: kkding .6s ease-in-out infinite alternate; }
+@keyframes kkding { to { transform: rotate(12deg) scale(1.08); } }
+.kk-disc, .kk-cover { position: absolute; left: 12px; top: 34px; width: 56px; height: 56px; border-radius: 50%; overflow: hidden; background: radial-gradient(circle, #2A2340 28%, #0E0B18 29%, #1A1528 70%); display: grid; place-items: center; color: var(--c); box-shadow: 0 0 0 3px rgba(255,255,255,.06); }
+.kk-disc img, .kk-cover img { width: 100%; height: 100%; object-fit: cover; }
+.kk-disc.spin, .kk-cover.spin { animation: kkspin 6s linear infinite; }
+@keyframes kkspin { to { transform: rotate(360deg); } }
+.kk-cars { position: absolute; left: 12px; top: 38px; display: flex; gap: 6px; }
+.kk-cars i { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--c); }
+.kk-cars i.ch { box-shadow: 0 0 0 2px var(--c); }
+.kk-cars svg { width: 28px; height: 28px; }
+.kk-plate { position: absolute; left: 14px; top: 34px; width: 54px; height: 54px; border-radius: 50%; background: radial-gradient(circle, #fff 52%, #E9E4F4 54%, #fff 70%); box-shadow: 0 6px 14px rgba(0,0,0,.3); }
+.kk-plate i { position: absolute; inset: 30%; border-radius: 50%; background: radial-gradient(circle at 40% 40%, #E8763B, #B8401E); }
+.kk-plate.big { position: relative; left: 0; top: 0; flex: none; width: 150px; height: 150px; }
+.kk-rsm, .kk-shield { position: absolute; left: 12px; top: 36px; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c); }
+.kk-rsm svg, .kk-shield svg { width: 28px; height: 28px; }
+.kk-shield.warn::after { content: ""; position: absolute; right: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: #FF8A6B; animation: kkping 1.6s ease-out infinite; }
+@keyframes kkping { 0% { box-shadow: 0 0 0 0 rgba(255,138,107,.7); } 100% { box-shadow: 0 0 0 12px rgba(255,138,107,0); } }
+.kk-rooms { position: absolute; left: 12px; top: 38px; display: grid; grid-template-columns: repeat(3, 14px); gap: 5px; }
+.kk-rooms i { width: 14px; height: 14px; border-radius: 4px; background: rgba(255,255,255,.12); }
+.kk-rooms i.on { background: #F5C84B; box-shadow: 0 0 10px rgba(245,200,75,.6); }
+.kk-kbars { position: absolute; left: 12px; right: 30px; top: 40px; display: grid; gap: 6px; }
+.kk-kbars i { height: 9px; border-radius: 5px; background: rgba(255,255,255,.14); }
+.kk-kbars i:nth-child(2) { width: 70%; }
+.kk-kbars i:nth-child(3) { width: 50%; }
+.kk-rbars { position: absolute; left: 12px; right: 12px; top: 40px; height: 46px; display: flex; align-items: flex-end; gap: 2px; }
+.kk-rbars i { flex: 1; border-radius: 2px; background: rgba(255,255,255,.12); }
+.kk-rbars i.w { background: #62B6FF; }
+.kk-bins { position: absolute; left: 12px; top: 40px; display: flex; gap: 4px; align-items: flex-end; }
+.kk-bins i { opacity: .55; }
+.kk-bins i.f { opacity: 1; }
+/* big faces */
+.kk-bh { display: flex; align-items: baseline; gap: 8px; }
+.kk-huge { font-size: 54px; font-weight: 900; letter-spacing: -.03em; line-height: 1; }
+.kk-u { font-size: 16px; font-weight: 700; color: #B4AECB; }
+.kk-tag { margin-left: auto; align-self: center; height: 30px; padding: 0 12px; border-radius: 15px; display: inline-flex; align-items: center; font-size: 13px; font-weight: 800; background: rgba(240,192,74,.16); color: #F5C84B; }
+.kk-tag.lv-cheap { background: rgba(60,203,131,.16); color: #5CD6A6; }
+.kk-tag.lv-dear { background: rgba(240,86,74,.16); color: #FF8A7A; }
+.kk-bs { font-size: 14px; font-weight: 700; color: #B4AECB; margin-top: 6px; }
+.kk-bs .ok { color: #5CD6A6; }
+.kk-pb { display: flex; align-items: flex-end; gap: 2px; height: 130px; margin-top: 14px; }
+.kk-pb i { flex: 1; border-radius: 3px 3px 1px 1px; opacity: .85; }
+.kk-pb i.now { opacity: 1; box-shadow: 0 0 0 2px #fff; }
+.kk-pl { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; font-weight: 800; color: #8C86A6; }
+.kk-appl { height: 190px; border-radius: 20px; overflow: hidden; position: relative; }
+.kk-applf { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(255,255,255,.05); color: var(--c); font-size: 20px; }
+.kk-applf svg { width: 64px; height: 64px; }
+.kk-minis { display: flex; gap: 8px; margin-top: 10px; }
+.kk-mini { flex: 1; min-width: 0; height: 54px; border-radius: 16px; border: 0; background: rgba(255,255,255,.06); display: flex; align-items: center; gap: 8px; padding: 0 10px; text-align: left; cursor: pointer; }
+.kk-mini svg { width: 24px; height: 24px; flex: none; color: #B4AECB; }
+.kk-mini span { min-width: 0; display: grid; }
+.kk-mini b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kk-mini small { font-size: 11px; color: #B4AECB; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kk-mu { display: flex; gap: 20px; align-items: center; height: 100%; }
+.kk-mu .kk-cover { position: relative; left: 0; top: 0; width: 170px; height: 170px; flex: none; }
+.kk-mut { min-width: 0; flex: 1; display: grid; gap: 6px; }
+.kk-mut > b { font-size: 26px; font-weight: 900; line-height: 1.1; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.kk-mut > small { font-size: 14px; font-weight: 700; color: #B4AECB; }
+.kk-mub { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+.kk-mub button { width: 48px; height: 48px; border-radius: 50%; border: 0; background: rgba(255,255,255,.08); display: grid; place-items: center; cursor: pointer; }
+.kk-mub button.pp { width: 62px; height: 62px; background: #F3F1FA; color: #15121F; }
+.kk-mub svg { width: 22px; height: 22px; }
+.kk-vol { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.kk-vol svg { width: 18px; height: 18px; color: #B4AECB; flex: none; }
+.kk-vol input { flex: 1; accent-color: var(--c); }
+.kk-carl { display: grid; gap: 10px; }
+.kk-car { display: flex; align-items: center; gap: 14px; border: 0; height: 88px; border-radius: 20px; background: rgba(255,255,255,.06); padding: 0 14px; text-align: left; cursor: pointer; }
+.kk-car span { flex: 1; display: grid; }
+.kk-car b { font-size: 20px; }
+.kk-car small { font-size: 14px; color: #B4AECB; font-weight: 700; }
+.kk-car > svg:last-child { width: 20px; height: 20px; transform: rotate(-90deg); color: #8C86A6; }
+.kk-ring .tr { stroke: rgba(255,255,255,.1); fill: none; }
+.kk-ring circle { fill: none; }
+.kk-ring text { fill: #F3F1FA; font-size: 17px; font-weight: 900; font-family: inherit; }
+.kk-mad, .kk-rut, .kk-sik { display: flex; gap: 20px; align-items: center; height: 100%; }
+.kk-k { display: block; font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #B4AECB; }
+.kk-dish { display: block; font-size: 32px; font-weight: 900; letter-spacing: -.02em; line-height: 1.08; margin: 4px 0 10px; }
+.kk-tags, .kk-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.kk-tags span, .kk-chips span { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 15px; background: rgba(255,255,255,.08); font-size: 13px; font-weight: 800; }
+.kk-chips span { background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c); }
+.kk-tags svg, .kk-chips svg { width: 15px; height: 15px; }
+.kk-go { display: inline-flex; align-items: center; gap: 8px; height: 50px; padding: 0 20px; border-radius: 25px; border: 0; background: #F3F1FA; color: #15121F !important; font-size: 16px; font-weight: 800; cursor: pointer; }
+.kk-go.soft { background: rgba(255,255,255,.1); color: #F3F1FA !important; }
+.kk-go svg { width: 18px; height: 18px; }
+.kk-go:disabled { opacity: .35; }
+.kk-rbig, .kk-shield.big { position: relative; left: 0; top: 0; flex: none; width: 120px; height: 120px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--c, #9C8CFF) 18%, transparent); color: var(--c, #9C8CFF); }
+.kk-rbig svg, .kk-shield.big svg { width: 54px; height: 54px; }
+.kk-rk { margin: -4px -8px 0; }
+.kk-rk .rk { gap: 6px; }
+.kk-rk .rk-slide { width: 100%; height: 252px; }
+.kk-kal { display: grid; gap: 8px; }
+.kk-ev { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border-radius: 16px; background: rgba(255,255,255,.05); box-shadow: inset 4px 0 0 var(--c); }
+.kk-ev small { font-size: 14px; font-weight: 800; color: #B4AECB; }
+.kk-ev b { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kk-none { color: #B4AECB; font-weight: 700; }
+.kk-sub { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: #B4AECB; margin-top: -6px; }
+.kk-sub svg { width: 16px; height: 16px; color: #62B6FF; }
+.kk-wxbars { display: flex; align-items: flex-end; gap: 3px; height: 96px; margin-top: 14px; }
+.kk-wxbars i { flex: 1; border-radius: 4px 4px 2px 2px; background: rgba(255,255,255,.1); }
+.kk-wxbars i.w { background: #62B6FF; }
+.kk-wxb .kk-chips { margin-top: 12px; }
+.kk-ur { display: grid; gap: 8px; }
+.kk-urr { display: flex; align-items: center; gap: 12px; height: 84px; border-radius: 20px; background: rgba(255,255,255,.06); padding: 0 12px; }
+.kk-urr > div { flex: 1; display: grid; }
+.kk-urr b { font-size: 30px; font-weight: 900; }
+.kk-urr small { font-size: 13px; color: #B4AECB; font-weight: 700; }
+.kk-urr button { height: 44px; min-width: 44px; padding: 0 12px; border-radius: 22px; border: 0; background: rgba(255,255,255,.1); font-weight: 800; display: grid; place-items: center; cursor: pointer; }
+.kk-urr button svg { width: 18px; height: 18px; }
+.kk-urd { display: flex; align-items: center; gap: 12px; height: 70px; border-radius: 20px; border: 0; background: #FFA15C; color: #2A1305 !important; padding: 0 18px; font-size: 18px; cursor: pointer; animation: kkding .6s ease-in-out infinite alternate; }
+.kk-urd b { flex: 1; text-align: left; }
+.kk-urd svg { width: 26px; height: 26px; }
+.kk-urq { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.kk-urq button { height: 52px; border-radius: 18px; border: 0; background: rgba(255,255,255,.07); font-size: 16px; font-weight: 800; cursor: pointer; }
+.kk-bin { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 96px)); justify-content: center; gap: 8px; height: 100%; align-content: center; }
+.kk-bin > div { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 0; border-radius: 20px; background: rgba(255,255,255,.04); }
+.kk-bin > div.soon { background: rgba(74,222,128,.12); box-shadow: inset 0 0 0 2px rgba(74,222,128,.5); }
+.kk-bin b { font-size: 16px; }
+.kk-bin small { font-size: 13px; color: #B4AECB; font-weight: 700; }
+/* the popups (weather, cooking) */
+.kk-sheet.sheet { outline: none; border: 0; width: min(1232px, calc(100vw - 48px)); max-width: none; max-height: calc(100vh - 48px); padding: 0; border-radius: 34px; overflow: hidden; background: linear-gradient(165deg, #221D38, #15121F 60%); color: #F3F1FA; }
+.kk-sh { display: flex; flex-direction: column; max-height: calc(100vh - 48px); }
+.kk-shh { display: flex; align-items: center; gap: 14px; padding: 28px 28px 16px 36px; }
+.kk-shh h2 { margin: 0; font-size: 34px; font-weight: 900; letter-spacing: -.02em; line-height: 1.1; }
+.kk-shh small { font-size: 16px; font-weight: 700; color: #B4AECB; }
+.kk-shh > div { flex: 1; min-width: 0; }
+.kk-shi { width: 56px; height: 56px; border-radius: 18px; flex: none; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--c); }
+.kk-shi svg { width: 30px; height: 30px; }
+.kk-shx, .kk-awake { height: 56px; padding: 0 22px; border-radius: 28px; border: 0; background: rgba(255,255,255,.09); color: #F3F1FA; font: 800 17px var(--font-body, Inter, system-ui, sans-serif); display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.kk-awake.on { background: rgba(245,200,75,.16); color: #F5C84B; }
+.kk-shx svg, .kk-awake svg { width: 20px; height: 20px; }
+.kk-shb { overflow: auto; padding: 0 36px 32px; }
+.kkw { display: grid; grid-template-columns: 396px 1fr; gap: 24px; }
+.kkw-l, .kkw-r { min-width: 0; }
+.kkw-now { position: relative; height: 300px; border-radius: 28px; background: linear-gradient(165deg, #2A3A66, #1C2340); overflow: hidden; padding: 22px; }
+.kkw-anim { position: absolute; left: 22px; top: 24px; width: 110px; height: 110px; animation: kkwf 6s ease-in-out infinite alternate; }
+.kkw-anim svg { width: 110px; height: 110px; }
+.kkw-anim i { position: absolute; top: 68px; width: 3px; height: 15px; border-radius: 2px; background: #62B6FF; animation: kkwd 1.1s linear infinite; }
+.kkw-anim i:nth-of-type(1) { left: 33px; } .kkw-anim i:nth-of-type(2) { left: 48px; animation-delay: .27s; } .kkw-anim i:nth-of-type(3) { left: 64px; animation-delay: .54s; } .kkw-anim i:nth-of-type(4) { left: 79px; animation-delay: .81s; }
+@keyframes kkwf { to { transform: translate(8px, -3px); } }
+@keyframes kkwd { 0% { transform: translateY(-6px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(26px); opacity: 0; } }
+.kkw-big { position: absolute; left: 150px; top: 22px; display: grid; }
+.kkw-big b { font-size: 84px; font-weight: 900; letter-spacing: -.04em; line-height: 1; }
+.kkw-big span { font-size: 18px; font-weight: 800; margin-top: 2px; }
+.kkw-big small { font-size: 15px; font-weight: 700; color: #B9C3E6; }
+.kkw-rain { position: absolute; left: 22px; right: 22px; top: 160px; display: flex; gap: 10px; border-radius: 20px; background: rgba(98,182,255,.16); padding: 14px 16px; }
+.kkw-rain svg { width: 22px; height: 22px; color: #62B6FF; flex: none; margin-top: 2px; }
+.kkw-rain b { display: block; font-size: 19px; font-weight: 900; }
+.kkw-rain small { display: block; font-size: 14px; font-weight: 700; color: #B9C3E6; margin-top: 4px; }
+.kkw-k { position: absolute; left: 22px; bottom: 18px; font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #8FA0D0; }
+.kkw-sec { font-size: 13px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #8C86A6; margin: 18px 0 10px; }
+.kkw-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.kkw-chip { display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 15px 0 12px; border-radius: 21px; background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--c); font-size: 15px; font-weight: 800; white-space: nowrap; }
+.kkw-chip svg { width: 18px; height: 18px; }
+.kkw-fact { display: flex; align-items: center; gap: 12px; min-height: 56px; border-radius: 18px; background: rgba(255,255,255,.05); padding: 8px 16px; margin-bottom: 8px; }
+.kkw-fact > svg { width: 22px; height: 22px; flex: none; color: #F5C84B; }
+.kkw-fact b { display: block; font-size: 16px; }
+.kkw-fact small { display: block; font-size: 13px; font-weight: 700; color: #B4AECB; }
+.kkw-24 { position: relative; height: 300px; border-radius: 28px; background: rgba(255,255,255,.04); padding: 0 18px; }
+.kkw-24 > .kkw-sec { position: absolute; left: 22px; top: 0; }
+.kkw-leg { position: absolute; right: 22px; top: 14px; display: flex; gap: 14px; font-size: 13px; font-weight: 800; color: #B4AECB; }
+.kkw-leg span { display: flex; align-items: center; gap: 6px; }
+.kkw-leg i { width: 14px; height: 12px; border-radius: 3px; }
+.kkw-leg i.t { height: 4px; background: #F5B21E; } .kkw-leg i.r { width: 10px; background: #62B6FF; } .kkw-leg i.n { background: rgba(120,110,200,.35); }
+.kkw-chart { position: absolute; left: 18px; right: 18px; top: 42px; height: 250px; }
+.kkw-svg { position: absolute; left: 0; top: 0; overflow: visible; width: 100%; }
+.kkw-night { fill: rgba(120,110,200,.10); }
+.kkw-t { fill: #F3F1FA; font-size: 16px; font-weight: 800; text-anchor: middle; font-family: inherit; }
+.kkw-h { fill: #8C86A6; font-size: 13px; font-weight: 800; text-anchor: middle; font-family: inherit; }
+.kkw-ic { position: absolute; top: 162px; margin-left: -18px; color: #C9C3E0; }
+.kkw-ic svg { width: 26px; height: 26px; }
+.kkw-wd { position: absolute; top: 196px; margin-left: -18px; width: 40px; text-align: center; font-size: 13px; font-weight: 800; color: #B4AECB; display: grid; justify-items: center; }
+.kkw-wd svg { fill: #B4AECB; }
+.kkw-wait { padding-top: 60px; color: #B4AECB; text-align: center; }
+.kkw-row2 { display: grid; grid-template-columns: 228px 1fr; gap: 12px; margin-top: 16px; }
+.kkw-tiles { display: grid; gap: 8px; align-content: start; }
+.kkw-tile { height: 72px; border-radius: 20px; background: rgba(255,255,255,.05); display: flex; align-items: center; gap: 12px; padding: 0 16px; }
+.kkw-tile > svg { width: 24px; height: 24px; color: #C9C3E0; flex: none; }
+.kkw-tile div { display: grid; min-width: 0; }
+.kkw-tile small { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #8C86A6; }
+.kkw-tile b { font-size: 22px; font-weight: 900; line-height: 1.1; }
+.kkw-tile em { font-size: 12px; font-style: normal; font-weight: 700; color: #B4AECB; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kkw-week { border-radius: 20px; background: rgba(255,255,255,.05); padding: 0 18px 10px; }
+.kkw-week .kkw-sec { margin: 12px 0 4px; }
+.kkw-d { display: grid; grid-template-columns: 86px 30px 70px 34px 1fr 34px; align-items: center; gap: 8px; height: 33px; font-size: 15px; font-weight: 800; }
+.kkw-di svg { width: 22px; height: 22px; color: #C9C3E0; }
+.kkw-di.rain svg { color: #62B6FF; } .kkw-di.sun svg { color: #F5C84B; }
+.kkw-d em { font-style: normal; font-size: 13px; color: #8C86A6; } .kkw-d em.wet { color: #62B6FF; }
+.kkw-d small { text-align: right; font-size: 15px; color: #B4AECB; }
+.kkw-bar { position: relative; height: 8px; border-radius: 4px; background: rgba(255,255,255,.08); }
+.kkw-bar i { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: linear-gradient(90deg, #62B6FF, #F5B21E); }
+.kkw-empty { padding: 40px; text-align: center; color: #B4AECB; }
+/* cooking */
+.kkc { display: grid; grid-template-columns: 340px 1fr; gap: 24px; }
+.kkc-ing { display: grid; gap: 6px; align-content: start; }
+.kkc-ing .kkw-sec { margin-top: 0; }
+.kkc-i { display: flex; align-items: center; gap: 12px; min-height: 52px; border-radius: 16px; border: 0; background: rgba(255,255,255,.05); padding: 6px 14px; text-align: left; cursor: pointer; color: #F3F1FA; }
+.kkc-i i { width: 26px; height: 26px; border-radius: 8px; flex: none; display: grid; place-items: center; box-shadow: inset 0 0 0 2px rgba(255,255,255,.25); color: transparent; }
+.kkc-i i svg { width: 16px; height: 16px; }
+.kkc-i.got i { background: #5CD6A6; box-shadow: none; color: #0E2A1C; }
+.kkc-i.got b { text-decoration: line-through; opacity: .55; }
+.kkc-i span { display: grid; }
+.kkc-i b { font-size: 16px; }
+.kkc-i small { font-size: 13px; color: #B4AECB; font-weight: 700; }
+.kkc-step { border-radius: 28px; background: rgba(255,255,255,.04); padding: 28px 32px; display: flex; flex-direction: column; gap: 18px; min-height: 420px; }
+.kkc-step > .kk-go { align-self: flex-start; }
+.kkc-no { font-size: 15px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #FF7A6B; }
+.kkc-txt { margin: 0; font-size: 30px; font-weight: 700; line-height: 1.35; flex: 1; }
+.kkc-nav { display: flex; align-items: center; gap: 12px; }
+.kkc-dots { flex: 1; display: flex; justify-content: center; gap: 8px; }
+.kkc-dots i { width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,.18); }
+.kkc-dots i.on { background: #FF7A6B; transform: scale(1.3); } .kkc-dots i.done { background: rgba(255,122,107,.5); }
+@media (max-width: 900px) {
+  .kkw, .kkc { grid-template-columns: 1fr; }
+  .kkw-row2 { grid-template-columns: 1fr; }
+  .kkw-24 { overflow-x: auto; }
+  .kk-top { left: 20px; right: 20px; }
+  .kk-wxh { display: none; }
+  .kk-row { width: calc(100% - 24px); }
+}
+@media (prefers-reduced-motion: reduce) { .kk *, .kk-sheet * { animation: none !important; transition: none !important; } }
+`;
+
+const en = {
+  "Køkkenskærm": "Kitchen screen", "Tryk på et kort · swipe for flere": "Tap a card · swipe for more", "Swipe til næste · tryk på huset for at gøre det lille igen": "Swipe to the next · tap the house to make it small again",
+  "Gør kortet lille": "Make the card small", "Vask": "Laundry", "Tørring": "Drying", "Opvask": "Dishes", "Ovn": "Oven", "Kogeplade": "Hob", "Airfryer": "Air fryer", "Kaffe": "Coffee", "Støvsuger": "Vacuum", "Græsslåning": "Mowing", "Apparater": "Appliances", "Åbn": "Open", "Strøm": "Power", "Billig": "Cheap", "Mellem": "Medium", "Dyr": "Expensive", "Billigst {from}": "Cheapest {from}", "dyrest {from}": "dearest {from}",
+  "Musik": "Music", "Spiller": "Playing", "Stille": "Quiet", "Intet spiller": "Nothing is playing", "Forrige": "Previous", "Næste": "Next", "Afspil": "Play", "Pause": "Pause", "Lydstyrke": "Volume",
+  "Biler": "Cars", "Lader": "Charging", "Tilsluttet": "Plugged in", "Ude": "Away", "Hjemme": "Home", "mål {n} %": "target {n} %",
+  "I aften": "Tonight", "{n} min": "{n} min", "Rester": "Leftovers", "{n} pers.": "{n} people", "Lav opskriften": "Cook the recipe", "Kl. {t}": "At {t}", "Nu": "Now", "Kør nu": "Run now",
+  "Sikkerhed": "Security", "Ingen alarm": "No alarm", "{n} åben": "{n} open", "Alt lukket": "All closed", "1 ting står åben": "1 thing is open", "{n} ting står åbne": "{n} things are open", "Alt er lukket": "Everything is closed", "Frakobl": "Disarm", "Tilkobl": "Arm",
+  "Rum": "Rooms", "tændt": "on", "Kalender": "Calendar", "Fri": "Free", "I dag": "Today", "Hele dagen": "All day", "I morgen": "Tomorrow", "Intet i kalenderen i dag": "Nothing in the calendar today",
+  "Regn": "Rain", "Vejret": "The weather", "Køkkenur": "Kitchen timer", "Færdig!": "Done!", "Timer": "Timer", "Timeren er færdig": "The timer is done", "Stop": "Stop", "Affald": "Waste", "i dag": "today", "i morgen": "tomorrow",
+  "{name} er færdig": "{name} is done", "Timeren": "The timer", "Luk": "Close", "opdateret {t}": "updated {t}",
+  "Klart": "Clear", "Sol": "Sun", "Delvis skyet": "Partly cloudy", "Skyet": "Cloudy", "Tåge": "Fog", "Kraftig regn": "Heavy rain", "Sne": "Snow", "Slud": "Sleet", "Blæsende": "Windy", "Torden": "Thunder", "Hagl": "Hail", "Usædvanligt vejr": "Unusual weather",
+  "Varmt tøj og støvler": "Warm clothes and boots", "Regnjakke": "Rain jacket", "Hue og vanter": "Hat and mittens", "Jakke": "Jacket", "Gummistøvler": "Wellies", "Solcreme": "Sunscreen", "Let tøj": "Light clothes",
+  "Frost i nat ned til {t}": "Frost tonight down to {t}", "Bilruderne kan fryse til i morgen tidlig": "The car windows may freeze early tomorrow", "Kraftig vind, stød op til {n} m/s": "Strong wind, gusts up to {n} m/s", "Tag ting ind fra haven": "Take things in from the garden",
+  "Dagene bliver længere · +{n} min i morgen": "The days are getting longer · +{n} min tomorrow", "Dagene bliver kortere · {n} min i morgen": "The days are getting shorter · {n} min tomorrow", "Lige så lang i morgen": "As long tomorrow",
+  "Tørt det næste døgn": "Dry for the next 24 hours", "Regn nu, til ca. kl. {to}": "Rain now, until about {to}", "Regn fra kl. {from} til ca. {to}": "Rain from {from} until about {to}", "Mest kl. {h}": "Most at {h}", "i alt": "in all", "tørt bagefter": "dry afterwards",
+  "Vejret er ikke sat op.": "The weather is not set up.", "Føles som {t}": "Feels like {t}", "Tørt nu · {n} timer til regn": "Dry now · {n} hours to rain", "Det skal I have på": "What to wear", "Værd at vide": "Worth knowing",
+  "Vind": "Wind", "Stød {n}": "Gusts {n}", "fra {d}": "from {d}", "Fugt": "Humidity", "Dugpunkt {t}": "Dew point {t}", "Høj – brug solcreme": "High – use sunscreen", "Moderat": "Moderate", "Lav": "Low",
+  "De næste 24 timer": "The next 24 hours", "Temperatur": "Temperature", "Mørkt": "Dark", "Vejrudsigten er ikke hentet endnu.": "The forecast hasn't loaded yet.", "Ugen": "The week",
+  "Regn nu": "Rain now", "Regn fra kl. {h}": "Rain from {h}", "Færdig": "Done", "Lav opskriften · trin {i} af {n}": "Cooking · step {i} of {n}", "Skærmen holdes tændt": "The screen stays on", "Skærmen slukker selv": "The screen turns off by itself",
+  "Det skal I bruge": "What you need", "Ingen ingredienser": "No ingredients", "Trin {i}": "Step {i}", "Start timer · {n} min": "Start timer · {n} min", "Næste trin": "Next step", "trin {i}": "step {i}", "Køkkenuret går · {n} min": "The kitchen timer is running · {n} min",
+};
+
+export default { id: "kokken", views: {}, acts, inputs, css, en };
