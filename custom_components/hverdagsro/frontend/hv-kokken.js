@@ -27,7 +27,7 @@ import { evCars, carSheet, priceColor } from "./hv-energy.js";
 import { roomCards } from "./hv-rumkort.js";
 import { cardRooms } from "./hv-hjemrum.js";
 import { openCount } from "./hv-security.js";
-import { alarmState, alarmLabel, quickFor, qaVisible, runQA } from "./hv-quick.js";
+import { alarmState, alarmLabel, quickFor, qaVisible, runQA, routineName } from "./hv-quick.js";
 import { status as applStatus, kindName } from "./hv-appliances.js";
 import { boardModel, heroHtml, openBoard } from "./hv-appboard.js";
 import { quickSpeakers, quickZone } from "./hv-music.js";
@@ -391,8 +391,8 @@ function cRut(ctx) {
   const q = n.q, when = n.at != null ? `${pad(Math.floor(n.at))}.${pad(Math.round((n.at % 1) * 60))}` : t("Nu");
   return {
     k: "rut", label: t("Næste"), icon: q.icon || "homeout",
-    small: `<span class="kk-rsm" style="--c:${esc(q.color || "#9C8CFF")}">${svg(q.icon || "homeout")}</span><b class="kk-v t">${esc(q.label)}</b>`,
-    big: `<div class="kk-rut"><span class="kk-rbig" style="--c:${esc(q.color || "#9C8CFF")}">${svg(q.icon || "homeout")}</span><div><small class="kk-k">${esc(n.at != null ? t("Kl. {t}", { t: when }) : t("Nu"))}</small><b class="kk-dish">${esc(q.label)}</b>
+    small: `<span class="kk-rsm" style="--c:${esc(q.color || "#9C8CFF")}">${svg(q.icon || "homeout")}</span><b class="kk-v t">${esc(routineName(q.label))}</b>`,
+    big: `<div class="kk-rut"><span class="kk-rbig" style="--c:${esc(q.color || "#9C8CFF")}">${svg(q.icon || "homeout")}</span><div><small class="kk-k">${esc(n.at != null ? t("Kl. {t}", { t: when }) : t("Nu"))}</small><b class="kk-dish">${esc(routineName(q.label))}</b>
       <button class="kk-go" data-act="kk-run" data-id="${esc(q.id)}">${svg("play")}${esc(t("Kør nu"))}</button></div></div>`,
     open: null,
   };
@@ -627,13 +627,39 @@ function shell(ctx) {
   const row = () => el.querySelector("#kk-row");
   el.addEventListener("pointerdown", (e) => {
     K.last = Date.now();
-    K.x = row()?.contains(e.target) ? { x: e.clientX, y: e.clientY } : null;
+    K.x = row()?.contains(e.target) ? { x: e.clientX, y: e.clientY, drag: false } : null;
+  });
+  // 0.75.1: the row follows the finger while it moves (no wait until it is lifted)
+  el.addEventListener("pointermove", (e) => {
+    const d = K.x;
+    if (!d) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!d.drag && (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy))) return;
+    const trk = el.querySelector(".kk-trk");
+    if (!trk) return;
+    if (!d.drag) {
+      d.drag = true;
+      d.left = +(trk.style.transform.match(/-?[\d.]+/)?.[0] || 0);
+      trk.classList.add("drag");
+    }
+    trk.style.transform = `translateX(${(d.left + dx * 0.9).toFixed(0)}px)`;
+  });
+  el.addEventListener("pointercancel", () => {
+    if (K.x?.drag) el.querySelector(".kk-trk")?.classList.remove("drag");
+    K.x = null;
+    paint(ctx);
   });
   el.addEventListener("pointerup", (e) => {
     const d = K.x;
     K.x = null;
     if (!d) return;
+    if (d.drag) el.querySelector(".kk-trk")?.classList.remove("drag");
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (d.drag && Math.abs(dx) < 50) {
+      K.swiped = Date.now();
+      ui0(el);
+      return paint(ctx);
+    }
     if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return;
     K.swiped = Date.now();
     const L = [...el.querySelectorAll(".kk-c")].map((c) => c.dataset.kk), i = L.indexOf(K.focus);
@@ -642,6 +668,7 @@ function shell(ctx) {
       const all = L.length * SM + (L.length - 1) * GAP, pages = Math.max(0, Math.ceil((all - rowWidth()) / (rowWidth() - 160)));
       K.pg = Math.max(0, Math.min(pages, K.pg + (dx < 0 ? 1 : -1)));
     }
+    ui0(el);
     paint(ctx);
   });
   // clicks after a swipe are not taps
@@ -653,6 +680,11 @@ function shell(ctx) {
   }, true);
   return el;
 }
+/* after a drag the row goes back to where the layout says (drawn again even with the same html) */
+const ui0 = (el) => {
+  const ui = el.querySelector("#kk-ui");
+  if (ui) ui._h = "";
+};
 function paintHouse(ctx) {
   const P = housePicture(ctx);
   const el = K.el, frame = el.querySelector("#kk-frame");
@@ -700,6 +732,7 @@ function paint(ctx) {
     morph(ui, h);
   }
   el.classList.toggle("has", !!K.focus);
+  pagePaint(ctx);
   // the timers ring when they are done (once each)
   const L = timers(), now = Date.now();
   for (const x of L) if (x.end <= now && !x.rang) {
@@ -733,6 +766,7 @@ export function open(ctx) {
   K.ctx = ctx;
   if (K.open) return paint(ctx);
   K.open = true;
+  ctx.kitchen = true;
   K.last = Date.now();
   ctx.$("app")?.classList.add("kk-on");
   ctx.panel?.classList?.add("kk-host");
@@ -744,14 +778,57 @@ export function open(ctx) {
 }
 export function close(ctx) {
   K.open = false;
+  ctx.kitchen = false;
   clearInterval(K.timer);
   if (K.el) K.el.hidden = true;
   ctx.$("app")?.classList.remove("kk-on");
   ctx.panel?.classList?.remove("kk-host");
   ctx.render(true);
 }
-/* A page of its own (Musik, Sikkerhed …): the kitchen screen steps aside, with a button back to it. */
+/* 0.75.1: a page (Musik, Sikkerhed, Kalender, Madplan) opens as a popup over the kitchen screen, drawn by the page's
+   own module and kept up to date on every paint. A kitchen tablet often has no member of its own, and a page of its
+   own would ask "Hvem er du?". */
+function pageOpen(ctx, view) {
+  const v = ctx.views[view];
+  if (!v) return;
+  const mod = ctx.panel?._viewModule?.[view] || null;
+  const draw = () => {
+    try {
+      return `<div class="view v-${esc(view)}">${(mod ? own(mod, v.render) : v.render)(ctx)}</div>`;
+    } catch (e) {
+      console.error("Hverdagsro:", e);
+      return "";
+    }
+  };
+  let title = view;
+  try {
+    title = (mod ? own(mod, v.title || (() => view)) : v.title || (() => view))(ctx) || view;
+  } catch (e) {
+    title = view;
+  }
+  const html = draw();
+  const s = ctx.sheet(`<div class="kk-sh"><div class="kk-shh"><span class="kk-shi" style="--c:${C[PAGE_K[view]] || "#9C8CFF"}">${svg(PAGE_I[view] || "home")}</span><div><h2>${esc(title)}</h2></div><button class="kk-shx" data-close>${svg("x")}${esc(ctx.t("Luk"))}</button></div><div class="kk-shb kk-pg" id="kk-pg">${html}</div></div>`, { wide: true, cls: "kk-sheet kk-pgsheet", onClose: () => (K.page = null) });
+  K.page = { view, el: s.el.querySelector("#kk-pg"), draw, html };
+  try {
+    (mod ? own(mod, v.after || (() => {})) : v.after || (() => {}))(ctx);
+  } catch (e) {
+    console.error("Hverdagsro:", e);
+  }
+}
+const PAGE_K = { musik: "musik", sikkerhed: "sik", kalender: "kal", madplan: "mad" };
+const PAGE_I = { musik: "music", sikkerhed: "shield", kalender: "cal", madplan: "food" };
+function pagePaint(ctx) {
+  const P = K.page;
+  if (!P || !P.el?.isConnected) return (K.page = null);
+  const h = P.draw();
+  if (h === P.html) return;
+  P.html = h;
+  if (P.el.contains(ctx.root.activeElement) && ctx.root.activeElement.matches?.("input, textarea, select")) return;
+  morph(P.el, h);
+}
+/* A page of its own: the kitchen screen steps aside, with a button back to it (only outside a kiosk). */
 function leave(ctx, view) {
+  if (kiosk(ctx) || !ctx.me) return pageOpen(ctx, view);
   close(ctx);
   ctx.go(view);
   if (!ctx.$("kk-back")) {
@@ -915,6 +992,10 @@ const css = `
 :host(.kk-host) { overflow: hidden !important; }
 .kk { position: fixed; inset: 0; z-index: 50; overflow: hidden; color: #F3F1FA; font-family: var(--font-body, Inter, system-ui, sans-serif); background: #120F1E; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
 .kk[hidden] { display: none; }
+.kk, .kk *, .kk-sheet, .kk-sheet * { -webkit-tap-highlight-color: transparent; }
+.kk button, .kk-sheet button { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.kk button:focus:not(:focus-visible), .kk-sheet button:focus:not(:focus-visible), .kk-sheet:focus { outline: none; }
+.hv-app.kk-on .fab, .hv-app.kk-on .fab * { -webkit-tap-highlight-color: transparent; }
 .kk *, .kk-sheet * { box-sizing: border-box; }
 .kk button { font: inherit; color: inherit; }
 .kk-sky { position: absolute; inset: 0; background: var(--kk-sky, #1B2440); }
@@ -947,11 +1028,12 @@ const css = `
 .kk-wxh small { font-size: 12px; font-weight: 700; color: #B4AECB; }
 .kk-wxh svg { width: 22px; height: 22px; }
 .kk-wxh b { font-size: 15px; font-weight: 800; line-height: 1; }
-.kk-tip { position: absolute; left: 50%; bottom: ${24 + SM + 14}px; transform: translateX(-50%); padding: 8px 16px; border-radius: 18px; background: rgba(14,12,28,.72); font-size: 14px; font-weight: 700; color: #D7D2EA; white-space: nowrap; pointer-events: none; transition: bottom .6s cubic-bezier(.2,.8,.2,1); }
+.kk-tip { position: absolute; left: 50%; bottom: ${24 + SM + 14}px; transform: translateX(-50%); padding: 8px 16px; border-radius: 18px; background: rgba(14,12,28,.72); font-size: 14px; font-weight: 700; color: #D7D2EA; white-space: nowrap; pointer-events: none; transition: bottom .34s cubic-bezier(.2,.8,.2,1); }
 .kk.has .kk-tip { bottom: ${24 + BH + 14}px; }
 .kk-row { position: absolute; left: 0; width: calc(100% - 130px); bottom: calc(24px + env(safe-area-inset-bottom, 0px)); height: ${BH}px; overflow: hidden; touch-action: pan-y; pointer-events: none; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent); }
-.kk-trk { position: absolute; left: 0; bottom: 0; height: ${BH}px; display: flex; align-items: flex-end; gap: ${GAP}px; transition: transform .6s cubic-bezier(.2,.8,.2,1); pointer-events: auto; }
-.kk-c { position: relative; flex: none; width: ${SM}px; height: ${SM}px; border-radius: 26px; background: rgba(24,20,40,.86); box-shadow: inset 0 0 0 1px rgba(255,255,255,.13), 0 18px 40px rgba(0,0,0,.3); overflow: hidden; transition: width .55s cubic-bezier(.2,.8,.2,1), height .55s cubic-bezier(.2,.8,.2,1), background .5s; contain: layout paint; }
+.kk-trk { position: absolute; left: 0; bottom: 0; height: ${BH}px; display: flex; align-items: flex-end; gap: ${GAP}px; transition: transform .38s cubic-bezier(.2,.8,.2,1); pointer-events: auto; will-change: transform; }
+.kk-trk.drag { transition: none; }
+.kk-c { position: relative; flex: none; width: ${SM}px; height: ${SM}px; border-radius: 26px; background: rgba(24,20,40,.86); box-shadow: inset 0 0 0 1px rgba(255,255,255,.13), 0 18px 40px rgba(0,0,0,.3); overflow: hidden; transition: width .34s cubic-bezier(.2,.8,.2,1), height .34s cubic-bezier(.2,.8,.2,1), background .3s; contain: layout paint; }
 .kk-c::before { content: ""; position: absolute; left: 18px; right: 18px; top: 0; height: 3px; border-radius: 0 0 3px 3px; background: var(--c); opacity: .9; }
 .kk-c.big { width: ${BIG}px; height: ${BH}px; background: rgba(28,24,46,.95); }
 .kk-hit { position: absolute; inset: 0; border: 0; background: transparent; cursor: pointer; z-index: 3; }
@@ -963,11 +1045,11 @@ const css = `
 .kk-c.big .kk-eb svg { width: 18px; height: 18px; }
 .kk-open { position: absolute; right: 12px; top: 10px; height: 34px; padding: 0 10px 0 14px; border-radius: 17px; border: 0; background: rgba(255,255,255,.1); font-size: 13px; font-weight: 800; display: flex; align-items: center; gap: 4px; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 4; }
 .kk-open svg { width: 16px; height: 16px; transform: rotate(-90deg); }
-.kk-c.big .kk-open { opacity: 1; pointer-events: auto; transition: opacity .4s .35s; }
-.kk-s { position: absolute; left: 0; top: 0; width: ${SM}px; height: ${SM}px; pointer-events: none; transition: opacity .25s; }
+.kk-c.big .kk-open { opacity: 1; pointer-events: auto; transition: opacity .2s .15s; }
+.kk-s { position: absolute; left: 0; top: 0; width: ${SM}px; height: ${SM}px; pointer-events: none; transition: opacity .12s; }
 .kk-c.big .kk-s { opacity: 0; }
-.kk-b { position: absolute; left: 0; top: 56px; right: 0; bottom: 0; padding: 0 20px 18px; opacity: 0; transform: translateY(14px); transition: opacity .25s, transform .4s; z-index: 2; }
-.kk-c.big .kk-b { opacity: 1; transform: none; transition: opacity .45s .3s, transform .6s .25s cubic-bezier(.2,.8,.2,1); }
+.kk-b { position: absolute; left: 0; top: 56px; right: 0; bottom: 0; padding: 0 20px 18px; opacity: 0; transform: translateY(8px); transition: opacity .1s, transform .2s; z-index: 2; }
+.kk-c.big .kk-b { opacity: 1; transform: none; transition: opacity .2s .12s, transform .3s .1s cubic-bezier(.2,.8,.2,1); }
 .kk-v { position: absolute; left: 12px; right: 10px; bottom: 12px; font-size: 29px; font-weight: 800; letter-spacing: -.02em; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kk-v.t { font-size: 20px; }
 .kk-v small { font-size: 15px; color: #B4AECB; }
