@@ -753,8 +753,10 @@ function paintHouse(ctx) {
   el.classList.toggle("rain", !!S && S.kind === "rain");
   el.classList.toggle("snow", !!S && S.kind === "snow");
   if (!P) return;
-  const [w, h] = P.size, Wd = innerWidth, Hd = innerHeight, k = Math.max(Wd / w, Hd / h);
-  const l = (Wd - w * k) / 2, tp = (Hd - h * k) * 0.72;
+  // 0.78.1: the whole house is shown: the whole picture fits the screen, stands on the bottom edge, and the sky above
+  // it is the screen's own sky
+  const [w, h] = P.size, Wd = innerWidth, Hd = innerHeight, k = Math.min(Wd / w, Hd / h);
+  const l = (Wd - w * k) / 2, tp = Hd - h * k;
   const tf = `width:${w}px;height:${h}px;transform:translate(${l.toFixed(1)}px,${tp.toFixed(1)}px) scale(${k.toFixed(5)})`;
   if (frame.style.cssText !== tf) frame.style.cssText = tf;
   const deco = el.querySelector("#kk-deco");
