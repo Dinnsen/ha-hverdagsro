@@ -1,6 +1,9 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-22 (0.78.0).
+Last updated: 2026-12-22 (0.78.1).
+
+## 0.78.1
+- Kitchen screen: `paintHouse` fits the whole picture (contain, bottom-anchored) instead of covering the screen.
 
 ## 0.78.0 (kitchen screen Let, lighter)
 - hv-kokken-let.js: Let's own popups as plain rows (`openCarsLet`, `openSikLet`, `openRoomsLet`), the big Rum card

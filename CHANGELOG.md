@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.78.1
+
+### Fixed
+- Kitchen screen: the whole house is shown. The picture fits the screen and stands on the bottom edge, with the screen's sky above it, instead of being zoomed in to fill the screen.
+
 ## 0.78.0
 
 ### Changed
