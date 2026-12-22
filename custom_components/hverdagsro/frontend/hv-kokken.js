@@ -26,14 +26,16 @@ import { openElpriser } from "./hv-elpris.js";
 import { evCars, carSheet, priceColor } from "./hv-energy.js";
 import { roomCards } from "./hv-rumkort.js";
 import { cardRooms, screenArea } from "./hv-hjemrum.js";
-import { openCount } from "./hv-security.js";
+import { openCount, kitchenSecList } from "./hv-security.js";
 import { alarmState, alarmLabel, quickFor, qaVisible, runQA, routineName } from "./hv-quick.js";
 import { status as applStatus, kindName } from "./hv-appliances.js";
 import { boardModel, heroHtml, openBoard } from "./hv-appboard.js";
-import { quickSpeakers, quickZone, areaSpeakers } from "./hv-music.js";
+import { quickSpeakers, quickZone, areaSpeakers, cover } from "./hv-music.js";
+import { deck } from "./hv-deck.js";
+import { dishArt } from "./hv-dish.js";
 import { dinnerOn, mealsFor } from "./hv-lists.js";
 import { faces, fullActs, fullInputs, fullCss, paintEv, fullPaint } from "./hv-kokken-fuld.js";
-import { openCarsLet, openSikLet, openRoomsLet, roomsBig, roomsLite, letPaint, letActs, letCss } from "./hv-kokken-let.js";
+import { openCarsLet, openSikLet, openRoomsLet, roomsBig, roomsLite, letPaint, letActs, letCss, lf, lBars, lAppl, lDeck, lDish, lCars, lShield, lRooms, lWx, lBins } from "./hv-kokken-let.js";
 
 const SM = 132, BIG = 440, GAP = 10, BH = 360, IDLE = 120e3;
 const C = { strom: "#F5C84B", appl: "#62B6FF", musik: "#FFA15C", biler: "#4ADE80", mad: "#FF7A6B", rut: "#9C8CFF", sik: "#4ADE80", rum: "#F5C84B", kal: "#F98BC4", vejr: "#62B6FF", ur: "#FFA15C", affald: "#4ADE80" };
@@ -247,8 +249,17 @@ function cStrom(ctx) {
   const barsB = H.map((x, i) => `<i class="${i === 0 ? "now" : ""}${x === min ? " min" : ""}" style="height:${(10 + ((x.p - lo) / span) * 110).toFixed(0)}px;background:${priceColor(x.p)}"></i>`).join("");
   const labs = H.filter((x, i) => i % 3 === 0).map((x) => `<span>${pad(x.at.getHours())}</span>`).join("");
   const word = { cheap: t("Billig"), mid: t("Mellem"), dear: t("Dyr") }[lv];
+  // 0.79.0 (Let): the cheapest run of hours around the cheapest hour
+  const cheap = () => {
+    const i = H.indexOf(min), tol = min.p + span * 0.15;
+    let a = i, b = i;
+    while (a > 0 && H[a - 1].p <= tol) a--;
+    while (b < H.length - 1 && H[b + 1].p <= tol) b++;
+    return t("Billigst {from}–{to}", { from: pad(H[a].at.getHours()), to: pad((H[b].at.getHours() + 1) % 24) });
+  };
   return {
     k: "strom", label: t("Strøm"), icon: "bolt",
+    let: K.full ? null : () => lf(lBars(H.slice(0, 12).map((x) => [x.p - Math.min(0, lo), priceColor(x.p)])), `${ctx.fmt.num(p, 2)}<small>${esc(cur)}</small>`, cheap()),
     small: `<div class="kk-pbars">${barsS}</div><b class="kk-v num">${ctx.fmt.num(p, 2)}<small> ${esc(cur)}</small></b>`,
     big: `<div class="kk-bh"><b class="kk-huge num">${ctx.fmt.num(p, 2)}</b><span class="kk-u">${esc(priceUnit(ctx).unit)}</span><span class="kk-tag lv-${lv}">${esc(word)}</span></div>
       <div class="kk-bs"><b class="ok">${esc(t("Billigst {from}", { from: ctx.fmt.time(min.at) }))}</b> · ${ctx.fmt.num(min.p, 2)} ${esc(cur)} · ${esc(t("dyrest {from}", { from: ctx.fmt.time(max.at) }))}</div>
@@ -283,8 +294,25 @@ function cAppl(ctx) {
     const st = applStatus(ctx, x);
     return `<button class="kk-mini" data-act="kk-board" data-id="${esc(x.id)}">${svg(x.kind)}<span><b>${esc(x.name || kindName(x.kind))}</b><small>${esc(st.txt)}</small></span></button>`;
   }).join("");
+  // 0.79.0 (Let): the machine's own picture, and what it does in a word or a time
+  const letFace = () => {
+    let val = esc(s.txt), sub = name, hot = false;
+    if (m?.running && m.left != null) {
+      val = m.left >= 60 ? `${Math.floor(m.left / 60)}.${pad(m.left % 60)}<small>${esc(t("t"))}</small>` : `${m.left}<small>${esc(t("min"))}</small>`;
+      sub = m.finish ? t("Færdig {t}", { t: ctx.fmt.time(m.finish) }) : name;
+    } else if (s.key === "done") {
+      val = esc(t("Færdig"));
+      sub = t("Kan tømmes");
+      hot = true;
+    } else if (s.key === "scheduled" && m?.planStart) {
+      val = esc(ctx.fmt.time(m.planStart));
+      sub = t("Starter da");
+    }
+    return lf(hero ? lAppl(hero, { washer: 128, dryer: 140, dish: 100, oven: 132 }[a.kind]) : `<div class="kl-shield">${svg(a.kind)}</div>`, val, sub, hot);
+  };
   return {
     k: "appl", label: t(SHORT[a.kind] || "Apparater"), icon: a.kind,
+    let: K.full ? null : letFace,
     small: `<span class="kk-sart">${svg(a.kind)}</span><b class="kk-v t">${esc(s.txt.length > 11 ? s.txt.split(" ").slice(-1)[0] : s.txt)}</b>`,
     big: `<div class="kk-appl">${hero || `<div class="kk-applf">${svg(a.kind)}<b>${esc(s.txt)}</b></div>`}</div>${others ? `<div class="kk-minis">${others}</div>` : ""}`,
     open: (c) => openBoard(c, a.id),
@@ -308,6 +336,7 @@ function cMusik(ctx) {
   if (z.off) {
     return {
       k: "musik", label: t("Musik"), icon: "music",
+      let: K.full ? null : () => lf(lDeck(deck(ctx, z.id, null)).replace('class="kl-deck"', 'class="kl-deck off"'), esc(z.name), t("Svarer ikke")),
       small: `<span class="kk-disc">${svg("speaker")}</span><b class="kk-v t">${esc(t("Svarer ikke"))}</b>`,
       big: `<div class="kk-mu"><span class="kk-cover">${svg("speaker")}</span><div class="kk-mut"><b>${esc(z.name)}</b><small>${esc(t("Højttaleren svarer ikke lige nu"))}</small></div></div>`,
       open: (c) => leave(c, "musik"),
@@ -316,8 +345,17 @@ function cMusik(ctx) {
   const s = ctx.st(z.id), a = s?.attributes || {}, play = s?.state === "playing";
   const pic = a.entity_picture ? `<img src="${esc(a.entity_picture)}" alt="" loading="lazy">` : svg("music");
   const vol = a.volume_level != null ? Math.round(a.volume_level * 100) : null;
+  // 0.79.0 (Let): Musik's own record player, standing still
+  const letFace = () => {
+    const url = a.entity_picture ? (ctx.hass.hassUrl ? ctx.hass.hassUrl(a.entity_picture) : a.entity_picture) : "";
+    const active = play || s?.state === "paused";
+    const pic = active ? () => (url ? `<img class="cover" src="${esc(url)}" alt="">` : cover(`${a.media_title || ""}|${a.media_artist || ""}|${a.media_album_name || ""}`, Number(a.media_duration) ? "" : a.media_channel || "")) : null;
+    const how = play ? t("spiller") : s?.state === "paused" ? t("på pause") : t("stille");
+    return lf(lDeck(deck(ctx, z.id, pic)), esc(a.media_title || z.name), `${z.name} · ${how}`);
+  };
   return {
     k: "musik", label: t("Musik"), icon: "music",
+    let: K.full ? null : letFace,
     small: `<span class="kk-disc${play ? " spin" : ""}">${pic}</span><b class="kk-v t">${esc(a.media_title || (play ? t("Spiller") : t("Stille")))}</b>`,
     big: `<div class="kk-mu"><span class="kk-cover${play ? " spin" : ""}">${pic}</span><div class="kk-mut"><b>${esc(a.media_title || t("Intet spiller"))}</b><small>${esc([a.media_artist, z.name].filter(Boolean).join(" · "))}</small>
       <div class="kk-mub"><button data-act="kk-media" data-id="${esc(z.id)}" data-s="media_previous_track" aria-label="${esc(t("Forrige"))}">${svg("prev")}</button><button class="pp" data-act="kk-media" data-id="${esc(z.id)}" data-s="media_play_pause" aria-label="${esc(play ? t("Pause") : t("Afspil"))}">${svg(play ? "pause" : "play")}</button><button data-act="kk-media" data-id="${esc(z.id)}" data-s="media_next_track" aria-label="${esc(t("Næste"))}">${svg("next")}</button></div>
@@ -341,8 +379,14 @@ function cBiler(ctx) {
     return `<svg width="${r * 2 + 10}" height="${r * 2 + 10}" viewBox="0 0 ${r * 2 + 10} ${r * 2 + 10}" class="kk-ring"><circle cx="${r + 5}" cy="${r + 5}" r="${r}" stroke-width="7" class="tr"/><circle cx="${r + 5}" cy="${r + 5}" r="${r}" stroke-width="7" stroke="${c.color || "#4ADE80"}" stroke-dasharray="${((p / 100) * L).toFixed(1)} ${L.toFixed(1)}" transform="rotate(-90 ${r + 5} ${r + 5})" stroke-linecap="round"/><text x="${r + 5}" y="${r + 10}" text-anchor="middle">${c.soc == null ? "–" : c.soc}</text></svg>`;
   };
   const first = cars.find((c) => c.charging) || cars[0];
+  // 0.79.0 (Let): each car with its name and battery; under them only what matters
+  const letFace = () => {
+    const sub = first.target ? t("{name} · mål {n} %", { name: first.name, n: first.target }) : first.name;
+    return lf(lCars(cars.slice(0, 2)), esc(first.charging ? t("Lader nu") : word(first)), sub, !!first.charging);
+  };
   return {
     k: "biler", label: t("Biler"), icon: "car",
+    let: K.full ? null : letFace,
     small: `<span class="kk-cars">${cars.slice(0, 2).map((c) => `<i style="--c:${c.color || "#4ADE80"}" class="${c.charging ? "ch" : ""}">${svg("car")}</i>`).join("")}</span><b class="kk-v num">${first.soc ?? "–"}<small> %</small></b>`,
     big: `<div class="kk-carl">${cars.slice(0, 3).map((c) => `<button class="kk-car" data-act="${K.full ? "kk-car" : "kl-cars"}" data-id="${esc(c.key)}">${ring(c)}<span><b>${esc(c.name)}</b><small>${esc(word(c))}${c.target ? ` · ${esc(t("mål {n} %", { n: c.target }))}` : ""}</small></span>${svg("chev")}</button>`).join("")}</div>`,
     open: (c) => (K.full ? carSheet(c, first.key) : openCarsLet(c)),
@@ -379,6 +423,8 @@ function cMad(ctx) {
   const steps = (md?.steps || []).length;
   return {
     k: "mad", label: t("I aften"), icon: "food",
+    // 0.79.0 (Let): the dish drawn on its plate, as in Middagsro
+    let: K.full ? null : () => lf(lDish(dishArt(title, "kl-dsvg")), esc(title), [min ? t("{n} min", { n: min }) : t("Aftensmad"), rest ? t("rester") : ""].filter(Boolean).join(" · ")),
     small: `<span class="kk-plate"><i></i></span><b class="kk-v t">${esc(title)}</b>`,
     big: `<div class="kk-mad"><span class="kk-plate big"><i></i></span><div><small class="kk-k">${esc(t("I aften"))} · ${esc(cap(ctx.fmt.day(new Date())))}</small><b class="kk-dish">${esc(title)}</b>
       <div class="kk-tags">${min ? `<span>${svg("clock")}${esc(t("{n} min", { n: min }))}</span>` : ""}${rest ? `<span>${esc(t("Rester"))}</span>` : ""}${md?.servings ? `<span>${esc(t("{n} pers.", { n: md.servings }))}</span>` : ""}</div>
@@ -422,8 +468,20 @@ function cSik(ctx) {
   const al = alarmState(ctx);
   const [label, col] = al ? alarmLabel(ctx, al) : [t("Ingen alarm"), "#8C86A6"];
   const armed = al && al.state !== "disarmed";
+  // 0.79.0 (Let): a shield (or the open door, with how many); orange when something is open
+  const letFace = () => {
+    let what = "";
+    try {
+      what = open ? kitchenSecList(ctx).rows.find((r) => r.bad)?.name || "" : "";
+    } catch (e) {
+      what = "";
+    }
+    return lf(lShield(open ? "door" : armed ? "lock" : "shield", open), esc(open ? t("{n} åben", { n: open }) : t("Alt lukket")), open ? what : label, !!open);
+  };
   return {
     k: "sik", label: t("Sikkerhed"), icon: "shield",
+    lc: open ? "#FFA15C" : null,
+    let: K.full ? null : letFace,
     small: `<span class="kk-shield${open ? " warn" : ""}">${svg(armed ? "lock" : open ? "door" : "shield")}</span><b class="kk-v t">${esc(open ? t("{n} åben", { n: open }) : t("Alt lukket"))}</b>`,
     big: `<div class="kk-sik"><span class="kk-shield big${open ? " warn" : ""}" style="--c:${esc(col)}">${svg(armed ? "lock" : "shield")}</span><div><small class="kk-k" style="color:${esc(col)}">${esc(label)}</small>
       <b class="kk-dish">${esc(open ? (open === 1 ? t("1 ting står åben") : t("{n} ting står åbne", { n: open })) : t("Alt er lukket"))}</b>
@@ -445,6 +503,8 @@ function cRum(ctx) {
   const lit = m.list.filter((c) => c.x?.lit).length;
   return {
     k: "rum", label: t("Rum"), icon: "room",
+    // 0.79.0 (Let): a tile per room, yellow when its light is on
+    let: K.full ? null : () => lf(lRooms(m.list.slice(0, 9).map((c) => !!c.x?.lit)), `${lit}<small>${esc(t("af {n}", { n: m.list.length }))}</small>`, t("rum med lys tændt")),
     small: `<span class="kk-rooms">${m.list.slice(0, 9).map((c) => `<i class="${c.x?.lit ? "on" : ""}"></i>`).join("")}</span><b class="kk-v num">${lit}<small> ${esc(t("tændt"))}</small></b>`,
     // 0.78.0: Let draws the rooms as plain rows with a switch (no isometric rooms)
     big: K.full ? `<div class="kk-rk">${roomCards(ctx)}</div>` : () => roomsBig(ctx),
@@ -483,8 +543,15 @@ function cVejr(ctx) {
   const bars = H.map((x, i) => `<i style="height:${Math.max(4, (rain[i] / hi) * 44).toFixed(0)}px" class="${rain[i] >= 0.1 ? "w" : ""}"></i>`).join("");
   const r = rw.r;
   const small = r ? `<b class="kk-v num">${pad(r.from.getHours())}<small>–${pad(r.to.getHours())}</small></b>` : `<b class="kk-v num">${deg(W.temp)}</b>`;
+  // 0.79.0 (Let): the temperature, and the rain the next 14 hours
+  const letFace = () => {
+    const R = rain.slice(0, 14), top = Math.max(0.5, ...R);
+    const sub = r ? `${pad(r.from.getHours())}–${pad(r.to.getHours())} · ${ctx.fmt.num(r.mm, r.mm < 10 ? 1 : 0)} mm` : t("Tørt det næste døgn");
+    return lf(lWx(icoOf(W.cond, new Date()), deg(W.temp), R.map((v) => (v >= 0.1 ? (v / top) * 28 : 0))), esc(r ? t("Regn") : t(WXT[W.cond] || "Vejret")), sub, !!r);
+  };
   return {
     k: "vejr", label: t("Vejr"), icon: r ? "rain" : weatherKind(W.cond),
+    let: K.full ? null : letFace,
     small: `<span class="kk-rbars">${bars}</span>${small}`,
     big: `<div class="kk-wxb"><b class="kk-dish">${esc(rw.head)}</b>${rw.sub ? `<small class="kk-sub">${svg("drop")}${esc(rw.sub)}</small>` : ""}
       <div class="kk-wxbars">${H.map((x, i) => `<i style="height:${Math.max(4, (rain[i] / hi) * 90).toFixed(0)}px" class="${rain[i] >= 0.1 ? "w" : ""}"></i>`).join("")}</div>
@@ -572,6 +639,7 @@ function cAffald(ctx) {
   const bin = (c, size) => `<svg width="${size}" height="${size * 1.2}" viewBox="0 0 20 24" aria-hidden="true"><rect x="2" y="2" width="16" height="4" rx="1.5" fill="${esc(c || "#4ADE80")}"/><path d="M3.5 7h13l-1.3 15H4.8z" fill="${esc(c || "#4ADE80")}" opacity=".85"/></svg>`;
   return {
     k: "affald", label: t("Affald"), icon: "trash",
+    let: K.full ? null : () => lf(lBins(L.slice(0, 2).map((w, i) => `<i>${bin(w.color, i ? 34 : 46)}</i>`).join("")), esc(first.name), cap(when(first))),
     small: `<span class="kk-bins">${L.slice(0, 4).map((w, i) => `<i class="${i === 0 ? "f" : ""}">${bin(w.color, 18)}</i>`).join("")}</span><b class="kk-v t">${esc(first.name)}</b>`,
     big: `<div class="kk-bin">${L.slice(0, 4).map((w, i) => `<div class="${i === 0 && w.days <= 1 ? "soon" : ""}">${bin(w.color, 52)}<b>${esc(w.name)}</b><small>${esc(cap(when(w)))}</small></div>`).join("")}</div>`,
     open: (c) => c.wasteSheet?.(),
@@ -615,9 +683,12 @@ function rowWidth() {
   return Math.max(320, innerWidth - (innerWidth > 700 && K.full ? 130 : 48));
 }
 /* 0.78.0: in Let the small cards fit the row (no scrolling): they get a little smaller when there are many. */
+/* 0.79.0: Let's small cards are 144 × 176 (smaller when they don't fit, with the same shape). */
+const LSM = 144, LSMH = 176;
 function smSize(n) {
-  if (K.full || n < 2) return SM;
-  return Math.max(96, Math.min(SM, Math.floor((rowWidth() - 28 - (n - 1) * GAP) / n)));
+  if (K.full) return SM;
+  if (n < 2) return LSM;
+  return Math.max(96, Math.min(LSM, Math.floor((rowWidth() - 10 - (n - 1) * GAP) / n)));
 }
 function trackLeft(n, fo) {
   const SM = K.sm || 132;
@@ -645,18 +716,20 @@ function html(ctx) {
   const left = trackLeft(n, fo);
   const row = L.map((c, i) => {
     const big = i === fo;
-    return `<div class="kk-c${big ? " big" : ""}" data-kk="${c.k}" style="--c:${C[c.k]}">
+    const lt = !K.full && c.let;
+    return `<div class="kk-c${big ? " big" : ""}" data-kk="${c.k}" style="--c:${(!K.full && c.lc) || C[c.k]}">
       <button class="kk-hit" data-act="kk-focus" data-k="${c.k}" aria-label="${esc(c.label)}" ${big ? "hidden" : ""}></button>
       <span class="kk-h">${head(c.k, c.icon, c.label.toUpperCase())}</span>
       ${c.open ? `<button class="kk-open" data-act="kk-open" data-k="${c.k}" tabindex="${big ? 0 : -1}">${esc(t("Åbn"))}${svg("chev")}</button>` : ""}
-      <div class="kk-s" aria-hidden="${big}">${c.small}</div>
+      <div class="kk-s${lt ? " kl2" : ""}" aria-hidden="${big}">${lt ? c.let() : c.small}</div>
       <div class="kk-b" ${big ? "" : 'aria-hidden="true"'}>${big ? (typeof c.big === "function" ? c.big() : c.big) : ""}</div></div>`;
   }).join("");
   const tip = fo < 0 ? t("Tryk på et kort · swipe for flere") : t("Swipe til næste · tryk på huset for at gøre det lille igen");
   return `<button class="kk-bg" data-act="kk-unfocus" aria-label="${esc(t("Gør kortet lille"))}" tabindex="-1"></button>
     <div class="kk-top">${topHtml(ctx)}</div>
     <div class="kk-tip">${esc(tip)}</div>
-    <div class="kk-row" id="kk-row"><div class="kk-trk" style="transform:translateX(${left.toFixed(0)}px);--kk-sm:${K.sm}px">${row}</div></div>
+    ${K.full ? "" : '<div class="kl-hz" aria-hidden="true"></div>'}
+    <div class="kk-row" id="kk-row"><div class="kk-trk" style="transform:translateX(${left.toFixed(0)}px);--kk-sm:${K.sm}px;--kk-smh:${K.full ? K.sm : Math.round((K.sm * LSMH) / LSM)}px;--kl-k:${K.full ? 1 : (K.sm / LSM).toFixed(4)}">${row}</div></div>
     ${kiosk(ctx) ? "" : `<button class="kk-close" data-act="kk-close">${svg("x")}${esc(t("Luk"))}</button>`}`;
 }
 
@@ -755,8 +828,12 @@ function paintHouse(ctx) {
   if (!P) return;
   // 0.78.1: the whole house is shown: the whole picture fits the screen, stands on the bottom edge, and the sky above
   // it is the screen's own sky
-  const [w, h] = P.size, Wd = innerWidth, Hd = innerHeight, k = Math.min(Wd / w, Hd / h);
-  const l = (Wd - w * k) / 2, tp = Hd - h * k;
+  // 0.79.0: Let on a screen lying down: the house in the whole width, 82 px down on a 800 px screen (Christian's
+  // choice in the design), so the cards stand under it on the horizon
+  const [w, h] = P.size, Wd = innerWidth, Hd = innerHeight;
+  const wide = !K.full && Wd > Hd && (Wd / w) * h < Hd;
+  const k = wide ? Wd / w : Math.min(Wd / w, Hd / h);
+  const l = (Wd - w * k) / 2, tp = wide ? Math.min(Math.round((Hd * 82) / 800), Hd - h * k) : Hd - h * k;
   const tf = `width:${w}px;height:${h}px;transform:translate(${l.toFixed(1)}px,${tp.toFixed(1)}px) scale(${k.toFixed(5)})`;
   if (frame.style.cssText !== tf) frame.style.cssText = tf;
   const deco = el.querySelector("#kk-deco");
@@ -1401,6 +1478,7 @@ const css = `
 `;
 
 const en = {
+  "Billigst {from}–{to}": "Cheapest {from}–{to}", "t": "h", "Færdig {t}": "Done {t}", "Kan tømmes": "Ready to empty", "Starter da": "Starts then", "på pause": "paused", "stille": "quiet", "Lader nu": "Charging now", "{name} · mål {n} %": "{name} · goal {n} %", "Aftensmad": "Dinner", "rester": "leftovers", "af {n}": "of {n}", "rum med lys tændt": "rooms with lights on",
   "Køkkenskærm": "Kitchen screen", "Tryk på et kort · swipe for flere": "Tap a card · swipe for more", "Swipe til næste · tryk på huset for at gøre det lille igen": "Swipe to the next · tap the house to make it small again",
   "Gør kortet lille": "Make the card small", "Vask": "Laundry", "Tørring": "Drying", "Opvask": "Dishes", "Ovn": "Oven", "Kogeplade": "Hob", "Airfryer": "Air fryer", "Kaffe": "Coffee", "Støvsuger": "Vacuum", "Græsslåning": "Mowing", "Apparater": "Appliances", "Åbn": "Open", "Strøm": "Power", "Billig": "Cheap", "Mellem": "Medium", "Dyr": "Expensive", "Billigst {from}": "Cheapest {from}", "dyrest {from}": "dearest {from}",
   "Musik": "Music", "Spiller": "Playing", "Stille": "Quiet", "Intet spiller": "Nothing is playing", "Forrige": "Previous", "Næste": "Next", "Afspil": "Play", "Pause": "Pause", "Lydstyrke": "Volume",

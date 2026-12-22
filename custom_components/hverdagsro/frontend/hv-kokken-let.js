@@ -11,6 +11,10 @@
    roomsBig     – the big Rum card: the same rows for the first rooms.
 
    The popup's body is drawn again on every paint of the kitchen screen (letPaint), only when its html changed.
+
+   0.79.0 (design "Let 2: minikort"): the small cards are 144 × 176 with a drawing that fills the middle and the value
+   at the bottom (lf and the l* pieces below; the makers in hv-kokken.js fill them in). Nothing on them moves except
+   the bolt on a car that charges. Under the cards a dark horizon with a thin line of light (kl-hz).
    CSS prefix kl-. */
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
@@ -20,6 +24,33 @@ import { cardRooms } from "./hv-hjemrum.js";
 import { kitchenSecList } from "./hv-security.js";
 
 const L = { pop: null, rooms: null, at: 0 };
+
+/* ------------------------------------------------------------------ the small cards (0.79.0) */
+/* A small card's face: the drawing, then the value and one short line under it. val is html (already escaped). */
+export const lf = (art, val, sub, hot = false) =>
+  `<div class="kl-art">${art}</div><div class="kl-foot"><b>${val}</b><span class="${hot ? "hot" : ""}">${esc(sub || "")}</span></div>`;
+/* The coming hours as bars: [[value, colour], …], the first (now) outlined. */
+export function lBars(list) {
+  const hi = Math.max(...list.map((x) => x[0]), 0.0001);
+  return `<div class="kl-bars">${list.map(([v, c], i) => `<i class="${i === 0 ? "now" : ""}" style="height:${Math.max(8, (Math.max(0, v) / hi) * 66).toFixed(0)}px;background:${esc(c)}"></i>`).join("")}</div>`;
+}
+/* A piece of Apparater's own art without its words, framed on cy (in the art's own units). */
+export function lAppl(hero, cy) {
+  const sh = +(hero.match(/--sh:(\d+)px/)?.[1] || 230), c = cy ?? sh * 0.5, k = 0.5, w = 144, h = 86;
+  return `<div class="kl-appl"><div style="left:${(w / 2 - 179 * k).toFixed(1)}px;top:${(h / 2 - c * k).toFixed(1)}px;height:${sh}px">${hero}</div></div>`;
+}
+export const lDeck = (html) => `<div class="kl-deck">${html}</div>`;
+export const lDish = (html) => `<div class="kl-dish">${html}</div>`;
+/* One row per car: its name, battery and a bar; a bolt on the one that charges. */
+export const lCars = (cars) =>
+  `<div class="kl-cars">${cars.map((c) => `<div class="kl-car"><p class="${c.charging ? "ch" : ""}">${svg(c.charging ? "bolt" : "car")}<em>${esc(c.name)}</em><strong class="num">${c.soc ?? "–"}%</strong></p><u><i style="width:${Math.max(0, Math.min(100, c.soc ?? 0))}%;background:${esc(c.color || "#4ADE80")}"></i></u></div>`).join("")}</div>`;
+export const lShield = (icon, n) => `<div class="kl-shield">${svg(icon)}${n ? `<i class="num">${n}</i>` : ""}</div>`;
+/* A tile per room; a room with light on is yellow with a bulb. */
+export const lRooms = (list) => `<div class="kl-rt">${list.map((on) => (on ? `<i class="on">${svg("bulb")}</i>` : "<i></i>")).join("")}</div>`;
+/* The weather now and the rain the coming hours. */
+export const lWx = (icon, temp, rain) =>
+  `<div class="kl-wx">${svg(icon)}<b class="num">${esc(temp)}</b></div><div class="kl-rain">${rain.map((v) => (v > 0 ? `<i style="height:${Math.max(4, v).toFixed(0)}px"></i>` : '<i class="dry"></i>')).join("")}</div>`;
+export const lBins = (html) => `<div class="kl-bins">${html}</div>`;
 
 /* The rooms, worked out at most once a second (the small Rum card is drawn on every paint). */
 export function roomsLite(ctx) {
@@ -140,6 +171,64 @@ export const letActs = {
 };
 
 export const letCss = `
+/* 0.79.0: the small cards (Let 2) */
+.kk:not(.full) .kk-c:not(.big) { height: var(--kk-smh, 176px); border-radius: 24px; background: linear-gradient(180deg, rgba(38,32,64,.94), rgba(22,18,38,.96)); box-shadow: 0 10px 26px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.07); }
+.kk:not(.full) .kk-c:not(.big)::before { left: 22px; right: 22px; height: 4px; border-radius: 0 0 4px 4px; opacity: 1; }
+.kk:not(.full) .kk-c:not(.big)::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(130% 70% at 50% 0%, color-mix(in srgb, var(--c) 20%, transparent), transparent 70%); }
+.kk:not(.full) .kk-c:not(.big) .kk-h { left: 14px; top: 14px; }
+.kk:not(.full) .kk-c:not(.big) .kk-eb { font-size: 11.5px; letter-spacing: .08em; max-width: 118px; }
+/* the face is drawn at 144 × 176 and scaled with the card when the cards must be smaller to fit */
+.kk-s.kl2 { width: 144px; height: 176px; transform: scale(var(--kl-k, 1)); transform-origin: 0 0; }
+.kl-art { position: absolute; left: 0; right: 0; top: 34px; height: 86px; z-index: 1; }
+.kl-art * { animation: none !important; transition: none !important; }
+.kl-foot { position: absolute; left: 14px; right: 12px; bottom: 13px; z-index: 2; }
+.kl-foot b { display: block; font-size: 23px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #F3F1FA; }
+.kl-foot b small { font-size: 13px; font-weight: 700; color: #B4AECB; letter-spacing: 0; margin-left: 3px; }
+.kl-foot span { display: block; margin-top: 3px; font-size: 12.5px; font-weight: 600; color: #B4AECB; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kl-foot span.hot { color: var(--c); }
+.kl-bars { position: absolute; left: 12px; right: 12px; bottom: 4px; height: 70px; display: flex; align-items: flex-end; gap: 2px; }
+.kl-bars i { flex: 1; border-radius: 3px 3px 1px 1px; opacity: .55; }
+.kl-bars i.now { opacity: 1; box-shadow: 0 0 0 2px rgba(255,255,255,.85); }
+.kl-appl { position: absolute; inset: 0; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, #000 72%, transparent); mask-image: linear-gradient(180deg, #000 72%, transparent); }
+.kl-appl > div { position: absolute; width: 358px; transform: scale(.5); transform-origin: 0 0; }
+.kl-appl .apb-hero { border-radius: 0; height: 100%; background: transparent !important; }
+.kl-appl .apb-scene { height: 100% !important; }
+.kl-appl .apb-chip, .kl-appl .apb-pill, .kl-appl .apb-bar, .kl-appl .apb-txt { display: none !important; }
+.kl-deck { position: absolute; left: 50%; top: -2px; width: 168px; margin-left: -84px; transform: scale(.66); transform-origin: 50% 0; }
+.kl-deck.off { opacity: .4; }
+.kl-dish { position: absolute; left: 50%; top: -6px; width: 100px; height: 100px; margin-left: -50px; }
+.kl-dish svg { width: 100%; height: 100%; display: block; }
+.kl-cars { position: absolute; left: 12px; right: 12px; top: 6px; display: flex; flex-direction: column; gap: 9px; }
+.kl-car p { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; white-space: nowrap; color: #F3F1FA; }
+.kl-car p svg { width: 14px; height: 14px; flex: none; color: var(--c); }
+.kl-car p.ch svg { animation: klpulse 1.6s ease-in-out infinite !important; }
+.kl-car p em { font-style: normal; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.kl-car p strong { font-size: 14px; font-weight: 800; }
+.kl-car u { display: block; margin-top: 4px; height: 7px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden; text-decoration: none; }
+.kl-car u i { display: block; height: 100%; border-radius: 4px; }
+.kl-shield { position: absolute; left: 50%; top: 4px; width: 78px; height: 78px; margin-left: -39px; border-radius: 50%; display: grid; place-items: center; color: var(--c); background: color-mix(in srgb, var(--c) 18%, transparent); box-shadow: inset 0 0 0 2px var(--c); }
+.kl-shield svg { width: 36px; height: 36px; }
+.kl-shield i { position: absolute; right: 2px; top: 2px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: #FF6B5A; color: #fff; font: 800 12px/22px var(--font-body, system-ui); font-style: normal; text-align: center; box-shadow: 0 0 0 3px #1C1830; }
+.kl-rt { position: absolute; left: 14px; right: 14px; top: 4px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.kl-rt i { height: 24px; border-radius: 7px; background: rgba(255,255,255,.07); display: grid; place-items: center; }
+.kl-rt i.on { background: #F5C84B; color: #3A2E05; box-shadow: 0 0 14px rgba(245,200,75,.45); }
+.kl-rt i svg { width: 14px; height: 14px; }
+.kl-wx { position: absolute; left: 14px; top: 0; display: flex; align-items: center; gap: 8px; color: #F3F1FA; }
+.kl-wx svg { width: 40px; height: 40px; }
+.kl-wx b { font-size: 34px; font-weight: 800; letter-spacing: -.02em; }
+.kl-rain { position: absolute; left: 12px; right: 12px; bottom: 2px; height: 30px; display: flex; align-items: flex-end; gap: 2px; }
+.kl-rain i { flex: 1; border-radius: 2px 2px 1px 1px; background: #62B6FF; }
+.kl-rain i.dry { background: rgba(255,255,255,.12); height: 3px; }
+.kl-bins { position: absolute; left: 50%; top: 2px; transform: translateX(-50%); display: flex; align-items: flex-end; gap: 6px; }
+.kl-bins i:not(:first-child) { opacity: .45; }
+/* the horizon under the cards */
+.kl-hz { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--kk-smh, 176px) + 36px + 118px + env(safe-area-inset-bottom, 0px)); pointer-events: none; background: linear-gradient(180deg, rgba(18,15,30,0), rgba(18,15,30,.9) 92px, #120F1E 110px); }
+.kl-hz::before { content: ""; position: absolute; left: 8%; right: 8%; top: 100px; height: 1px; background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.35), rgba(255,255,255,0)); }
+.kl-hz::after { content: ""; position: absolute; left: 10%; right: 10%; top: 101px; height: 200px; background: radial-gradient(50% 70% at 50% 0%, rgba(156,140,255,.16), rgba(156,140,255,0)); }
+.kk:not(.full) .kk-row { left: 24px; bottom: calc(36px + env(safe-area-inset-bottom, 0px)); }
+.kk:not(.full) .kk-tip { display: none; }
+@keyframes klpulse { 0%, 100% { opacity: 1 } 50% { opacity: .35 } }
+@media (prefers-reduced-motion: reduce) { .kl-car p.ch svg { animation: none !important; } }
 .kk-sheet.sheet.kl-sheet { width: min(680px, calc(100vw - 48px)); }
 .kl-b { display: flex; flex-direction: column; gap: 8px; }
 .kl-row { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 8px 14px; border-radius: 18px; background: rgba(255,255,255,.06); }

@@ -2,6 +2,12 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.79.0
+
+### Changed
+- Kitchen screen (Let): richer small cards. They are a little bigger (144 × 176) and each has a drawing in the middle and the value under it: the price bars, the appliance's own picture, Musik's record player, each car with its name and battery, the dish on its plate, a shield or the open door, a tile per room, the weather and the coming rain, and the bins. Nothing on them moves except the bolt on a car that charges.
+- Kitchen screen (Let) on a screen lying down: the whole house in the full width near the top, and the cards stand under it on a dark horizon with a thin line of light.
+
 ## 0.78.1
 
 ### Fixed

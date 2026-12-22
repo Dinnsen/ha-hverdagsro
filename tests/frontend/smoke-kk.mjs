@@ -17,7 +17,12 @@ const OPENS = `(async () => { ${OPEN}
   if (getComputedStyle(root.querySelector('#main')).display !== 'none') throw new Error('the page is drawn under the kitchen screen');
   if (root.querySelector('#fab') && getComputedStyle(root.querySelector('#fab')).display !== 'none') throw new Error('a + menu in Let');
   if (root.querySelector('.kk-close')) throw new Error('a kiosk has a close button');
-  const hit = root.querySelectorAll('.kk-c')[0].getBoundingClientRect(); if (hit.width < 96 || hit.width > 132 || hit.width !== hit.height) throw new Error('small card ' + hit.width + 'x' + hit.height);
+  const hit = root.querySelectorAll('.kk-c')[0].getBoundingClientRect(); if (hit.width < 96 || hit.width > 144 || Math.abs(hit.height - Math.round((hit.width * 176) / 144)) > 1) throw new Error('small card ' + hit.width + 'x' + hit.height);
+  // 0.79.0: each small card has its drawing and its value; Musik's record player; the horizon; the house at the top
+  for (const c of root.querySelectorAll('.kk-c')) if (!c.querySelector('.kk-s.kl2 .kl-art') || !c.querySelector('.kl-foot b')?.textContent.trim()) throw new Error('a small card without its face: ' + c.dataset.kk);
+  if (card('musik') && !card('musik').querySelector('.kl-deck .dk')) throw new Error('Musik has no record player');
+  if (!root.querySelector('.kl-hz')) throw new Error('no horizon under the cards');
+  if (innerWidth > innerHeight && innerWidth > 700 && !kk.classList.contains('nohouse')) { const m = (root.querySelector('#kk-frame').style.transform.match(/translate\\(([-\\d.]+)px, ?([-\\d.]+)px\\)/) || []); if (!m[2] || Math.abs(+m[2] - Math.round(innerHeight * 82 / 800)) > 1) throw new Error('the house is not at the top: ' + m[2]); } if (innerWidth > innerHeight && innerWidth > 700) { if (Math.abs(innerHeight - 36 - hit.bottom) > 2) throw new Error('the cards do not stand 36 px from the bottom: ' + hit.bottom); }
   const cs = [...root.querySelectorAll('.kk-c')].map((c) => c.getBoundingClientRect()); if (innerWidth > 700 && (cs[0].left < 0 || cs[cs.length - 1].right > innerWidth)) throw new Error('the cards do not fit: ' + cs[0].left + '–' + cs[cs.length - 1].right);
   return keys.length + ' cards: ' + keys.join(',');
 })()`;

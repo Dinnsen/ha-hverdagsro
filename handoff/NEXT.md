@@ -2,6 +2,14 @@
 
 Last updated: 2026-12-22 (0.78.1).
 
+## 0.79.0 (kitchen screen Let 2, design "Let 2: minikort" on the runde 8 canvas, board L2_Pos)
+- hv-kokken.js: each maker returns `let` (a function giving the small face in Let) and `lc` (Sikkerhed's colour when
+  something is open); `html` draws `.kk-s.kl2` with it, the horizon `.kl-hz`, `--kk-smh` and `--kl-k`. `smSize` aims at
+  144 (`LSM`, height `LSMH` 176). `paintHouse` in Let lying down: full width, 82 px down on 800 (Christian's choice).
+- hv-kokken-let.js: the face pieces `lf`, `lBars`, `lAppl`, `lDeck`, `lDish`, `lCars`, `lShield`, `lRooms`, `lWx`,
+  `lBins` and their CSS (the face is drawn at 144 × 176 and scaled by `--kl-k`); the row is 24 px in and 36 px up.
+- Smoke: OPENS checks the faces, the record player, the horizon, the house's place and the cards' bottom.
+
 ## 0.78.1
 - Kitchen screen: `paintHouse` fits the whole picture (contain, bottom-anchored) instead of covering the screen.
 
