@@ -89,7 +89,8 @@ export function buildFab(ctx, el, hour) {
   if (!el) return;
   el._hour = hour;
   const me = ctx.me;
-  const hide = !ctx.data || ["guide", "husbygger", "ikke-klar", "hvem"].includes(ctx.view) || !me;
+  // 0.75.1: the kitchen screen has the + menu also on a shared tablet without a member of its own
+  const hide = !ctx.data || (!ctx.kitchen && (["guide", "husbygger", "ikke-klar", "hvem"].includes(ctx.view) || !me));
   const routines = hide ? [] : routinesFor(ctx, hour);
   const any = !hide && (routines.length || qsCars(ctx).length || qsMiddagsro(ctx));
   el.hidden = !any;

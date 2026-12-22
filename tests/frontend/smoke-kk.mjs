@@ -90,7 +90,24 @@ const COOK = `(async () => { ${OPEN} localStorage.removeItem('hverdagsro-kk-time
   return 'cooking: 3 steps, ticked, 15 min timer';
 })()`;
 
+/* 0.75.1: a shared kitchen tablet without a member of its own: Åbn opens the page as a popup (never "Hvem er du?"),
+   and the + menu is there. */
+const SHARED = `(async () => { ${OPEN}
+  if (root.querySelector('#fab').hidden || !root.querySelector('#fab .fab-btn')) throw new Error('no + menu on a shared tablet');
+  const out = [];
+  for (const k of ['musik', 'sik', 'kal']) {
+    card(k).querySelector('.kk-hit').click(); await wait(700); card(k).querySelector('.kk-open').click(); await wait(1200);
+    const sh = root.querySelector('.kk-pgsheet'); if (!sh) throw new Error(k + ': no popup');
+    if (root.querySelector('#kk').hidden) throw new Error(k + ': the kitchen screen stepped aside');
+    if (!sh.querySelector('#kk-pg').textContent.trim()) throw new Error(k + ': an empty popup');
+    out.push(sh.querySelector('h2').textContent);
+    root.querySelectorAll('.sheet-bg').forEach((b) => b.close()); await wait(300);
+  }
+  return 'popups: ' + out.join(', ');
+})()`;
+
 export const runs = [
+  ["--user", "tablet", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", SHARED],
   ["--mock", "middagsro", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", COOK],
   ["--mock", "husfront", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", OPENS],
   ["--mock", "husfront", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", BIG],

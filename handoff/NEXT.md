@@ -2,6 +2,15 @@
 
 Last updated: 2026-12-22 (0.75.0).
 
+## 0.75.1 (kitchen screen fixes)
+- Pages from the kitchen screen open as popups (`pageOpen`/`pagePaint` in hv-kokken.js, drawn by the page's own module).
+  A real page (`leave`) is only used outside a kiosk and when the user is a member.
+- `ctx.kitchen` keeps the + menu on a shared tablet (buildFab in hv-quick.js).
+- Tap highlight off, swipe follows the finger (`pointermove`, `.kk-trk.drag`), shorter transitions.
+- Smoke: `smoke-kk.mjs` has a run as the shared user `tablet` (popups, + menu).
+- Open: a "Fuld" kitchen screen that matches the design 1:1 (glass, the design's art per card and its popups) beside
+  the light one for the M10; waits for Christian's go.
+
 ## 0.75.0 – Køkkenskærmen (owner 08:10: "Byg det", the approved round-8 canvas page "Huset fylder 2")
 - hv-kokken.js: a layer (`.kk`, z 50) over the panel, not a view. While open, `_render` skips the page (`.hv-app.kk-on`
   hides everything but `#fab`) and only calls `Kk.onRender` (+ buildFab). Started by the panel's `screen` attribute

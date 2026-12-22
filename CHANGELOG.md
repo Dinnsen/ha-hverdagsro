@@ -2,6 +2,15 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.75.1
+
+### Fixed
+- Kitchen screen: **Åbn** on Musik, Sikkerhed, Kalender and Madplan now opens the page as a popup over the kitchen screen. On a shared tablet without a member of its own it used to land on "Hvem er du?".
+- Kitchen screen: the **+** menu is there on a shared tablet too.
+- Kitchen screen: no blue highlight or text selection when a card or button is tapped (Android, Fully Kiosk).
+- Kitchen screen: swiping follows the finger, and cards grow and shrink faster; no empty card while it changes.
+- Kitchen screen: routines are shown by their name without "Rutine - ".
+
 ## 0.75.0
 
 - New: the kitchen screen (Køkkenskærm), for a tablet in the kitchen. The house fills the whole screen with the clock
