@@ -32,10 +32,11 @@ import { status as applStatus, kindName } from "./hv-appliances.js";
 import { boardModel, heroHtml, openBoard } from "./hv-appboard.js";
 import { quickSpeakers, quickZone } from "./hv-music.js";
 import { dinnerOn, mealsFor } from "./hv-lists.js";
+import { faces, fullActs, fullInputs, fullCss, paintEv } from "./hv-kokken-fuld.js";
 
 const SM = 132, BIG = 440, GAP = 10, BH = 360, IDLE = 120e3;
 const C = { strom: "#F5C84B", appl: "#62B6FF", musik: "#FFA15C", biler: "#4ADE80", mad: "#FF7A6B", rut: "#9C8CFF", sik: "#4ADE80", rum: "#F5C84B", kal: "#F98BC4", vejr: "#62B6FF", ur: "#FFA15C", affald: "#4ADE80" };
-const K = { ctx: null, open: false, focus: null, pg: 0, el: null, timer: null, last: 0, away: false, x: null, swiped: 0, wake: null, ring: null };
+const K = { ctx: null, open: false, full: false, focus: null, pg: 0, el: null, timer: null, last: 0, away: false, x: null, swiped: 0, wake: null, ring: null };
 const pad = (n) => String(n).padStart(2, "0");
 const BAD = new Set(["unknown", "unavailable", "", undefined, null]);
 const cap = (s) => String(s || "").charAt(0).toUpperCase() + String(s || "").slice(1);
@@ -495,17 +496,19 @@ const saveTimers = (l) => {
 const mmss = (s) => `${Math.floor(s / 60)}:${pad(Math.floor(s % 60))}`;
 function cUr(ctx) {
   const t = ctx.t, L = timers(), now = Date.now();
-  const run = L.filter((x) => x.end > now).sort((a, b) => a.end - b.end), done = L.filter((x) => x.end <= now);
+  // 0.76.0: a timer can be paused (Fuld): its time left is kept in paused
+  const run = L.filter((x) => x.paused != null || x.end > now).sort((a, b) => (a.paused ?? a.end - now) - (b.paused ?? b.end - now)), done = L.filter((x) => x.paused == null && x.end <= now);
   const first = run[0];
+  const leftOf = (x) => (x.paused != null ? x.paused : Math.max(0, x.end - now)) / 1000;
   const ring = (x, r) => {
-    const left = Math.max(0, x.end - now) / 1000, p = Math.min(1, left / Math.max(1, x.len)), Lc = 2 * Math.PI * r;
+    const left = leftOf(x), p = Math.min(1, left / Math.max(1, x.len)), Lc = 2 * Math.PI * r;
     return `<svg width="${r * 2 + 12}" height="${r * 2 + 12}" class="kk-ring" aria-hidden="true"><circle cx="${r + 6}" cy="${r + 6}" r="${r}" stroke-width="8" class="tr"/><circle cx="${r + 6}" cy="${r + 6}" r="${r}" stroke-width="8" stroke="#FFA15C" stroke-dasharray="${(p * Lc).toFixed(1)} ${Lc.toFixed(1)}" transform="rotate(-90 ${r + 6} ${r + 6})" stroke-linecap="round"/></svg>`;
   };
   return {
     k: "ur", label: t("Køkkenur"), icon: "timer",
-    small: done.length ? `<span class="kk-ding">${svg("bell")}</span><b class="kk-v t">${esc(t("Færdig!"))}</b>` : first ? `<span class="kk-urs">${ring(first, 22)}</span><b class="kk-v num" data-kk-left="${first.end}">${mmss((first.end - now) / 1000)}</b>` : `<span class="kk-urs">${svg("timer")}</span><b class="kk-v t">${esc(t("Timer"))}</b>`,
+    small: done.length ? `<span class="kk-ding">${svg("bell")}</span><b class="kk-v t">${esc(t("Færdig!"))}</b>` : first ? `<span class="kk-urs">${ring(first, 22)}</span><b class="kk-v num"${first.paused == null ? ` data-kk-left="${first.end}"` : ""}>${mmss(leftOf(first))}</b>` : `<span class="kk-urs">${svg("timer")}</span><b class="kk-v t">${esc(t("Timer"))}</b>`,
     big: `<div class="kk-ur">${done.map((x) => `<button class="kk-urd" data-act="kk-tstop" data-id="${esc(x.id)}">${svg("bell")}<b>${esc(x.name || t("Timeren er færdig"))}</b><span>${esc(t("Stop"))}</span></button>`).join("")}
-      ${run.map((x) => `<div class="kk-urr">${ring(x, 30)}<div><b class="num" data-kk-left="${x.end}">${mmss((x.end - now) / 1000)}</b><small>${esc(x.name || t("Timer"))}</small></div><button data-act="kk-tadd" data-id="${esc(x.id)}">+1 min</button><button data-act="kk-tstop" data-id="${esc(x.id)}" aria-label="${esc(t("Stop"))}">${svg("x")}</button></div>`).join("")}
+      ${run.map((x) => `<div class="kk-urr">${ring(x, 30)}<div><b class="num"${x.paused == null ? ` data-kk-left="${x.end}"` : ""}>${mmss(leftOf(x))}</b><small>${esc(x.name || t("Timer"))}</small></div><button data-act="kk-tadd" data-id="${esc(x.id)}">+1 min</button><button data-act="kk-tstop" data-id="${esc(x.id)}" aria-label="${esc(t("Stop"))}">${svg("x")}</button></div>`).join("")}
       <div class="kk-urq">${[3, 5, 10, 15, 20, 30].map((m) => `<button data-act="kk-tnew" data-m="${m}">${m} min</button>`).join("")}</div></div>`,
     open: null,
   };
@@ -564,12 +567,26 @@ function cards(ctx) {
   for (const f of MAKERS) {
     try {
       const c = own("kokken", f)(ctx);
-      if (c) out.push(c);
+      if (c) out.push(K.full ? own("kokken", faces)(ctx, c, HELP) : c);
     } catch (e) {
       console.error("Hverdagsro:", e);
     }
   }
   return out;
+}
+/* 0.76.0: the screen's own helpers, for the Fuld look (hv-kokken-fuld.js). */
+const HELP = { wxNow, rainWords, wear, deg, icoOf, WXT, timers, saveTimers, addTimer, mmss, mrDay, nextRoutine };
+/* Fuld: the approved design 1:1 (glass, the real art on the cards), chosen with the app's ?udgave=fuld (app.html
+   keeps it on the device and sets the panel's udgave attribute). Let is the default. */
+const LOOK_KEY = "hverdagsro-kk-udgave";
+function isFull(ctx) {
+  const a = ctx.panel?.getAttribute?.("udgave");
+  if (a) return a === "fuld";
+  try {
+    return localStorage.getItem(LOOK_KEY) === "fuld";
+  } catch (e) {
+    return false;
+  }
 }
 
 /* ------------------------------------------------------------------ the screen */
@@ -605,7 +622,7 @@ function html(ctx) {
       <span class="kk-h">${head(c.k, c.icon, c.label.toUpperCase())}</span>
       ${c.open ? `<button class="kk-open" data-act="kk-open" data-k="${c.k}" tabindex="${big ? 0 : -1}">${esc(t("Åbn"))}${svg("chev")}</button>` : ""}
       <div class="kk-s" aria-hidden="${big}">${c.small}</div>
-      <div class="kk-b" ${big ? "" : 'aria-hidden="true"'}>${big ? c.big : ""}</div></div>`;
+      <div class="kk-b" ${big ? "" : 'aria-hidden="true"'}>${big ? (typeof c.big === "function" ? c.big() : c.big) : ""}</div></div>`;
   }).join("");
   const tip = fo < 0 ? t("Tryk på et kort · swipe for flere") : t("Swipe til næste · tryk på huset for at gøre det lille igen");
   return `<button class="kk-bg" data-act="kk-unfocus" aria-label="${esc(t("Gør kortet lille"))}" tabindex="-1"></button>
@@ -732,10 +749,12 @@ function paint(ctx) {
     morph(ui, h);
   }
   el.classList.toggle("has", !!K.focus);
+  el.classList.toggle("full", K.full);
+  if (K.full) paintEv(ctx, el, () => paint(ctx));
   pagePaint(ctx);
   // the timers ring when they are done (once each)
   const L = timers(), now = Date.now();
-  for (const x of L) if (x.end <= now && !x.rang) {
+  for (const x of L) if (x.paused == null && x.end <= now && !x.rang) {
     x.rang = true;
     saveTimers(L);
     ding();
@@ -749,7 +768,7 @@ function tick(ctx) {
   const tm = el?.querySelector("#kk-time");
   if (tm) tm.textContent = ctx.fmt.time(new Date());
   for (const b of el?.querySelectorAll("[data-kk-left]") || []) b.textContent = mmss(Math.max(0, +b.dataset.kkLeft - Date.now()) / 1000);
-  if (timers().some((x) => x.end <= Date.now() && !x.rang)) paint(ctx);
+  if (timers().some((x) => x.paused == null && x.end <= Date.now() && !x.rang)) paint(ctx);
   // two minutes without a touch on a kitchen tablet: back to the kitchen screen, the cards small, popups closed
   if (kiosk(ctx) && Date.now() - K.last > IDLE && (K.focus || ctx.root.querySelector(".sheet-bg"))) {
     K.focus = null;
@@ -766,6 +785,7 @@ export function open(ctx) {
   K.ctx = ctx;
   if (K.open) return paint(ctx);
   K.open = true;
+  K.full = isFull(ctx);
   ctx.kitchen = true;
   K.last = Date.now();
   ctx.$("app")?.classList.add("kk-on");
@@ -939,6 +959,7 @@ const cook = own("kokken", (ctx) => {
 
 /* ------------------------------------------------------------------ acts */
 const acts = {
+  ...fullActs((ctx) => paint(ctx), { timers, saveTimers, addTimer }),
   "kk-focus": (el, ev, ctx) => {
     K.focus = K.focus === el.dataset.k ? null : el.dataset.k;
     paint(ctx);
@@ -979,6 +1000,7 @@ const acts = {
   },
 };
 const inputs = {
+  ...fullInputs,
   "kk-vol": (el, ev, ctx) => {
     const b = el.parentElement?.querySelector("b");
     if (b) b.textContent = el.value;
@@ -1310,6 +1332,10 @@ const en = {
   "De næste 24 timer": "The next 24 hours", "Temperatur": "Temperature", "Mørkt": "Dark", "Vejrudsigten er ikke hentet endnu.": "The forecast hasn't loaded yet.", "Ugen": "The week",
   "Regn nu": "Rain now", "Regn fra kl. {h}": "Rain from {h}", "Færdig": "Done", "Lav opskriften · trin {i} af {n}": "Cooking · step {i} of {n}", "Skærmen holdes tændt": "The screen stays on", "Skærmen slukker selv": "The screen turns off by itself",
   "Det skal I bruge": "What you need", "Ingen ingredienser": "No ingredients", "Trin {i}": "Step {i}", "Start timer · {n} min": "Start timer · {n} min", "Næste trin": "Next step", "trin {i}": "step {i}", "Køkkenuret går · {n} min": "The kitchen timer is running · {n} min",
+  "Billigst": "Cheapest", "Fortsæt": "Resume", "Henter …": "Loading …", "Højttaleren kan ikke vise musik at vælge": "The speaker can't show music to choose", "Ingen højttalere": "No speakers", "Intet her": "Nothing here",
+  "Luk den, før I tilkobler.": "Close it before you arm.", "Lydstyrke {name}": "Volume {name}", "Med i {name}": "With {name}", "Ny timer": "New timer", "Om {h} t {m} min": "In {h} h {m} min", "Om {n} min": "In {n} min", "Planlagt": "Planned", "På pause": "Paused",
+  "Regn {from}–{to}": "Rain {from}–{to}", "Slukket": "Off", "Spil med {name}": "Play with {name}", "Tilbage": "Back", "Tilkobl hjemme": "Arm at home", "Tilkobl ude": "Arm away", "Tilkoblet": "Armed", "færdig {t}": "done {t}", "ikke sat til": "not plugged in",
+  "lader nu": "charging now", "lader {from}–{to}": "charging {from}–{to}", "min": "min", "spiller": "playing", "{n} dør ulåst": "{n} door unlocked", "Smart": "Smart", "Lad nu": "Charge now", "Afspiller": "Player", "Højttalere": "Speakers", "Udforsk": "Explore",
 };
 
-export default { id: "kokken", views: {}, acts, inputs, css, en };
+export default { id: "kokken", views: {}, acts, inputs, css: css + fullCss, en };

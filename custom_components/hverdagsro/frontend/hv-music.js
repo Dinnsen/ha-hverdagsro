@@ -1740,6 +1740,32 @@ export function quickPick(id) {
 }
 export const quickPlay = (ctx, l, acc, it) => spPlay(ctx, l, acc, it);
 
+/* 0.76.0: the kitchen screen's Fuld look (hv-kokken-fuld.js). Højttalere: every speaker on its own, with its volume
+   and whether it plays with the leader. Udforsk: the sources at the top of the leader's library and one source's
+   items. */
+export function kitchenSpeakers(ctx, lead) {
+  const g = groupOf(ctx, lead);
+  return players(ctx)
+    .filter((id) => kindOf(ctx, id) !== "cloud" && !ctx.unavailable(id))
+    .map((id) => {
+      const s = ctx.hass.states[id], a = s?.attributes || {};
+      return { id, name: ctx.name(id), tv: kindOf(ctx, id) === "tv", state: s?.state, title: a.media_title || "", artist: a.media_artist || "", vol: a.volume_level != null ? Math.round(a.volume_level * 100) : null, with: g.includes(id), lead: id === g[0], group: has(s, F.GROUPING) && ctx.platform(id) === ctx.platform(lead), pic: spkImg(ctx, id) };
+    });
+}
+export const kitchenGroup = (ctx, lead) => groupOf(ctx, lead);
+export const kitchenJoin = (ctx, lead, id, on) => (on ? join(ctx, leaderOf(ctx, lead), [id]) : mp(ctx, "unjoin", { entity_id: id }));
+export function kitchenSources(ctx, lead) {
+  const S = ctx.hass.states[lead];
+  if (!has(S, F.BROWSE)) return [];
+  return sources(ctx, lead) || null;
+}
+export function kitchenBrowse(ctx, lead, at) {
+  const res = browseLoad(ctx, lead, at);
+  return res ? (res.children || []).filter((c) => sourceShown(ctx, c)) : null;
+}
+export const kitchenPlay = (ctx, lead, item) => playItem(ctx, leaderOf(ctx, lead), item);
+export const kitchenThumb = (ctx, t) => thumbUrl(ctx, t);
+
 export default {
   id: "music",
   views: {

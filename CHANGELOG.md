@@ -2,6 +2,14 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.76.0
+
+### Added
+- Kitchen screen: a second look, **Fuld**, that matches the approved design 1:1. It is meant for a screen with power to spare (a PC or a newer tablet); the light look stays the default for a slow tablet. Choose it with the app address `?skaerm=koekken&udgave=fuld` (`?udgave=let` goes back).
+  - Glass on the cards and the weather.
+  - The real art on the small cards: the appliance's own picture, the record player, the cars by the charger from EV Planner, the dish on its plate as Middagsro draws it, and the room you are in.
+  - The design's big cards: prices with the cheapest four hours marked and what is planned in them; the running appliance with its programme, time left and the other machines; Musik with Afspiller, Højttalere (volume and play together) and Udforsk; the cars with their plan and Smart / Lad nu; the dish with the next days of the meal plan; the routines of the day with the next one ready to run; Sikkerhed with the house plan, the camera and the latest event; the calendar with who it belongs to; the rain; the timer's ring with +1 min, pause and a new timer; the bins in their own colours.
+
 ## 0.75.1
 
 ### Fixed
