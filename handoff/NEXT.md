@@ -1,6 +1,11 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-23 (0.84.0).
+Last updated: 2026-12-23 (0.84.1).
+
+## 0.84.1
+- `#kk-occ` now lies between `#kk-sky` and `.kk-house`; on an occasion `housePicture(ctx, { cut, done })` cuts the
+  picture's sky (`["m", url]`, also handled in `paintInto`) and returns `high` (the roof's top, from `skyline`'s new
+  `high` in hv-himmel.js); the band's foot is the roof. The figures keep Hjem's size (a bigger Santa peeked in).
 
 ## 0.84.0
 - Occasions on the kitchen screen: `housePicture` also returns `occ`; `paintHouse` puts `skyDeco(...).front` (not the

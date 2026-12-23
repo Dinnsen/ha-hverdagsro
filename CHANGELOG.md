@@ -2,6 +2,12 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.84.1
+
+### Fixed
+- Kitchen screen: the occasion's figures (Santa, the witch, the bats) fly in the sky over the roof and behind the house, as on Hjem, instead of in front of the house. On an occasion the picture's own sky is cut away, as on Hjem.
+- Kitchen screen: Santa's lead reindeer no longer peeks in at the edge while he waits, and the sleigh leaves the screen whole.
+
 ## 0.84.0
 
 ### Added

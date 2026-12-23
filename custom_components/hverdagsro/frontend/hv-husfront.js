@@ -1088,7 +1088,7 @@ const _header = own("husfront", header), _chips = own("husfront", chipsHtml), _c
 /* ------------------------------------------------------------------ 0.75.0: the house for the kitchen screen */
 /* What the top draws, for another place (hv-kokken.js): the picture's size, its list (the same as the top's, without
    the living sky's cut), the scene and the occasion's decorations in the picture's own pixels. null without a house. */
-export function housePicture(ctx) {
+export function housePicture(ctx, { cut = false, done = null } = {}) {
   const c = on(ctx);
   if (!c) return null;
   const size = sizeOf(c);
@@ -1103,7 +1103,12 @@ export function housePicture(ctx) {
   }
   const today = !!occ && occ.d0 <= 0 && !occ.past;
   const deco = occ ? pyntHtml(occ.key, { ...c, size }, { lit: S.dark >= 0.35, flag: today && S.hour >= 8 && S.el > -0.83, fire: today && S.dark >= 0.35, seen: [0, size[0]] }) : "";
-  return { size, list: drawing(ctx, c, S, cars, occ), S, deco, occ, sky: [rgb(S.top), rgb(mix(S.top, S.bot, 0.55)), rgb(S.bot)] };
+  // 0.84.1: with cut, the picture's own sky is cut away as on Hjem (what flies in the sky goes behind the house), and
+  // high says where the roof begins (0–1 of the picture), once the picture has been read
+  const list = drawing(ctx, c, S, cars, occ), cutUrl = cut ? okUrl(c.day) || okUrl(c.night) : "";
+  const k = cutUrl ? skyline(cutUrl, done) : null;
+  if (k?.mask) list.push(["m", cutUrl]);
+  return { size, list, S, deco, occ, high: k ? k.high : null, sky: [rgb(S.top), rgb(mix(S.top, S.bot, 0.55)), rgb(S.bot)] };
 }
 /* Paints a list into a canvas (the newest list wins; at most 1600 px wide). */
 const INTO = new WeakMap();
@@ -1142,6 +1147,13 @@ export async function paintInto(cv, size, list) {
           g.fillStyle = f;
           g.fillRect(0, 0, w, h);
         } else if (it[0] === "w") paintWindow(g, it);
+        else if (it[0] === "m") {
+          const km = skyline(it[1]);
+          if (km?.mask) {
+            g.globalCompositeOperation = "destination-in";
+            g.drawImage(km.mask, 0, 0, w, h);
+          }
+        }
       }
       if (job.want !== my) continue;
       job.sig = my;

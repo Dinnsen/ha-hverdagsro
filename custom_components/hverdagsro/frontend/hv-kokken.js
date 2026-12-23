@@ -856,7 +856,7 @@ function shell(ctx) {
   const el = document.createElement("div");
   el.className = "kk";
   el.id = "kk";
-  el.innerHTML = `<div class="kk-sky" id="kk-sky"></div><div class="kk-house"><div class="kk-frame" id="kk-frame"><canvas id="kk-cv" width="2" height="2"></canvas><div class="kk-deco" id="kk-deco"></div></div></div><div class="kk-occ" id="kk-occ" aria-hidden="true"></div><div class="kk-fx" id="kk-fx" aria-hidden="true"></div><div class="kk-shade"></div><div class="kk-ui" id="kk-ui"></div>`;
+  el.innerHTML = `<div class="kk-sky" id="kk-sky"></div><div class="kk-occ" id="kk-occ" aria-hidden="true"></div><div class="kk-house"><div class="kk-frame" id="kk-frame"><canvas id="kk-cv" width="2" height="2"></canvas><div class="kk-deco" id="kk-deco"></div></div></div><div class="kk-fx" id="kk-fx" aria-hidden="true"></div><div class="kk-shade"></div><div class="kk-ui" id="kk-ui"></div>`;
   ctx.root.appendChild(el);
   K.el = el;
   // a swipe along the row: the next page of cards, or the next card when one is big
@@ -935,7 +935,8 @@ const ui0 = (el) => {
   if (ui) ui._h = "";
 };
 function paintHouse(ctx) {
-  const P = housePicture(ctx);
+  // 0.84.1: on an occasion the picture's sky is cut away, so its figures fly in the sky behind the house
+  const P = housePicture(ctx, { cut: !!(ctx.panel?._decor?.() || []).length, done: () => K.open && paint(ctx) });
   const el = K.el, frame = el.querySelector("#kk-frame");
   el.classList.toggle("nohouse", !P);
   const sky = P?.sky || ["#1B2440", "#2D3A5E", "#3C4A6E"];
@@ -960,10 +961,11 @@ function paintHouse(ctx) {
     deco.innerHTML = P.deco;
   }
   paintInto(el.querySelector("#kk-cv"), P.size, P.list);
-  // 0.84.0: the occasion's figures as on Hjem (Santa, the witch and the bats, fireworks, balloons), in the free sky
-  // between the words at the top and the cards. Not the moon: on Hjem it stands behind the house, and here the house's
-  // picture has its own sky.
-  const occ = el.querySelector("#kk-occ"), oh = P.occ ? skyDeco(P.occ.key, { W: Wd, t: Math.round(Hd * 0.5), wide: true, dark: S.dark }).front : "";
+  // 0.84.0: the occasion's figures as on Hjem (Santa, the witch and the bats, fireworks, balloons).
+  // 0.84.1: in the sky over the roof and behind the house (the picture's sky is cut away), as on Hjem; only once the
+  // picture has been read and its roof is known. Not the moon (on Hjem it stands lower behind the house).
+  const occ = el.querySelector("#kk-occ"), roof = P.high == null ? null : Math.max(140, tp + P.high * h * k);
+  const oh = P.occ && roof != null ? skyDeco(P.occ.key, { W: Wd, t: Math.round(roof), wide: true, dark: S.dark }).front : "";
   if (occ._h !== oh) {
     occ._h = oh;
     occ.innerHTML = oh;
@@ -1584,7 +1586,6 @@ const css = `
 .kkw-svg { position: absolute; left: 0; top: 0; overflow: visible; width: 100%; }
 /* 0.84.0: the occasion, as on Hjem */
 .kk-occ { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-.kk-occ .hfx-santa svg { width: 210px; height: 70px; } .kk-occ .hfx-witch svg { width: 130px; height: 78px; }
 .kk-clock .kk-dchip { display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; margin-top: 14px; height: 38px; padding: 0 16px 0 12px; border-radius: 19px; background: rgba(20,16,40,.6); background: color-mix(in srgb, var(--dc) 30%, rgba(20,16,40,.55)); color: #fff; font-size: 17px; font-weight: 800; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--dc) 60%, transparent); }
 .kk-clock .kk-dchip .dem { font-size: 20px; line-height: 1; }
 /* 0.83.0: the pin (faint until it is on) */
