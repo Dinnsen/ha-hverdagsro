@@ -289,6 +289,15 @@ const OCC = `(async () => { ${READY} p._preview = 'halloween'; ${OPEN.replace(RE
   if (!root.querySelector('#kk-occ .hfx-witch')) throw new Error('no witch over the house');
   if (root.querySelector('#kk-occ .hfx-moon')) throw new Error('the moon stands in front of the house');
   if (!/alloween/.test(root.querySelector('.kk-clock .kk-dchip')?.textContent || '')) throw new Error('no occasion under the date');
+  // 0.84.1: the figures fly in the sky behind the house, and wait out of sight
+  if (root.querySelector('#kk-occ').nextElementSibling?.className !== 'kk-house') throw new Error('the figures are not behind the house');
+  p._preview = 'jul'; p._decorKey = ''; p.requestRender(true); await wait(1500);
+  const sa = root.querySelector('#kk-occ .hfx-santa'); if (!sa) throw new Error('no Santa');
+  sa.style.animationDelay = '-60s'; await wait(100);
+  const far = Math.max(...[...sa.querySelectorAll('svg, .hfx-glow')].map((x) => x.getBoundingClientRect().right));
+  if (far > 0) throw new Error('Santa peeks in while he waits: ' + far);
+  if (!/alloween|ul/.test(root.querySelector('.kk-clock .kk-dchip')?.textContent || '')) throw new Error('no occasion');
+
   p._preview = ''; p._decorKey = ''; p.requestRender(true); await wait(1500);
   return 'the occasion: ' + root.querySelector('.kk-clock .kk-dchip')?.textContent;
 })()`;

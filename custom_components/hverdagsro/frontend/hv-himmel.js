@@ -7,8 +7,8 @@
 
    Exports
      headerSky(canvas, ctx, horizon) → true while the live sky draws (else the painted sky stays)
-     skyline(url, done) → { mask, low } | null    the picture's sky cut away (mask null: it is transparent already);
-                                                  low: the lowest sky row (0–1)
+     skyline(url, done) → { mask, low, high } | null    the picture's sky cut away (mask null: it is transparent
+                                                  already); low: the lowest sky row (0–1); high: the roof's top (0–1)
      skylineOf(px, w, h) → [rows per column] | null   (pure, for the unit tests)
      sunMoonHtml(ctx)   the sun and the moon in the weather sheet
      skyCard(ctx)       Mine indstillinger › Himlen på Hjem */
@@ -172,6 +172,8 @@ function cutFrom(im) {
     const rows = skylineOf(px, w, h);
     if (!rows) return {};
     const sorted = rows.slice().sort((a, b) => a - b), low = sorted[Math.floor(sorted.length * 0.9)] / h;
+    // 0.84.1: where the roof begins (its highest tenth, so a chimney or an antenna doesn't count)
+    const high = sorted[Math.floor(sorted.length * 0.1)] / h;
     // 0.63.4: a picture whose sky is already transparent is left as it is (the sky simply lies behind it); only its
     // horizon is taken from it
     let clear = 0, top = 0;
@@ -180,7 +182,7 @@ function cutFrom(im) {
         top++;
         if (px[x * 4 + 3] < 128) clear++;
       }
-    if (top && clear > top * 0.6) return { mask: null, low };
+    if (top && clear > top * 0.6) return { mask: null, low, high };
     // the mask: clear above the line, a soft edge of two pixels, the house below
     const m = g.createImageData(w, h);
     for (let x = 0; x < w; x++)
@@ -190,7 +192,7 @@ function cutFrom(im) {
         m.data[i + 3] = Math.round(a * 255);
       }
     g.putImageData(m, 0, 0);
-    return { mask: cv, low };
+    return { mask: cv, low, high };
   } catch (e) {
     return {}; // a picture from another site can't be read: it keeps its sky
   }
