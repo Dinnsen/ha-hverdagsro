@@ -149,9 +149,10 @@ const LET = `(async () => { ${OPEN}
   // never by a type guessed from the area's name ("Værksted" is not the utility room)
   { const A = await import('${FE}hv-apphouse.js'), h = p.hass, now = new Date().toISOString(), keep = p.ctx.data.appliances;
     h.areas.ws = { area_id: 'ws', name: 'Værksted' }; h.states['climate.ws'] = { entity_id: 'climate.ws', state: 'heat', attributes: { hvac_action: 'heating' }, last_changed: now, last_updated: now };
-    h.entities['climate.ws'] = { entity_id: 'climate.ws', area_id: 'ws' }; p.ctx.data.appliances = [...keep, { id: 'ws-hp', name: 'Varmepumpe', kind: 'heatpump', entity: 'climate.ws' }];
-    const near = A.kitchenAppliances(p.ctx, null).nearIds; p.ctx.data.appliances = keep; delete h.areas.ws; delete h.states['climate.ws']; delete h.entities['climate.ws'];
-    if (near.has('ws-hp')) throw new Error('an appliance in Værksted counts as the utility room'); if (!near.size) throw new Error('no appliance near the kitchen'); }
+    h.entities['climate.ws'] = { entity_id: 'climate.ws', area_id: 'ws' }; h.areas.pt = { area_id: 'pt', name: 'Viktualierum' }; h.states['sensor.pt'] = { ...h.states['climate.ws'], entity_id: 'sensor.pt' }; h.entities['sensor.pt'] = { entity_id: 'sensor.pt', area_id: 'pt' };
+    p.ctx.data.appliances = [...keep, { id: 'ws-hp', name: 'Varmepumpe', kind: 'heatpump', entity: 'climate.ws' }, { id: 'pt-af', name: 'Airfryer', kind: 'airfryer', entity: 'sensor.pt' }];
+    const near = A.kitchenAppliances(p.ctx, null).nearIds; p.ctx.data.appliances = keep; for (const x of ['ws', 'pt']) delete h.areas[x]; for (const e of ['climate.ws', 'sensor.pt']) { delete h.states[e]; delete h.entities[e]; }
+    if (near.has('ws-hp')) throw new Error('an appliance in Værksted counts as the utility room'); if (!near.has('pt-af')) throw new Error('the pantry is not part of the kitchen'); if (!near.size) throw new Error('no appliance near the kitchen'); }
   // 0.82.0: the appliance is picked on the right and shown on the left (no chips, no other popup)
   if (s.querySelector('.kl-achips')) throw new Error('chips on the left');
   const tile = [...s.querySelectorAll('.kl-ap-r .ap2-tile[data-act=kl-asel]')].find((x) => x.getAttribute('aria-current') !== 'true'); if (!tile) throw new Error('the tiles do not pick');

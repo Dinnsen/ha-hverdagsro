@@ -6,7 +6,7 @@ Last updated: 2026-12-23 (0.82.1).
 - Musik's popup: `musicTick` (hv-kokken-fuld, called from the kitchen's 1 s `tick`) moves the time and bar and paints
   the queue when it has loaded; `.kl-still .dk.on .dk-turn` lets only the record turn in Let's still popups.
 - `kitchenAppliances` rank: `areaRoom`'s pseudo rooms carry a type guessed from the name (`guessType`: "værksted" →
-  utility); they count only when the house has no rooms. Smoke LET checks an appliance in "Værksted".
+  utility); they count only when the house has no rooms. `PANTRY` (by name) ranks right after the kitchen. Smoke LET checks an appliance in "Værksted".
 
 ## 0.82.0 (fixes after the owner's test of 0.81.0 on the tablet; tested at 1280×800 with his house, Roboto like the tablet)
 - Local check with his real house: `node tests/frontend/private/k-run.mjs --mock proto --width 1280 --height 800 ...`

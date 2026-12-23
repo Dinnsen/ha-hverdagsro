@@ -199,6 +199,7 @@ function bodyHtml(ctx, G, keepRooms = false) {
    kitchen, utility room and living room by their room type, then the rest in the house's order. active = what runs,
    waits or wants a hand, in that order; tiles = the phone's tiles (as below on the Apparater page). */
 const PRIO = ["kitchen", "utility", "living"];
+const PANTRY = /viktualie|spisekammer|pantry|larder|speis/i;
 export function kitchenAppliances(ctx, hereArea = null) {
   const R = rows(ctx), info = roomInfo(ctx);
   const G = groupsOf(ctx, R, info);
@@ -210,6 +211,8 @@ export function kitchenAppliances(ctx, hereArea = null) {
     if (hereArea && area === hereArea) return 0;
     // 0.82.1: a room's type only counts when the house says it; a type guessed from an area's name ("Værksted" →
     // utility room) counts only in a house without rooms of its own
+    // the pantry is part of the kitchen (by its name: room types have no pantry)
+    if (PANTRY.test(r?.name || g.name || "")) return 1.5;
     const typed = r && (!r.pseudo || !houseRooms);
     const i = typed ? PRIO.indexOf(r.rtype) : -1;
     return i < 0 ? 10 : i + 1;
