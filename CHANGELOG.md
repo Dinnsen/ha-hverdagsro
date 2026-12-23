@@ -2,6 +2,21 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.81.0
+
+### Changed
+- Kitchen screen (Let): the big Strøm card shows the same as the top of the Elpriser popup: the price now and its level, the next 30 hours with the forecast and the night, the cheapest hour tonight and the dearest tomorrow.
+- Kitchen screen (Let): the small Apparater card shows the appliances that run, wait or want a hand, in the kitchen screen's order (its own room, then kitchen, utility room and living room). The popup shows the active appliance on the left with its controls, and every appliance room by room as small tiles on the right, as on the phone.
+- Kitchen screen (Let): Indkøb has its own popup in Middagsro's way: search the shop and tap + to add (or add the words as text), often bought, the list by aisle where you tick things off, and the week's budget.
+- Kitchen screen (Let): the big Sikkerhed card shows the house's state, the alarm and a camera button. Its popup shows doors, windows, locks and smoke as icon tiles instead of lists, and a button per camera that shows one camera at a time.
+- Kitchen screen (Let): the big Rum card controls the screen's own room and the hall: a switch, a slider for the whole room and each lamp.
+- Kitchen screen (Let): the big Biler card no longer has Smart / Lad nu; tap a car to open its popup, which on the kitchen screen has no 3D car (the tablet is slow).
+- Kitchen screen (Let): Musik's popup lists every speaker as on the phone, so you can pick the one to control; the tabs fit their pill.
+- Kitchen screen (Let): the small Biler card speaks of all the cars when there are more than one, and the big "I aften" card shows each day's dish.
+
+### Fixed
+- Elpriser: the "Prognose" and "NAT" labels no longer lie on top of each other.
+
 ## 0.80.0
 
 ### Changed

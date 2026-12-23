@@ -20,10 +20,13 @@ import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { own } from "./hv-text.js";
 import { evCars, setCar } from "./hv-energy.js";
-import { cardRooms, roomIcon } from "./hv-hjemrum.js";
-import { kitchenSecList, kitchenSecEvents } from "./hv-security.js";
+import { cardRooms, roomIcon, screenArea } from "./hv-hjemrum.js";
+import { kitchenAppliances } from "./hv-apphouse.js";
+import { boardModel, heroHtml, primaryButtons, buttonsHtml, summary } from "./hv-appboard.js";
+import { kindName, apArt } from "./hv-appliances.js";
+import { kitchenSecList, kitchenSecEvents, kitchenCams } from "./hv-security.js";
 
-const L = { pop: null, rooms: null, at: 0, room: null };
+const L = { cam: null, pop: null, rooms: null, at: 0, room: null, shopQ: "", shopHits: [], shopHitsQ: "", shopBusy: false, shopDone: new Set() };
 
 /* ------------------------------------------------------------------ the small cards (0.79.0) */
 /* A small card's face: the drawing, then the value and one short line under it. val is html (already escaped). */
@@ -89,7 +92,7 @@ export function letPaint(ctx, morph) {
   const P = L.pop;
   if (!P || !P.el?.isConnected) return (L.pop = null);
   const focused = ctx.root.activeElement;
-  if (focused?.matches?.("input[type=range]") && P.el.contains(focused)) return;
+  if (focused?.matches?.("input[type=range], input[type=search]") && P.el.contains(focused)) return;
   if (P.sub) {
     const l = P.sub(ctx);
     if (l !== P.lhtml) P.line.textContent = P.lhtml = l;
@@ -98,6 +101,169 @@ export function letPaint(ctx, morph) {
   if (h === P.html) return;
   P.html = h;
   morph(P.el, h);
+}
+
+/* ------------------------------------------------------------------ Apparater (0.81.0) */
+/* The appliances in the kitchen's order (the screen's room, kitchen, utility room, living room), at most once a second. */
+export function applLite(ctx) {
+  if (L.appl && Date.now() - L.applAt < 1000) return L.appl;
+  let r = null;
+  try {
+    r = kitchenAppliances(ctx, screenArea(ctx));
+  } catch (e) {
+    r = null;
+  }
+  L.appl = r;
+  L.applAt = Date.now();
+  return r;
+}
+/* Small card: the active ones, a row each (picture, name, what it does). */
+export const lApplList = (ctx, list) =>
+  `<div class="kl-al">${list.slice(0, 3).map((r) => `<div class="kl-ali t-${esc(r.w.tone)}"><span class="kl-alp">${apArt(r.a.kind, { run: r.w.tone === "run" })}</span><span class="kl-alt"><b>${esc(r.a.name || kindName(r.a.kind))}</b><small>${esc(r.w.sub)}</small></span></div>`).join("")}</div>`;
+function applSub(ctx) {
+  const m = applLite(ctx), t = ctx.t;
+  if (!m) return "";
+  const run = m.active.filter((r) => r.w.tone === "run").length, help = m.active.filter((r) => r.w.tone === "alert").length;
+  return [run ? t("{n} kører", { n: run }) : "", help ? t("{n} vil have hjælp", { n: help }) : ""].filter(Boolean).join(" · ") || t("Alt er stille");
+}
+function applWide(ctx) {
+  const t = ctx.t, m = applLite(ctx);
+  if (!m) return `<p class="kf-pnone">${esc(t("Ingen apparater"))}</p>`;
+  const all = (ctx.data.appliances || []).filter((a) => a && a.entity && !a.hidden);
+  const act = m.active.map((r) => r.a);
+  const a = all.find((x) => x.id === L.applSel) || act[0] || all[0];
+  if (!a) return `<p class="kf-pnone">${esc(t("Ingen apparater"))}</p>`;
+  let mm = null, hero = "", w = null, btns = "";
+  try {
+    mm = boardModel(ctx, a);
+    hero = heroHtml(ctx, a, mm);
+    w = summary(ctx, a, mm);
+    btns = buttonsHtml(ctx, primaryButtons(ctx, a, mm).filter((b) => b.act === "apb-call"), { offline: mm.offline });
+  } catch (e) {
+    hero = `<div class="kl-alh">${svg(a.kind)}</div>`;
+  }
+  const chips = act.length > 1 ? `<div class="kl-achips">${act.map((x) => `<button class="kl-chip${x.id === a.id ? " on" : ""}" data-act="kl-asel" data-id="${esc(x.id)}">${svg(x.kind)}${esc(x.name || kindName(x.kind))}</button>`).join("")}</div>` : "";
+  const bar = w?.pct != null && w.tone === "run" ? `<div class="kl-apb"><i style="width:${Math.max(2, w.pct)}%"></i></div>` : "";
+  return `<div class="kl-ap"><div class="kl-ap-l">${chips}<div class="kl-ap-hero">${hero}</div>
+      <div class="kl-ap-t"><b>${esc(a.name || kindName(a.kind))}</b><span class="t-${esc(w?.tone || "idle")}">${esc(w?.sub || "")}</span>${w?.extra ? `<small>${esc(w.extra)}</small>` : ""}</div>${bar}
+      <div class="kl-ap-b">${btns}<button class="kl-amore" data-act="ap-open" data-id="${esc(a.id)}">${esc(t("Mere"))} ›</button></div></div>
+    <div class="kl-ap-r">${m.tiles}</div></div>`;
+}
+export function openApplLet(ctx) {
+  L.applSel = null;
+  return popWide(ctx, "appl", "washer", "#62B6FF", ctx.t("Apparater"), applSub, applWide);
+}
+
+/* ------------------------------------------------------------------ Indkøb (0.81.0, in Middagsro's way) */
+/* Middagsro's shop list (middagsro/state › rema_list) when it is there, else the shopping todo list. Search the shop
+   and tap + to add; free text goes on as text. Ticking off is the todo list's own (same uid as Middagsro's line). */
+const SHOP_G = [
+  ["frugt", "Frugt og grønt", "leaf", "#4ADE80", /banan|æble|pære|appelsin|citron|agurk|tomat|salat|løg|kartof|gulerod|peber|kål|broccoli|svamp|champign|avocado|frugt|grønt|bær|drue|melon|squash|porre|hvidløg|ingefær|spinat|rucola|krydderurt|persille|dild|purløg|basilikum/i],
+  ["mejeri", "Mejeri og æg", "drop", "#62B6FF", /mælk|ost|smør|yoghurt|skyr|fløde|creme|cremefraiche|æg\b|æg$|kvark|parmesan|mozzarella|feta|margarine/i],
+  ["kod", "Kød og fisk", "food", "#FF7A6B", /kød|hakket|kylling|svin|okse|bacon|pølse|skinke|leverpostej|pålæg|fisk|laks|torsk|rejer|tun|frikadel|medister|mørbrad|filet/i],
+  ["brod", "Brød", "shop", "#F5C84B", /brød|bolle|rugbrød|toast|pita|tortilla|wrap|kiks|knækbrød|kringle/i],
+  ["frost", "Frost", "snow", "#7FD7FF", /frost|frossen|frosne|is\b|ærter/i],
+  ["hus", "Husholdning", "home", "#C9BFFF", /vask|opvask|sæbe|toilet|køkkenrulle|bagepapir|folie|pose|pants|ble|shampoo|tandpasta|rengøring|klud|svamp|batteri|pære\b/i],
+];
+const shopGroup = (name) => SHOP_G.find((g) => g[4].test(name || "")) || ["andet", "Kolonial", "cart", "#FFA15C"];
+function shopData(ctx) {
+  const st = ctx.load("kk:mr", () => ctx.hass.callWS({ type: "middagsro/state" }).catch(() => null), 10 * 60e3);
+  const ents = ctx.hass.entities || {};
+  const todo = (ctx.data.settings.todo || []).find((e) => ctx.hass.states[e] && (ents[e]?.platform === "middagsro" || /middagsro/i.test(e))) ||
+    (ctx.data.settings.todo || []).find((e) => ctx.hass.states[e] && /indk|shop|handle|grocer/i.test(`${e} ${ctx.name(e)}`));
+  const rl = st?.rema_list;
+  if (rl && Array.isArray(rl.items)) {
+    const items = rl.items.filter((i) => !i.bought && !L.shopDone.has(String(i.id))).map((i) => ({ id: String(i.id), name: i.name, sub: [i.amount > 1 ? `${i.amount} stk.` : "", i.underline].filter(Boolean).join(" · "), price: i.price, image: i.image }));
+    return { st, todo, mr: true, name: rl.name, items, total: rl.total, often: ((st.receipts?.items) || []).filter((i) => i.frequent).slice(0, 6).map((i) => String(i.name).split(",")[0]) };
+  }
+  if (!todo) return null;
+  const list = ctx.load("todo:" + todo, () => ctx.hass.callWS({ type: "todo/item/list", entity_id: todo }).then((r) => r?.items || []), 30000) || [];
+  const items = list.filter((x) => x.status !== "completed" && !L.shopDone.has(String(x.uid))).map((x) => ({ id: String(x.uid), name: x.summary || "", sub: x.description || "", price: null, image: null }));
+  return { st, todo, mr: false, name: ctx.name(todo), items, total: null, often: [] };
+}
+function shopSub(ctx) {
+  const d = shopData(ctx), t = ctx.t;
+  if (!d) return "";
+  const n = d.items.length;
+  return [d.name, n === 1 ? t("1 vare") : t("{n} varer", { n }), d.total ? t("ca. {n} kr", { n: ctx.fmt.num(d.total, 0) }) : ""].filter(Boolean).join(" · ");
+}
+const kr2 = (ctx, v) => (v == null || Number.isNaN(Number(v)) ? "" : `${ctx.fmt.num(Number(v), 2)} kr`);
+function shopHits(ctx) {
+  const t = ctx.t, q = (L.shopQ || "").trim();
+  if (!q) return "";
+  if (L.shopBusy && L.shopHitsQ !== q) return `<p class="kl-shint">${esc(t("Søger …"))}</p>`;
+  const hits = L.shopHitsQ === q ? L.shopHits || [] : [];
+  const rows = hits.slice(0, 5).map((p, i) => `<button class="kl-shit" data-act="kl-shpick" data-i="${i}">${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : `<span class="kl-shico">${svg(shopGroup(p.name)[2])}</span>`}<span class="kl-shn"><b>${esc(p.name)}</b>${p.underline ? `<small>${esc(p.underline)}</small>` : ""}</span>${p.price ? `<em>${esc(kr2(ctx, p.price))}</em>` : ""}<i>${svg("plus")}</i></button>`).join("");
+  return `${rows}<button class="kl-shit free" data-act="kl-shtext"><span class="kl-shico">${svg("plus")}</span><span class="kl-shn"><b>${esc(t("Tilføj “{q}”", { q }))}</b><small>${esc(t("som tekst"))}</small></span></button>`;
+}
+function shopWide(ctx) {
+  const t = ctx.t, d = shopData(ctx);
+  if (!d) return `<p class="kf-pnone">${esc(t("Ingen indkøbsliste"))}</p>`;
+  let bud = null;
+  try {
+    const ents = ctx.hass.entities || {};
+    const ids = Object.keys(ctx.hass.states).filter((e) => e.startsWith("sensor.") && /budget/i.test(e) && (ents[e]?.platform === "middagsro" || /middagsro/i.test(e)));
+    const id = ids.find((e) => ctx.hass.states[e].attributes.available != null) || ids[0];
+    const v = id ? Number(ctx.hass.states[id].state) : NaN;
+    if (!Number.isNaN(v)) bud = { left: v, unit: ctx.hass.states[id].attributes.unit_of_measurement || "kr" };
+  } catch (e) {
+    bud = null;
+  }
+  const often = !L.shopQ && d.often.length ? `<div class="kl-sheb">${esc(t("Ofte købt"))}</div><div class="kl-shchips">${d.often.map((x) => `<button class="kl-chip" data-act="kl-shfill" data-v="${esc(x)}">${esc(x)}</button>`).join("")}</div>` : "";
+  const left = `<div class="kl-sh-l"><div class="kl-shk">${esc(t("Lyn-tilføj"))}</div><div class="kl-sht">${esc(t("Mangler I noget?"))}</div>
+    <div class="kl-shq">${svg("search")}<input type="search" data-in="kl-shq" value="${esc(L.shopQ || "")}" placeholder="${esc(t("Tilføj vare – fx mælk, bananer"))}" autocomplete="off" enterkeyhint="done" aria-label="${esc(t("Tilføj vare"))}"><button data-act="kl-shadd" aria-label="${esc(t("Tilføj"))}">${svg("plus")}</button></div>
+    <div class="kl-shhits" id="kl-shhits">${shopHits(ctx)}</div>${often}
+    ${bud ? `<div class="kl-shbud">${svg("coin")}<span><small>${esc(t("Ugens budget"))}</small><b>${esc(t("{n} {u} tilbage", { n: ctx.fmt.num(bud.left, 0), u: bud.unit }))}</b></span></div>` : ""}</div>`;
+  const groups = new Map();
+  for (const it of d.items) {
+    const g = shopGroup(it.name);
+    if (!groups.has(g[0])) groups.set(g[0], { g, items: [] });
+    groups.get(g[0]).items.push(it);
+  }
+  const order = [...SHOP_G.map((g) => g[0]), "andet"];
+  const right = d.items.length
+    ? [...groups.values()].sort((a, b) => order.indexOf(a.g[0]) - order.indexOf(b.g[0])).map(({ g, items }) => `<section class="kl-shg" style="--c:${g[3]}"><div class="kl-shgh"><span>${svg(g[2])}</span><b>${esc(t(g[1]))}</b><small>${items.length}</small></div>${items.map((it) => `<button class="kl-shr" data-act="kl-shtick" data-id="${esc(it.id)}" data-n="${esc(it.name)}" aria-label="${esc(t("Køb {name}", { name: it.name }))}"><i></i>${it.image ? `<img src="${esc(it.image)}" alt="" loading="lazy">` : ""}<span class="kl-shn"><b>${esc(it.name)}</b>${it.sub ? `<small>${esc(it.sub)}</small>` : ""}</span>${it.price ? `<em>${esc(kr2(ctx, it.price))}</em>` : ""}</button>`).join("")}</section>`).join("")
+    : `<p class="kf-pnone">${esc(t("Alt er købt."))}</p>`;
+  return `<div class="kl-shop">${left}<div class="kl-sh-r">${right}</div></div>`;
+}
+export function openShopLet(ctx) {
+  L.shopQ = "";
+  L.shopHits = [];
+  L.shopHitsQ = "";
+  L.shopDone = new Set();
+  return popWide(ctx, "shop", "cart", "#4ADE80", ctx.t("Indkøb"), shopSub, shopWide);
+}
+function shopRepaint(ctx, all = false) {
+  const P = L.pop;
+  if (P?.key !== "shop") return;
+  if (all) {
+    P.html = P.draw(ctx);
+    const q = P.el.querySelector(".kl-shq input"), had = q && ctx.root.activeElement === q;
+    P.el.innerHTML = P.html;
+    if (had) P.el.querySelector(".kl-shq input")?.focus();
+  } else {
+    const box = P.el.querySelector("#kl-shhits");
+    if (box) box.innerHTML = shopHits(ctx);
+  }
+}
+async function shopAdd(ctx, hit) {
+  const t = ctx.t, d = shopData(ctx), q = (L.shopQ || "").trim();
+  if (!d || (!hit && !q)) return;
+  const entry = hit?.entry_id || d.st?.entry_id;
+  try {
+    if (d.mr) await ctx.hass.callWS({ type: "middagsro/list/add", ...(entry ? { entry_id: entry } : {}), ...(hit ? { product_id: Number(hit.id) } : { name: q }), amount: 1 });
+    else await ctx.call("todo", "add_item", { entity_id: d.todo, item: hit ? hit.name : q });
+    ctx.toast(t("{name} er på listen", { name: hit ? hit.name : q }));
+  } catch (err) {
+    ctx.toast(String(err?.message || err));
+    return;
+  }
+  L.shopQ = "";
+  L.shopHits = [];
+  ctx.drop("todo:");
+  ctx.load("kk:mr", () => ctx.hass.callWS({ type: "middagsro/state" }).catch(() => null), 0);
+  setTimeout(() => shopRepaint(ctx, true), 900);
+  shopRepaint(ctx, true);
 }
 
 /* ------------------------------------------------------------------ Biler */
@@ -171,45 +337,65 @@ function sikSub(ctx) {
   const bad = S.rows.filter((r) => r.bad).length;
   return [S.look?.label, bad ? t(bad === 1 ? "1 ting står åben" : "{n} ting står åbne", { n: bad }) : t("Alt er lukket")].filter(Boolean).join(" · ");
 }
-function sikWide(ctx) {
+/* The state of the house: the ring, the words, the chips and the alarm (the big card and the popup's left side). */
+export function sikLeft(ctx, { log = true, cam = false } = {}) {
   const t = ctx.t, S = secData(ctx);
   if (!S) return "";
   const bad = S.rows.filter((r) => r.bad), al = S.look, first = bad[0];
   const col = bad.length ? "#FFA15C" : "#4ADE80";
   const of = (kinds) => S.rows.filter((r) => kinds.includes(r.kind));
-  const chips = GROUPS.map(([ic, kinds, name]) => {
+  const chips = GROUPS.map(([ic, kinds]) => {
     const L = of(kinds);
     if (!L.length || L.some((r) => r.bad)) return "";
     const txt = { door: t("Døre lukket"), window: t("Vinduer lukket"), lock: t("Låst"), smoke: t("Røg OK") }[ic];
     return `<span class="kl-chip ok">${svg(ic)}${esc(txt)}</span>`;
   }).join("");
+  const camBtn = cam && kitchenCams(ctx).length ? `<button class="kf-btn soft kl-sec-cb" data-act="kl-cam" aria-label="${esc(t("Kameraer"))}">${svg("camera")}</button>` : "";
   const alarm = al
     ? `<div class="kl-sec-al"><h4>${esc(t("Alarm"))} · ${esc(al.label)}</h4><div class="kl-sec-ab">${
         al.armed
           ? `<button class="kf-btn white" data-act="kl-alarm" data-mode="disarm">${svg("unlock")}${esc(t("Frakobl"))}</button>`
           : `<button class="kf-btn white" data-act="kl-alarm" data-mode="armed_home">${svg("home")}${esc(t("Hjemme"))}</button><button class="kf-btn soft" data-act="kl-alarm" data-mode="armed_away">${svg("homeout")}${esc(t("Ude"))}</button>`
-      }</div></div>`
-    : "";
-  const ev = kitchenSecEvents(ctx, 3);
-  const log = ev.length ? `<h4>${esc(t("Seneste døgn"))}</h4><div class="kl-sec-log">${ev.map((e) => `<div><span class="num">${esc(ctx.fmt.time(e.when))}</span>${svg(e.icon)}<b>${esc(e.text)}</b></div>`).join("")}</div>` : "";
-  const left = `<section class="kl-sec-l" style="--c:${col}"><span class="kl-sec-ring">${svg(first ? KIND_IC[first.kind] || "door" : "shield")}</span>
+      }${camBtn}</div></div>`
+    : camBtn ? `<div class="kl-sec-al"><div class="kl-sec-ab">${camBtn}</div></div>` : "";
+  const ev = log ? kitchenSecEvents(ctx, 3) : [];
+  const lg = ev.length ? `<h4>${esc(t("Seneste døgn"))}</h4><div class="kl-sec-log">${ev.map((e) => `<div><span class="num">${esc(ctx.fmt.time(e.when))}</span>${svg(e.icon)}<b>${esc(e.text)}</b></div>`).join("")}</div>` : "";
+  return `<section class="kl-sec-l" style="--c:${col}"><span class="kl-sec-ring">${svg(first ? KIND_IC[first.kind] || "door" : "shield")}</span>
     <h3>${esc(bad.length ? t(bad.length === 1 ? "1 ting står åben" : "{n} ting står åbne", { n: bad.length }) : t("Alt er lukket"))}</h3>
     ${first ? `<p class="bad">${esc(`${first.name} · ${first.txt}`)}</p>` : al ? `<p>${esc(al.label)}</p>` : ""}
-    ${chips ? `<div class="kl-sec-chips">${chips}</div>` : ""}${alarm}${log}</section>`;
-  const tiles = GROUPS.map(([ic, kinds, name]) => {
-    const L = of(kinds);
-    if (!L.length) return "";
-    const nb = L.filter((r) => r.bad).length;
-    const st = nb ? (ic === "lock" ? t("{n} ulåst", { n: nb }) : ic === "smoke" ? t("Tjek nu") : t("{n} åben", { n: nb })) : ic === "lock" ? t("Alle låst") : ic === "smoke" ? t("Alt OK") : t("Alle lukket");
-    const rows = L.slice(0, 4).map((r) => {
-      const lockBtn = r.kind === "lock" && r.bad && /^lock\./.test(r.id) ? `<button class="kl-btn" data-act="kl-lock" data-id="${esc(r.id)}">${esc(t("Lås"))}</button>` : "";
-      return `<div class="kl-sr${r.bad ? " bad" : r.off ? " off" : ""}"><i></i><b>${esc(r.name)}</b><small>${esc(r.txt)}</small>${lockBtn}</div>`;
-    }).join("");
-    return `<section class="kl-st${nb ? " bad" : ""}"><div class="kl-sth"><span>${svg(ic)}</span><div><b>${esc(t(name))}</b><small>${esc(st)}</small></div></div>${rows}${L.length > 4 ? `<small class="kl-more">${esc(t("+ {n} mere", { n: L.length - 4 }))}</small>` : ""}</section>`;
-  }).join("");
-  return `<div class="kl-sec">${left}<div class="kl-sec-r">${tiles || `<p class="kl-none">${esc(t("Ingen døre eller vinduer er sat op"))}</p>`}</div></div>`;
+    ${chips ? `<div class="kl-sec-chips">${chips}</div>` : ""}${alarm}${lg}</section>`;
 }
-export const openSikLet = (ctx) => popWide(ctx, "sik", "shield", "#4ADE80", ctx.t("Sikkerhed"), sikSub, sikWide);
+/* 0.81.0: the right side: a button per camera (one shown at a time, a still picture) and the doors, windows, locks and
+   smoke as icon tiles (no lists). */
+function sikWide(ctx) {
+  const t = ctx.t, S = secData(ctx);
+  if (!S) return "";
+  const of = (kinds) => S.rows.filter((r) => kinds.includes(r.kind));
+  const C = kitchenCams(ctx);
+  const camRow = C.length ? `<div class="kl-sg"><span>${svg("camera")}${esc(t("Kameraer"))}</span></div><div class="kl-cams">${C.map((c) => `<button class="kl-chip${L.cam === c.id ? " on" : ""}" data-act="kl-cam" data-id="${esc(c.id)}">${svg("camera")}${esc(c.name)}</button>`).join("")}</div>` : "";
+  let right = "";
+  const cam = C.find((c) => c.id === L.cam);
+  if (cam) {
+    right = `<div class="kl-camv">${cam.src ? `<img src="${esc(cam.src)}" alt="${esc(cam.name)}" onerror="this.remove()">` : `<p class="kf-pnone">${esc(t("Kameraet svarer ikke"))}</p>`}<span class="kl-camt"><i></i>${esc(cam.name)}</span><button class="kl-camx" data-act="kl-cam">${svg("x")}${esc(t("Luk kamera"))}</button></div>`;
+  } else {
+    right = GROUPS.map(([ic, kinds, name]) => {
+      const R = of(kinds);
+      if (!R.length) return "";
+      const nb = R.filter((r) => r.bad).length;
+      const st = nb ? (ic === "lock" ? t("{n} ulåst", { n: nb }) : ic === "smoke" ? t("Tjek nu") : t("{n} åben", { n: nb })) : ic === "lock" ? t("Alle låst") : ic === "smoke" ? t("Alt OK") : t("Alle lukket");
+      const tiles = R.slice(0, 8).map((r) => {
+        const lockBtn = r.kind === "lock" && r.bad && /^lock\./.test(r.id) ? `<button class="kl-btn" data-act="kl-lock" data-id="${esc(r.id)}">${esc(t("Lås"))}</button>` : "";
+        return `<div class="kl-si${r.bad ? " bad" : r.off ? " off" : ""}"><span>${svg(KIND_IC[r.kind] || ic)}</span><b>${esc(r.name)}</b><small>${esc(r.txt)}</small>${lockBtn}</div>`;
+      }).join("");
+      return `<div class="kl-sg${nb ? " bad" : ""}"><span>${svg(ic)}${esc(t(name))}</span><small>${esc(st)}</small></div><div class="kl-sis">${tiles}${R.length > 8 ? `<div class="kl-si more"><b>${esc(t("+ {n} mere", { n: R.length - 8 }))}</b></div>` : ""}</div>`;
+    }).join("") || `<p class="kl-none">${esc(t("Ingen døre eller vinduer er sat op"))}</p>`;
+  }
+  return `<div class="kl-sec">${sikLeft(ctx)}<div class="kl-sec-r kl-sec-r2">${camRow}${right}</div></div>`;
+}
+export const openSikLet = (ctx, cam = null) => {
+  L.cam = cam;
+  return popWide(ctx, "sik", "shield", "#4ADE80", ctx.t("Sikkerhed"), sikSub, sikWide);
+};
 
 /* ------------------------------------------------------------------ Rum */
 function roomRows(ctx, max) {
@@ -221,7 +407,23 @@ function roomRows(ctx, max) {
     return `<div class="kl-row${on ? " on" : ""}"><span class="kl-ic">${svg("bulb")}</span><span class="kl-t"><b>${esc(c.name)}</b><small>${esc(sub)}</small></span>${lamps.length ? `<button class="kl-sw${on ? " on" : ""}" data-act="kl-room" data-id="${esc(c.id)}" role="switch" aria-checked="${on ? "true" : "false"}" aria-label="${esc(c.name)}"><i></i></button>` : ""}</div>`;
   }).join("");
 }
-export const roomsBig = (ctx) => `<div class="kl-rooms">${roomRows(ctx, 4)}</div>`;
+/* 0.81.0: the big Rum card: the screen's own room and the hall (by room type), each with its switch, a slider for the
+   whole room and its lamps as small buttons. Other rooms in the popup. */
+export function roomsBig(ctx) {
+  const t = ctx.t, m = roomsLite(ctx), list = m?.list || [];
+  if (!list.length) return `<p class="kl-none">${esc(t("Ingen rum"))}</p>`;
+  const here = list.find((c) => c.here) || list.find((c) => c.room?.rtype === "kitchen") || list[0];
+  const hall = list.find((c) => c !== here && c.room?.rtype === "hall") || list.find((c) => c !== here && c.x?.lit) || list.find((c) => c !== here);
+  const one = (c) => {
+    const lamps = lampsOf(c), on = lamps.filter((l) => l.s === 1), bri = on.length ? c.bri || 100 : 0;
+    const sub = lamps.length ? (on.length ? `${t("{n} af {m} tændt", { n: on.length, m: lamps.length })} · ${bri} %` : t("Slukket")) : t("Ingen lamper");
+    const chips = lamps.slice(0, 6).map((l) => `<button class="kl-rbl${l.s === 1 ? " on" : ""}" data-act="kl-lamp" data-id="${esc(l.id)}" aria-pressed="${l.s === 1}"><i>${svg("bulb")}</i>${esc(ctx.name(l.id).replace(c.name, "").trim() || ctx.name(l.id))}</button>`).join("");
+    return `<section class="kl-rb${on.length ? " on" : ""}"><div class="kl-rbh"><span class="kl-rbi">${c.room ? roomIcon(ctx, c.room) : svg("room")}</span><div><b>${esc(c.name)}</b><small>${esc(sub)}</small></div>${
+      lamps.length ? `<button class="kl-sw${on.length ? " on" : ""}" data-act="kl-room" data-id="${esc(c.id)}" role="switch" aria-checked="${!!on.length}" aria-label="${esc(on.length ? t("Sluk {name}", { name: c.name }) : t("Tænd {name}", { name: c.name }))}"><i></i></button>` : ""
+    }</div>${lamps.length ? `<label class="kl-rm-sl kl-rbs" style="--p:${bri}%"><input type="range" min="1" max="100" value="${bri || 60}" data-in="kl-rbri" data-id="${esc(c.id)}" aria-label="${esc(t("Lysstyrke i {name}", { name: c.name }))}"></label><div class="kl-rbls">${chips}</div>` : ""}</section>`;
+  };
+  return `<div class="kl-rbig">${one(here)}${hall ? one(hall) : ""}</div>`;
+}
 /* 0.80.0: the light Rum: the rooms as buttons, the room on the left (the whole room, its scenes, what else is on)
    and its lamps as tiles on the right. No room picture, so it stays light. */
 const lampsOf = (c) => (c?.x?.L || []).filter((l) => l.s !== -1);
@@ -266,6 +468,51 @@ export const letActs = {
   },
   "kl-lock": (el, ev, ctx) => ctx.call("lock", "lock", { entity_id: el.dataset.id }),
   "kl-alarm": (el, ev, ctx) => ctx.acts.alarm?.({ dataset: { mode: el.dataset.mode } }, null, ctx),
+  "kl-shadd": (el, ev, ctx) => {
+    const q = (L.shopQ || "").trim();
+    const hit = L.shopHitsQ === q && L.shopHits?.length ? L.shopHits[0] : null;
+    shopAdd(ctx, hit);
+  },
+  "kl-shpick": (el, ev, ctx) => shopAdd(ctx, L.shopHits?.[+el.dataset.i] || null),
+  "kl-shtext": (el, ev, ctx) => shopAdd(ctx, null),
+  "kl-shfill": (el, ev, ctx) => {
+    const inp = L.pop?.el?.querySelector(".kl-shq input");
+    if (inp) {
+      inp.value = el.dataset.v;
+      inp.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+      inp.focus();
+    }
+  },
+  "kl-shtick": async (el, ev, ctx) => {
+    const d = shopData(ctx);
+    if (!d) return;
+    L.shopDone.add(el.dataset.id);
+    shopRepaint(ctx, true);
+    const ent = d.todo;
+    const ok = ent ? await ctx.call("todo", "update_item", { entity_id: ent, item: d.mr ? el.dataset.id : el.dataset.id, status: "completed" }) : false;
+    if (!ok) {
+      L.shopDone.delete(el.dataset.id);
+      shopRepaint(ctx, true);
+      return;
+    }
+    ctx.toast(ctx.t("{name} er købt", { name: el.dataset.n }));
+  },
+  "kl-cam": (el, ev, ctx) => {
+    const id = el.dataset.id || null;
+    if (L.pop?.key !== "sik") return openSikLet(ctx, id || kitchenCams(ctx)[0]?.id || null);
+    L.cam = id && L.cam !== id ? id : null;
+    const P = L.pop;
+    P.html = P.draw(ctx);
+    P.el.innerHTML = P.html;
+  },
+  "kl-asel": (el, ev, ctx) => {
+    L.applSel = el.dataset.id;
+    const P = L.pop;
+    if (P?.key === "appl") {
+      P.html = P.draw(ctx);
+      P.el.innerHTML = P.html;
+    }
+  },
   "kl-rsel": (el, ev, ctx) => {
     L.room = el.dataset.id;
     if (L.pop) L.pop.html = "";
@@ -293,6 +540,38 @@ export const letActs = {
 
 /* 0.80.0: the room's brightness (all its lamps that are lights) */
 export const letInputs = {
+  "kl-shq": (el, ev, ctx) => {
+    L.shopQ = el.value;
+    const q = el.value.trim();
+    if (ev.type === "change" && q) {
+      const hit = L.shopHitsQ === q && L.shopHits?.length ? L.shopHits[0] : null;
+      return shopAdd(ctx, hit);
+    }
+    clearTimeout(L.shopT);
+    if (q.length < 2) {
+      L.shopHits = [];
+      L.shopHitsQ = q;
+      return shopRepaint(ctx);
+    }
+    L.shopBusy = true;
+    shopRepaint(ctx);
+    L.shopT = setTimeout(async () => {
+      const d = shopData(ctx);
+      let found = [];
+      if (d?.mr) {
+        try {
+          found = await ctx.hass.callWS({ type: "middagsro/search", ...(d.st?.entry_id ? { entry_id: d.st.entry_id } : {}), query: q });
+        } catch (e) {
+          found = [];
+        }
+      }
+      if ((L.shopQ || "").trim() !== q) return;
+      L.shopHits = Array.isArray(found) ? found : [];
+      L.shopHitsQ = q;
+      L.shopBusy = false;
+      shopRepaint(ctx);
+    }, 280);
+  },
   "kl-rbri": (el, ev, ctx) => {
     const b = el.closest(".kl-rm-all")?.querySelector("b.num");
     if (b) b.textContent = `${el.value} %`;
@@ -306,6 +585,138 @@ export const letInputs = {
 };
 
 export const letCss = `
+/* 0.81.0: Apparater (small card list, popup) */
+.kl-al { position: absolute; left: 12px; right: 10px; top: 2px; display: flex; flex-direction: column; gap: 6px; }
+.kl-ali { display: flex; align-items: center; gap: 8px; height: 38px; min-width: 0; }
+.kl-alp { width: 36px; height: 36px; flex: none; border-radius: 50%; background: #262140; display: grid; place-items: center; overflow: hidden; }
+.kl-alp svg { width: 30px; height: 30px; }
+.kl-alt { min-width: 0; }
+.kl-alt b { display: block; font-size: 12.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kl-alt small { display: block; font-size: 12px; font-weight: 800; color: #7FB5FF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kl-ali.t-alert small { color: #FF9C80; } .kl-ali.t-plan small { color: #C9BFFF; }
+.kl-ap { display: grid; grid-template-columns: 500px minmax(0, 1fr); gap: 24px; height: 100%; }
+.kl-ap-l { border-radius: 26px; background: linear-gradient(170deg, rgba(98,182,255,.16), rgba(255,255,255,.03) 55%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); padding: 18px 20px; display: flex; flex-direction: column; min-height: 0; }
+.kl-achips { display: flex; gap: 8px; flex-wrap: wrap; }
+.kl-achips svg { width: 16px; height: 16px; }
+.kl-ap-hero { flex: 1; min-height: 0; display: grid; place-items: center; margin-top: 10px; overflow: hidden; border-radius: 20px; }
+.kl-ap-hero .apb-hero { width: 100%; max-height: 300px; }
+.kl-alh svg { width: 120px; height: 120px; color: #7FB5FF; }
+.kl-ap-t { text-align: center; margin-top: 12px; }
+.kl-ap-t b { display: block; font-size: 28px; font-weight: 800; letter-spacing: -.01em; }
+.kl-ap-t span { display: block; font-size: 17px; font-weight: 800; color: #7BEAA4; margin-top: 2px; }
+.kl-ap-t span.t-alert { color: #FF9C80; } .kl-ap-t span.t-plan { color: #C9BFFF; } .kl-ap-t span.t-idle { color: #B4AECB; }
+.kl-ap-t small { display: block; font-size: 14px; font-weight: 700; color: #B4AECB; margin-top: 2px; }
+.kl-apb { height: 10px; border-radius: 5px; background: rgba(255,255,255,.1); margin: 12px 20px 0; }
+.kl-apb i { display: block; height: 100%; border-radius: 5px; background: linear-gradient(90deg, #4A8CFF, #7FC8FF); }
+.kl-ap-b { display: flex; gap: 8px; margin-top: 14px; align-items: stretch; }
+.kl-ap-b .apb-ctl { flex: 1; margin: 0; }
+.kl-amore { flex: none; height: 56px; padding: 0 22px; border: 0; border-radius: 18px; background: rgba(255,255,255,.1); color: #F3F1FA; font: 800 17px var(--font-body, Inter, system-ui, sans-serif); cursor: pointer; }
+.kl-ap-b .kl-amore:only-child { flex: 1; }
+.kl-ap-r { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.kl-ap-r .ap2-group { animation: none !important; margin-top: 0; }
+.kl-ap-r .ap2-in { animation: none !important; opacity: 1 !important; transform: none !important; }
+@media (max-width: 720px) { .kl-ap { grid-template-columns: minmax(0, 1fr); height: auto; } .kl-ap-r { overflow: visible; } }
+/* 0.81.0: Sikkerhed: big card, icon tiles, cameras */
+.kl-sec-ab .kf-btn.kl-sec-cb { flex: none; width: 56px; padding: 0; }
+.kl-sbg .kl-sec-ab .kf-btn.kl-sec-cb { width: 50px; }
+.kl-sbg { height: 100%; }
+.kl-sbg .kl-sec-l { height: 100%; padding: 4px 0 0; background: none; box-shadow: none; border-radius: 0; display: flex; flex-direction: column; }
+.kl-sbg .kl-sec-ring { width: 104px; height: 104px; box-shadow: inset 0 0 0 7px var(--c); }
+.kl-sbg .kl-sec-ring svg { width: 42px; height: 42px; }
+.kl-sbg .kl-sec-l h3 { font-size: 24px; margin-top: 10px; }
+.kl-sbg .kl-sec-l > p { font-size: 14px; }
+.kl-sbg .kl-sec-chips { margin-top: 10px; gap: 6px; }
+.kl-sbg .kl-sec-chips .kl-chip { height: 30px; font-size: 12.5px; padding: 0 10px; }
+.kl-sbg .kl-sec-al { margin-top: auto; }
+.kl-sbg .kl-sec-al h4 { display: none; }
+.kl-sbg .kl-sec-ab .kf-btn { height: 50px; font-size: 16px; }
+.kl-sec-r.kl-sec-r2 { display: block; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.kl-sg { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 800; letter-spacing: .07em; color: #B4AECB; text-transform: uppercase; margin: 4px 0 10px; }
+.kl-sg span { display: flex; align-items: center; gap: 8px; }
+.kl-sg svg { width: 16px; height: 16px; color: #7BEAA4; }
+.kl-sg small { margin-left: auto; font-size: 13px; letter-spacing: .02em; color: #7BEAA4; text-transform: none; }
+.kl-sg.bad svg, .kl-sg.bad small { color: #FF9C80; }
+.kl-sis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+.kl-si { min-height: 118px; border-radius: 20px; background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 4px; padding: 10px; min-width: 0; }
+.kl-si span { width: 46px; height: 46px; border-radius: 15px; background: rgba(74,222,128,.14); color: #4ADE80; display: grid; place-items: center; margin-bottom: 4px; }
+.kl-si span svg { width: 23px; height: 23px; }
+.kl-si b { font-size: 14.5px; font-weight: 800; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kl-si small { font-size: 12.5px; font-weight: 700; color: #B4AECB; }
+.kl-si.bad { background: rgba(255,138,107,.14); box-shadow: inset 0 0 0 2px rgba(255,138,107,.55); }
+.kl-si.bad span { background: rgba(255,138,107,.2); color: #FF9C80; } .kl-si.bad small { color: #FF9C80; }
+.kl-si.off { opacity: .55; } .kl-si.off span { background: rgba(255,255,255,.08); color: #8C86A6; }
+.kl-si.more { color: #B4AECB; }
+.kl-si .kl-btn { margin-top: 4px; }
+.kl-cams { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+.kl-cams .kl-chip { height: 50px; padding: 0 18px; }
+.kl-cams .kl-chip svg { width: 18px; height: 18px; }
+.kl-cams .kl-chip.on { background: #F3F1FA; color: #15121F; }
+.kl-camv { position: relative; height: calc(100% - 110px); min-height: 300px; border-radius: 24px; overflow: hidden; background: #141A26; display: grid; place-items: center; }
+.kl-camv img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.kl-camt { position: absolute; left: 16px; top: 16px; display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border-radius: 15px; background: rgba(0,0,0,.55); font-size: 14px; font-weight: 800; }
+.kl-camt i { width: 8px; height: 8px; border-radius: 50%; background: #FF5A5A; }
+.kl-camx { position: absolute; right: 14px; top: 12px; height: 42px; padding: 0 16px; border: 0; border-radius: 14px; background: rgba(0,0,0,.55); color: #F3F1FA; display: flex; align-items: center; gap: 8px; font: 800 15px var(--font-body, Inter, system-ui, sans-serif); cursor: pointer; }
+.kl-camx svg { width: 16px; height: 16px; }
+@media (max-width: 720px) { .kl-sis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kl-camv { height: 260px; min-height: 0; } }
+/* 0.81.0: Rum's big card (the screen's room and the hall) */
+.kl-rbig { display: flex; flex-direction: column; gap: 10px; height: 100%; }
+.kl-rb { flex: 1; min-height: 0; border-radius: 22px; padding: 12px 14px; background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); display: flex; flex-direction: column; }
+.kl-rb.on { background: linear-gradient(150deg, rgba(245,200,75,.22), rgba(255,255,255,.04) 70%); box-shadow: inset 0 0 0 1.5px rgba(245,200,75,.45); }
+.kl-rbh { display: flex; align-items: center; gap: 12px; }
+.kl-rbh > div { flex: 1; min-width: 0; }
+.kl-rbh b { display: block; font-size: 19px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kl-rbh small { display: block; font-size: 13px; font-weight: 700; color: #B4AECB; }
+.kl-rb.on .kl-rbh small { color: #F5C84B; }
+.kl-rbi { width: 46px; height: 46px; border-radius: 15px; background: rgba(255,255,255,.08); color: #8C86A6; display: grid; place-items: center; flex: none; }
+.kl-rbi svg { width: 24px; height: 24px; }
+.kl-rb.on .kl-rbi { background: #F5C84B; color: #3A2E05; box-shadow: 0 0 22px rgba(245,200,75,.4); }
+.kl-rbs { margin-top: 10px; }
+.kl-rbls { display: flex; gap: 6px; margin-top: auto; padding-top: 8px; overflow: hidden; }
+.kl-rbls .kl-rbl { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 10px 0 5px; border: 0; border-radius: 16px; background: rgba(255,255,255,.07); color: #B4AECB; font: 800 12.5px var(--font-body, Inter, system-ui, sans-serif); white-space: nowrap; cursor: pointer; flex: none; }
+.kl-rbl i { width: 22px; height: 22px; border-radius: 50%; background: rgba(255,255,255,.15); display: grid; place-items: center; }
+.kl-rbl i svg { width: 12px; height: 12px; }
+.kl-rbl.on { background: rgba(245,200,75,.22); color: #FBE7A8; } .kl-rbl.on i { background: #F5C84B; color: #3A2E05; }
+/* 0.81.0: Indkøb */
+.kl-shop { display: grid; grid-template-columns: 440px minmax(0, 1fr); gap: 24px; height: 100%; min-height: 0; }
+.kl-sh-l { border-radius: 26px; background: rgba(255,255,255,.045); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); padding: 20px 22px; display: flex; flex-direction: column; min-height: 0; }
+.kl-shk { font-size: 13px; font-weight: 800; letter-spacing: .07em; color: #7BEAA4; text-transform: uppercase; }
+.kl-sht { font-size: 28px; font-weight: 800; margin-top: 2px; }
+.kl-shq { display: flex; align-items: center; gap: 10px; height: 64px; border-radius: 22px; background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 2px rgba(74,222,128,.5); margin-top: 16px; padding: 0 8px 0 18px; flex: none; }
+.kl-shq > svg { width: 22px; height: 22px; color: #8C86A6; flex: none; }
+.kl-shq input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: #F3F1FA; font: 700 19px var(--font-body, Inter, system-ui, sans-serif); outline: none; }
+.kl-shq input::placeholder { color: #8C86A6; font-weight: 600; }
+.kl-shq button { width: 48px; height: 48px; flex: none; border: 0; border-radius: 16px; background: #4ADE80; color: #0F2A18; display: grid; place-items: center; cursor: pointer; }
+.kl-shq button svg { width: 24px; height: 24px; }
+.kl-shhits { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; overflow-y: auto; min-height: 0; }
+.kl-shint { font-size: 15px; font-weight: 700; color: #B4AECB; margin: 6px 4px; }
+.kl-shit { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 12px; border: 0; border-radius: 14px; background: rgba(255,255,255,.05); color: #F3F1FA; text-align: left; cursor: pointer; font: inherit; flex: none; }
+.kl-shit img, .kl-shr img { width: 40px; height: 40px; border-radius: 10px; object-fit: contain; background: #fff; flex: none; }
+.kl-shico { width: 40px; height: 40px; border-radius: 12px; background: rgba(255,255,255,.08); display: grid; place-items: center; flex: none; }
+.kl-shico svg { width: 20px; height: 20px; }
+.kl-shn { flex: 1; min-width: 0; }
+.kl-shn b { display: block; font-size: 16px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kl-shn small { display: block; font-size: 12.5px; font-weight: 700; color: #B4AECB; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kl-shit em, .kl-shr em { font-style: normal; font-size: 14px; font-weight: 800; color: #D7D2EA; white-space: nowrap; }
+.kl-shit > i { display: grid; place-items: center; color: #7BEAA4; } .kl-shit > i svg { width: 18px; height: 18px; }
+.kl-sheb { font-size: 13px; font-weight: 800; letter-spacing: .07em; color: #B4AECB; text-transform: uppercase; margin-top: 18px; }
+.kl-shchips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.kl-shbud { margin-top: auto; display: flex; align-items: center; gap: 12px; border-radius: 18px; background: rgba(74,222,128,.12); padding: 12px 16px; flex: none; }
+.kl-shbud svg { width: 22px; height: 22px; color: #F5C84B; }
+.kl-shbud small { display: block; font-size: 13px; font-weight: 700; color: #B4AECB; } .kl-shbud b { font-size: 18px; font-weight: 800; }
+.kl-sh-r { min-height: 0; overflow-y: auto; overscroll-behavior: contain; columns: 2; column-gap: 14px; padding-right: 4px; }
+.kl-shg { break-inside: avoid; border-radius: 22px; background: rgba(255,255,255,.045); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); padding: 14px 14px 10px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 6px; }
+.kl-shgh { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.kl-shgh span { width: 36px; height: 36px; border-radius: 12px; background: color-mix(in srgb, var(--c) 18%, transparent); display: grid; place-items: center; color: var(--c); }
+.kl-shgh span svg { width: 18px; height: 18px; } .kl-shgh b { font-size: 17px; } .kl-shgh small { margin-left: auto; font-size: 13px; font-weight: 700; color: #8C86A6; }
+.kl-shr { display: flex; align-items: center; gap: 10px; min-height: 52px; border: 0; border-radius: 14px; background: rgba(255,255,255,.04); padding: 4px 12px; color: #F3F1FA; text-align: left; cursor: pointer; font: inherit; }
+.kl-shr > i { width: 24px; height: 24px; border-radius: 8px; box-shadow: inset 0 0 0 2px var(--c); flex: none; }
+.kl-shr img { width: 34px; height: 34px; }
+.kl-shr .kl-shn b { font-size: 15px; }
+@media (max-width: 720px) { .kl-shop { grid-template-columns: minmax(0, 1fr); height: auto; } .kl-sh-r { columns: 1; overflow: visible; } }
+/* 0.81.0: Strøm's big card = the Elpriser popup's top, still */
+.kl-sb .ep-hero { margin: 0; padding: 0; background: none; box-shadow: none; }
+.kl-sb .ep-bar, .kl-sb .ep-num { animation: none !important; transition: none !important; }
+.kl-sb .ep-tip { display: none; }
 /* 0.80.0: the big cards in Let (Biler, I aften) */
 .kk-b.kl-bigf { padding: 0 18px 16px; }
 .kl-bb { display: flex; flex-direction: column; gap: 10px; height: 100%; }
@@ -315,6 +726,9 @@ export const letCss = `
 .kl-bc { text-align: left; border: 0; cursor: pointer; color: #F3F1FA; border-radius: 18px; padding: 10px 12px; background: rgba(255,255,255,.05); box-shadow: inset 0 3px 0 var(--c), inset 0 0 0 1px rgba(255,255,255,.08); min-width: 0; }
 .kl-bcn { display: flex; align-items: center; gap: 6px; font-size: 14px; }
 .kl-bcn svg { width: 14px; height: 14px; color: var(--c); flex: none; }
+.kl-bcgo { margin-left: auto; font-style: normal; font-size: 20px; line-height: 1; color: #8C86A6; }
+.kl-bc { padding: 12px 14px 14px; }
+.kl-bpr { margin-top: auto; }
 .kl-bcn b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 800; }
 .kl-bcp { display: block; font-size: 28px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
 .kl-bcb { display: block; position: relative; height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); margin-top: 4px; }
@@ -344,12 +758,13 @@ export const letCss = `
 .kl-mbtm > span svg { width: 40px; height: 40px; display: block; }
 .kl-mbtm small { display: block; font-size: 11px; font-weight: 800; letter-spacing: .07em; color: #8C86A6; text-transform: uppercase; }
 .kl-mbtm b { display: block; font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
-.kl-mbw { position: absolute; left: 0; right: 0; bottom: 62px; display: flex; justify-content: space-between; }
-.kl-mwd { width: 70px; text-align: center; }
-.kl-mwd span { display: flex; justify-content: center; height: 44px; }
-.kl-mwd span svg { width: 44px; height: 44px; display: block; }
-.kl-mwd span i { width: 44px; height: 44px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(255,255,255,.2); }
-.kl-mwd small { display: block; margin-top: 5px; font-size: 11px; font-weight: 800; letter-spacing: .06em; color: #B4AECB; }
+.kl-mbw { position: absolute; left: 0; right: 0; bottom: 60px; display: flex; gap: 6px; }
+.kl-mwd { flex: 1 1 0; min-width: 0; text-align: center; }
+.kl-mwd span { display: flex; justify-content: center; height: 38px; }
+.kl-mwd span svg { width: 38px; height: 38px; display: block; }
+.kl-mwd span i { width: 38px; height: 38px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(255,255,255,.2); }
+.kl-mwd b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; font-weight: 800; line-height: 1.2; color: #F3F1FA; margin-top: 2px; overflow-wrap: anywhere; }
+.kl-mwd small { display: block; margin-top: 4px; font-size: 11px; font-weight: 800; letter-spacing: .06em; color: #B4AECB; }
 .kl-mbb { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; }
 .kl-mbb button { flex: 1; height: 48px; border: 0; border-radius: 16px; background: rgba(255,255,255,.1); color: #F3F1FA; font: 800 15px var(--font-body, system-ui); display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
 .kl-mbb button.w { flex: 1.3; background: #F3F1FA; color: #15121F; }

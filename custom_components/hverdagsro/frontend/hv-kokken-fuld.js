@@ -17,7 +17,7 @@ import { priceSlots, hourly, levelOf, priceUnit } from "./hv-cheap.js";
 import { evCars, priceColor, setCar, carWeek, carSheet } from "./hv-energy.js";
 import { status as applStatus, kindName } from "./hv-appliances.js";
 import { boardModel, heroHtml, primaryButtons } from "./hv-appboard.js";
-import { quickSpeakers, quickZone, kitchenSpeakers, kitchenJoin, kitchenSources, kitchenBrowse, kitchenPlay, kitchenThumb, kitchenQueue, kitchenSetZone, cover } from "./hv-music.js";
+import { quickSpeakers, quickZone, kitchenSpeakers, kitchenJoin, kitchenSources, kitchenBrowse, kitchenPlay, kitchenThumb, kitchenQueue, kitchenSetZone, cover, speakerImg } from "./hv-music.js";
 import { deck, position, mmss as dkTime } from "./hv-deck.js";
 import { dinnerOn, mealsFor } from "./hv-lists.js";
 import { quickFor, qaVisible, routineName } from "./hv-quick.js";
@@ -716,7 +716,12 @@ function popPlayer(ctx, z) {
   } catch (e) {
     zones = [];
   }
-  const zb = zones.slice(0, 3).map((x) => `<button class="kf-zb${x.id === z.id ? " on" : ""}" data-act="kf-zone" data-id="${esc(x.id)}">${svg("speaker")}<b>${esc(x.name)}</b>${x.state === "playing" ? `<small>${esc(t("spiller"))}</small>` : ""}</button>`).join("");
+  // 0.80.1: every speaker as on the phone (picture, name, what it plays), one picked to control; a pause on each
+  const zb = zones.map((x) => {
+    const st = ctx.hass.states[x.id], on = x.id === z.id, pl = st?.state === "playing", pa = st?.state === "paused";
+    const what = pl ? x.title || t("spiller") : pa ? `${t("På pause")}${x.title ? " · " + x.title : ""}` : t("Klar");
+    return `<div class="kf-zc${on ? " on" : ""}${pl ? " pl" : ""}"><button class="kf-zcb" data-act="kf-zone" data-id="${esc(x.id)}" aria-pressed="${on}"><span class="kf-zcp dk-well">${speakerImg(ctx, x.id)}</span><span class="kf-zct"><b>${esc(x.name)}</b><small>${esc(what)}</small></span></button>${pl || pa ? `<button class="kf-zcpp" data-act="mu-play" data-lead="${esc(x.id)}" aria-label="${esc(t(pl ? "Pause" : "Afspil"))}">${svg(pl ? "pause" : "play")}</button>` : ""}</div>`;
+  }).join("");
   const all = zones.length > 1 ? `<button class="kf-zb" data-act="mu-all">${svg("speaker")}<b>${esc(t("Hele huset"))}</b></button>` : "";
   let q = [];
   try {
@@ -731,7 +736,7 @@ function popPlayer(ctx, z) {
       <div class="kfm-ctl"><button class="kf-round" data-act="mu-shuffle" ${L} aria-label="${esc(t("Bland"))}"${a.shuffle ? ' aria-pressed="true"' : ""}>${svg("shuffle")}</button><button class="kf-round" data-act="mu-prev" ${L} aria-label="${esc(t("Forrige"))}">${svg("prev")}</button><button class="kf-round main" data-act="mu-play" ${L} aria-label="${esc(play ? t("Pause") : t("Afspil"))}">${svg(play ? "pause" : "play")}</button><button class="kf-round" data-act="mu-next" ${L} aria-label="${esc(t("Næste"))}">${svg("next")}</button><button class="kf-round" data-act="mu-repeat" ${L} aria-label="${esc(t("Gentag"))}"${a.repeat && a.repeat !== "off" ? ' aria-pressed="true"' : ""}>${svg("repeat")}</button></div>
       ${vol != null ? `<label class="kf-vol big">${svg("speaker")}<span class="kf-vt" style="--p:${vol}%"><input type="range" min="0" max="100" value="${vol}" data-in="kf-vol" data-id="${esc(z.id)}" aria-label="${esc(t("Lydstyrke"))}"></span><b class="num">${vol}</b></label>` : ""}
     </div></div>
-    <div class="kfm-bot"><div><h3>${esc(t("Spil i"))}</h3><div class="kfm-zones">${zb}${all}</div></div><div><h3>${esc(t("Næste i køen"))}</h3><div class="kfm-q">${qh || `<p class="kf-pnone sm">${esc(t("Køen er tom."))}</p>`}</div></div></div>`;
+    <div class="kfm-bot"><div><h3>${esc(t("Højttalere"))}</h3><div class="kfm-zones kf-zs">${zb}${all}</div></div><div><h3>${esc(t("Næste i køen"))}</h3><div class="kfm-q">${qh || `<p class="kf-pnone sm">${esc(t("Køen er tom."))}</p>`}</div></div></div>`;
 }
 function popSpeakers(ctx, z) {
   const t = ctx.t;
@@ -1266,8 +1271,8 @@ export const fullCss = `
 .kf-pop .kk-shh > div { flex: 0 1 auto; max-width: calc(50% - 360px); }
 .kf-pop .kk-shh > .kk-shx { margin-left: auto; }
 .kf-pop .kk-shh small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kf-ptabs { position: absolute; left: 50%; top: 34px; transform: translateX(-50%); width: min(540px, 44%); height: 56px; border-radius: 28px; background: rgba(255,255,255,.07); display: flex; padding: 5px; gap: 5px; }
-.kf-ptabs button { flex: 1; border: 0; border-radius: 23px; background: transparent; color: #D7D2EA; font: 800 16px var(--font-body, Inter, system-ui, sans-serif); display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
+.kf-ptabs { position: absolute; left: 50%; top: 34px; transform: translateX(-50%); width: auto; max-width: 52%; height: 56px; border-radius: 28px; background: rgba(255,255,255,.07); display: flex; padding: 5px; gap: 5px; }
+.kf-ptabs button { flex: 0 0 auto; padding: 0 20px; white-space: nowrap; border: 0; border-radius: 23px; background: transparent; color: #D7D2EA; font: 800 16px var(--font-body, Inter, system-ui, sans-serif); display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
 .kf-ptabs button svg { width: 18px; height: 18px; }
 .kf-ptabs button[aria-pressed="true"] { background: #F3F1FA; color: #15121F; }
 .kf-pb { flex: 1; min-height: 0; position: relative; padding: 0 36px 28px; overflow: hidden; }
@@ -1302,6 +1307,20 @@ export const fullCss = `
 .kf-zb b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kf-zb small { margin-left: auto; font-size: 14px; color: #8C86A6; }
 .kf-zb.on { background: #F3F1FA; color: #15121F; }
+/* 0.80.1: the speakers in a row as on the phone */
+.kfm-zones.kf-zs { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; padding: 3px; margin: -3px; }
+.kf-zs::-webkit-scrollbar { display: none; }
+.kf-zs .kf-zb { flex: none; }
+.kf-zc { flex: none; width: 262px; height: 76px; border-radius: 20px; background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.07); display: flex; align-items: center; padding-right: 10px; }
+.kf-zc.on { box-shadow: inset 0 0 0 2.5px #9C8CFF; background: rgba(156,140,255,.12); }
+.kf-zcb { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: #F3F1FA; display: flex; align-items: center; gap: 12px; padding: 0 0 0 10px; text-align: left; cursor: pointer; font: inherit; }
+.kf-zcp { width: 54px; height: 54px; border-radius: 14px; overflow: hidden; flex: none; display: grid; place-items: center; background: rgba(255,255,255,.06); }
+.kf-zcp img, .kf-zcp svg { max-width: 100%; max-height: 100%; }
+.kf-zct { min-width: 0; }
+.kf-zct b { display: block; font-size: 18px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kf-zct small { display: block; font-size: 13px; font-weight: 700; color: #B4AECB; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.kf-zcpp { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(255,255,255,.08); color: #F3F1FA; display: grid; place-items: center; cursor: pointer; }
+.kf-zcpp svg { width: 18px; height: 18px; }
 .kfm-q { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .kf-qi { height: 64px; border-radius: 18px; border: 0; background: rgba(255,255,255,.05); color: #F3F1FA; display: flex; align-items: center; gap: 12px; padding: 0 10px; cursor: pointer; text-align: left; min-width: 0; }
 .kf-qi.skel { animation: kfsk 1.2s ease-in-out infinite alternate; }

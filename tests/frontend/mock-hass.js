@@ -276,7 +276,7 @@ async function middagsroState() {
           ingredients: [{ name: "hakket oksekød", amount: "500 g" }, { name: "løg", amount: "2 stk" }, { name: "lasagneplader", amount: "1 pk" }],
           steps: [{ text: "Steg løg og kød på en stor pande.", minutes: 0 }, { text: "Kom tomat i, og lad det simre.", minutes: 15 }, { text: "Læg lasagnen sammen og bag den i ovnen.", minutes: 40 }] };
       }), shopping: [] },
-      rema_list: { name: "Indkøb", items: [{ name: "Mælk", amount: 1, bought: false }, { name: "Bananer", amount: 6, bought: false }] },
+      rema_list: { name: "Indkøb", items: [{ id: 1, name: "Mælk", amount: 1, bought: false, price: 11.95 }, { id: 2, name: "Bananer", amount: 6, bought: false, price: 12 }, { id: 3, name: "Rugbrød", amount: 1, bought: false, price: 18.5 }, { id: 4, name: "Bagepapir", amount: 1, bought: false, price: 6.95 }], total: 49.4 },
       settings: {},
     };
   }

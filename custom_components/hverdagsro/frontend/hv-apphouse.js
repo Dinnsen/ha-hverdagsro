@@ -195,6 +195,36 @@ function bodyHtml(ctx, G) {
     .join("");
 }
 
+/* 0.81.0: the kitchen screen. The appliances room by room in the kitchen's order: the screen's own room first, then
+   kitchen, utility room and living room by their room type, then the rest in the house's order. active = what runs,
+   waits or wants a hand, in that order; tiles = the phone's tiles (as below on the Apparater page). */
+const PRIO = ["kitchen", "utility", "living"];
+export function kitchenAppliances(ctx, hereArea = null) {
+  const R = rows(ctx), info = roomInfo(ctx);
+  const G = groupsOf(ctx, R, info);
+  const rank = (g) => {
+    if (g.id === AROUND) return 99;
+    const r = Roomkit.findRoom(ctx, g.id);
+    const area = r?.area || String(g.id).replace(/^area:/, "");
+    if (hereArea && area === hereArea) return 0;
+    const i = PRIO.indexOf(r?.rtype);
+    return i < 0 ? 10 : i + 1;
+  };
+  const order = G.map((g, i) => ({ g, i, k: rank(g) })).sort((x, y) => x.k - y.k || x.i - y.i).map((x) => x.g);
+  const tone = { run: 0, alert: 1, done: 1, plan: 2 };
+  // in room order; inside a room the running one first
+  const active = order.flatMap((g) => g.items.filter((r) => r.w.tone === "run" || r.w.tone === "plan" || (r.w.tone === "alert" && !r.m.offline)).sort((x, y) => (tone[x.w.tone] ?? 3) - (tone[y.w.tone] ?? 3))).map((r) => ({ ...r, roomName: info.name(r.room) }));
+  const keep = pick;
+  pick = null;
+  let tiles = "";
+  try {
+    tiles = bodyHtml(ctx, order);
+  } finally {
+    pick = keep;
+  }
+  return { active, tiles, tone };
+}
+
 export function houseOverview(ctx) {
   const editing = AP.isEditing(ctx);
   const R = rows(ctx);
