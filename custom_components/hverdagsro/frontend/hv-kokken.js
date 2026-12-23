@@ -835,7 +835,7 @@ function html(ctx) {
     return `<div class="kk-c${big ? " big" : ""}" data-kk="${c.k}" style="--c:${(!K.full && c.lc) || C[c.k]}">
       <button class="kk-hit" data-act="kk-focus" data-k="${c.k}" aria-label="${esc(c.label)}" ${big ? "hidden" : ""}></button>
       <span class="kk-h">${head(c.k, c.icon, c.label.toUpperCase())}</span>
-      ${c.open ? `<button class="kk-open" data-act="kk-open" data-k="${c.k}" tabindex="${big ? 0 : -1}">${esc(t("Åbn"))}${svg("chev")}</button>` : ""}
+      <span class="kk-acts">${big ? `<button class="kk-pin${K.pin === c.k ? " on" : ""}" data-act="kk-pin" data-k="${c.k}" aria-pressed="${K.pin === c.k}" aria-label="${esc(t(K.pin === c.k ? "Fastgjort: lukker ikke af sig selv" : "Fastgør, så den ikke lukker af sig selv"))}">${PIN}</button>` : ""}${c.open ? `<button class="kk-open" data-act="kk-open" data-k="${c.k}" tabindex="${big ? 0 : -1}">${esc(t("Åbn"))}${svg("chev")}</button>` : ""}</span>
       <div class="kk-s${lt ? " kl2" : ""}" aria-hidden="${big}">${lt ? c.let() : c.small}</div>
       <div class="kk-b${lt && c.letBig ? " kl-bigf" : ""}" ${big ? "" : 'aria-hidden="true"'}>${big ? (lt && c.letBig ? c.letBig() : typeof c.big === "function" ? c.big() : c.big) : ""}</div></div>`;
   }).join("");
@@ -991,6 +991,7 @@ function paint(ctx) {
   const pop = ctx.root.querySelector(".kf-psheet");
   if (pop) paintEv(ctx, pop, () => paint(ctx));
   if (!K.full) letPaint(ctx, morph);
+  pinSheets(ctx);
   pagePaint(ctx);
   // the timers ring when they are done (once each)
   const L = timers(), now = Date.now();
@@ -1002,6 +1003,18 @@ function paint(ctx) {
     K.focus = "ur";
   }
 }
+/* 0.83.0: a small, faint pin on the big card and on every popup: pinned, it doesn't close by itself after two minutes
+   (it closes as usual with a tap). The big card's pin is K.pin (the card's key); a popup's is data-kk-pin on its
+   backdrop, and goes with it. */
+const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5h6l-.8 5.2 3.3 3.3H6.5l3.3-3.3z"/><path d="M12 12v8.5"/></svg>';
+function pinSheets(ctx) {
+  for (const bg of ctx.root.querySelectorAll(".sheet-bg")) {
+    const sh = bg.querySelector(":scope > .sheet");
+    if (!sh || sh.querySelector(":scope > .kk-spin")) continue;
+    const on = bg.dataset.kkPin === "1";
+    sh.insertAdjacentHTML("beforeend", `<button class="kk-spin${on ? " on" : ""}" data-act="kk-pinpop" aria-pressed="${on}" aria-label="${esc(ctx.t(on ? "Fastgjort: lukker ikke af sig selv" : "Fastgør, så den ikke lukker af sig selv"))}">${PIN}</button>`);
+  }
+}
 function tick(ctx) {
   if (!K.open || document.hidden) return;
   const el = K.el;
@@ -1011,9 +1024,11 @@ function tick(ctx) {
   if (timers().some((x) => x.paused == null && x.end <= Date.now() && !x.rang)) paint(ctx);
   musicTick(ctx);
   // two minutes without a touch on a kitchen tablet: back to the kitchen screen, the cards small, popups closed
-  if (kiosk(ctx) && Date.now() - K.last > IDLE && (K.focus || ctx.root.querySelector(".sheet-bg"))) {
-    K.focus = null;
-    for (const b of ctx.root.querySelectorAll(".sheet-bg")) b.close?.();
+  pinSheets(ctx);
+  const loose = [...ctx.root.querySelectorAll(".sheet-bg")].filter((b) => b.dataset.kkPin !== "1");
+  if (kiosk(ctx) && Date.now() - K.last > IDLE && ((K.focus && K.focus !== K.pin) || loose.length)) {
+    if (K.focus !== K.pin) K.focus = null;
+    for (const b of loose) b.close?.();
     paint(ctx);
   }
 }
@@ -1240,12 +1255,27 @@ const acts = {
   "kl-cars": (el, ev, ctx) => openCarsLet(ctx),
   "kk-focus": (el, ev, ctx) => {
     K.focus = K.focus === el.dataset.k ? null : el.dataset.k;
+    if (K.focus !== K.pin) K.pin = null;
     paint(ctx);
   },
   "kk-unfocus": (el, ev, ctx) => {
     if (!K.focus) return;
     K.focus = null;
+    K.pin = null;
     paint(ctx);
+  },
+  "kk-pin": (el, ev, ctx) => {
+    K.pin = K.pin === el.dataset.k ? null : el.dataset.k;
+    paint(ctx);
+  },
+  "kk-pinpop": (el, ev, ctx) => {
+    const bg = el.closest(".sheet-bg");
+    if (!bg) return;
+    const on = bg.dataset.kkPin !== "1";
+    bg.dataset.kkPin = on ? "1" : "";
+    el.classList.toggle("on", on);
+    el.setAttribute("aria-pressed", String(on));
+    el.setAttribute("aria-label", ctx.t(on ? "Fastgjort: lukker ikke af sig selv" : "Fastgør, så den ikke lukker af sig selv"));
   },
   "kk-open": (el, ev, ctx) => {
     const c = cards(ctx).find((x) => x.k === el.dataset.k);
@@ -1347,7 +1377,9 @@ const css = `
 .kk-c.big .kk-h { left: 20px; top: 18px; }
 .kk-c.big .kk-eb { font-size: 14px; max-width: 300px; }
 .kk-c.big .kk-eb svg { width: 18px; height: 18px; }
-.kk-open { position: absolute; right: 12px; top: 10px; height: 34px; padding: 0 10px 0 14px; border-radius: 17px; border: 0; background: rgba(255,255,255,.1); font-size: 13px; font-weight: 800; display: flex; align-items: center; gap: 4px; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 4; }
+.kk-acts { position: absolute; right: 12px; top: 10px; display: flex; align-items: center; gap: 6px; z-index: 4; pointer-events: none; }
+.kk-acts > * { pointer-events: auto; }
+.kk-open { position: relative; height: 34px; padding: 0 10px 0 14px; border-radius: 17px; border: 0; background: rgba(255,255,255,.1); font-size: 13px; font-weight: 800; display: flex; align-items: center; gap: 4px; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 4; }
 .kk-open svg { width: 16px; height: 16px; transform: rotate(-90deg); }
 .kk-c.big .kk-open { opacity: 1; pointer-events: auto; transition: opacity .2s .15s; }
 .kk-s { position: absolute; left: 0; top: 0; width: var(--kk-sm, ${SM}px); height: var(--kk-sm, ${SM}px); pointer-events: none; transition: opacity .12s; }
@@ -1539,6 +1571,13 @@ const css = `
 .kkw-leg i.t { height: 4px; background: #F5B21E; } .kkw-leg i.r { width: 10px; background: #62B6FF; } .kkw-leg i.n { background: rgba(120,110,200,.35); }
 .kkw-chart { position: absolute; left: 18px; right: 18px; top: 42px; height: 250px; }
 .kkw-svg { position: absolute; left: 0; top: 0; overflow: visible; width: 100%; }
+/* 0.83.0: the pin (faint until it is on) */
+.kk-pin, .kk-spin { width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: #F3F1FA; opacity: .28; display: grid; place-items: center; cursor: pointer; padding: 0; }
+.kk-pin svg, .kk-spin svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; transform: rotate(35deg); }
+.kk-pin.on, .kk-spin.on { opacity: .9; color: #FFD36B; }
+.kk-pin.on svg, .kk-spin.on svg { fill: currentColor; transform: none; }
+.kk-spin { position: absolute; left: 12px; top: 12px; z-index: 6; }
+.kk-pin:focus-visible, .kk-spin:focus-visible { outline: 2px solid #9C8CFF; opacity: .9; }
 /* 0.82.0: the small 24-hour weather at the top (Let) */
 .kk-wxm { display: block; padding: 10px 14px 8px; }
 .kk-wxm > .kkm { position: relative; display: block; width: 456px; gap: 0; }
@@ -1640,7 +1679,7 @@ const en = {
   "lader nu": "charging now", "lader {from}–{to}": "charging {from}–{to}", "min": "min", "spiller": "playing", "{n} dør ulåst": "{n} door unlocked", "Smart": "Smart", "Lad nu": "Charge now", "Afspiller": "Player", "Højttalere": "Speakers", "Udforsk": "Explore",
   "Afspil i {name}": "Play in {name}", "Bilernes uge": "The cars' week", "Bland": "Shuffle", "Det næste døgns priser": "The next 24 hours' prices", "EV Planner har ikke en uge for bilerne endnu.": "EV Planner has no week for the cars yet.", "Gentag": "Repeat",
   "Hele huset": "The whole house", "Hele madplanen": "The whole meal plan", "Ingen bil skal lade i aften.": "No car needs to charge tonight.", "Ingen biler": "No cars", "Ingen middag": "No dinner", "Køen er tom.": "The queue is empty.", "Madplan": "Meal plan",
-  "Med i gruppen": "In the group", "Grupper": "Group", "Styr {name}": "Control {name}", "Du styrer den": "You control it", "Næste i køen": "Next in the queue", "Pause i {name}": "Pause in {name}", "Pris": "Price", "Saml hele huset": "Gather the whole house", "Spil i": "Play in", "Spiller i {name}": "Playing in {name}", "Så har den {n} %.": "Then it has {n} %.",
+  "Med i gruppen": "In the group", "Grupper": "Group", "Fastgør, så den ikke lukker af sig selv": "Pin, so it doesn't close by itself", "Fastgjort: lukker ikke af sig selv": "Pinned: doesn't close by itself", "Styr {name}": "Control {name}", "Du styrer den": "You control it", "Næste i køen": "Next in the queue", "Pause i {name}": "Pause in {name}", "Pris": "Price", "Saml hele huset": "Gather the whole house", "Spil i": "Play in", "Spiller i {name}": "Playing in {name}", "Så har den {n} %.": "Then it has {n} %.",
   "Sådan": "How", "Uge {n}": "Week {n}", "billigst {from}": "cheapest {from}", "klar kl. {t}": "ready at {t}", "nattens pris": "tonight's price", "nu": "now", "{name} lader nu.": "{name} is charging now.", "{name} lader {from}–{to}.": "{name} charges {from}–{to}.", "{name} skal ikke lade i nat.": "{name} doesn't need to charge tonight.",
 };
 

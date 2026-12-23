@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.83.0
+
+### Added
+- Kitchen screen: a small, faint pin on the big card and on every popup. Pinned, the card stays big and the popup stays open when nobody has touched the screen for two minutes; it still closes with a tap.
+
 ## 0.82.1
 
 ### Fixed
