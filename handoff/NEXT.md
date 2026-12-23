@@ -1,6 +1,11 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-23 (0.83.0).
+Last updated: 2026-12-23 (0.84.0).
+
+## 0.84.0
+- Occasions on the kitchen screen: `housePicture` also returns `occ`; `paintHouse` puts `skyDeco(...).front` (not the
+  moon: the picture has its own sky) in `#kk-occ` with the band's foot at half the screen's height; `topHtml` shows the
+  panel's `_decorChip` as a `span.kk-dchip` under the date. Smoke OCC previews Halloween.
 
 ## 0.83.0
 - The pin (hv-kokken.js): `K.pin` = the pinned big card's key (`.kk-pin` in `.kk-acts`, beside Åbn); popups get

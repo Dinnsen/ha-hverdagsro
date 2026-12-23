@@ -1103,7 +1103,7 @@ export function housePicture(ctx) {
   }
   const today = !!occ && occ.d0 <= 0 && !occ.past;
   const deco = occ ? pyntHtml(occ.key, { ...c, size }, { lit: S.dark >= 0.35, flag: today && S.hour >= 8 && S.el > -0.83, fire: today && S.dark >= 0.35, seen: [0, size[0]] }) : "";
-  return { size, list: drawing(ctx, c, S, cars, occ), S, deco, sky: [rgb(S.top), rgb(mix(S.top, S.bot, 0.55)), rgb(S.bot)] };
+  return { size, list: drawing(ctx, c, S, cars, occ), S, deco, occ, sky: [rgb(S.top), rgb(mix(S.top, S.bot, 0.55)), rgb(S.bot)] };
 }
 /* Paints a list into a canvas (the newest list wins; at most 1600 px wide). */
 const INTO = new WeakMap();
