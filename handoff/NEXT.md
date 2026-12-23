@@ -3,6 +3,8 @@
 Last updated: 2026-12-23 (0.82.1).
 
 ## 0.82.1
+- Musik's popup: `musicTick` (hv-kokken-fuld, called from the kitchen's 1 s `tick`) moves the time and bar and paints
+  the queue when it has loaded; `.kl-still .dk.on .dk-turn` lets only the record turn in Let's still popups.
 - `kitchenAppliances` rank: `areaRoom`'s pseudo rooms carry a type guessed from the name (`guessType`: "værksted" →
   utility); they count only when the house has no rooms. Smoke LET checks an appliance in "Værksted".
 

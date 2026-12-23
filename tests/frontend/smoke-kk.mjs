@@ -76,6 +76,8 @@ const LEAVE = `(async () => { ${READY}
   if (root.querySelector('#kk').hidden) throw new Error('the kitchen screen stepped aside');
   const s = root.querySelector('.kf-psheet.kl-still .kf-pop-musik'); if (!s) throw new Error('no still Musik popup');
   if (s.querySelectorAll('.kf-ptabs button').length !== 3) throw new Error('not three tabs');
+  // 0.82.2: the song's time moves every second while the popup is open
+  { const tm = () => s.querySelector('.kfm-time span')?.textContent; const t0 = tm(); if (t0) { await wait(2200); if (tm() === t0) throw new Error('the time stands still: ' + t0); } }
   // 0.82.0: the pill holds all three tabs, and the speaker to control is picked above the record player
   const pill = s.querySelector('.kf-ptabs').getBoundingClientRect(), lastTab = [...s.querySelectorAll('.kf-ptabs button')].pop().getBoundingClientRect();
   if (lastTab.right > pill.right + 1 || lastTab.left < pill.left) throw new Error('a tab outside its pill: ' + lastTab.right + ' > ' + pill.right);
