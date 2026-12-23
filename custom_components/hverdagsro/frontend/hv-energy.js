@@ -1102,7 +1102,7 @@ button.st.el:active { transform: scale(.99); }
 .cp-h h3 .ic { width: 20px; height: 20px; color: var(--cc); }
 .cp-h .meta { font-size: 12.5px; color: var(--muted); font-weight: 700; font-variant-numeric: tabular-nums; }
 .cp-stage { position: relative; height: 250px; border-radius: 22px; overflow: hidden; background: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--cc) 16%, var(--surface-2)), var(--surface-2) 70%); }
-.cp-no3d .cp-stage { height: 150px; }
+.cp-no3d .cp-stage { height: 190px; }
 .cp-no3d .cp-stage.clim::before { animation: none; }
 .cp-stage.night { background: radial-gradient(120% 90% at 50% 0%, #2A3358, #151a2e 75%); }
 .cp-stage.clim.heat::before, .cp-stage.clim.cool::before { content: ""; position: absolute; inset: 0; pointer-events: none; animation: cpglow 3s ease-in-out infinite; }
@@ -1111,7 +1111,8 @@ button.st.el:active { transform: scale(.99); }
 @keyframes cpglow { 50% { opacity: .45; } }
 .cp-car { position: absolute; inset: 0; display: grid; place-items: center; }
 .cp-canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: grab; }
-.cp-photo { max-width: 86%; max-height: 86%; object-fit: contain; border-radius: 16px; }
+/* 0.82.0: the photo fits the stage (a percent max-height in an auto grid row did nothing, so a tall photo was cut) */
+.cp-photo { position: absolute; left: 7%; top: 7%; width: 86%; height: 86%; object-fit: contain; border-radius: 16px; }
 .cp-ico .ic { width: 96px; height: 96px; color: var(--cc); opacity: .7; }
 .cp-info { position: absolute; left: 10px; right: 10px; top: 10px; bottom: 10px; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
 .cp-chips { display: flex; gap: 6px; flex-wrap: wrap; }

@@ -1,6 +1,21 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-23 (0.81.0).
+Last updated: 2026-12-23 (0.82.0).
+
+## 0.82.0 (fixes after the owner's test of 0.81.0 on the tablet; tested at 1280×800 with his house, Roboto like the tablet)
+- Local check with his real house: `node tests/frontend/private/k-run.mjs --mock proto --width 1280 --height 800 ...`
+  (git-ignored). Inject `*{font-family:Roboto}` into the shadow root: the tablet has no Inter, and Roboto is wider.
+- Small Let cards 144 × 196 (`LSMH`); `.kl-art` 100 px; `lApplList` max 2 rows.
+- Weather at the top (Let): `miniChart` in hv-kokken.js (`.kk-wxm .kkm`), the popup's `chart` in small.
+- Apparater: `kitchenAppliances` → `nearIds` (the screen's room + kitchen/utility/living; all rooms if no room types);
+  `bodyHtml(ctx, G, keepRooms)` doesn't merge into "Rundt i huset"; the popup's tiles get `data-act="kl-asel"`.
+  `pickAppliance` (Let) uses the same rooms.
+- Musik (both looks): `popPlayer` = `.kfm2` (`.kf-zs` row at the top, `.kfm-main` deck + side with the queue).
+  `.kf-pop .kk-shh > div:not(.kf-ptabs)`: the title's max-width had capped the tab pill (the tablet bug).
+  Højttalere: `.kfs-pick` (kf-zone), `.kfs-lock` ("Grupper"); `popLead` accepts any picked speaker.
+- Biler: `.cp-photo` is absolutely placed (a percent max-height in an auto grid row did nothing).
+- Rum: big card smaller (`.kl-rb` rules at the 0.82.0 block, chips max 3 + "+N"); popup `.kl-lts.d3/.d4` by lamp
+  count, `trimRoom` strips the room's name from lamps and scenes. Smoke LET checks every room fits.
 
 ## 0.81.0 (kitchen screen Let 4, design "Let 4: dine rettelser" on the runde 8 canvas, boards L5_*)
 - Strøm: `elprisHero` (hv-elpris) is Let's big card (`.kl-sb`); the NAT label sits right in its box.

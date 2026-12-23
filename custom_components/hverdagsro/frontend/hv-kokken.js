@@ -165,6 +165,43 @@ function chart(ctx, W) {
     <path d="${d} L${pts[pts.length - 1][0].toFixed(1)},${base} L${pts[0][0].toFixed(1)},${base} Z" fill="url(#kkwg)" opacity=".5"/><path d="${d}" fill="none" stroke="#F5B21E" stroke-width="4" stroke-linecap="round"/>
     <line x1="${pts[0][0].toFixed(0)}" y1="8" x2="${pts[0][0].toFixed(0)}" y2="${base}" stroke="#fff" stroke-width="2" stroke-dasharray="3 5"/><circle cx="${pts[0][0].toFixed(0)}" cy="${pts[0][1].toFixed(0)}" r="7" fill="#fff" stroke="#F5B21E" stroke-width="3"/>${labels}</svg>${icons}${wind}`;
 }
+/* 0.82.0: the weather at the top of Let's screen: the popup's 24 hours in small (icons, the temperature as a line,
+   rain as bars, the dark hours and the wind), a little bigger than the row of hours it replaces. */
+function miniChart(ctx, W) {
+  const H = W.hours.slice(0, 24);
+  if (H.length < 4) return "";
+  const w = 456, h = 74, cw = w / H.length, temps = H.map((x) => x.temperature);
+  const lo = Math.min(...temps) - 0.5, hi = Math.max(...temps) + 0.5, base = h - 20;
+  const ty = (v) => 20 + (1 - (v - lo) / (hi - lo || 1)) * (base - 30);
+  const pts = H.map((x, i) => [i * cw + cw / 2, ty(x.temperature)]);
+  let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) {
+    const mx = ((pts[i - 1][0] + pts[i][0]) / 2).toFixed(1);
+    d += ` C${mx},${pts[i - 1][1].toFixed(1)} ${mx},${pts[i][1].toFixed(1)} ${pts[i][0].toFixed(1)},${pts[i][1].toFixed(1)}`;
+  }
+  const sun = ctx.hass.states["sun.sun"]?.attributes || {}, t0 = +new Date(H[0].datetime);
+  const xs = (at) => Math.max(0, Math.min(w, ((+at - t0) / 3600e3) * cw));
+  let night = "";
+  if (sun.next_setting && sun.next_rising) {
+    const set = new Date(sun.next_setting), rise = new Date(sun.next_rising);
+    const span = (a, b) => (b > a ? `<rect x="${a.toFixed(0)}" y="0" width="${(b - a).toFixed(0)}" height="${base}" rx="8" fill="rgba(120,110,200,.14)"/>` : "");
+    night = rise < set ? span(0, xs(rise)) + span(xs(set), xs(new Date(+rise + 864e5))) : span(xs(set), xs(rise));
+  }
+  const bars = H.map((x, i) => {
+    const mm = x.precipitation || 0, p = x.precipitation_probability;
+    if (mm < 0.05 && !(p >= 40)) return "";
+    const bh = Math.min(30, mm * 14 + 4);
+    return `<rect x="${(i * cw + 2).toFixed(1)}" y="${(base - bh).toFixed(1)}" width="${(cw - 4).toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="#62B6FF" opacity="${(0.45 + (p ?? 70) / 200).toFixed(2)}"/>`;
+  }).join("");
+  const lab = H.map((x, i) => (i % 3 ? "" : `<text x="${pts[i][0].toFixed(0)}" y="${(pts[i][1] - 8).toFixed(0)}" class="kkm-t">${deg(x.temperature)}</text><text x="${pts[i][0].toFixed(0)}" y="${h - 4}" class="kkm-h">${i === 0 ? esc(ctx.t("Nu")) : pad(new Date(x.datetime).getHours())}</text>`)).join("");
+  const top = H.map((x, i) => (i % 3 ? "" : `<span style="left:${(i * cw + cw / 2 - 11).toFixed(0)}px">${svg(icoOf(x.condition, x.datetime))}</span>`)).join("");
+  const wind = H.map((x, i) => {
+    if (i % 3) return "";
+    const v = ms(x.wind_speed, W.unit);
+    return `<span style="left:${(i * cw + cw / 2 - 18).toFixed(0)}px"><svg width="11" height="11" viewBox="0 0 16 16" style="transform:rotate(${((x.wind_bearing ?? 0) + 180) % 360}deg)"><path d="M8 2 L13 13 L8 10 L3 13 Z"/></svg><b class="num">${v == null ? "–" : Math.round(v)}</b></span>`;
+  }).join("");
+  return `<span class="kkm"><span class="kkm-ic">${top}</span><svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${night}${bars}<path d="${d}" fill="none" stroke="#F5B21E" stroke-width="3" stroke-linecap="round"/><circle cx="${pts[0][0].toFixed(0)}" cy="${pts[0][1].toFixed(0)}" r="4.5" fill="#fff" stroke="#F5B21E" stroke-width="2.5"/>${lab}</svg><span class="kkm-wd">${wind}</span></span>`;
+}
 function rainWords(ctx, W) {
   const t = ctx.t, r = rainSpell(W.hours.slice(0, 24));
   if (!r) return { head: t("Tørt det næste døgn"), sub: "", r };
@@ -271,7 +308,9 @@ function cStrom(ctx) {
 }
 
 function pickAppliance(ctx) {
-  const list = (ctx.data.appliances || []).filter((a) => a?.entity && ["washer", "dryer", "dish", "oven", "airfryer", "coffee", "vacuum", "mower", "hob"].includes(a.kind));
+  // 0.82.0 (Let): only the appliances in the screen's room, the kitchen, the utility room and the living room
+  const near = K.full ? null : applLite(ctx)?.nearIds;
+  const list = (ctx.data.appliances || []).filter((a) => a?.entity && ["washer", "dryer", "dish", "oven", "airfryer", "coffee", "vacuum", "mower", "hob"].includes(a.kind) && (!near || !near.size || near.has(a.id)));
   if (!list.length) return null;
   const rank = (a) => {
     const s = applStatus(ctx, a);
@@ -396,7 +435,7 @@ function cBiler(ctx) {
       return lf(lCars(cars), esc(first.charging ? t("Lader nu") : word(first)), sub, !!first.charging);
     }
     const ch = cars.filter((c) => c.charging), home = cars.filter((c) => c.home !== false).length;
-    const val = ch.length ? t("Lader nu") : home === cars.length ? t("Alle hjemme") : home ? t("{n} af {m} hjemme", { n: home, m: cars.length }) : t("Alle ude");
+    const val = ch.length ? t("Lader nu") : home === cars.length ? t("Hjemme") : home ? t("{n} af {m} hjemme", { n: home, m: cars.length }) : t("Alle ude");
     const sub = ch.length ? ch.map((c) => c.name).join(" · ") : t("{n} biler · ingen lader", { n: cars.length });
     return lf(lCars(cars.slice(0, 2)), esc(val), sub, !!ch.length);
   };
@@ -760,7 +799,7 @@ function rowWidth() {
 }
 /* 0.78.0: in Let the small cards fit the row (no scrolling): they get a little smaller when there are many. */
 /* 0.79.0: Let's small cards are 144 × 176 (smaller when they don't fit, with the same shape). */
-const LSM = 144, LSMH = 176;
+const LSM = 144, LSMH = 196; // 0.82.0: 20 px taller, so nothing stands on top of anything
 function smSize(n) {
   if (K.full) return SM;
   if (n < 2) return LSM;
@@ -780,7 +819,7 @@ function topHtml(ctx) {
   if (W) {
     const rw = rainWords(ctx, W), hrs = W.hours.filter((x, i) => i % 2 === 0).slice(0, 8);
     wx = `<button class="kk-wx" data-act="kk-weather" aria-label="${esc(t("Vejret"))}"><span class="kk-wxn">${svg(icoOf(W.cond, now))}<b class="num">${deg(W.temp)}</b></span><span class="kk-wxs">${esc(rw.r ? (rw.r.now ? t("Regn nu") : t("Regn fra kl. {h}", { h: pad(rw.r.from.getHours()) })) : t(WXT[W.cond] || "Vejret"))}</span>
-      ${hrs.length ? `<span class="kk-wxh">${hrs.map((x) => `<span><small class="num">${pad(new Date(x.datetime).getHours())}</small>${svg(icoOf(x.condition, x.datetime))}<b class="num">${deg(x.temperature)}</b></span>`).join("")}</span>` : ""}</button>`;
+      ${!K.full && W.hours.length >= 4 ? `<span class="kk-wxh kk-wxm">${miniChart(ctx, W)}</span>` : hrs.length ? `<span class="kk-wxh">${hrs.map((x) => `<span><small class="num">${pad(new Date(x.datetime).getHours())}</small>${svg(icoOf(x.condition, x.datetime))}<b class="num">${deg(x.temperature)}</b></span>`).join("")}</span>` : ""}</button>`;
   }
   return `<div class="kk-clock"><b class="num" id="kk-time">${ctx.fmt.time(now)}</b><span>${esc(day)}</span></div>${wx}`;
 }
@@ -1499,6 +1538,19 @@ const css = `
 .kkw-leg i.t { height: 4px; background: #F5B21E; } .kkw-leg i.r { width: 10px; background: #62B6FF; } .kkw-leg i.n { background: rgba(120,110,200,.35); }
 .kkw-chart { position: absolute; left: 18px; right: 18px; top: 42px; height: 250px; }
 .kkw-svg { position: absolute; left: 0; top: 0; overflow: visible; width: 100%; }
+/* 0.82.0: the small 24-hour weather at the top (Let) */
+.kk-wxm { display: block; padding: 10px 14px 8px; }
+.kk-wxm > .kkm { position: relative; display: block; width: 456px; gap: 0; }
+.kk-wxm .kkm > svg { display: block; overflow: visible; width: 456px; height: 74px; }
+.kkm-ic, .kkm-wd { position: relative; display: block; height: 24px; }
+.kkm-wd { height: 16px; margin-top: 2px; }
+.kkm-ic > span { position: absolute; top: 0; width: 22px; height: 22px; }
+.kk-wxm .kkm-ic svg { width: 22px; height: 22px; }
+.kkm-wd > span { position: absolute; top: 0; width: 36px; display: flex; align-items: center; justify-content: center; gap: 3px; color: #B4AECB; }
+.kk-wxm .kkm-wd svg { width: 11px; height: 11px; fill: #B4AECB; }
+.kk-wxm .kkm-wd b { font-size: 11.5px; font-weight: 700; line-height: 1; }
+.kkm-t { fill: #F3F1FA; font-size: 13px; font-weight: 800; text-anchor: middle; font-family: inherit; }
+.kkm-h { fill: #B4AECB; font-size: 11.5px; font-weight: 700; text-anchor: middle; font-family: inherit; }
 .kkw-night { fill: rgba(120,110,200,.10); }
 .kkw-t { fill: #F3F1FA; font-size: 16px; font-weight: 800; text-anchor: middle; font-family: inherit; }
 .kkw-h { fill: #8C86A6; font-size: 13px; font-weight: 800; text-anchor: middle; font-family: inherit; }
@@ -1587,7 +1639,7 @@ const en = {
   "lader nu": "charging now", "lader {from}–{to}": "charging {from}–{to}", "min": "min", "spiller": "playing", "{n} dør ulåst": "{n} door unlocked", "Smart": "Smart", "Lad nu": "Charge now", "Afspiller": "Player", "Højttalere": "Speakers", "Udforsk": "Explore",
   "Afspil i {name}": "Play in {name}", "Bilernes uge": "The cars' week", "Bland": "Shuffle", "Det næste døgns priser": "The next 24 hours' prices", "EV Planner har ikke en uge for bilerne endnu.": "EV Planner has no week for the cars yet.", "Gentag": "Repeat",
   "Hele huset": "The whole house", "Hele madplanen": "The whole meal plan", "Ingen bil skal lade i aften.": "No car needs to charge tonight.", "Ingen biler": "No cars", "Ingen middag": "No dinner", "Køen er tom.": "The queue is empty.", "Madplan": "Meal plan",
-  "Med i gruppen": "In the group", "Næste i køen": "Next in the queue", "Pause i {name}": "Pause in {name}", "Pris": "Price", "Saml hele huset": "Gather the whole house", "Spil i": "Play in", "Spiller i {name}": "Playing in {name}", "Så har den {n} %.": "Then it has {n} %.",
+  "Med i gruppen": "In the group", "Grupper": "Group", "Styr {name}": "Control {name}", "Du styrer den": "You control it", "Næste i køen": "Next in the queue", "Pause i {name}": "Pause in {name}", "Pris": "Price", "Saml hele huset": "Gather the whole house", "Spil i": "Play in", "Spiller i {name}": "Playing in {name}", "Så har den {n} %.": "Then it has {n} %.",
   "Sådan": "How", "Uge {n}": "Week {n}", "billigst {from}": "cheapest {from}", "klar kl. {t}": "ready at {t}", "nattens pris": "tonight's price", "nu": "now", "{name} lader nu.": "{name} is charging now.", "{name} lader {from}–{to}.": "{name} charges {from}–{to}.", "{name} skal ikke lade i nat.": "{name} doesn't need to charge tonight.",
 };
 

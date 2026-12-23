@@ -14,10 +14,12 @@ const OPENS = `(async () => { ${OPEN}
   if (!/^(VEJR|WEATHER)$/.test(card('vejr').querySelector('.kk-eb').textContent.trim())) throw new Error('the weather card is called ' + card('vejr').querySelector('.kk-eb').textContent);
   if (!/\\d\\d[.:]\\d\\d/.test(root.querySelector('#kk-time').textContent)) throw new Error('no clock');
   if (!root.querySelector('.kk-wx .kk-wxh')) throw new Error('no weather strip');
+  // 0.82.0: Let's weather strip is the popup's 24 hours in small (the temperature line and the hours)
+  if (!p.hasAttribute('udgave') && !root.querySelector('.kk-wxm .kkm svg path')) throw new Error('no small 24-hour weather');
   if (getComputedStyle(root.querySelector('#main')).display !== 'none') throw new Error('the page is drawn under the kitchen screen');
   if (root.querySelector('#fab') && getComputedStyle(root.querySelector('#fab')).display !== 'none') throw new Error('a + menu in Let');
   if (root.querySelector('.kk-close')) throw new Error('a kiosk has a close button');
-  const hit = root.querySelectorAll('.kk-c')[0].getBoundingClientRect(); if (hit.width < 96 || hit.width > 144 || Math.abs(hit.height - Math.round((hit.width * 176) / 144)) > 1) throw new Error('small card ' + hit.width + 'x' + hit.height);
+  const hit = root.querySelectorAll('.kk-c')[0].getBoundingClientRect(); if (hit.width < 96 || hit.width > 144 || Math.abs(hit.height - Math.round((hit.width * 196) / 144)) > 1) throw new Error('small card ' + hit.width + 'x' + hit.height);
   // 0.79.0: each small card has its drawing and its value; Musik's record player; the horizon; the house at the top
   for (const c of root.querySelectorAll('.kk-c')) if (!c.querySelector('.kk-s.kl2 .kl-art') || !c.querySelector('.kl-foot b')?.textContent.trim()) throw new Error('a small card without its face: ' + c.dataset.kk);
   if (card('musik') && !card('musik').querySelector('.kl-deck .dk')) throw new Error('Musik has no record player');
@@ -74,7 +76,14 @@ const LEAVE = `(async () => { ${READY}
   if (root.querySelector('#kk').hidden) throw new Error('the kitchen screen stepped aside');
   const s = root.querySelector('.kf-psheet.kl-still .kf-pop-musik'); if (!s) throw new Error('no still Musik popup');
   if (s.querySelectorAll('.kf-ptabs button').length !== 3) throw new Error('not three tabs');
+  // 0.82.0: the pill holds all three tabs, and the speaker to control is picked above the record player
+  const pill = s.querySelector('.kf-ptabs').getBoundingClientRect(), lastTab = [...s.querySelectorAll('.kf-ptabs button')].pop().getBoundingClientRect();
+  if (lastTab.right > pill.right + 1 || lastTab.left < pill.left) throw new Error('a tab outside its pill: ' + lastTab.right + ' > ' + pill.right);
+  const zs = s.querySelector('.kfm2 > .kf-zs'), deckEl = s.querySelector('.kfm-main .kfm-deck'); if (!zs || !deckEl || zs.getBoundingClientRect().bottom > deckEl.getBoundingClientRect().top) throw new Error('the speakers are not above the player');
   root.querySelector('[data-act=kf-pm][data-v=hojt]').click(); await wait(700); if (!root.querySelector('.kfs .kfs-c')) throw new Error('no speakers tab');
+  const pick = [...root.querySelectorAll('.kfs .kfs-c:not(.cur) .kfs-pick')][0]; if (!pick) throw new Error('a speaker card cannot be picked');
+  pick.click(); await wait(700); if (root.querySelector('.kfs .kfs-c.cur .kfs-pick')?.dataset.id !== pick.dataset.id) throw new Error('the picked speaker is not controlled');
+  if (root.querySelector('.kfs-g')) throw new Error('"Med i gruppen" is still there');
   root.querySelectorAll('.sheet-bg').forEach((b) => b.close()); await wait(400);
   root.querySelector('.kk-close').click(); await wait(500); if (K.isOpen()) throw new Error('not closed');
   return 'musik popup with tabs, closed';
@@ -121,6 +130,10 @@ const LET = `(async () => { ${OPEN}
   c.querySelector('.kl-bc[data-act=kk-car]').click(); await wait(1200);
   const cs = root.querySelector('.sheet.cp-sheet.cp-no3d'); if (!cs) throw new Error('no car popup');
   if (cs.querySelector('canvas.cp-canvas')) throw new Error('a 3D car in the kitchen');
+  // 0.82.0: a car's photo fits its stage, also a tall one
+  const box = cs.querySelector('#cp-car'); box.innerHTML = '<img class="cp-photo" src="data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="900"/>') + '">'; await wait(300);
+  const ir = box.querySelector('img').getBoundingClientRect(), sr = cs.querySelector('.cp-stage').getBoundingClientRect();
+  if (ir.top < sr.top - 1 || ir.bottom > sr.bottom + 1 || Math.abs((ir.left + ir.right) / 2 - (sr.left + sr.right) / 2) > 2) throw new Error('the car photo is outside its stage');
   await shut();
   let s = await pop('biler'); if (!s.querySelector('.kfb-tn h3') || !s.querySelector('.kfb-wk')) throw new Error('no Biler popup');
   await shut();
@@ -130,6 +143,11 @@ const LET = `(async () => { ${OPEN}
   // 0.81.0: Strøm's big card is the Elpriser popup's top; Apparater's popup has the active one and every appliance
   c = await big('strom'); if (!c.querySelector('.kl-sb .ep-hero .ep-bar') || !c.querySelector('.kl-sb .ep-pair')) throw new Error('no price hero on the big Strøm card');
   s = await pop('appl'); if (!s.querySelector('.kl-ap-l .kl-ap-t b') || s.querySelectorAll('.kl-ap-r .ap2-tile').length < 3) throw new Error('no Apparater popup with tiles');
+  // 0.82.0: the appliance is picked on the right and shown on the left (no chips, no other popup)
+  if (s.querySelector('.kl-achips')) throw new Error('chips on the left');
+  const tile = [...s.querySelectorAll('.kl-ap-r .ap2-tile[data-act=kl-asel]')].find((x) => x.getAttribute('aria-current') !== 'true'); if (!tile) throw new Error('the tiles do not pick');
+  tile.click(); await wait(500); if (root.querySelector('.apb-sheet')) throw new Error('a tile opened its own popup');
+  if (root.querySelector('.kl-ap-r .ap2-tile[aria-current=true]')?.dataset.id !== tile.dataset.id) throw new Error('the picked appliance is not shown');
   await shut();
   // Indkøb in Middagsro's way: the list by aisle, search the shop and add a product
   c = await big('mad'); c.querySelector('[data-act=kf-shop]').click(); await wait(1200);
@@ -150,6 +168,12 @@ const LET = `(async () => { ${OPEN}
   const before = calls.length; s.querySelector('[data-act=kl-lamp]').click(); await wait(400);
   if (!calls.slice(before).some((x) => x.type === 'call_service' && x.domain === 'homeassistant')) throw new Error('the lamp was not switched');
   const rs = s.querySelectorAll('[data-act=kl-rsel]'); if (rs.length > 1) { rs[1].click(); await wait(400); if (!root.querySelector('[data-act=kl-rsel].on')) throw new Error('room not chosen'); }
+  // 0.82.0: every room fits the popup without scrolling
+  for (let i = 0; i < root.querySelectorAll('[data-act=kl-rsel]').length; i++) {
+    root.querySelectorAll('[data-act=kl-rsel]')[i].click(); await wait(250);
+    const l = root.querySelector('.kl-rm-l'), r = root.querySelector('.kl-rm-r');
+    if (r.scrollHeight > r.clientHeight + 1 || l.lastElementChild.getBoundingClientRect().bottom > l.getBoundingClientRect().bottom + 1) throw new Error('a room needs scrolling: ' + root.querySelector('[data-act=kl-rsel].on').textContent);
+  }
   await shut();
   return 'Let: big Strøm, Biler, I aften, Sikkerhed and Rum; popups apparater, biler, mad, indkøb, sikkerhed, rum';
 })()`;

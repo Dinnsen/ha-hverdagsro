@@ -119,7 +119,7 @@ export function applLite(ctx) {
 }
 /* Small card: the active ones, a row each (picture, name, what it does). */
 export const lApplList = (ctx, list) =>
-  `<div class="kl-al">${list.slice(0, 3).map((r) => `<div class="kl-ali t-${esc(r.w.tone)}"><span class="kl-alp">${apArt(r.a.kind, { run: r.w.tone === "run" })}</span><span class="kl-alt"><b>${esc(r.a.name || kindName(r.a.kind))}</b><small>${esc(r.w.sub)}</small></span></div>`).join("")}</div>`;
+  `<div class="kl-al">${list.slice(0, 2).map((r) => `<div class="kl-ali t-${esc(r.w.tone)}"><span class="kl-alp">${apArt(r.a.kind, { run: r.w.tone === "run" })}</span><span class="kl-alt"><b>${esc(r.a.name || kindName(r.a.kind))}</b><small>${esc(r.w.sub)}</small></span></div>`).join("")}</div>`;
 function applSub(ctx) {
   const m = applLite(ctx), t = ctx.t;
   if (!m) return "";
@@ -131,7 +131,7 @@ function applWide(ctx) {
   if (!m) return `<p class="kf-pnone">${esc(t("Ingen apparater"))}</p>`;
   const all = (ctx.data.appliances || []).filter((a) => a && a.entity && !a.hidden);
   const act = m.active.map((r) => r.a);
-  const a = all.find((x) => x.id === L.applSel) || act[0] || all[0];
+  const a = all.find((x) => x.id === L.applSel) || act[0] || all.find((x) => m.nearIds.has(x.id)) || all[0];
   if (!a) return `<p class="kf-pnone">${esc(t("Ingen apparater"))}</p>`;
   let mm = null, hero = "", w = null, btns = "";
   try {
@@ -142,12 +142,13 @@ function applWide(ctx) {
   } catch (e) {
     hero = `<div class="kl-alh">${svg(a.kind)}</div>`;
   }
-  const chips = act.length > 1 ? `<div class="kl-achips">${act.map((x) => `<button class="kl-chip${x.id === a.id ? " on" : ""}" data-act="kl-asel" data-id="${esc(x.id)}">${svg(x.kind)}${esc(x.name || kindName(x.kind))}</button>`).join("")}</div>` : "";
+  // 0.82.0: the appliance is picked on the right (the tiles); the left shows it, no chips
+  const tiles = m.tiles.replace(/data-act="ap-open" data-id="([^"]*)"/g, (x, id) => `data-act="kl-asel" data-id="${id}"${id === esc(a.id) ? ' aria-current="true"' : ""}`);
   const bar = w?.pct != null && w.tone === "run" ? `<div class="kl-apb"><i style="width:${Math.max(2, w.pct)}%"></i></div>` : "";
-  return `<div class="kl-ap"><div class="kl-ap-l">${chips}<div class="kl-ap-hero">${hero}</div>
+  return `<div class="kl-ap"><div class="kl-ap-l"><div class="kl-ap-hero">${hero}</div>
       <div class="kl-ap-t"><b>${esc(a.name || kindName(a.kind))}</b><span class="t-${esc(w?.tone || "idle")}">${esc(w?.sub || "")}</span>${w?.extra ? `<small>${esc(w.extra)}</small>` : ""}</div>${bar}
       <div class="kl-ap-b">${btns}<button class="kl-amore" data-act="ap-open" data-id="${esc(a.id)}">${esc(t("Mere"))} ›</button></div></div>
-    <div class="kl-ap-r">${m.tiles}</div></div>`;
+    <div class="kl-ap-r">${tiles}</div></div>`;
 }
 export function openApplLet(ctx) {
   L.applSel = null;
@@ -417,15 +418,27 @@ export function roomsBig(ctx) {
   const one = (c) => {
     const lamps = lampsOf(c), on = lamps.filter((l) => l.s === 1), bri = on.length ? c.bri || 100 : 0;
     const sub = lamps.length ? (on.length ? `${t("{n} af {m} tændt", { n: on.length, m: lamps.length })} · ${bri} %` : t("Slukket")) : t("Ingen lamper");
-    const chips = lamps.slice(0, 6).map((l) => `<button class="kl-rbl${l.s === 1 ? " on" : ""}" data-act="kl-lamp" data-id="${esc(l.id)}" aria-pressed="${l.s === 1}"><i>${svg("bulb")}</i>${esc(ctx.name(l.id).replace(c.name, "").trim() || ctx.name(l.id))}</button>`).join("");
+    const chips = lamps.slice(0, 3).map((l) => `<button class="kl-rbl${l.s === 1 ? " on" : ""}" data-act="kl-lamp" data-id="${esc(l.id)}" aria-pressed="${l.s === 1}"><i>${svg("bulb")}</i>${esc(trimRoom(ctx, ctx.name(l.id), c))}</button>`).join("");
     return `<section class="kl-rb${on.length ? " on" : ""}"><div class="kl-rbh"><span class="kl-rbi">${c.room ? roomIcon(ctx, c.room) : svg("room")}</span><div><b>${esc(c.name)}</b><small>${esc(sub)}</small></div>${
       lamps.length ? `<button class="kl-sw${on.length ? " on" : ""}" data-act="kl-room" data-id="${esc(c.id)}" role="switch" aria-checked="${!!on.length}" aria-label="${esc(on.length ? t("Sluk {name}", { name: c.name }) : t("Tænd {name}", { name: c.name }))}"><i></i></button>` : ""
-    }</div>${lamps.length ? `<label class="kl-rm-sl kl-rbs" style="--p:${bri}%"><input type="range" min="1" max="100" value="${bri || 60}" data-in="kl-rbri" data-id="${esc(c.id)}" aria-label="${esc(t("Lysstyrke i {name}", { name: c.name }))}"></label><div class="kl-rbls">${chips}</div>` : ""}</section>`;
+    }</div>${lamps.length ? `<label class="kl-rm-sl kl-rbs" style="--p:${bri}%"><input type="range" min="1" max="100" value="${bri || 60}" data-in="kl-rbri" data-id="${esc(c.id)}" aria-label="${esc(t("Lysstyrke i {name}", { name: c.name }))}"></label><div class="kl-rbls">${chips}${lamps.length > 3 ? `<span class="kl-rbm">+${lamps.length - 3}</span>` : ""}</div>` : ""}</section>`;
   };
   return `<div class="kl-rbig">${one(here)}${hall ? one(hall) : ""}</div>`;
 }
 /* 0.80.0: the light Rum: the rooms as buttons, the room on the left (the whole room, its scenes, what else is on)
    and its lamps as tiles on the right. No room picture, so it stays light. */
+/* 0.82.0: a lamp's or scene's name without the room's name in front ("Køkken spot 1" in Køkken → "Spot 1") */
+function trimRoom(ctx, name, c) {
+  const n = String(name || "").trim();
+  const area = c?.room?.area ? ctx.hass.areas?.[c.room.area]?.name : "";
+  for (const r of [area, c?.name].filter(Boolean)) {
+    if (n.toLowerCase().startsWith(r.toLowerCase() + " ") && n.length > r.length + 1) return cap(n.slice(r.length + 1));
+  }
+  const w = n.split(/\s+/), r0 = String(c?.name || "").split(/[\s-]+/)[0].toLowerCase();
+  if (w.length > 1 && r0.length >= 4 && w[0].toLowerCase().startsWith(r0)) return cap(w.slice(1).join(" "));
+  return n;
+}
+const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
 const lampsOf = (c) => (c?.x?.L || []).filter((l) => l.s !== -1);
 function roomSel(ctx, m) {
   const list = m?.list || [];
@@ -447,13 +460,15 @@ function rumWide(ctx) {
   const left = `<section class="kl-rm-l"><div class="kl-rm-h"><span class="kl-rm-ic">${c.room ? roomIcon(ctx, c.room) : svg("room")}</span><div><h3>${esc(c.name)}</h3><small>${esc(lamps.length ? (on.length ? t("{n} af {m} tændt", { n: on.length, m: lamps.length }) : t("Slukket")) : t("Ingen lamper"))}</small></div><button class="kf-btn soft" data-act="kl-alloff">${svg("power")}${esc(t("Sluk alt"))}</button></div>
     ${lamps.length ? `<div class="kl-rm-all${on.length ? " on" : ""}"><div><button class="kl-rm-pw" data-act="kl-room" data-id="${esc(c.id)}" aria-label="${esc(on.length ? t("Sluk {name}", { name: c.name }) : t("Tænd {name}", { name: c.name }))}">${svg("power")}</button><span><b>${esc(t("Hele rummet"))}</b><small>${esc(on.length ? t("Tændt") : t("Slukket"))}</small></span><b class="num">${bri} %</b></div>
       <label class="kl-rm-sl" style="--p:${bri}%"><input type="range" min="1" max="100" value="${bri || 60}" data-in="kl-rbri" data-id="${esc(c.id)}" aria-label="${esc(t("Lysstyrke i {name}", { name: c.name }))}"></label></div>` : ""}
-    ${scenes.length ? `<h4>${esc(t("Stemninger"))}</h4><div class="kl-rm-sc">${scenes.map((e, i) => `<button class="kl-chip" data-act="kl-scene" data-id="${esc(e)}"><i style="background:${SC[i % 4]}"></i>${esc(ctx.name(e))}</button>`).join("")}</div>` : ""}
+    ${scenes.length ? `<h4>${esc(t("Stemninger"))}</h4><div class="kl-rm-sc">${scenes.map((e, i) => `<button class="kl-chip" data-act="kl-scene" data-id="${esc(e)}"><i style="background:${SC[i % 4]}"></i><span>${esc(trimRoom(ctx, ctx.name(e), c))}</span></button>`).join("")}</div>` : ""}
     ${also ? `<h4>${esc(t("Også i rummet"))}</h4><div class="kl-rm-also">${also}</div>` : ""}</section>`;
   const tiles = lamps.map((l) => {
     const lit = l.s === 1, p = lit ? Math.round((l.b == null ? 1 : l.b) * 100) : 0;
-    return `<div class="kl-lt${lit ? " on" : ""}"><div><span>${svg("bulb")}</span><b>${esc(ctx.name(l.id))}</b><small>${esc(lit ? `${p} %` : t("Slukket"))}</small><button class="kl-sw${lit ? " on" : ""}" data-act="kl-lamp" data-id="${esc(l.id)}" role="switch" aria-checked="${lit}" aria-label="${esc(ctx.name(l.id))}"><i></i></button></div><u><i style="width:${p}%"></i></u></div>`;
+    return `<div class="kl-lt${lit ? " on" : ""}"><div><span>${svg("bulb")}</span><b>${esc(trimRoom(ctx, ctx.name(l.id), c))}</b><small>${esc(lit ? `${p} %` : t("Slukket"))}</small><button class="kl-sw${lit ? " on" : ""}" data-act="kl-lamp" data-id="${esc(l.id)}" role="switch" aria-checked="${lit}" aria-label="${esc(ctx.name(l.id))}"><i></i></button></div><u><i style="width:${p}%"></i></u></div>`;
   }).join("");
-  return `<div class="kl-rm"><div class="kl-rcs">${chips}</div>${left}<section class="kl-rm-r"><h4>${esc(t("Lys"))}</h4><div class="kl-lts">${tiles || `<p class="kl-none">${esc(t("Ingen lamper"))}</p>`}</div></section></div>`;
+  // 0.82.0: the lamps always fit the page: more lamps, more columns and smaller tiles
+  const dens = lamps.length <= 6 ? "" : lamps.length <= 15 ? " d3" : " d4";
+  return `<div class="kl-rm"><div class="kl-rcs">${chips}</div>${left}<section class="kl-rm-r"><h4>${esc(t("Lys"))}</h4><div class="kl-lts${dens}">${tiles || `<p class="kl-none">${esc(t("Ingen lamper"))}</p>`}</div></section></div>`;
 }
 export const openRoomsLet = (ctx) => {
   L.room = null;
@@ -614,6 +629,7 @@ export const letCss = `
 .kl-ap-b .kl-amore:only-child { flex: 1; }
 .kl-ap-r { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
 .kl-ap-r .ap2-group { animation: none !important; margin-top: 0; }
+.kl-ap-r .ap2-tile[aria-current="true"] { box-shadow: inset 0 0 0 3px #62B6FF, var(--r5-card-shadow); }
 .kl-ap-r .ap2-in { animation: none !important; opacity: 1 !important; transform: none !important; }
 @media (max-width: 720px) { .kl-ap { grid-template-columns: minmax(0, 1fr); height: auto; } .kl-ap-r { overflow: visible; } }
 /* 0.81.0: Sikkerhed: big card, icon tiles, cameras */
@@ -854,15 +870,72 @@ export const letCss = `
 .kl-lt u { display: block; height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); margin-top: 16px; text-decoration: none; overflow: hidden; }
 .kl-lt u i { display: block; height: 100%; background: #F5C84B; }
 .kl-lt .kl-sw.on { background: #F5C84B; }
+/* 0.82.0: Rum fits the tablet: a smaller big card, and a popup that never scrolls */
+.kl-rb { padding: 10px 12px; }
+.kl-rbh { gap: 10px; }
+.kl-rbh b { font-size: 17px; }
+.kl-rbh small { font-size: 12.5px; }
+.kl-rbi { width: 38px; height: 38px; border-radius: 12px; }
+.kl-rbi svg { width: 20px; height: 20px; }
+.kl-rb .kl-sw { width: 46px; height: 28px; border-radius: 14px; }
+.kl-rb .kl-sw i { left: 3px; top: 3px; width: 22px; height: 22px; }
+.kl-rb .kl-sw.on i { transform: translateX(18px); }
+.kl-rbs.kl-rm-sl { height: 22px; margin: 8px 11px 0; }
+.kl-rbs.kl-rm-sl::before { top: 8px; height: 6px; border-radius: 3px; }
+.kl-rbs.kl-rm-sl::after { width: 22px; height: 22px; left: calc(var(--p) - 11px); }
+.kl-rbls { gap: 5px; padding-top: 6px; }
+.kl-rbls .kl-rbl { height: 28px; padding: 0 9px 0 4px; font-size: 12px; max-width: 128px; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+.kl-rbl i { width: 20px; height: 20px; flex: none; }
+.kl-rbm { flex: none; height: 28px; padding: 0 9px; border-radius: 14px; background: rgba(255,255,255,.07); color: #B4AECB; font-size: 12px; font-weight: 800; display: inline-flex; align-items: center; }
+.kl-rm { grid-template-columns: 410px minmax(0, 1fr); gap: 16px 22px; min-height: 0; }
+.kl-rm-l { padding: 18px; overflow: hidden; display: flex; flex-direction: column; }
+.kl-rm-h { gap: 14px; }
+.kl-rm-ic { width: 64px; height: 64px; border-radius: 20px; }
+.kl-rm-ic svg { width: 34px; height: 34px; }
+.kl-rm-ic ha-icon { --mdc-icon-size: 34px; }
+.kl-rm-h > div { min-width: 0; flex: 1; }
+.kl-rm-h h3 { font-size: 28px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kl-rm-h small { font-size: 15px; margin-top: 3px; }
+.kl-rm-h .kf-btn { height: 42px; padding: 0 14px; flex: none; }
+.kl-rm-all { margin-top: 16px; padding: 14px 16px; }
+.kl-rm-pw { width: 52px; height: 52px; }
+.kl-rm-pw svg { width: 24px; height: 24px; }
+.kl-rm-all span b { font-size: 19px; }
+.kl-rm-all > div > b { font-size: 28px; }
+.kl-rm-sl { height: 28px; margin: 8px 14px 0; }
+.kl-rm-sl::before { top: 9px; height: 10px; }
+.kl-rm-sl::after { width: 28px; height: 28px; left: calc(var(--p) - 14px); }
+.kl-rm-l h4 { margin: 16px 0 8px; }
+.kl-rm-sc { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.kl-rm-sc .kl-chip { height: 40px; padding: 0 12px 0 10px; font-size: 14px; min-width: 0; }
+.kl-rm-sc .kl-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kl-rm-sc .kl-chip i { flex: none; }
+.kl-rm-also .kl-sr { min-height: 40px; }
+.kl-rm-r { overflow: auto; }
+.kl-lts { gap: 10px; }
+.kl-lts.d3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.kl-lts.d4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.kl-lts.d3 .kl-lt, .kl-lts.d4 .kl-lt { padding: 10px 12px; border-radius: 18px; }
+.kl-lts.d3 .kl-lt > div, .kl-lts.d4 .kl-lt > div { grid-template-columns: 34px 1fr auto; column-gap: 10px; }
+.kl-lts.d3 .kl-lt > div > span, .kl-lts.d4 .kl-lt > div > span { width: 34px; height: 34px; border-radius: 11px; }
+.kl-lts.d3 .kl-lt b, .kl-lts.d4 .kl-lt b { font-size: 15px; }
+.kl-lts.d3 .kl-lt small, .kl-lts.d4 .kl-lt small { font-size: 12.5px; }
+.kl-lts.d3 .kl-lt u, .kl-lts.d4 .kl-lt u { height: 4px; margin-top: 9px; }
+.kl-lts.d3 .kl-sw, .kl-lts.d4 .kl-sw { width: 46px; height: 28px; border-radius: 14px; }
+.kl-lts.d3 .kl-sw i, .kl-lts.d4 .kl-sw i { left: 3px; top: 3px; width: 22px; height: 22px; }
+.kl-lts.d3 .kl-sw.on i, .kl-lts.d4 .kl-sw.on i { transform: translateX(18px); }
+.kl-lts.d4 .kl-lt > div { grid-template-columns: 30px 1fr auto; column-gap: 8px; }
+.kl-lts.d4 .kl-lt > div > span { width: 30px; height: 30px; }
+.kl-lts.d4 .kl-lt b { font-size: 14px; }
 /* 0.79.0: the small cards (Let 2) */
-.kk:not(.full) .kk-c:not(.big) { height: var(--kk-smh, 176px); border-radius: 24px; background: linear-gradient(180deg, rgba(38,32,64,.94), rgba(22,18,38,.96)); box-shadow: 0 10px 26px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.07); }
+.kk:not(.full) .kk-c:not(.big) { height: var(--kk-smh, 196px); border-radius: 24px; background: linear-gradient(180deg, rgba(38,32,64,.94), rgba(22,18,38,.96)); box-shadow: 0 10px 26px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.07); }
 .kk:not(.full) .kk-c:not(.big)::before { left: 22px; right: 22px; height: 4px; border-radius: 0 0 4px 4px; opacity: 1; }
 .kk:not(.full) .kk-c:not(.big)::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(130% 70% at 50% 0%, color-mix(in srgb, var(--c) 20%, transparent), transparent 70%); }
 .kk:not(.full) .kk-c:not(.big) .kk-h { left: 14px; top: 14px; }
 .kk:not(.full) .kk-c:not(.big) .kk-eb { font-size: 11.5px; letter-spacing: .08em; max-width: 118px; }
 /* the face is drawn at 144 × 176 and scaled with the card when the cards must be smaller to fit */
-.kk-s.kl2 { width: 144px; height: 176px; transform: scale(var(--kl-k, 1)); transform-origin: 0 0; }
-.kl-art { position: absolute; left: 0; right: 0; top: 34px; height: 86px; z-index: 1; }
+.kk-s.kl2 { width: 144px; height: 196px; transform: scale(var(--kl-k, 1)); transform-origin: 0 0; }
+.kl-art { position: absolute; left: 0; right: 0; top: 36px; height: 100px; z-index: 1; }
 .kl-art * { animation: none !important; transition: none !important; }
 .kl-foot { position: absolute; left: 14px; right: 12px; bottom: 13px; z-index: 2; }
 .kl-foot b { display: block; font-size: 23px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #F3F1FA; }
@@ -905,7 +978,7 @@ export const letCss = `
 .kl-bins { position: absolute; left: 50%; top: 2px; transform: translateX(-50%); display: flex; align-items: flex-end; gap: 6px; }
 .kl-bins i:not(:first-child) { opacity: .45; }
 /* the horizon under the cards */
-.kl-hz { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--kk-smh, 176px) + 36px + 118px + env(safe-area-inset-bottom, 0px)); pointer-events: none; background: linear-gradient(180deg, rgba(18,15,30,0), rgba(18,15,30,.9) 92px, #120F1E 110px); }
+.kl-hz { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--kk-smh, 196px) + 36px + 118px + env(safe-area-inset-bottom, 0px)); pointer-events: none; background: linear-gradient(180deg, rgba(18,15,30,0), rgba(18,15,30,.9) 92px, #120F1E 110px); }
 .kl-hz::before { content: ""; position: absolute; left: 8%; right: 8%; top: 100px; height: 1px; background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.35), rgba(255,255,255,0)); }
 .kl-hz::after { content: ""; position: absolute; left: 10%; right: 10%; top: 101px; height: 200px; background: radial-gradient(50% 70% at 50% 0%, rgba(156,140,255,.16), rgba(156,140,255,0)); }
 .kk:not(.full) .kk-row { left: 24px; bottom: calc(36px + env(safe-area-inset-bottom, 0px)); }
@@ -956,6 +1029,8 @@ export const letCss = `
   .kfm-top, .kfm-bot, .kfb, .kfd, .kfd-l, .kl-sec, .kl-rm { display: grid; grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: none; height: auto; gap: 16px; }
   .kfm-bot, .kfd-x { position: static; width: auto; margin-top: 16px; }
   .kfm-title { font-size: 36px; }
+  .kf-pop .kk-shh > .kf-ptabs button { flex: 1 1 0; min-width: 0; padding: 0 6px; }
+  .kfm2 { height: auto; } .kfm-main { grid-template-columns: minmax(0, 1fr); gap: 16px; } .kfm-main .kfm-title { font-size: 36px; } .kfm2 .kf-zc { width: 220px; }
   .kfm-sub { font-size: 17px; }
   .kfm-bar { margin-top: 16px; }
   .kfm-ctl { gap: 10px; justify-content: center; }
