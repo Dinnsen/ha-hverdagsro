@@ -76,6 +76,8 @@ const LEAVE = `(async () => { ${READY}
   if (root.querySelector('#kk').hidden) throw new Error('the kitchen screen stepped aside');
   const s = root.querySelector('.kf-psheet.kl-still .kf-pop-musik'); if (!s) throw new Error('no still Musik popup');
   if (s.querySelectorAll('.kf-ptabs button').length !== 3) throw new Error('not three tabs');
+  // 0.82.2: the song's time moves every second while the popup is open
+  { const tm = () => s.querySelector('.kfm-time span')?.textContent; const t0 = tm(); if (t0) { await wait(2200); if (tm() === t0) throw new Error('the time stands still: ' + t0); } }
   // 0.82.0: the pill holds all three tabs, and the speaker to control is picked above the record player
   const pill = s.querySelector('.kf-ptabs').getBoundingClientRect(), lastTab = [...s.querySelectorAll('.kf-ptabs button')].pop().getBoundingClientRect();
   if (lastTab.right > pill.right + 1 || lastTab.left < pill.left) throw new Error('a tab outside its pill: ' + lastTab.right + ' > ' + pill.right);
@@ -143,6 +145,14 @@ const LET = `(async () => { ${OPEN}
   // 0.81.0: Strøm's big card is the Elpriser popup's top; Apparater's popup has the active one and every appliance
   c = await big('strom'); if (!c.querySelector('.kl-sb .ep-hero .ep-bar') || !c.querySelector('.kl-sb .ep-pair')) throw new Error('no price hero on the big Strøm card');
   s = await pop('appl'); if (!s.querySelector('.kl-ap-l .kl-ap-t b') || s.querySelectorAll('.kl-ap-r .ap2-tile').length < 3) throw new Error('no Apparater popup with tiles');
+  // 0.82.1: an appliance in an area the house has no room for counts as near only by the house's own room types,
+  // never by a type guessed from the area's name ("Værksted" is not the utility room)
+  { const A = await import('${FE}hv-apphouse.js'), h = p.hass, now = new Date().toISOString(), keep = p.ctx.data.appliances;
+    h.areas.ws = { area_id: 'ws', name: 'Værksted' }; h.states['climate.ws'] = { entity_id: 'climate.ws', state: 'heat', attributes: { hvac_action: 'heating' }, last_changed: now, last_updated: now };
+    h.entities['climate.ws'] = { entity_id: 'climate.ws', area_id: 'ws' }; h.areas.pt = { area_id: 'pt', name: 'Viktualierum' }; h.states['sensor.pt'] = { ...h.states['climate.ws'], entity_id: 'sensor.pt' }; h.entities['sensor.pt'] = { entity_id: 'sensor.pt', area_id: 'pt' };
+    p.ctx.data.appliances = [...keep, { id: 'ws-hp', name: 'Varmepumpe', kind: 'heatpump', entity: 'climate.ws' }, { id: 'pt-af', name: 'Airfryer', kind: 'airfryer', entity: 'sensor.pt' }];
+    const near = A.kitchenAppliances(p.ctx, null).nearIds; p.ctx.data.appliances = keep; for (const x of ['ws', 'pt']) delete h.areas[x]; for (const e of ['climate.ws', 'sensor.pt']) { delete h.states[e]; delete h.entities[e]; }
+    if (near.has('ws-hp')) throw new Error('an appliance in Værksted counts as the utility room'); if (!near.has('pt-af')) throw new Error('the pantry is not part of the kitchen'); if (!near.size) throw new Error('no appliance near the kitchen'); }
   // 0.82.0: the appliance is picked on the right and shown on the left (no chips, no other popup)
   if (s.querySelector('.kl-achips')) throw new Error('chips on the left');
   const tile = [...s.querySelectorAll('.kl-ap-r .ap2-tile[data-act=kl-asel]')].find((x) => x.getAttribute('aria-current') !== 'true'); if (!tile) throw new Error('the tiles do not pick');

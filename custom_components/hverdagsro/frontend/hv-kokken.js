@@ -34,7 +34,7 @@ import { quickSpeakers, quickZone, areaSpeakers, cover } from "./hv-music.js";
 import { deck } from "./hv-deck.js";
 import { dishArt } from "./hv-dish.js";
 import { dinnerOn, mealsFor } from "./hv-lists.js";
-import { faces, fullActs, fullInputs, fullCss, paintEv, fullPaint, openMusic, openCars, openMeals, plate, mealDays } from "./hv-kokken-fuld.js";
+import { faces, fullActs, fullInputs, fullCss, paintEv, fullPaint, musicTick, openMusic, openCars, openMeals, plate, mealDays } from "./hv-kokken-fuld.js";
 import { openCarsLet, openSikLet, sikLeft, openRoomsLet, openApplLet, openShopLet, applLite, lApplList, roomsBig, roomsLite, letPaint, letActs, letInputs, letCss, lf, lBars, lAppl, lDeck, lDish, lCars, lShield, lRooms, lWx, lBins } from "./hv-kokken-let.js";
 
 const SM = 132, BIG = 440, GAP = 10, BH = 360, IDLE = 120e3;
@@ -1009,6 +1009,7 @@ function tick(ctx) {
   if (tm) tm.textContent = ctx.fmt.time(new Date());
   for (const b of el?.querySelectorAll("[data-kk-left]") || []) b.textContent = mmss(Math.max(0, +b.dataset.kkLeft - Date.now()) / 1000);
   if (timers().some((x) => x.paused == null && x.end <= Date.now() && !x.rang)) paint(ctx);
+  musicTick(ctx);
   // two minutes without a touch on a kitchen tablet: back to the kitchen screen, the cards small, popups closed
   if (kiosk(ctx) && Date.now() - K.last > IDLE && (K.focus || ctx.root.querySelector(".sheet-bg"))) {
     K.focus = null;

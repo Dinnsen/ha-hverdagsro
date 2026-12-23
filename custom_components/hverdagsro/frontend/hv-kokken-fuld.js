@@ -10,7 +10,7 @@
 
    faces(ctx, card, H) gives a card its Fuld small and big face (the big one is drawn only when the card is big);
    H is the kitchen screen's own helpers (the weather, the timers, the meal plan …). CSS prefix kf-. */
-import { esc, startOfDay } from "./hv-core.js";
+import { esc, morph, startOfDay } from "./hv-core.js";
 import { own } from "./hv-text.js";
 import { svg } from "./hv-icons.js";
 import { priceSlots, hourly, levelOf, priceUnit } from "./hv-cheap.js";
@@ -670,6 +670,27 @@ export function fullPaint(ctx, morph) {
   }
   if (h !== P.h) morph(ph, (P.h = h));
   if (b !== P.b) morph(pb, (P.b = b));
+}
+/* 0.82.2: every second while Musik's popup is open: the song's time and bar move on (the popup is otherwise drawn
+   only when Home Assistant changes something, so the time jumped), and the queue shows as soon as it has loaded. */
+export function musicTick(ctx) {
+  const P = F.pop;
+  if (!P || P.key !== "musik" || !P.el?.isConnected) return;
+  if (P.el.querySelector(".kf-qi.skel")) {
+    const pb = P.el.querySelector("#kf-pb");
+    let b = "";
+    try {
+      b = P.body();
+    } catch (e) {
+      b = "";
+    }
+    if (b && b !== P.b && !(ctx.root.activeElement?.matches?.("input") && P.el.contains(ctx.root.activeElement))) morph(pb, (P.b = b));
+  }
+  const z = popLead(ctx), S = z ? ctx.hass.states[z.id] : null, dur = Number(S?.attributes?.media_duration) || 0;
+  if (!dur) return;
+  const pos = position(S), bar = P.el.querySelector(".kfm-bar i"), tm = P.el.querySelector(".kfm-time span");
+  if (bar) bar.style.width = `${((pos / dur) * 100).toFixed(1)}%`;
+  if (tm) tm.textContent = dkTime(pos);
 }
 const repaint = (ctx, paint) => {
   if (F.pop) F.pop.b = F.pop.h = "";
@@ -1496,6 +1517,10 @@ export const fullCss = `
 .kfd-xbar i { display: block; height: 100%; border-radius: 5px; background: #F5C84B; }
 /* Let's popups stand still */
 .kl-still *, .kl-still *::before, .kl-still *::after { animation: none !important; transition: none !important; }
+/* 0.82.2: the record turns in Let's popup too (only the record: nothing else moves), and the song's bar glides */
+.kl-still .dk.on .dk-turn { animation: dkspin 3.2s linear infinite !important; animation-play-state: running !important; }
+.kl-still .kfm-bar i { transition: width 1s linear !important; }
+@media (prefers-reduced-motion: reduce) { .kl-still .dk.on .dk-turn { animation: none !important; } }
 /* Sikkerhed and Kalender: Hverdagsro's own pages, in the design's frame */
 .kf-pg-sikkerhed .sx { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); grid-template-areas: "plan status" "plan side"; grid-template-rows: auto 1fr; gap: 18px; }
 .kf-pg-sikkerhed .sx-grid { display: contents; }
