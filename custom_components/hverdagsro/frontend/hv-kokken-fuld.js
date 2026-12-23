@@ -685,7 +685,9 @@ function popLead(ctx) {
   } catch (e) {
     list = [];
   }
-  return list.find((x) => x.id === F.zone) || musicLead(ctx);
+  // 0.82.0: any speaker picked in Højttalere can be the one controlled, also one that isn't in the row (a TV)
+  const st = F.zone && !list.some((x) => x.id === F.zone) ? ctx.hass.states[F.zone] : null;
+  return list.find((x) => x.id === F.zone) || (st ? { id: F.zone, name: ctx.name(F.zone) } : null) || musicLead(ctx);
 }
 export function openMusic(ctx, zone = null) {
   const t = ctx.t;
@@ -730,13 +732,15 @@ function popPlayer(ctx, z) {
     q = [];
   }
   const qh = q === null ? Array.from({ length: 4 }, () => `<span class="kf-qi skel"></span>`).join("") : (q || []).map((x) => `<button class="kf-qi" ${x.sonos && x.pos != null ? `data-act="mu-qplay" data-id="${x.pos}"` : "data-act=\"mu-next\""} ${L}><span class="kf-qc">${x.cover}</span><span><b>${esc(x.title)}</b><small>${esc(x.artist)}</small></span></button>`).join("");
-  return `<div class="kfm-top"><div class="kfm-deck">${deck(ctx, z.id, active ? picOf(ctx, z.id) : null)}</div><div class="kfm-side">
+  // 0.82.0: the speaker to control is picked at the top; the record player and its controls below, the queue under them
+  return `<div class="kfm2"><div class="kfm-zs kf-zs" role="group" aria-label="${esc(t("Højttalere"))}">${zb}${all}</div>
+    <div class="kfm-main"><div class="kfm-deck">${deck(ctx, z.id, active ? picOf(ctx, z.id) : null)}</div><div class="kfm-side">
       <div class="kfm-title">${esc(a.media_title || t("Intet spiller"))}</div><div class="kfm-sub">${esc([a.media_artist || a.media_channel, a.media_album_name].filter(Boolean).join(" · "))}</div>
       ${dur ? `<div class="kfm-bar"><i style="width:${((pos / dur) * 100).toFixed(1)}%"></i></div><div class="kfm-time"><span>${dkTime(pos)}</span><span>${dkTime(dur)}</span></div>` : ""}
       <div class="kfm-ctl"><button class="kf-round" data-act="mu-shuffle" ${L} aria-label="${esc(t("Bland"))}"${a.shuffle ? ' aria-pressed="true"' : ""}>${svg("shuffle")}</button><button class="kf-round" data-act="mu-prev" ${L} aria-label="${esc(t("Forrige"))}">${svg("prev")}</button><button class="kf-round main" data-act="mu-play" ${L} aria-label="${esc(play ? t("Pause") : t("Afspil"))}">${svg(play ? "pause" : "play")}</button><button class="kf-round" data-act="mu-next" ${L} aria-label="${esc(t("Næste"))}">${svg("next")}</button><button class="kf-round" data-act="mu-repeat" ${L} aria-label="${esc(t("Gentag"))}"${a.repeat && a.repeat !== "off" ? ' aria-pressed="true"' : ""}>${svg("repeat")}</button></div>
       ${vol != null ? `<label class="kf-vol big">${svg("speaker")}<span class="kf-vt" style="--p:${vol}%"><input type="range" min="0" max="100" value="${vol}" data-in="kf-vol" data-id="${esc(z.id)}" aria-label="${esc(t("Lydstyrke"))}"></span><b class="num">${vol}</b></label>` : ""}
-    </div></div>
-    <div class="kfm-bot"><div><h3>${esc(t("Højttalere"))}</h3><div class="kfm-zones kf-zs">${zb}${all}</div></div><div><h3>${esc(t("Næste i køen"))}</h3><div class="kfm-q">${qh || `<p class="kf-pnone sm">${esc(t("Køen er tom."))}</p>`}</div></div></div>`;
+      <h3 class="kfm-qh">${esc(t("Næste i køen"))}</h3><div class="kfm-q">${qh || `<p class="kf-pnone sm">${esc(t("Køen er tom."))}</p>`}</div>
+    </div></div></div>`;
 }
 function popSpeakers(ctx, z) {
   const t = ctx.t;
@@ -750,9 +754,10 @@ function popSpeakers(ctx, z) {
   const cards = L.slice(0, 6).map((x) => {
     const on = x.with, pl = x.state === "playing";
     const sub = on && !x.lead ? t("Med i {name}", { name: z.name }) : pl ? [x.title, t("spiller")].filter(Boolean).join(" · ") : x.state === "paused" ? [t("Pause"), x.title].filter(Boolean).join(" · ") : t("Slukket");
-    return `<div class="kfs-c${on ? " on" : ""}"><div class="kfs-h"><span class="kfs-pic dk-well">${x.pic}</span><div><b>${svg(x.tv ? "tv" : "speaker")}${esc(x.name)}</b><small>${esc(sub)}</small></div><button class="kf-round${pl ? " main" : ""}" data-act="mu-spk" data-id="${esc(x.id)}" aria-label="${esc(pl ? t("Pause i {name}", { name: x.name }) : t("Afspil i {name}", { name: x.name }))}">${svg(pl ? "pause" : "play")}</button></div>
+    const cur = x.id === z.id;
+    return `<div class="kfs-c${on ? " on" : ""}${cur ? " cur" : ""}"><div class="kfs-h"><button class="kfs-pick" data-act="kf-zone" data-id="${esc(x.id)}" aria-pressed="${cur}" aria-label="${esc(t("Styr {name}", { name: x.name }))}"><span class="kfs-pic dk-well">${x.pic}</span><div><b>${svg(x.tv ? "tv" : "speaker")}${esc(x.name)}</b><small>${esc(cur ? t("Du styrer den") : sub)}</small></div></button><button class="kf-round${pl ? " main" : ""}" data-act="mu-spk" data-id="${esc(x.id)}" aria-label="${esc(pl ? t("Pause i {name}", { name: x.name }) : t("Afspil i {name}", { name: x.name }))}">${svg(pl ? "pause" : "play")}</button></div>
       <div class="kfs-f">${x.vol != null ? `<label class="kf-vol">${svg("speaker")}<span class="kf-vt" style="--p:${x.vol}%"><input type="range" min="0" max="100" value="${x.vol}" data-in="kf-vol" data-id="${esc(x.id)}" aria-label="${esc(t("Lydstyrke {name}", { name: x.name }))}"></span><b class="num">${x.vol}</b></label>` : "<span></span>"}
-      ${x.group && !x.lead ? `<span class="kfs-g">${esc(t("Med i gruppen"))}<button class="kf-sw${on ? " on" : ""}" data-act="kf-join" data-id="${esc(x.id)}" data-lead="${esc(z.id)}" aria-pressed="${on}" aria-label="${esc(t("Spil med {name}", { name: z.name }))}"><i></i></button></span>` : ""}</div></div>`;
+      ${x.group && !x.lead && !cur ? `<button class="kfs-lock${on ? " on" : ""}" data-act="kf-join" data-id="${esc(x.id)}" data-lead="${esc(z.id)}" aria-pressed="${on}" aria-label="${esc(t("Spil med {name}", { name: z.name }))}">${svg(on ? "lock" : "unlock")}${esc(t("Grupper"))}</button>` : ""}</div></div>`;
   });
   return `<div class="kfs">${cards.join("") || `<p class="kf-pnone">${esc(t("Ingen højttalere"))}</p>`}</div><div class="kfs-b"><button class="kf-btn white" style="height:60px;border-radius:20px;font-size:18px" data-act="mu-all">${svg("link")}${esc(t("Saml hele huset"))}</button></div>`;
 }
@@ -1268,10 +1273,10 @@ export const fullCss = `
 .kk-sheet.kf-psheet { height: min(752px, calc(100vh - 48px)); }
 .kf-pop { height: 100%; max-height: none; }
 .kf-pop .kk-shh { position: relative; padding: 28px 28px 20px 36px; }
-.kf-pop .kk-shh > div { flex: 0 1 auto; max-width: calc(50% - 360px); }
+.kf-pop .kk-shh > div:not(.kf-ptabs) { flex: 0 1 auto; max-width: calc(50% - 360px); }
 .kf-pop .kk-shh > .kk-shx { margin-left: auto; }
 .kf-pop .kk-shh small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kf-ptabs { position: absolute; left: 50%; top: 34px; transform: translateX(-50%); width: auto; max-width: 52%; height: 56px; border-radius: 28px; background: rgba(255,255,255,.07); display: flex; padding: 5px; gap: 5px; }
+.kf-ptabs { position: absolute; left: 50%; top: 34px; transform: translateX(-50%); width: max-content; max-width: none; height: 56px; border-radius: 28px; background: rgba(255,255,255,.07); display: flex; padding: 5px; gap: 5px; }
 .kf-ptabs button { flex: 0 0 auto; padding: 0 20px; white-space: nowrap; border: 0; border-radius: 23px; background: transparent; color: #D7D2EA; font: 800 16px var(--font-body, Inter, system-ui, sans-serif); display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
 .kf-ptabs button svg { width: 18px; height: 18px; }
 .kf-ptabs button[aria-pressed="true"] { background: #F3F1FA; color: #15121F; }
@@ -1331,6 +1336,22 @@ export const fullCss = `
 .kf-qi b { font-size: 17px; font-weight: 800; }
 .kf-qi small { font-size: 14px; font-weight: 700; color: #B4AECB; }
 .kfs { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+/* 0.82.0: the music player: the speakers in a row at the top, the record player and its controls below */
+.kfm2 { height: 100%; display: flex; flex-direction: column; gap: 22px; }
+.kfm2 > .kf-zs { flex: none; display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; padding: 3px; margin: -3px; }
+.kfm-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 520px) minmax(0, 1fr); gap: 40px; align-items: start; }
+.kfm-main .kfm-side { padding-top: 0; }
+.kfm-main .kfm-title { font-size: 52px; }
+.kfm-main .kfm-ctl { margin-top: 16px; }
+.kfm-main .kf-vol.big { margin-top: 18px; }
+.kfm-qh { font-size: 15px; font-weight: 800; letter-spacing: .06em; color: #B4AECB; text-transform: uppercase; margin: 34px 0 12px; }
+.kfm2 .kf-zc { width: 236px; }
+.kfs-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; padding: 0; cursor: pointer; }
+.kfs-pick > div { flex: 1; min-width: 0; }
+
+.kfs-lock { flex: none; height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: rgba(255,255,255,.08); color: #D7D2EA; display: flex; align-items: center; gap: 8px; font: 800 15px var(--font-body, Inter, system-ui, sans-serif); cursor: pointer; }
+.kfs-lock svg { width: 18px; height: 18px; }
+.kfs-lock.on { background: rgba(255,161,92,.22); color: #FFB37A; }
 .kfs-c { height: 150px; border-radius: 26px; padding: 18px 20px; background: rgba(255,255,255,.045); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.06); display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
 .kfs-c.on { background: linear-gradient(150deg, rgba(255,161,92,.18), rgba(255,255,255,.04) 70%); box-shadow: inset 0 0 0 1.5px rgba(255,161,92,.45); }
 .kfs-h { display: flex; align-items: center; gap: 14px; }
@@ -1340,6 +1361,7 @@ export const fullCss = `
 .kfs-h b { display: flex; align-items: center; gap: 8px; font-size: 21px; font-weight: 800; white-space: nowrap; overflow: hidden; }
 .kfs-h b svg { width: 20px; height: 20px; flex: none; }
 .kfs-c.on .kfs-h b svg { color: #FF9F5A; }
+.kfs-c.cur { box-shadow: inset 0 0 0 2.5px #9C8CFF; }
 .kfs-h small { display: block; font-size: 15px; font-weight: 700; color: #B4AECB; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kfs-h .kf-round { width: 52px; height: 52px; }
 .kfs-f { display: flex; align-items: center; gap: 14px; }

@@ -172,12 +172,12 @@ function tileHtml(ctx, r, { wide, where = "" }) {
     w.pct != null && w.tone === "run" ? `<span class="ap2-pb"><i style="width:${Math.max(2, w.pct)}%"></i></span>` : ""
   }</span></button>`;
 }
-function bodyHtml(ctx, G) {
+function bodyHtml(ctx, G, keepRooms = false) {
   const isWide = (r) => r.w.tone !== "idle";
   let groups = G;
   if (pick) groups = G.filter((g) => g.id === pick);
   // Rooms with a single appliance share one section ("Rundt i huset"), each tile saying where it stands.
-  const singles = pick ? [] : groups.filter((g) => g.items.length === 1 && g.id !== AROUND);
+  const singles = pick || keepRooms ? [] : groups.filter((g) => g.items.length === 1 && g.id !== AROUND);
   let merged = groups;
   if (singles.length >= 2) {
     const around = groups.find((g) => g.id === AROUND);
@@ -210,19 +210,24 @@ export function kitchenAppliances(ctx, hereArea = null) {
     const i = PRIO.indexOf(r?.rtype);
     return i < 0 ? 10 : i + 1;
   };
-  const order = G.map((g, i) => ({ g, i, k: rank(g) })).sort((x, y) => x.k - y.k || x.i - y.i).map((x) => x.g);
+  const ranked = G.map((g, i) => ({ g, i, k: rank(g) })).sort((x, y) => x.k - y.k || x.i - y.i);
+  const order = ranked.map((x) => x.g);
+  // 0.82.0: the small and the big card show only the screen's room, the kitchen, the utility room and the living room
+  let near = ranked.filter((x) => x.k <= PRIO.length).map((x) => x.g);
+  if (!near.length) near = order.filter((g) => g.id !== AROUND); // a house without room types: all its rooms
+  const nearIds = new Set(near.flatMap((g) => g.items.map((r) => r.a.id)));
   const tone = { run: 0, alert: 1, done: 1, plan: 2 };
   // in room order; inside a room the running one first
-  const active = order.flatMap((g) => g.items.filter((r) => r.w.tone === "run" || r.w.tone === "plan" || (r.w.tone === "alert" && !r.m.offline)).sort((x, y) => (tone[x.w.tone] ?? 3) - (tone[y.w.tone] ?? 3))).map((r) => ({ ...r, roomName: info.name(r.room) }));
+  const active = near.flatMap((g) => g.items.filter((r) => r.w.tone === "run" || r.w.tone === "plan" || (r.w.tone === "alert" && !r.m.offline)).sort((x, y) => (tone[x.w.tone] ?? 3) - (tone[y.w.tone] ?? 3))).map((r) => ({ ...r, roomName: info.name(r.room) }));
   const keep = pick;
   pick = null;
   let tiles = "";
   try {
-    tiles = bodyHtml(ctx, order);
+    tiles = bodyHtml(ctx, near, true);
   } finally {
     pick = keep;
   }
-  return { active, tiles, tone };
+  return { active, tiles, tone, nearIds, order };
 }
 
 export function houseOverview(ctx) {

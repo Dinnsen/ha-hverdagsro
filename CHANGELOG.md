@@ -2,6 +2,19 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.82.0
+
+### Changed
+- Kitchen screen (Let): the small cards are a little taller, so nothing on them lies on top of anything else; the small Apparater card lists at most two appliances.
+- Kitchen screen (Let): the weather at the top shows the next 24 hours in small, like its popup: the icons, the temperature as a line, rain as bars, the dark hours and the wind.
+- Kitchen screen (Let): Apparater (the small card, the big card and the popup) shows only the screen's own room, the kitchen, the utility room and the living room. In the popup you pick an appliance on the right and it shows on the left; the chips at the top are gone.
+- Kitchen screen: Musik's popup has the speaker to control in a row at the top, the record player below. In Højttalere a tap on a speaker controls it, and "Med i gruppen" is now "Grupper" with a lock.
+- Kitchen screen (Let): the big Rum card has smaller buttons, slider and lamp buttons; its popup fits each room without scrolling (more lamps give more and smaller tiles), and lamps and moods are named without the room's name in front.
+
+### Fixed
+- Kitchen screen: Musik's tabs (Afspiller, Højttalere, Udforsk) all sit inside their pill again; a rule for the title capped the pill's width.
+- Kitchen screen: a car's photo in its popup fits and is centred in its box (a tall photo was cut off).
+
 ## 0.81.0
 
 ### Changed
