@@ -21,6 +21,7 @@ import { svg } from "./hv-icons.js";
 import { own } from "./hv-text.js";
 import { weatherKind } from "./hv-sky.js";
 import { housePicture, paintInto } from "./hv-husfront.js";
+import { skyDeco } from "./hv-husfront-sky.js";
 import { priceSlots, hourly, levelOf, priceUnit } from "./hv-cheap.js";
 import { openElpriser, elprisHero } from "./hv-elpris.js";
 import { evCars, carSheet, priceColor } from "./hv-energy.js";
@@ -821,7 +822,9 @@ function topHtml(ctx) {
     wx = `<button class="kk-wx" data-act="kk-weather" aria-label="${esc(t("Vejret"))}"><span class="kk-wxn">${svg(icoOf(W.cond, now))}<b class="num">${deg(W.temp)}</b></span><span class="kk-wxs">${esc(rw.r ? (rw.r.now ? t("Regn nu") : t("Regn fra kl. {h}", { h: pad(rw.r.from.getHours()) })) : t(WXT[W.cond] || "Vejret"))}</span>
       ${!K.full && W.hours.length >= 4 ? `<span class="kk-wxh kk-wxm">${miniChart(ctx, W)}</span>` : hrs.length ? `<span class="kk-wxh">${hrs.map((x) => `<span><small class="num">${pad(new Date(x.datetime).getHours())}</small>${svg(icoOf(x.condition, x.datetime))}<b class="num">${deg(x.temperature)}</b></span>`).join("")}</span>` : ""}</button>`;
   }
-  return `<div class="kk-clock"><b class="num" id="kk-time">${ctx.fmt.time(now)}</b><span>${esc(day)}</span></div>${wx}`;
+  // 0.84.0: the occasion as on Hjem ("Jul i morgen", "Glædelig jul"), under the date; only to read here
+  const oc = (ctx.panel?._decorChip?.() || "").replace(/^<button class="hl dchip" data-decor="1"/, '<span class="hl dchip kk-dchip"').replace(/<\/button>$/, "</span>");
+  return `<div class="kk-clock"><b class="num" id="kk-time">${ctx.fmt.time(now)}</b><span>${esc(day)}</span>${oc}</div>${wx}`;
 }
 function html(ctx) {
   const t = ctx.t, L = cards(ctx), n = L.length;
@@ -853,7 +856,7 @@ function shell(ctx) {
   const el = document.createElement("div");
   el.className = "kk";
   el.id = "kk";
-  el.innerHTML = `<div class="kk-sky" id="kk-sky"></div><div class="kk-house"><div class="kk-frame" id="kk-frame"><canvas id="kk-cv" width="2" height="2"></canvas><div class="kk-deco" id="kk-deco"></div></div></div><div class="kk-fx" id="kk-fx" aria-hidden="true"></div><div class="kk-shade"></div><div class="kk-ui" id="kk-ui"></div>`;
+  el.innerHTML = `<div class="kk-sky" id="kk-sky"></div><div class="kk-house"><div class="kk-frame" id="kk-frame"><canvas id="kk-cv" width="2" height="2"></canvas><div class="kk-deco" id="kk-deco"></div></div></div><div class="kk-occ" id="kk-occ" aria-hidden="true"></div><div class="kk-fx" id="kk-fx" aria-hidden="true"></div><div class="kk-shade"></div><div class="kk-ui" id="kk-ui"></div>`;
   ctx.root.appendChild(el);
   K.el = el;
   // a swipe along the row: the next page of cards, or the next card when one is big
@@ -957,6 +960,14 @@ function paintHouse(ctx) {
     deco.innerHTML = P.deco;
   }
   paintInto(el.querySelector("#kk-cv"), P.size, P.list);
+  // 0.84.0: the occasion's figures as on Hjem (Santa, the witch and the bats, fireworks, balloons), in the free sky
+  // between the words at the top and the cards. Not the moon: on Hjem it stands behind the house, and here the house's
+  // picture has its own sky.
+  const occ = el.querySelector("#kk-occ"), oh = P.occ ? skyDeco(P.occ.key, { W: Wd, t: Math.round(Hd * 0.5), wide: true, dark: S.dark }).front : "";
+  if (occ._h !== oh) {
+    occ._h = oh;
+    occ.innerHTML = oh;
+  }
 }
 function fx() {
   const box = K.el?.querySelector("#kk-fx");
@@ -1571,6 +1582,11 @@ const css = `
 .kkw-leg i.t { height: 4px; background: #F5B21E; } .kkw-leg i.r { width: 10px; background: #62B6FF; } .kkw-leg i.n { background: rgba(120,110,200,.35); }
 .kkw-chart { position: absolute; left: 18px; right: 18px; top: 42px; height: 250px; }
 .kkw-svg { position: absolute; left: 0; top: 0; overflow: visible; width: 100%; }
+/* 0.84.0: the occasion, as on Hjem */
+.kk-occ { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.kk-occ .hfx-santa svg { width: 210px; height: 70px; } .kk-occ .hfx-witch svg { width: 130px; height: 78px; }
+.kk-clock .kk-dchip { display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; margin-top: 14px; height: 38px; padding: 0 16px 0 12px; border-radius: 19px; background: rgba(20,16,40,.6); background: color-mix(in srgb, var(--dc) 30%, rgba(20,16,40,.55)); color: #fff; font-size: 17px; font-weight: 800; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--dc) 60%, transparent); }
+.kk-clock .kk-dchip .dem { font-size: 20px; line-height: 1; }
 /* 0.83.0: the pin (faint until it is on) */
 .kk-pin, .kk-spin { width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: #F3F1FA; opacity: .28; display: grid; place-items: center; cursor: pointer; padding: 0; }
 .kk-pin svg, .kk-spin svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; transform: rotate(35deg); }

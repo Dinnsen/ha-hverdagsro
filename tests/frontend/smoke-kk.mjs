@@ -282,7 +282,19 @@ const PIN = `(async () => { ${OPEN}
   return 'pinned card and popup stay; unpinned they close';
 })()`;
 
+/* 0.84.0: the occasion as on Hjem: its figures over the house and its chip under the date (a preview makes it
+   Halloween whatever the date). */
+const OCC = `(async () => { ${READY} p._preview = 'halloween'; ${OPEN.replace(READY, '')}
+  await wait(600);
+  if (!root.querySelector('#kk-occ .hfx-witch')) throw new Error('no witch over the house');
+  if (root.querySelector('#kk-occ .hfx-moon')) throw new Error('the moon stands in front of the house');
+  if (!/alloween/.test(root.querySelector('.kk-clock .kk-dchip')?.textContent || '')) throw new Error('no occasion under the date');
+  p._preview = ''; p._decorKey = ''; p.requestRender(true); await wait(1500);
+  return 'the occasion: ' + root.querySelector('.kk-clock .kk-dchip')?.textContent;
+})()`;
+
 export const runs = [
+  ["--mock", "husfront", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", OCC],
   ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", PIN],
   ["--mock", "middagsro", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", FULLPOP],
   ["--user", "tablet", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", GUARD],

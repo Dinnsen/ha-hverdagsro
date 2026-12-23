@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.84.0
+
+### Added
+- Kitchen screen: the occasions as on Hjem. Their figures fly over the house (Santa and his reindeer, the witch and the bats, fireworks, balloons), and the occasion stands under the date ("Jul i morgen", "Glædelig jul").
+
 ## 0.83.0
 
 ### Added
