@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.82.1
+
+### Fixed
+- Kitchen screen (Let): Apparater showed appliances from rooms that only looked like a utility room by name (a heat pump in "Værksted"). A room now counts as kitchen, utility room or living room only by the type the house gives it; a type guessed from an area's name counts only in a house without rooms of its own.
+
 ## 0.82.0
 
 ### Changed

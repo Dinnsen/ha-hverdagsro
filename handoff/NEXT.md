@@ -1,6 +1,10 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-23 (0.82.0).
+Last updated: 2026-12-23 (0.82.1).
+
+## 0.82.1
+- `kitchenAppliances` rank: `areaRoom`'s pseudo rooms carry a type guessed from the name (`guessType`: "værksted" →
+  utility); they count only when the house has no rooms. Smoke LET checks an appliance in "Værksted".
 
 ## 0.82.0 (fixes after the owner's test of 0.81.0 on the tablet; tested at 1280×800 with his house, Roboto like the tablet)
 - Local check with his real house: `node tests/frontend/private/k-run.mjs --mock proto --width 1280 --height 800 ...`

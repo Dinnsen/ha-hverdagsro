@@ -202,12 +202,16 @@ const PRIO = ["kitchen", "utility", "living"];
 export function kitchenAppliances(ctx, hereArea = null) {
   const R = rows(ctx), info = roomInfo(ctx);
   const G = groupsOf(ctx, R, info);
+  const houseRooms = (ctx.data?.house?.rooms || []).length > 0;
   const rank = (g) => {
     if (g.id === AROUND) return 99;
     const r = Roomkit.findRoom(ctx, g.id);
     const area = r?.area || String(g.id).replace(/^area:/, "");
     if (hereArea && area === hereArea) return 0;
-    const i = PRIO.indexOf(r?.rtype);
+    // 0.82.1: a room's type only counts when the house says it; a type guessed from an area's name ("Værksted" →
+    // utility room) counts only in a house without rooms of its own
+    const typed = r && (!r.pseudo || !houseRooms);
+    const i = typed ? PRIO.indexOf(r.rtype) : -1;
     return i < 0 ? 10 : i + 1;
   };
   const ranked = G.map((g, i) => ({ g, i, k: rank(g) })).sort((x, y) => x.k - y.k || x.i - y.i);
