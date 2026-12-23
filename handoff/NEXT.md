@@ -1,6 +1,11 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-23 (0.82.1).
+Last updated: 2026-12-23 (0.83.0).
+
+## 0.83.0
+- The pin (hv-kokken.js): `K.pin` = the pinned big card's key (`.kk-pin` in `.kk-acts`, beside Åbn); popups get
+  `.kk-spin` from `pinSheets` (in `paint` and the 1 s `tick`), pinned = `data-kk-pin="1"` on the `.sheet-bg`. The idle
+  close in `tick` skips both. Smoke PIN moves `Date.now` on to test it.
 
 ## 0.82.1
 - Musik's popup: `musicTick` (hv-kokken-fuld, called from the kitchen's 1 s `tick`) moves the time and bar and paints

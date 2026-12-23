@@ -261,7 +261,29 @@ const GUARD = `(async () => { ${OPEN}
   return 'page link → popup';
 })()`;
 
+/* 0.83.0: the pin. After two minutes without a touch a kiosk makes the big card small and closes popups, unless they
+   are pinned (the clock is moved on to get there). */
+const PIN = `(async () => { ${OPEN}
+  const real = Date.now, later = () => { const d = real() + 125e3; Date.now = () => d; }, back = () => (Date.now = real);
+  card('rum').querySelector('.kk-hit').click(); await wait(900);
+  const pin = card('rum').querySelector('.kk-pin'); if (!pin) throw new Error('no pin on the big card');
+  if (+getComputedStyle(pin).opacity > 0.5) throw new Error('the pin is not faint');
+  pin.click(); await wait(400); if (!card('rum').querySelector('.kk-pin.on')) throw new Error('the card is not pinned');
+  card('rum').querySelector('.kk-open').click(); await wait(1500);
+  const sp = root.querySelector('.sheet-bg .kk-spin'); if (!sp) throw new Error('no pin on the popup');
+  sp.click(); await wait(200);
+  later(); await wait(1600); back();
+  if (!root.querySelector('.sheet-bg')) throw new Error('the pinned popup closed by itself');
+  if (!root.querySelector('.kk-c.big[data-kk=rum]')) throw new Error('the pinned card went small');
+  root.querySelector('.sheet-bg .kk-spin').click(); card('rum').querySelector('.kk-pin').click(); await wait(400);
+  later(); await wait(1600); back();
+  if (root.querySelector('.sheet-bg')) throw new Error('the popup stays without its pin');
+  if (root.querySelector('.kk-c.big')) throw new Error('the card stays big without its pin');
+  return 'pinned card and popup stay; unpinned they close';
+})()`;
+
 export const runs = [
+  ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", PIN],
   ["--mock", "middagsro", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", FULLPOP],
   ["--user", "tablet", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", GUARD],
   ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", FULL],
