@@ -632,7 +632,7 @@ function stageInfo(ctx, c) {
   return `<div class="cp-chips">${bits.join("")}</div>${temps}`;
 }
 
-export function carSheet(ctx, key, tab = "now") {
+export function carSheet(ctx, key, tab = "now", opts = {}) {
   const find = () => evCars(ctx).find((x) => x.key === key || x.statusEntity === key);
   let c = find();
   if (!c) return;
@@ -654,7 +654,7 @@ export function carSheet(ctx, key, tab = "now") {
       <section class="cp-card"><div class="cp-h"><h3>${svg("cal")}<span>${esc(ctx.t("Ugen"))}</span></h3><span class="meta" id="cp-wk-meta"></span></div><div class="cw" id="cp-week"></div></section>
     </div></div>
     <div class="sheet-actions"><button class="btn soft" data-close>${esc(ctx.t("Luk"))}</button><button class="btn" id="evp-open">${esc(ctx.t("Åbn i EV Planner ›"))}</button></div></div>`,
-    { wide: true, cls: "car-sheet cp-sheet" }
+    { wide: true, cls: `car-sheet cp-sheet${opts.no3d ? " cp-no3d" : ""}` }
   );
   const $ = (sel) => s.el.querySelector(sel);
   const busy = () => {
@@ -697,7 +697,8 @@ export function carSheet(ctx, key, tab = "now") {
   const mountCar = () => {
     const box = $("#cp-car");
     if (!box) return;
-    if (st3.body === "photo" && c.image) return picture();
+    // 0.81.0: the kitchen screen asks for no 3D car (the tablet is slow); a photo or the car icon instead
+    if ((st3.body === "photo" && c.image) || opts.no3d) return picture();
     const Car = loadCar3d(ctx, mountCar);
     if (!Car) return picture();
     if (car3d) return;
@@ -1101,6 +1102,8 @@ button.st.el:active { transform: scale(.99); }
 .cp-h h3 .ic { width: 20px; height: 20px; color: var(--cc); }
 .cp-h .meta { font-size: 12.5px; color: var(--muted); font-weight: 700; font-variant-numeric: tabular-nums; }
 .cp-stage { position: relative; height: 250px; border-radius: 22px; overflow: hidden; background: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--cc) 16%, var(--surface-2)), var(--surface-2) 70%); }
+.cp-no3d .cp-stage { height: 150px; }
+.cp-no3d .cp-stage.clim::before { animation: none; }
 .cp-stage.night { background: radial-gradient(120% 90% at 50% 0%, #2A3358, #151a2e 75%); }
 .cp-stage.clim.heat::before, .cp-stage.clim.cool::before { content: ""; position: absolute; inset: 0; pointer-events: none; animation: cpglow 3s ease-in-out infinite; }
 .cp-stage.clim.heat::before { background: radial-gradient(60% 50% at 50% 62%, rgba(240,112,58,.32), transparent 70%); }

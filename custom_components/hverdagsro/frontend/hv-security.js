@@ -602,6 +602,14 @@ export function kitchenSecList(ctx) {
   rows.sort((a, b) => rank(a) - rank(b) || String(a.name).localeCompare(String(b.name), ctx.locale?.()));
   return { look: alarmLook(ctx), rows };
 }
+/* 0.81.0: the kitchen screen's cameras: name and a still picture (fresh every 10 seconds; one shown at a time). */
+export function kitchenCams(ctx) {
+  try {
+    return cams(ctx).map((id) => ({ id, name: camItem(ctx, id).name || ctx.name(id), src: camSrc(ctx, id), off: ctx.hass.states[id]?.state === "unavailable" }));
+  } catch (e) {
+    return [];
+  }
+}
 /* 0.80.0: the last day's events for the kitchen screen's Sikkerhed (Let): time, kind and the sentence. */
 export function kitchenSecEvents(ctx, n = 3) {
   try {

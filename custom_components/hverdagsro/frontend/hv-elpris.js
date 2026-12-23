@@ -243,6 +243,16 @@ export function startBilligst(ctx, a, opts = {}) {
 }
 
 /* ------------------------------------------------------------------ the Elpriser sheet */
+/* 0.81.0: the kitchen screen's big Strøm card shows the same as the top of this popup. */
+export function elprisHero(ctx, now = new Date()) {
+  let slots = [];
+  try {
+    slots = priceSlots(ctx);
+  } catch (e) {
+    slots = [];
+  }
+  return heroHtml(ctx, slots, now);
+}
 function heroHtml(ctx, slots, now) {
   const t = ctx.t;
   const { unit, cur } = priceUnit(ctx);
@@ -570,7 +580,7 @@ const css = `
 .ep-bar.none { height: 3px; background: rgba(255,255,255,.18); }
 .ep-bar.on { filter: brightness(1.25); box-shadow: 0 0 0 2px rgba(255,255,255,.6); }
 .ep-nat { position: absolute; top: -8px; bottom: 0; border-radius: 10px; background: rgba(127,180,255,.2); box-shadow: inset 0 0 0 1px rgba(127,180,255,.35); pointer-events: none; }
-.ep-nat b { position: absolute; top: 2px; left: 0; padding: 2px 8px; font-size: 10.5px; font-weight: 800; color: #CFE0FF; }
+.ep-nat b { position: absolute; top: 2px; right: 0; padding: 2px 8px; font-size: 10.5px; font-weight: 800; color: #CFE0FF; }
 .ep-fcline { position: absolute; top: -8px; bottom: 0; border-left: 1.5px dashed rgba(255,255,255,.35); pointer-events: none; }
 .ep-fcline b { position: absolute; top: 2px; left: 5px; font-size: 10px; font-weight: 800; opacity: .7; white-space: nowrap; }
 .ep-nowl { position: absolute; top: -8px; bottom: 0; width: 2px; margin-left: -1px; background: #fff; border-radius: 1px; pointer-events: none; animation: epnow 2.4s ease-in-out 3; }

@@ -1,6 +1,22 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-22 (0.80.0).
+Last updated: 2026-12-23 (0.81.0).
+
+## 0.81.0 (kitchen screen Let 4, design "Let 4: dine rettelser" on the runde 8 canvas, boards L5_*)
+- Strøm: `elprisHero` (hv-elpris) is Let's big card (`.kl-sb`); the NAT label sits right in its box.
+- Apparater: hv-apphouse `kitchenAppliances(ctx, area)` (rooms: the screen's area, kitchen, utility, living, then the
+  house's order; `active` = run/plan/alert that answers; `tiles` = the phone's tiles); hv-kokken-let `applLite`,
+  `lApplList` (small card), `openApplLet` (left: the chosen active one with `heroHtml` and the apb-call buttons; right:
+  the tiles, ap-open opens the board). The big card is unchanged (the owner's wish).
+- Indkøb: `openShopLet` (Middagsro's `rema_list` from middagsro/state, else the shopping todo list; middagsro/search
+  and middagsro/list/add; ticking off = todo.update_item with the line's uid; aisles guessed by `SHOP_G`). `kf-shop`
+  opens it.
+- Sikkerhed: `sikLeft` (big card and popup left), icon tiles `.kl-si`, cameras via hv-security `kitchenCams` (a still
+  picture, one at a time, `L.cam`).
+- Rum: `roomsBig` = the screen's room and the hall (rtype "hall", else a lit room); the popup is unchanged (the owner's
+  message about it was cut off; ask).
+- Biler: no Smart / Lad nu on the big card; `carSheet(ctx, key, tab, { no3d: true })` from the kitchen.
+- Musik: the speakers as a row (`.kf-zc`) in Afspiller; the tab pill fits its tabs.
 
 ## 0.80.0 (kitchen screen Let 3, design "Let 3: store kort og popups" on the runde 8 canvas, boards L4_*)
 - Let opens Fuld's popups still: `openMusic(ctx, zone)` (three tabs), `openCars`, `openMeals(ctx, H, more)`; `openPop`

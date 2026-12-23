@@ -31,7 +31,7 @@ const OPENS = `(async () => { ${OPEN}
 const BIG = `(async () => { ${OPEN}
   card('strom').querySelector('.kk-hit').click(); await wait(900);
   const r = card('strom').getBoundingClientRect(); if (Math.round(r.width) !== 440 || Math.round(r.height) !== 360) throw new Error('big card ' + r.width + 'x' + r.height);
-  if (!card('strom').querySelector('.kk-pb i')) throw new Error('no price bars');
+  if (!card('strom').querySelector('.kk-pb i, .kl-sb .ep-bar')) throw new Error('no price bars');
   if (getComputedStyle(card('strom').querySelector('.kk-open')).opacity === '0') { await wait(500); }
   const row = root.querySelector('#kk-row').getBoundingClientRect(), y = row.bottom - 60;
   const ev = (t, x) => card('strom').dispatchEvent(new PointerEvent(t, { bubbles: true, composed: true, clientX: x, clientY: y, pointerId: 1, pointerType: 'touch' }));
@@ -117,21 +117,41 @@ const LET = `(async () => { ${OPEN}
   const pop = async (k) => { await big(k); card(k).querySelector('.kk-open').click(); await wait(1200); const s = root.querySelector('.sheet.kf-psheet.kl-still'); if (!s) throw new Error(k + ': no still popup'); return s; };
   const shut = async () => { root.querySelectorAll('.sheet-bg').forEach((b) => b.close()); await wait(400); };
   let c = await big('biler'); if (!c.querySelector('.kl-bb .kl-bc') || !c.querySelector('.kl-bbars i')) throw new Error('no EV Planner big card');
-  const now = c.querySelector('[data-act=kl-evmode][data-v=charge_now]'); if (now) { now.click(); await wait(400); if (!calls.some((x) => /vehicle_set$/.test(x.type))) throw new Error('mode not sent'); }
+  if (c.querySelector('[data-act=kl-evmode]')) throw new Error('Smart / Lad nu still on the big card');
+  c.querySelector('.kl-bc[data-act=kk-car]').click(); await wait(1200);
+  const cs = root.querySelector('.sheet.cp-sheet.cp-no3d'); if (!cs) throw new Error('no car popup');
+  if (cs.querySelector('canvas.cp-canvas')) throw new Error('a 3D car in the kitchen');
+  await shut();
   let s = await pop('biler'); if (!s.querySelector('.kfb-tn h3') || !s.querySelector('.kfb-wk')) throw new Error('no Biler popup');
   await shut();
   c = await big('mad'); if (!c.querySelector('.kl-mb .kl-mbt')?.textContent.trim() || c.querySelectorAll('.kl-mwd').length < 2) throw new Error('no Middagsro big card');
   s = await pop('mad'); if (!s.querySelector('.kfd.more') || !s.querySelector('.kfd-x .kfd-xb')) throw new Error('no Madplan popup with shopping');
   await shut();
-  s = await pop('sik'); if (!s.querySelector('.kl-sec .kl-sec-ring') || !s.querySelector('[data-act=kl-alarm]')) throw new Error('no Sikkerhed popup');
-  if (s.querySelector('.sec-plan, img, svg.iso')) throw new Error('a plan or a picture in Let');
+  // 0.81.0: Strøm's big card is the Elpriser popup's top; Apparater's popup has the active one and every appliance
+  c = await big('strom'); if (!c.querySelector('.kl-sb .ep-hero .ep-bar') || !c.querySelector('.kl-sb .ep-pair')) throw new Error('no price hero on the big Strøm card');
+  s = await pop('appl'); if (!s.querySelector('.kl-ap-l .kl-ap-t b') || s.querySelectorAll('.kl-ap-r .ap2-tile').length < 3) throw new Error('no Apparater popup with tiles');
   await shut();
+  // Indkøb in Middagsro's way: the list by aisle, search the shop and add a product
+  c = await big('mad'); c.querySelector('[data-act=kf-shop]').click(); await wait(1200);
+  s = root.querySelector('.sheet .kl-shop'); if (!s || !s.querySelector('.kl-shg .kl-shr')) throw new Error('no Indkøb popup');
+  const inp = s.querySelector('.kl-shq input'); inp.value = 'kaf'; inp.dispatchEvent(new Event('input', { bubbles: true, composed: true })); await wait(900);
+  const hit = root.querySelector('.kl-shop [data-act=kl-shpick]'); if (!hit) throw new Error('no search hits');
+  hit.click(); await wait(500); if (!calls.some((x) => x.type === 'middagsro/list/add' && x.product_id)) throw new Error('the product was not added');
+  await shut();
+  // Sikkerhed: the big card has the alarm and the camera button; the popup has icon tiles, and a camera opens one at a time
+  c = await big('sik'); if (!c.querySelector('.kl-sbg .kl-sec-ring') || !c.querySelector('.kl-sbg [data-act=kl-cam]')) throw new Error('no Sikkerhed big card');
+  s = await pop('sik'); if (!s.querySelector('.kl-sec .kl-sec-ring') || !s.querySelector('.kl-sis .kl-si')) throw new Error('no Sikkerhed popup');
+  if (s.querySelector('.sec-plan, svg.iso')) throw new Error('a plan in Let');
+  s.querySelector('.kl-cams [data-act=kl-cam]').click(); await wait(400); if (!root.querySelector('.kl-camv')) throw new Error('the camera did not open');
+  if (s.querySelector('.kl-sis')) throw new Error('the tiles and the camera at once');
+  await shut();
+  c = await big('rum'); if (c.querySelectorAll('.kl-rbig .kl-rb').length < 1 || !c.querySelector('.kl-rbig input[data-in=kl-rbri]')) throw new Error('no Rum big card');
   s = await pop('rum'); if (!s.querySelector('.kl-rm .kl-lt') || !s.querySelector('input[data-in=kl-rbri]')) throw new Error('no Rum popup');
   const before = calls.length; s.querySelector('[data-act=kl-lamp]').click(); await wait(400);
   if (!calls.slice(before).some((x) => x.type === 'call_service' && x.domain === 'homeassistant')) throw new Error('the lamp was not switched');
   const rs = s.querySelectorAll('[data-act=kl-rsel]'); if (rs.length > 1) { rs[1].click(); await wait(400); if (!root.querySelector('[data-act=kl-rsel].on')) throw new Error('room not chosen'); }
   await shut();
-  return 'Let: big Biler and I aften, popups biler, mad, sikkerhed, rum';
+  return 'Let: big Strøm, Biler, I aften, Sikkerhed and Rum; popups apparater, biler, mad, indkøb, sikkerhed, rum';
 })()`;
 
 /* 0.78.0: Musik plays in the screen's own room: Fully Kiosk's device id → its device's area, else ?rum= (kept on the
@@ -212,7 +232,7 @@ export const runs = [
   ["--user", "tablet", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", GUARD],
   ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", FULL],
   ["--user", "tablet", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", SHARED],
-  ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", LET],
+  ["--mock", "middagsro", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", LET],
   ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", HERE],
   ["--mock", "middagsro", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", COOK],
   ["--mock", "husfront", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", OPENS],

@@ -22,7 +22,7 @@ import { own } from "./hv-text.js";
 import { weatherKind } from "./hv-sky.js";
 import { housePicture, paintInto } from "./hv-husfront.js";
 import { priceSlots, hourly, levelOf, priceUnit } from "./hv-cheap.js";
-import { openElpriser } from "./hv-elpris.js";
+import { openElpriser, elprisHero } from "./hv-elpris.js";
 import { evCars, carSheet, priceColor } from "./hv-energy.js";
 import { roomCards } from "./hv-rumkort.js";
 import { cardRooms, screenArea } from "./hv-hjemrum.js";
@@ -35,7 +35,7 @@ import { deck } from "./hv-deck.js";
 import { dishArt } from "./hv-dish.js";
 import { dinnerOn, mealsFor } from "./hv-lists.js";
 import { faces, fullActs, fullInputs, fullCss, paintEv, fullPaint, openMusic, openCars, openMeals, plate, mealDays } from "./hv-kokken-fuld.js";
-import { openCarsLet, openSikLet, openRoomsLet, roomsBig, roomsLite, letPaint, letActs, letInputs, letCss, lf, lBars, lAppl, lDeck, lDish, lCars, lShield, lRooms, lWx, lBins } from "./hv-kokken-let.js";
+import { openCarsLet, openSikLet, sikLeft, openRoomsLet, openApplLet, openShopLet, applLite, lApplList, roomsBig, roomsLite, letPaint, letActs, letInputs, letCss, lf, lBars, lAppl, lDeck, lDish, lCars, lShield, lRooms, lWx, lBins } from "./hv-kokken-let.js";
 
 const SM = 132, BIG = 440, GAP = 10, BH = 360, IDLE = 120e3;
 const C = { strom: "#F5C84B", appl: "#62B6FF", musik: "#FFA15C", biler: "#4ADE80", mad: "#FF7A6B", rut: "#9C8CFF", sik: "#4ADE80", rum: "#F5C84B", kal: "#F98BC4", vejr: "#62B6FF", ur: "#FFA15C", affald: "#4ADE80" };
@@ -260,6 +260,8 @@ function cStrom(ctx) {
   return {
     k: "strom", label: t("Strøm"), icon: "bolt",
     let: K.full ? null : () => lf(lBars(H.slice(0, 12).map((x) => [x.p - Math.min(0, lo), priceColor(x.p)])), `${ctx.fmt.num(p, 2)}<small>${esc(cur)}</small>`, cheap()),
+    // 0.81.0 (Let): the big card is the top of the Elpriser popup (price now, the 30 hours, tonight and tomorrow)
+    letBig: K.full ? null : () => `<div class="kl-sb">${elprisHero(ctx, now)}</div>`,
     small: `<div class="kk-pbars">${barsS}</div><b class="kk-v num">${ctx.fmt.num(p, 2)}<small> ${esc(cur)}</small></b>`,
     big: `<div class="kk-bh"><b class="kk-huge num">${ctx.fmt.num(p, 2)}</b><span class="kk-u">${esc(priceUnit(ctx).unit)}</span><span class="kk-tag lv-${lv}">${esc(word)}</span></div>
       <div class="kk-bs"><b class="ok">${esc(t("Billigst {from}", { from: ctx.fmt.time(min.at) }))}</b> · ${ctx.fmt.num(min.p, 2)} ${esc(cur)} · ${esc(t("dyrest {from}", { from: ctx.fmt.time(max.at) }))}</div>
@@ -296,6 +298,12 @@ function cAppl(ctx) {
   }).join("");
   // 0.79.0 (Let): the machine's own picture, and what it does in a word or a time
   const letFace = () => {
+    // 0.81.0: the active ones in the kitchen's order (the screen's room, kitchen, utility room, living room)
+    const AL = applLite(ctx)?.active || [];
+    if (AL.length > 1) {
+      const run = AL.filter((r) => r.w.tone === "run").length, first = AL[0];
+      return lf(lApplList(ctx, AL), run ? `${run}<small> ${esc(t("kører"))}</small>` : esc(first.w.sub), `${first.a.name || kindName(first.a.kind)} · ${first.w.sub}`, AL.some((r) => r.w.tone === "alert"));
+    }
     let val = esc(s.txt), sub = name, hot = false;
     if (m?.running && m.left != null) {
       val = m.left >= 60 ? `${Math.floor(m.left / 60)}.${pad(m.left % 60)}<small>${esc(t("t"))}</small>` : `${m.left}<small>${esc(t("min"))}</small>`;
@@ -311,11 +319,11 @@ function cAppl(ctx) {
     return lf(hero ? lAppl(hero, { washer: 128, dryer: 140, dish: 100, oven: 132 }[a.kind]) : `<div class="kl-shield">${svg(a.kind)}</div>`, val, sub, hot);
   };
   return {
-    k: "appl", label: t(SHORT[a.kind] || "Apparater"), icon: a.kind,
+    k: "appl", label: t(!K.full && (applLite(ctx)?.active.length || 0) > 1 ? "Apparater" : SHORT[a.kind] || "Apparater"), icon: a.kind,
     let: K.full ? null : letFace,
     small: `<span class="kk-sart">${svg(a.kind)}</span><b class="kk-v t">${esc(s.txt.length > 11 ? s.txt.split(" ").slice(-1)[0] : s.txt)}</b>`,
     big: `<div class="kk-appl">${hero || `<div class="kk-applf">${svg(a.kind)}<b>${esc(s.txt)}</b></div>`}</div>${others ? `<div class="kk-minis">${others}</div>` : ""}`,
-    open: (c) => openBoard(c, a.id),
+    open: (c) => (K.full ? openBoard(c, a.id) : openApplLet(c)),
   };
 }
 
@@ -382,8 +390,15 @@ function cBiler(ctx) {
   const first = cars.find((c) => c.charging) || cars[0];
   // 0.79.0 (Let): each car with its name and battery; under them only what matters
   const letFace = () => {
-    const sub = first.target ? t("{name} · mål {n} %", { name: first.name, n: first.target }) : first.name;
-    return lf(lCars(cars.slice(0, 2)), esc(first.charging ? t("Lader nu") : word(first)), sub, !!first.charging);
+    // 0.80.1: with more cars, the words are about all of them (not the first car's "Hjemme")
+    if (cars.length === 1) {
+      const sub = first.target ? t("{name} · mål {n} %", { name: first.name, n: first.target }) : first.name;
+      return lf(lCars(cars), esc(first.charging ? t("Lader nu") : word(first)), sub, !!first.charging);
+    }
+    const ch = cars.filter((c) => c.charging), home = cars.filter((c) => c.home !== false).length;
+    const val = ch.length ? t("Lader nu") : home === cars.length ? t("Alle hjemme") : home ? t("{n} af {m} hjemme", { n: home, m: cars.length }) : t("Alle ude");
+    const sub = ch.length ? ch.map((c) => c.name).join(" · ") : t("{n} biler · ingen lader", { n: cars.length });
+    return lf(lCars(cars.slice(0, 2)), esc(val), sub, !!ch.length);
   };
   // 0.80.0 (Let): the big card in EV Planner's way: tonight in a line, a tile per car (battery, goal, ready), the next
   // day's prices with the charging window under them, and Smart / Lad nu
@@ -398,7 +413,7 @@ function cBiler(ctx) {
     const tiles = cars.slice(0, 2).map((c) => {
       const p = Math.max(0, Math.min(100, c.soc ?? 0)), tg = c.target != null ? Math.max(0, Math.min(100, Math.round(c.target))) : null;
       const line = [c.deadline ? t("klar {t}", { t: hm(c.deadline) }) : c.charging ? t("lader nu") : c.connected ? t("tilsluttet") : c.home === false ? t("ude") : t("hjemme"), tg != null ? t("mål {n} %", { n: tg }) : ""].filter(Boolean).join(" · ");
-      return `<button class="kl-bc" style="--c:${esc(c.color || "#4ADE80")}" data-act="kl-bcars"><span class="kl-bcn">${svg(c.charging ? "bolt" : "car")}<b>${esc(c.name)}</b></span><b class="kl-bcp num">${c.soc ?? "–"} %</b><span class="kl-bcb"><i style="width:${p}%"></i>${tg != null ? `<u style="left:${tg}%"></u>` : ""}</span><small>${esc(line)}</small></button>`;
+      return `<button class="kl-bc" style="--c:${esc(c.color || "#4ADE80")}" data-act="kk-car" data-id="${esc(c.key)}"><span class="kl-bcn">${svg(c.charging ? "bolt" : "car")}<b>${esc(c.name)}</b><i class="kl-bcgo">›</i></span><b class="kl-bcp num">${c.soc ?? "–"} %</b><span class="kl-bcb"><i style="width:${p}%"></i>${tg != null ? `<u style="left:${tg}%"></u>` : ""}</span><small>${esc(line)}</small></button>`;
     }).join("");
     let H = [];
     try {
@@ -418,9 +433,8 @@ function cBiler(ctx) {
       const min = H.reduce((a, b) => (b.p < a.p ? b : a));
       pr = `<div class="kl-bpr"><div><span>${esc(t("Det næste døgn"))}</span><span>${esc(t("billigst kl. {h}", { h: pad(min.at.getHours()) }))} · ${ctx.fmt.num(min.p, 2)} ${esc(cur)}</span></div><div class="kl-bbars">${bars}</div><div class="kl-bwin">${win}</div></div>`;
     }
-    const mode = lead?.settings?.mode || cars[0].settings?.mode || "smart", mc = lead || cars[0];
-    const seg = mc.vehicleId ? `<div class="kl-bseg">${[["smart", "Smart", "sparkle"], ["charge_now", "Lad nu", "bolt"]].map(([k, l, i]) => `<button data-act="kl-evmode" data-id="${esc(mc.key)}" data-v="${k}" aria-pressed="${mode === k}">${svg(i)}${esc(t(l))}</button>`).join("")}</div>` : "";
-    return `<div class="kl-bb"><div class="kl-bbh"><b>${esc(head)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div><div class="kl-bcs">${tiles}</div>${pr}${seg}</div>`;
+    // 0.81.0: no Smart / Lad nu here; a tap on a car opens its own popup (EV Planner's car sheet, without the 3D car)
+    return `<div class="kl-bb"><div class="kl-bbh"><b>${esc(head)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</div><div class="kl-bcs">${tiles}</div>${pr}</div>`;
   };
   return {
     k: "biler", label: t("Biler"), icon: "car",
@@ -470,7 +484,7 @@ function cMad(ctx) {
       days = [];
     }
     const tm = days[1];
-    const wk = days.slice(1, 6).map((x) => `<div class="kl-mwd"><span>${x.title ? plate(x.title, 44) : "<i></i>"}</span><small>${esc(ctx.fmt.day(x.d).slice(0, 3).toUpperCase())}</small></div>`).join("");
+    const wk = days.slice(1, 6).map((x) => `<div class="kl-mwd"><span>${x.title ? plate(x.title, 38) : "<i></i>"}</span><small>${esc(ctx.fmt.day(x.d).slice(0, 3).toUpperCase())}</small><b>${esc(x.title || "–")}</b></div>`).join("");
     const shop = (ctx.data.settings.todo || []).find((e) => ctx.hass.states[e] && (ctx.hass.entities?.[e]?.platform === "middagsro" || /middagsro/i.test(e)));
     const n = shop ? Number(ctx.hass.states[shop].state) || 0 : 0;
     return `<div class="kl-mb"><span class="kl-mbp">${plate(title, 156)}</span><div class="kl-mbi"><b class="kl-mbt">${esc(title)}</b>
@@ -542,6 +556,8 @@ function cSik(ctx) {
     k: "sik", label: t("Sikkerhed"), icon: "shield",
     lc: open ? "#FFA15C" : null,
     let: K.full ? null : letFace,
+    // 0.81.0 (Let): the big card is the popup's left side: the ring, the words, the chips, the alarm and the cameras
+    letBig: K.full ? null : () => `<div class="kl-sbg">${sikLeft(ctx, { log: false, cam: true })}</div>`,
     small: `<span class="kk-shield${open ? " warn" : ""}">${svg(armed ? "lock" : open ? "door" : "shield")}</span><b class="kk-v t">${esc(open ? t("{n} åben", { n: open }) : t("Alt lukket"))}</b>`,
     big: `<div class="kk-sik"><span class="kk-shield big${open ? " warn" : ""}" style="--c:${esc(col)}">${svg(armed ? "lock" : "shield")}</span><div><small class="kk-k" style="color:${esc(col)}">${esc(label)}</small>
       <b class="kk-dish">${esc(open ? (open === 1 ? t("1 ting står åben") : t("{n} ting står åbne", { n: open })) : t("Alt er lukket"))}</b>
@@ -1179,6 +1195,8 @@ const cook = own("kokken", (ctx) => {
 const acts = {
   ...fullActs((ctx) => paint(ctx), { timers, saveTimers, addTimer, page: (c, v) => pageOpen(c, v) }),
   ...letActs,
+  // 0.81.0: Indkøb opens its own popup (in Middagsro's way, with Tilføj vare) instead of the Lister page
+  "kf-shop": (el, ev, ctx) => openShopLet(ctx),
   "kl-cars": (el, ev, ctx) => openCarsLet(ctx),
   "kk-focus": (el, ev, ctx) => {
     K.focus = K.focus === el.dataset.k ? null : el.dataset.k;
@@ -1196,9 +1214,8 @@ const acts = {
   "kk-weather": (el, ev, ctx) => openWeather(ctx),
   "kk-close": (el, ev, ctx) => close(ctx),
   "kk-board": (el, ev, ctx) => openBoard(ctx, el.dataset.id),
-  "kk-car": (el, ev, ctx) => carSheet(ctx, el.dataset.id),
+  "kk-car": (el, ev, ctx) => carSheet(ctx, el.dataset.id, "now", { no3d: true }),
   "kk-cook": (el, ev, ctx) => cook(ctx),
-  "kl-bcars": (el, ev, ctx) => openCars(ctx),
   "kk-open-mad": (el, ev, ctx) => openMeals(ctx, HELP, true),
   "kk-alarm": (el, ev, ctx) => ctx.acts.alarm?.(null, null, ctx),
   "kk-run": (el, ev, ctx) => {
@@ -1540,6 +1557,9 @@ const css = `
 `;
 
 const en = {
+  "Rundt i huset": "Around the house", "{n} apparater": "{n} appliances", "1 apparat": "1 appliance", "Åbn {what}": "Open {what}", "Hele huset": "The whole house",
+  "kører": "running", "{n} kører": "{n} running", "{n} vil have hjælp": "{n} want a hand", "Alt er stille": "All is quiet", "Ingen apparater": "No appliances", "Mere": "More", "Ingen indkøbsliste": "No shopping list", "1 vare": "1 item", "{n} varer": "{n} items", "ca. {n} kr": "about {n} kr", "Søger …": "Searching …", "Tilføj “{q}”": "Add “{q}”", "som tekst": "as text", "Ofte købt": "Often bought", "Lyn-tilføj": "Quick add", "Mangler I noget?": "Missing anything?", "Tilføj vare – fx mælk, bananer": "Add an item – e.g. milk, bananas", "Tilføj vare": "Add an item", "Tilføj": "Add", "{n} {u} tilbage": "{n} {u} left", "Køb {name}": "Buy {name}", "{name} er på listen": "{name} is on the list", "{name} er købt": "{name} is bought", "Frugt og grønt": "Fruit and vegetables", "Mejeri og æg": "Dairy and eggs", "Kød og fisk": "Meat and fish", "Brød": "Bread", "Frost": "Frozen", "Husholdning": "Household", "Kolonial": "Groceries", "Kameraer": "Cameras", "Kameraet svarer ikke": "The camera isn't responding", "Luk kamera": "Close camera",
+  "Alle hjemme": "All home", "Klar": "Ready", "{n} af {m} hjemme": "{n} of {m} home", "Alle ude": "All away", "{n} biler · ingen lader": "{n} cars · none charging",
   "{name} lader nu": "{name} is charging now", "{name} lader {from}–{to}": "{name} charges {from}–{to}", "Ingen bil skal lade i nat": "No car needs to charge tonight", "{name} skal ikke lade": "{name} doesn't need to charge", "{n} kr. i alt": "{n} kr. in all", "klar {t}": "ready {t}", "tilsluttet": "plugged in", "ude": "away", "hjemme": "home", "Det næste døgn": "The next 24 hours", "billigst kl. {h}": "cheapest at {h}", "Madplanen": "The meal plan", "Indkøb · {n}": "Shopping · {n}", "Indkøb": "Shopping", "Døre lukket": "Doors closed", "Vinduer lukket": "Windows closed", "Låst": "Locked", "Røg OK": "Smoke OK", "Alarm": "Alarm", "Seneste døgn": "Last 24 hours", "Døre": "Doors", "Vinduer": "Windows", "Låse": "Locks", "Røg og vand": "Smoke and water", "{n} ulåst": "{n} unlocked", "Tjek nu": "Check now", "Alle låst": "All locked", "Alt OK": "All OK", "Alle lukket": "All closed", "Lås": "Lock", "+ {n} mere": "+ {n} more", "Ingen døre eller vinduer er sat op": "No doors or windows are set up", "{n} af {m} rum med lys tændt": "{n} of {m} rooms with lights on", "Dør": "Door", "åben": "open", "{n} af {m} tændt": "{n} of {m} on", "Ingen lamper": "No lamps", "Sluk alt": "All off", "Sluk {name}": "Turn off {name}", "Tænd {name}": "Turn on {name}", "Hele rummet": "The whole room", "Tændt": "On", "Lysstyrke i {name}": "Brightness in {name}", "Stemninger": "Moods", "Også i rummet": "Also in the room", "Lys": "Lights", "Ingen rum": "No rooms", "+ {n} varer mere": "+ {n} more items", "{n} mangler": "{n} missing", "Alt er købt.": "Everything is bought.", "Indkøbslisten": "The shopping list", "Ugens budget": "The week's budget", "tilbage": "left", "Brugt {a} af {b} {u}": "Spent {a} of {b} {u}", "{n} personer": "{n} people", "Favorit": "Favourite", "Note": "Note",
   "Billigst {from}–{to}": "Cheapest {from}–{to}", "t": "h", "Færdig {t}": "Done {t}", "Kan tømmes": "Ready to empty", "Starter da": "Starts then", "på pause": "paused", "stille": "quiet", "Lader nu": "Charging now", "{name} · mål {n} %": "{name} · goal {n} %", "Aftensmad": "Dinner", "rester": "leftovers", "af {n}": "of {n}", "rum med lys tændt": "rooms with lights on",
   "Køkkenskærm": "Kitchen screen", "Tryk på et kort · swipe for flere": "Tap a card · swipe for more", "Swipe til næste · tryk på huset for at gøre det lille igen": "Swipe to the next · tap the house to make it small again",
