@@ -1,6 +1,12 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-27 (0.85.0).
+Last updated: 2026-12-27 (0.85.1).
+
+## 0.85.1
+- Musik popup › Udforsk (`popExplore`, hv-kokken-fuld.js): `.kfx-q` search field (`kf-q`, 350 ms) over the browse
+  chips; ≥ 2 letters → `sqResults` (hverdagsro/spotify/search for the chosen source's account, else the first; cached
+  in `SQ.res`), drawn straight into `#kfx-res` by `sqPaint` while the field has focus; `kf-qplay` = `quickPlay`.
+  Smoke SPQ.
 
 ## 0.85.0
 - Let's Apparater popup (`applWide`, hv-kokken-let.js): the left side is `liveHtml(ctx, a, m, { noPlus: true })` from
