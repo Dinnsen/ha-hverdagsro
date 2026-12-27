@@ -329,7 +329,22 @@ const APPL = `(async () => { ${OPEN}
   return 'Apparater: big card picks, popup has ' + chips.length + ' programmes and no Mere';
 })()`;
 
+// 0.85.1: Udforsk in Musik's popup has a search in Spotify; a hit plays and goes back to Afspiller
+const SPQ = `(async () => { ${OPEN}
+  root.querySelector('[data-act=kk-focus][data-k=musik]').click(); await wait(700);
+  root.querySelector('[data-act=kk-open][data-k=musik]').click(); await wait(900);
+  root.querySelector('[data-act=kf-pm][data-v=udf]').click(); await wait(700);
+  const i = root.querySelector('.sheet .kfx-q input'); if (!i) throw new Error('no search field in Udforsk');
+  i.focus(); i.value = 'abba'; i.dispatchEvent(new Event('input', { bubbles: true, composed: true })); await wait(1500);
+  if (root.activeElement !== root.querySelector('.sheet .kfx-q input')) throw new Error('the field lost the focus');
+  const hits = root.querySelectorAll('.sheet #kfx-res [data-act=kf-qplay]'); if (!hits.length) throw new Error('no hits');
+  hits[0].click(); await wait(1200);
+  if (root.querySelector('[data-act=kf-pm][data-v=spil]')?.getAttribute('aria-pressed') !== 'true') throw new Error('a hit did not play: ' + JSON.stringify(calls.slice(-3)) + ' ' + (root.querySelector('.toast, .hv-toast')?.textContent || ''));
+  return hits.length + ' hits in Spotify';
+})()`;
+
 export const runs = [
+  ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", SPQ],
   ["--mock", "appl", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", APPL],
   ["--mock", "husfront", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", OCC],
   ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", PIN],

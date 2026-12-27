@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.85.1
+
+### Added
+- Kitchen screen, Musik popup: Udforsk has a search field again: search all of Spotify (songs, artists, albums, playlists, podcasts) and tap a hit to play it in the chosen speaker.
+
 ## 0.85.0
 
 ### Changed

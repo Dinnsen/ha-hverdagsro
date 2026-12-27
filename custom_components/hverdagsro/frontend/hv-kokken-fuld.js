@@ -17,7 +17,7 @@ import { priceSlots, hourly, levelOf, priceUnit } from "./hv-cheap.js";
 import { evCars, priceColor, setCar, carWeek, carSheet } from "./hv-energy.js";
 import { status as applStatus, kindName } from "./hv-appliances.js";
 import { boardModel, heroHtml, primaryButtons } from "./hv-appboard.js";
-import { quickSpeakers, quickZone, kitchenSpeakers, kitchenJoin, kitchenSources, kitchenBrowse, kitchenPlay, kitchenThumb, kitchenQueue, kitchenSetZone, cover, speakerImg } from "./hv-music.js";
+import { quickSpeakers, quickZone, kitchenSpeakers, kitchenJoin, kitchenSources, kitchenBrowse, kitchenPlay, kitchenThumb, kitchenQueue, kitchenSetZone, kitchenGroup, quickPlay, cover, speakerImg } from "./hv-music.js";
 import { deck, position, mmss as dkTime } from "./hv-deck.js";
 import { dinnerOn, mealsFor } from "./hv-lists.js";
 import { quickFor, qaVisible, routineName } from "./hv-quick.js";
@@ -782,7 +782,82 @@ function popSpeakers(ctx, z) {
   });
   return `<div class="kfs">${cards.join("") || `<p class="kf-pnone">${esc(t("Ingen højttalere"))}</p>`}</div><div class="kfs-b"><button class="kf-btn white" style="height:60px;border-radius:20px;font-size:18px" data-act="mu-all">${svg("link")}${esc(t("Saml hele huset"))}</button></div>`;
 }
+/* 0.85.1: a search in all of Spotify at the top of Udforsk (the account of the chosen source, else the first one),
+   as on the Musik page. The hits are drawn straight into #kfx-res while the field has the focus; a tap plays. */
+const SQ = { q: "", kind: "track", accs: null, res: {}, T: null };
+const SQ_KINDS = [["track", "Numre", "tracks"], ["artist", "Kunstnere", "artists"], ["album", "Albums", "albums"], ["playlist", "Playlister", "playlists"], ["show", "Podcasts", "shows"]];
+function sqAccount(ctx) {
+  const m = /^spotify:\/\/([^/]+)/.exec(F.src || "");
+  if (m && (SQ.accs || []).some((a) => a.id === m[1])) return m[1];
+  if (SQ.accs === null) {
+    SQ.accs = [];
+    ctx.hass
+      .callWS({ type: "hverdagsro/spotify/accounts" })
+      .then((r) => {
+        SQ.accs = r?.accounts || [];
+        sqPaint(ctx);
+      })
+      .catch(() => (SQ.accs = []));
+    return undefined;
+  }
+  return m && SQ.accs.some((a) => a.id === m[1]) ? m[1] : SQ.accs[0]?.id || null;
+}
+function sqResults(ctx, z) {
+  const t = ctx.t, acc = sqAccount(ctx), q = SQ.q.trim();
+  if (acc === undefined) return `<p class="kf-pnone sm">${esc(t("Henter …"))}</p>`;
+  if (!acc) return `<p class="kf-pnone sm">${esc(t("Der er ingen Spotify-konto at søge i"))}</p>`;
+  const key = `${acc}|${q.toLowerCase()}`, R = SQ.res[key];
+  if (!R) {
+    SQ.res[key] = { wait: true };
+    ctx.hass
+      .callWS({ type: "hverdagsro/spotify/search", account: acc, query: q })
+      .then((r) => (SQ.res[key] = r || {}))
+      .catch((e) => (SQ.res[key] = { error: e?.message || String(e) }))
+      .finally(() => sqPaint(ctx));
+  }
+  if (!R || R.wait) return `<div class="kfx-grid">${Array.from({ length: 6 }, () => `<span class="kfx-t skel"></span>`).join("")}</div>`;
+  if (R.error) return `<p class="kf-pnone sm">${esc(t("Spotify svarer ikke: {error}", { error: R.error }))}</p>`;
+  const have = SQ_KINDS.filter(([, , f]) => (R[f] || []).length);
+  if (!have.length) return `<p class="kf-pnone sm">${esc(t("Intet fundet."))}</p>`;
+  if (!have.some(([k]) => k === SQ.kind)) SQ.kind = have[0][0];
+  const list = (R[SQ_KINDS.find(([k]) => k === SQ.kind)[2]] || []).slice(0, 12);
+  SQ.items = list;
+  SQ.acc = acc;
+  const chips = `<div class="kfx-chips">${have.map(([k, l]) => `<button class="kf-chip${k === SQ.kind ? " on" : ""}" data-act="kf-qk" data-id="${k}" aria-pressed="${k === SQ.kind}">${esc(t(l))}</button>`).join("")}</div>`;
+  const tiles = list
+    .map((it, i) => {
+      const pic = it.image ? `<img src="${esc(it.image)}" alt="" loading="lazy">` : cover(it.uri || it.name || String(i), "");
+      const sub = it.kind === "artist" ? t("Kunstner") : it.sub || "";
+      return `<button class="kfx-t${it.kind === "artist" ? " art" : ""}" data-act="kf-qplay" data-i="${i}" data-lead="${esc(z.id)}"><span class="kfx-c">${pic}</span><b>${esc(it.name || "")}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</button>`;
+    })
+    .join("");
+  return `${chips}<div class="kfx-grid">${tiles}</div>`;
+}
+function sqPaint(ctx) {
+  const P = F.pop;
+  if (!P || P.key !== "musik" || !P.el?.isConnected) return;
+  const box = P.el.querySelector("#kfx-res"), z = popLead(ctx);
+  if (!box || !z || SQ.q.trim().length < 2) return;
+  morph(box, sqResults(ctx, z));
+}
+
 function popExplore(ctx, z) {
+  const t = ctx.t;
+  const searching = SQ.q.trim().length >= 2;
+  const field = `<label class="kfx-q">${svg("search")}<input type="search" data-in="kf-q" value="${esc(SQ.q)}" placeholder="${esc(t("Søg i Spotify"))}" autocomplete="off" enterkeyhint="search" aria-label="${esc(t("Søg i Spotify"))}">${
+    SQ.q ? `<button data-act="kf-qx" aria-label="${esc(t("Ryd"))}">${svg("x")}</button>` : ""
+  }</label>`;
+  if (searching) {
+    const S = ctx.hass.states[z.id], a = S?.attributes || {}, play = S?.state === "playing";
+    return `${field}<div id="kfx-res">${sqResults(ctx, z)}</div>${popExploreMini(ctx, z, a, play)}`;
+  }
+  return field + popExploreBrowse(ctx, z);
+}
+function popExploreMini(ctx, z, a, play) {
+  const t = ctx.t;
+  return a.media_title ? `<div class="kfx-mini"><span class="kf-qc">${picOf(ctx, z.id)()}</span><div><b>${esc(a.media_title)}</b><small>${esc(t("Spiller i {name}", { name: z.name }))}</small></div><button class="kf-round main" data-act="mu-play" data-lead="${esc(z.id)}" aria-label="${esc(play ? t("Pause") : t("Afspil"))}">${svg(play ? "pause" : "play")}</button></div>` : "";
+}
+function popExploreBrowse(ctx, z) {
   const t = ctx.t;
   let src = null;
   try {
@@ -808,7 +883,7 @@ function popExplore(ctx, z) {
   const chips = `<div class="kfx-chips">${F.path.length ? `<button class="kf-chip" data-act="kf-up">${svg("chev")}${esc(t("Tilbage"))}</button>` : ""}${src.map((x) => `<button class="kf-chip big${x.media_content_id === F.src ? " on" : ""}" data-act="kf-src" data-id="${esc(x.media_content_id)}">${esc(x.title || "")}</button>`).join("")}</div>`;
   const tiles = kids === null ? Array.from({ length: 12 }, () => `<span class="kfx-t skel"></span>`).join("") : kids.slice(0, 12).map((c, i) => `<button class="kfx-t" data-act="kf-item" data-i="${i}" data-lead="${esc(z.id)}"><span class="kfx-c">${c.thumbnail ? `<img src="${esc(kitchenThumb(ctx, c.thumbnail))}" alt="" loading="lazy">` : cover(c.title || String(i), "")}</span><b>${esc(c.title || "")}</b></button>`).join("");
   const S = ctx.hass.states[z.id], a = S?.attributes || {}, play = S?.state === "playing";
-  const mini = a.media_title ? `<div class="kfx-mini"><span class="kf-qc">${picOf(ctx, z.id)()}</span><div><b>${esc(a.media_title)}</b><small>${esc(t("Spiller i {name}", { name: z.name }))}</small></div><button class="kf-round main" data-act="mu-play" data-lead="${esc(z.id)}" aria-label="${esc(play ? t("Pause") : t("Afspil"))}">${svg(play ? "pause" : "play")}</button></div>` : "";
+  const mini = popExploreMini(ctx, z, a, play);
   return `${chips}<div class="kfx-grid">${tiles || `<p class="kf-pnone sm">${esc(t("Intet her"))}</p>`}</div>${mini}`;
 }
 
@@ -1029,6 +1104,24 @@ export const fullActs = (paint, H) => ({
     F.path.pop();
     repaint(ctx, paint);
   },
+  "kf-qk": (el, ev, ctx) => {
+    SQ.kind = el.dataset.id;
+    sqPaint(ctx);
+  },
+  "kf-qx": (el, ev, ctx) => {
+    SQ.q = "";
+    ctx.root.activeElement?.blur?.();
+    repaint(ctx, paint);
+  },
+  "kf-qplay": async (el, ev, ctx) => {
+    const it = (SQ.items || [])[+el.dataset.i], l = kitchenGroup(ctx, el.dataset.lead)[0] || el.dataset.lead;
+    if (!it || !SQ.acc) return;
+    if (await quickPlay(ctx, l, SQ.acc, it)) {
+      ctx.root.activeElement?.blur?.();
+      F.mt = F.pm = "spil";
+      repaint(ctx, paint);
+    }
+  },
   "kf-item": async (el, ev, ctx) => {
     const it = (F.items || [])[+el.dataset.i];
     if (!it) return;
@@ -1067,6 +1160,32 @@ export const fullActs = (paint, H) => ({
   },
 });
 export const fullInputs = {
+  "kf-q": (el, ev, ctx) => {
+    clearTimeout(SQ.T);
+    const v = el.value, was = SQ.q.trim().length >= 2;
+    SQ.T = setTimeout(() => {
+      if (SQ.q === v) return;
+      SQ.q = v;
+      const now = v.trim().length >= 2;
+      // between browsing and searching the body changes shape: draw it again and keep the field and its caret
+      if (now !== was || !F.pop?.el?.querySelector("#kfx-res")) {
+        const pos = el.selectionStart;
+        if (F.pop) {
+          const pb = F.pop.el.querySelector("#kf-pb"), b = F.pop.body();
+          morph(pb, (F.pop.b = b));
+          const inp = F.pop.el.querySelector(".kfx-q input");
+          if (inp) {
+            inp.focus();
+            try {
+              inp.setSelectionRange(pos, pos);
+            } catch (e) {
+              /* a search field without a selection */
+            }
+          }
+        }
+      } else sqPaint(ctx);
+    }, 350);
+  },
   "kf-vol": (el, ev, ctx) => {
     const b = el.closest("label")?.querySelector("b");
     if (b) b.textContent = el.value;
@@ -1390,6 +1509,16 @@ export const fullCss = `
 .kfs-g { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 800; color: #B4AECB; white-space: nowrap; }
 .kfs-g .kf-sw { margin: 0; }
 .kfs-b { position: absolute; left: 36px; right: 36px; bottom: 28px; display: flex; gap: 12px; }
+.kfx-q { display: flex; align-items: center; gap: 10px; height: 52px; border-radius: 26px; padding: 0 8px 0 18px; margin-bottom: 16px; background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); color: #B4AECB; }
+.kfx-q:focus-within { box-shadow: inset 0 0 0 2px rgba(98,182,255,.6); }
+.kfx-q > svg { width: 20px; height: 20px; flex: none; }
+.kfx-q input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: #F3F1FA; font: inherit; font-size: 17px; font-weight: 700; -webkit-appearance: none; appearance: none; }
+.kfx-q input::placeholder { color: #8E87A8; }
+.kfx-q input::-webkit-search-cancel-button { display: none; }
+.kfx-q button { width: 38px; height: 38px; border: 0; border-radius: 19px; background: rgba(255,255,255,.1); color: #F3F1FA; display: grid; place-items: center; cursor: pointer; }
+.kfx-q button svg { width: 16px; height: 16px; }
+.kfx-t small { display: block; font-size: 12px; font-weight: 700; color: #B4AECB; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kfx-t.art .kfx-c { border-radius: 50%; }
 .kfx-chips { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; }
 .kfx-chips::-webkit-scrollbar { display: none; }
 .kf-chip.big { height: 44px; padding: 0 20px; border-radius: 22px; font-size: 16px; max-width: 220px; }
