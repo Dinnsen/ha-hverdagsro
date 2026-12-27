@@ -1201,9 +1201,11 @@ function targetHtml(ctx, a, m) {
   const word = m.offline ? ctx.t("Svarer ikke") : !on ? ctx.t("Slukket") : mode === "fan_only" ? ctx.t("Kun blæser") : ctx.t("Mål");
   return `<div class="apb-tgt">${b(to(v - st), "−", ctx.t("Koldere"))}<div class="apb-tgtv" style="background:${bg}"><span>${esc(word)}</span><b>${esc(on && mode !== "fan_only" ? deg(ctx, v) : "–")}</b></div>${b(to(v + st), "+", ctx.t("Varmere"))}</div>`;
 }
-function liveHtml(ctx, a, m) {
+/* 0.85.0: exported for the kitchen screen's Apparater popup, which shows all of the board beside the list (noPlus: a
+   Roomba+ robot gets the plain buttons there, not its map). */
+export function liveHtml(ctx, a, m, { noPlus = false } = {}) {
   // 0.66/0.67: a Roomba+ robot gets its control centre, route, map and care (hv-rplus.js) in place of the buttons and numbers
-  const plus = a.kind === "vacuum" && RP.plusOf(ctx, a.entity) ? RP.liveHtml(ctx, a) : "";
+  const plus = !noPlus && a.kind === "vacuum" && RP.plusOf(ctx, a.entity) ? RP.liveHtml(ctx, a) : "";
   return `${notices(ctx, a, m)}${plus ? "" : targetHtml(ctx, a, m)}${plus || buttonsHtml(ctx, primaryButtons(ctx, a, m), { offline: m.offline })}${a.kind === "vacuum" && !plus ? roombaRooms(ctx, a) : ""}${plus ? "" : `${settingsHtml(ctx, a, m)}${insightHtml(ctx, a, m)}${tilesHtml(ctx, a, m)}`}${
     ctx.isParent ? `<div class="apb-foot"><button class="btn soft sm" data-act="ap-edit" data-id="${esc(a.id)}">${svg("edit")}${esc(ctx.t("Ret"))}</button></div>` : ""
   }`;
