@@ -2,6 +2,15 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.85.0
+
+### Changed
+- Kitchen screen, Apparater popup: everything that was behind "Mere" (the buttons, the programmes, the appliance's settings, the cheapest start and its numbers) is shown right on the left side for the appliance picked on the right. The "Mere" button and its extra popup are gone.
+- Kitchen screen, Apparater big card: the small appliances at the bottom come in order of priority (the active ones first). Tap one to show it big; the popup then opens on that appliance.
+
+### Fixed
+- Kitchen screen: the coffee machine on the small card keeps its machine body (its background), in a framed panel like the record player.
+
 ## 0.84.1
 
 ### Fixed

@@ -22,7 +22,7 @@ import { own } from "./hv-text.js";
 import { evCars, setCar } from "./hv-energy.js";
 import { cardRooms, roomIcon, screenArea } from "./hv-hjemrum.js";
 import { kitchenAppliances } from "./hv-apphouse.js";
-import { boardModel, heroHtml, primaryButtons, buttonsHtml, summary } from "./hv-appboard.js";
+import { boardModel, heroHtml, primaryButtons, buttonsHtml, summary, liveHtml, ACCENT } from "./hv-appboard.js";
 import { kindName, apArt } from "./hv-appliances.js";
 import { kitchenSecList, kitchenSecEvents, kitchenCams } from "./hv-security.js";
 
@@ -38,8 +38,14 @@ export function lBars(list) {
   return `<div class="kl-bars">${list.map(([v, c], i) => `<i class="${i === 0 ? "now" : ""}" style="height:${Math.max(8, (Math.max(0, v) / hi) * 66).toFixed(0)}px;background:${esc(c)}"></i>`).join("")}</div>`;
 }
 /* A piece of Apparater's own art without its words, framed on cy (in the art's own units). */
-export function lAppl(hero, cy) {
-  const sh = +(hero.match(/--sh:(\d+)px/)?.[1] || 230), c = cy ?? sh * 0.5, k = 0.5, w = 144, h = 86;
+export function lAppl(hero, cy, framed = false) {
+  const sh = +(hero.match(/--sh:(\d+)px/)?.[1] || 230), c = cy ?? sh * 0.5;
+  // 0.85.0: a machine whose body is its scene's background (the coffee machine) keeps it, in a framed panel
+  if (framed) {
+    const k = 0.4, w = 112, h = 88;
+    return `<div class="kl-appl framed"><div style="left:${(w / 2 - 179 * k).toFixed(1)}px;top:${(h / 2 - c * k).toFixed(1)}px;height:${sh}px;transform:scale(${k})">${hero}</div></div>`;
+  }
+  const k = 0.5, w = 144, h = 86;
   return `<div class="kl-appl"><div style="left:${(w / 2 - 179 * k).toFixed(1)}px;top:${(h / 2 - c * k).toFixed(1)}px;height:${sh}px">${hero}</div></div>`;
 }
 export const lDeck = (html) => `<div class="kl-deck">${html}</div>`;
@@ -92,7 +98,7 @@ export function letPaint(ctx, morph) {
   const P = L.pop;
   if (!P || !P.el?.isConnected) return (L.pop = null);
   const focused = ctx.root.activeElement;
-  if (focused?.matches?.("input[type=range], input[type=search]") && P.el.contains(focused)) return;
+  if (focused?.matches?.("input[type=range], input[type=search], select") && P.el.contains(focused)) return;
   if (P.sub) {
     const l = P.sub(ctx);
     if (l !== P.lhtml) P.line.textContent = P.lhtml = l;
@@ -133,25 +139,26 @@ function applWide(ctx) {
   const act = m.active.map((r) => r.a);
   const a = all.find((x) => x.id === L.applSel) || act[0] || all.find((x) => m.nearIds.has(x.id)) || all[0];
   if (!a) return `<p class="kf-pnone">${esc(t("Ingen apparater"))}</p>`;
-  let mm = null, hero = "", w = null, btns = "";
+  let mm = null, hero = "", w = null, live = "";
   try {
     mm = boardModel(ctx, a);
     hero = heroHtml(ctx, a, mm);
     w = summary(ctx, a, mm);
-    btns = buttonsHtml(ctx, primaryButtons(ctx, a, mm).filter((b) => b.act === "apb-call"), { offline: mm.offline });
+    // 0.85.0: all of the board (buttons, programmes, settings, the cheapest start, the numbers) right here: no Mere
+    live = liveHtml(ctx, a, mm, { noPlus: true });
   } catch (e) {
-    hero = `<div class="kl-alh">${svg(a.kind)}</div>`;
+    hero = hero || `<div class="kl-alh">${svg(a.kind)}</div>`;
   }
   // 0.82.0: the appliance is picked on the right (the tiles); the left shows it, no chips
   const tiles = m.tiles.replace(/data-act="ap-open" data-id="([^"]*)"/g, (x, id) => `data-act="kl-asel" data-id="${id}"${id === esc(a.id) ? ' aria-current="true"' : ""}`);
   const bar = w?.pct != null && w.tone === "run" ? `<div class="kl-apb"><i style="width:${Math.max(2, w.pct)}%"></i></div>` : "";
-  return `<div class="kl-ap"><div class="kl-ap-l"><div class="kl-ap-hero">${hero}</div>
+  return `<div class="kl-ap"><div class="kl-ap-l" data-appl="${esc(a.id)}" style="--acc:${ACCENT[a.kind] || ACCENT.other}"><div class="kl-ap-hero">${hero}</div>
       <div class="kl-ap-t"><b>${esc(a.name || kindName(a.kind))}</b><span class="t-${esc(w?.tone || "idle")}">${esc(w?.sub || "")}</span>${w?.extra ? `<small>${esc(w.extra)}</small>` : ""}</div>${bar}
-      <div class="kl-ap-b">${btns}<button class="kl-amore" data-act="ap-open" data-id="${esc(a.id)}">${esc(t("Mere"))} ›</button></div></div>
+      <div class="kl-ap-live">${live}</div></div>
     <div class="kl-ap-r">${tiles}</div></div>`;
 }
-export function openApplLet(ctx) {
-  L.applSel = null;
+export function openApplLet(ctx, id = null) {
+  L.applSel = id;
   return popWide(ctx, "appl", "washer", "#62B6FF", ctx.t("Apparater"), applSub, applWide);
 }
 
@@ -610,23 +617,34 @@ export const letCss = `
 .kl-alt small { display: block; font-size: 12px; font-weight: 800; color: #7FB5FF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kl-ali.t-alert small { color: #FF9C80; } .kl-ali.t-plan small { color: #C9BFFF; }
 .kl-ap { display: grid; grid-template-columns: 500px minmax(0, 1fr); gap: 24px; height: 100%; }
-.kl-ap-l { border-radius: 26px; background: linear-gradient(170deg, rgba(98,182,255,.16), rgba(255,255,255,.03) 55%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); padding: 18px 20px; display: flex; flex-direction: column; min-height: 0; }
+.kl-ap-l { border-radius: 26px; background: linear-gradient(170deg, rgba(98,182,255,.16), rgba(255,255,255,.03) 55%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); padding: 18px 20px; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.kl-ap-l::-webkit-scrollbar { display: none; }
 .kl-achips { display: flex; gap: 8px; flex-wrap: wrap; }
 .kl-achips svg { width: 16px; height: 16px; }
-.kl-ap-hero { flex: 1; min-height: 0; display: grid; place-items: center; margin-top: 10px; overflow: hidden; border-radius: 20px; }
-.kl-ap-hero .apb-hero { width: 100%; max-height: 300px; }
+.kl-ap-hero { flex: none; display: grid; place-items: center; overflow: hidden; border-radius: 20px; }
+.kl-ap-hero .apb-hero { width: 100%; max-height: 240px; }
 .kl-alh svg { width: 120px; height: 120px; color: #7FB5FF; }
 .kl-ap-t { text-align: center; margin-top: 12px; }
-.kl-ap-t b { display: block; font-size: 28px; font-weight: 800; letter-spacing: -.01em; }
+.kl-ap-t b { display: block; font-size: 26px; font-weight: 800; letter-spacing: -.01em; }
 .kl-ap-t span { display: block; font-size: 17px; font-weight: 800; color: #7BEAA4; margin-top: 2px; }
 .kl-ap-t span.t-alert { color: #FF9C80; } .kl-ap-t span.t-plan { color: #C9BFFF; } .kl-ap-t span.t-idle { color: #B4AECB; }
 .kl-ap-t small { display: block; font-size: 14px; font-weight: 700; color: #B4AECB; margin-top: 2px; }
-.kl-apb { height: 10px; border-radius: 5px; background: rgba(255,255,255,.1); margin: 12px 20px 0; }
+.kl-apb { flex: none; height: 10px; border-radius: 5px; background: rgba(255,255,255,.1); margin: 12px 20px 0; }
 .kl-apb i { display: block; height: 100%; border-radius: 5px; background: linear-gradient(90deg, #4A8CFF, #7FC8FF); }
-.kl-ap-b { display: flex; gap: 8px; margin-top: 14px; align-items: stretch; }
-.kl-ap-b .apb-ctl { flex: 1; margin: 0; }
-.kl-amore { flex: none; height: 56px; padding: 0 22px; border: 0; border-radius: 18px; background: rgba(255,255,255,.1); color: #F3F1FA; font: 800 17px var(--font-body, Inter, system-ui, sans-serif); cursor: pointer; }
-.kl-ap-b .kl-amore:only-child { flex: 1; }
+/* the board's own controls on the popup's dark glass */
+.kl-ap-live { --surface: #24203C; --surface-2: rgba(255,255,255,.08); --ink: #F3F1FA; --muted: #B4AECB; --line: rgba(255,255,255,.2); --apb-track: rgba(255,255,255,.12); color: #F3F1FA; display: flex; flex-direction: column; gap: 14px; margin-top: 14px; min-width: 0; }
+.kl-ap-live:empty { display: none; }
+.kl-ap-live .apb-b { height: 58px; }
+.kl-ap-live .apb-b.main { color: #fff; }
+.kl-ap-live .apb-c.on { background: color-mix(in srgb, var(--acc) 30%, #24203C); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--acc) 60%, #fff); }
+.kl-ap-live .apb-tg.on, .kl-ap-live .apb-b.main { background: color-mix(in srgb, var(--acc) 75%, #62B6FF); }
+.kl-ap-live .apb-g { animation: none; }
+.kl-ap-live .apb-gi, .kl-ap-live .apb-insi { color: #9FD3FF; background: rgba(98,182,255,.16); }
+.kl-ap-live .apb-gi.ok, .kl-ap-live .apb-insi { color: #7BEAA4; background: rgba(123,234,164,.14); } .kl-ap-live .apb-gi.warn { color: #FFC56B; background: rgba(255,197,107,.16); }
+.kl-ap-live .apb-ins { background: rgba(123,234,164,.08); }
+.kl-ap-live .apb-notice { background: rgba(255,197,107,.14); } .kl-ap-live .apb-notice.bad { background: rgba(255,120,110,.16); }
+.kl-ap-live .apb-tb { background: rgba(255,255,255,.08); color: #F3F1FA; }
+.kl-ap-live .apb-foot .btn { background: rgba(255,255,255,.08); color: #F3F1FA; }
 .kl-ap-r { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
 .kl-ap-r .ap2-group { animation: none !important; margin-top: 0; }
 .kl-ap-r .ap2-tile[aria-current="true"] { box-shadow: inset 0 0 0 3px #62B6FF, var(--r5-card-shadow); }
@@ -947,7 +965,9 @@ export const letCss = `
 .kl-bars i.now { opacity: 1; box-shadow: 0 0 0 2px rgba(255,255,255,.85); }
 .kl-appl { position: absolute; inset: 0; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, #000 72%, transparent); mask-image: linear-gradient(180deg, #000 72%, transparent); }
 .kl-appl > div { position: absolute; width: 358px; transform: scale(.5); transform-origin: 0 0; }
-.kl-appl .apb-hero { border-radius: 0; height: 100%; background: transparent !important; }
+.kl-appl:not(.framed) .apb-hero { border-radius: 0; height: 100%; background: transparent !important; }
+.kl-appl.framed { left: 50%; right: auto; width: 112px; height: 88px; margin-left: -56px; top: 0; border-radius: 16px; -webkit-mask-image: none; mask-image: none; box-shadow: 0 6px 16px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.08); }
+.kl-appl.framed .apb-hero { border-radius: 0; height: 100%; }
 .kl-appl .apb-scene { height: 100% !important; }
 .kl-appl .apb-chip, .kl-appl .apb-pill, .kl-appl .apb-bar, .kl-appl .apb-txt { display: none !important; }
 .kl-deck { position: absolute; left: 50%; top: -2px; width: 168px; margin-left: -84px; transform: scale(.66); transform-origin: 50% 0; }

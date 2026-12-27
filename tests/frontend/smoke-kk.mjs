@@ -302,7 +302,35 @@ const OCC = `(async () => { ${READY} p._preview = 'halloween'; ${OPEN.replace(RE
   return 'the occasion: ' + root.querySelector('.kk-clock .kk-dchip')?.textContent;
 })()`;
 
+// 0.85.0: Apparater on the kitchen screen: the big card shows the one picked below (active ones first), the popup has
+// all of the board on its left (no Mere, no other popup), and the coffee machine keeps its body in the small card
+const APPL = `(async () => { ${OPEN}
+  const L = await import('${FE}hv-kokken-let.js');
+  if (!/kl-appl framed/.test(L.lAppl('<div style="--sh:230px"></div>', 120, true))) throw new Error('the coffee machine is not framed');
+  root.querySelector('[data-act=kk-focus][data-k=appl]').click(); await wait(900);
+  const minis = [...root.querySelectorAll('[data-act=kk-apick]')]; if (minis.length < 3) throw new Error(minis.length + ' small appliances on the big card');
+  if (root.querySelector('[data-act=kk-board]')) throw new Error('a small appliance opens its own board');
+  const want = minis[1].dataset.id; minis[1].click(); await wait(800);
+  const after = [...root.querySelectorAll('[data-act=kk-apick]')].map((x) => x.dataset.id);
+  if (after.includes(want)) throw new Error('the picked appliance is still small'); if (after.length < 3) throw new Error('the big card lost its small ones');
+  root.querySelector('[data-act=kk-open][data-k=appl]').click(); await wait(1500);
+  const s = root.querySelector('.sheet .kl-ap'); if (!s) throw new Error('no Apparater popup');
+  if (s.querySelector('.kl-ap-r .ap2-tile[aria-current=true]')?.dataset.id !== want) throw new Error('the popup does not open on the big one');
+  if (s.querySelector('.kl-amore, [data-act=ap-open]')) throw new Error('there is still a Mere');
+  const dish = [...s.querySelectorAll('.kl-ap-r .ap2-tile[data-act=kl-asel]')].find((x) => /Opvask/.test(x.textContent)); if (!dish) throw new Error('no dishwasher tile');
+  dish.click(); await wait(900);
+  const left = root.querySelector('.sheet .kl-ap-l'); if (left.dataset.appl !== dish.dataset.id) throw new Error('the left side is not the dishwasher');
+  const chips = left.querySelectorAll('.kl-ap-live .apb-set .apb-c'); if (chips.length < 3) throw new Error(chips.length + ' programme chips on the left');
+  if (!left.querySelector('.kl-ap-live .apb-ctl .apb-b')) throw new Error('no buttons on the left');
+  if (root.querySelector('.apb-sheet')) throw new Error('the board opened');
+  const before = calls.length; [...chips].find((c) => !c.classList.contains('on'))?.click(); await wait(500);
+  if (!calls.slice(before).some((c) => c.service === 'select_option')) throw new Error('a programme chip does nothing');
+  if (getComputedStyle(left).overflowY !== 'auto') throw new Error('the left side does not scroll');
+  return 'Apparater: big card picks, popup has ' + chips.length + ' programmes and no Mere';
+})()`;
+
 export const runs = [
+  ["--mock", "appl", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", APPL],
   ["--mock", "husfront", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", OCC],
   ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", PIN],
   ["--mock", "middagsro", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", FULLPOP],

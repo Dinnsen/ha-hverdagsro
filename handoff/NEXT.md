@@ -1,6 +1,15 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-23 (0.84.1).
+Last updated: 2026-12-27 (0.85.0).
+
+## 0.85.0
+- Let's Apparater popup (`applWide`, hv-kokken-let.js): the left side is `liveHtml(ctx, a, m, { noPlus: true })` from
+  hv-appboard.js (now exported: buttons, programmes, settings, StartBilligst, gauges, Ret) in `.kl-ap-live` with dark
+  theme vars; `.kl-ap-l` scrolls and carries `data-appl` for `apb-start`. No `ap-open`/Mere in Let any more.
+- Let's big Apparater card (`cAppl`): the small ones are sorted by `applLite().active` order, then by status rank;
+  `kk-apick` sets `K.applPick` (reset by `kk-focus`); `openApplLet(ctx, id)` opens on the big one. Fuld unchanged.
+- `lAppl(hero, cy, framed)`: the coffee machine keeps its scene background in a 112×88 panel (`.kl-appl.framed`).
+  Smoke APPL (mock appl) covers all three.
 
 ## 0.84.1
 - `#kk-occ` now lies between `#kk-sky` and `.kk-house`; on an occasion `housePicture(ctx, { cut, done })` cuts the

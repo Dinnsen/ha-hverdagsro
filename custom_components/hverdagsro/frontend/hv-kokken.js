@@ -332,9 +332,26 @@ function cAppl(ctx) {
     hero = "";
   }
   const name = a.name || kindName(a.kind);
-  const others = P.list.filter((x) => x !== a).slice(0, 3).map((x) => {
-    const st = applStatus(ctx, x);
-    return `<button class="kk-mini" data-act="kk-board" data-id="${esc(x.id)}">${svg(x.kind)}<span><b>${esc(x.name || kindName(x.kind))}</b><small>${esc(st.txt)}</small></span></button>`;
+  // 0.85.0 (Let): the big card shows the one picked below (the active ones first, in the kitchen's order); tap a small
+  // one to show it big. Fuld keeps its own (the small ones open the board).
+  let big = a, bigHero = hero, order = P.list;
+  if (!K.full) {
+    const act = (applLite(ctx)?.active || []).map((r) => r.a.id);
+    const rk = (x) => (act.includes(x.id) ? act.indexOf(x.id) : 100 + ({ run: 0, paused: 1, scheduled: 2, done: 3, ready: 4, error: 0 }[applStatus(ctx, x).key] ?? 9));
+    order = [...P.list].sort((x, y) => rk(x) - rk(y));
+    big = order.find((x) => x.id === K.applPick) || order[0];
+    if (big !== a) {
+      try {
+        bigHero = heroHtml(ctx, big, boardModel(ctx, big), { card: true });
+      } catch (e) {
+        bigHero = "";
+      }
+    }
+  }
+  const bs = big === a ? s : applStatus(ctx, big);
+  const others = order.filter((x) => x !== big).slice(0, 3).map((x) => {
+    const st = applStatus(ctx, x), on = ["run", "paused", "scheduled", "done", "error"].includes(st.key);
+    return `<button class="kk-mini${on ? ` on k-${esc(st.key)}` : ""}" data-act="${K.full ? "kk-board" : "kk-apick"}" data-id="${esc(x.id)}" aria-label="${esc(t(K.full ? "Åbn {what}" : "Vis {what} stort", { what: x.name || kindName(x.kind) }))}">${svg(x.kind)}<span><b>${esc(x.name || kindName(x.kind))}</b><small>${esc(st.txt)}</small></span></button>`;
   }).join("");
   // 0.79.0 (Let): the machine's own picture, and what it does in a word or a time
   const letFace = () => {
@@ -356,14 +373,14 @@ function cAppl(ctx) {
       val = esc(ctx.fmt.time(m.planStart));
       sub = t("Starter da");
     }
-    return lf(hero ? lAppl(hero, { washer: 128, dryer: 140, dish: 100, oven: 132 }[a.kind]) : `<div class="kl-shield">${svg(a.kind)}</div>`, val, sub, hot);
+    return lf(hero ? lAppl(hero, { washer: 128, dryer: 140, dish: 100, oven: 132, coffee: 120 }[a.kind], a.kind === "coffee") : `<div class="kl-shield">${svg(a.kind)}</div>`, val, sub, hot);
   };
   return {
-    k: "appl", label: t(!K.full && (applLite(ctx)?.active.length || 0) > 1 ? "Apparater" : SHORT[a.kind] || "Apparater"), icon: a.kind,
+    k: "appl", label: t(!K.full && (applLite(ctx)?.active.length || 0) > 1 ? "Apparater" : SHORT[(K.focus === "appl" ? big : a).kind] || "Apparater"), icon: (K.focus === "appl" ? big : a).kind,
     let: K.full ? null : letFace,
     small: `<span class="kk-sart">${svg(a.kind)}</span><b class="kk-v t">${esc(s.txt.length > 11 ? s.txt.split(" ").slice(-1)[0] : s.txt)}</b>`,
-    big: `<div class="kk-appl">${hero || `<div class="kk-applf">${svg(a.kind)}<b>${esc(s.txt)}</b></div>`}</div>${others ? `<div class="kk-minis">${others}</div>` : ""}`,
-    open: (c) => (K.full ? openBoard(c, a.id) : openApplLet(c)),
+    big: `<div class="kk-appl">${bigHero || `<div class="kk-applf">${svg(big.kind)}<b>${esc(bs.txt)}</b></div>`}</div>${others ? `<div class="kk-minis">${others}</div>` : ""}`,
+    open: (c) => (K.full ? openBoard(c, a.id) : openApplLet(c, big.id)),
   };
 }
 
@@ -1268,6 +1285,7 @@ const acts = {
   "kl-cars": (el, ev, ctx) => openCarsLet(ctx),
   "kk-focus": (el, ev, ctx) => {
     K.focus = K.focus === el.dataset.k ? null : el.dataset.k;
+    K.applPick = null;
     if (K.focus !== K.pin) K.pin = null;
     paint(ctx);
   },
@@ -1297,6 +1315,10 @@ const acts = {
   "kk-weather": (el, ev, ctx) => openWeather(ctx),
   "kk-close": (el, ev, ctx) => close(ctx),
   "kk-board": (el, ev, ctx) => openBoard(ctx, el.dataset.id),
+  "kk-apick": (el, ev, ctx) => {
+    K.applPick = el.dataset.id;
+    paint(ctx);
+  },
   "kk-car": (el, ev, ctx) => carSheet(ctx, el.dataset.id, "now", { no3d: true }),
   "kk-cook": (el, ev, ctx) => cook(ctx),
   "kk-open-mad": (el, ev, ctx) => openMeals(ctx, HELP, true),
@@ -1470,6 +1492,9 @@ const css = `
 .kk-mini span { min-width: 0; display: grid; }
 .kk-mini b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kk-mini small { font-size: 11px; color: #B4AECB; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kk-mini.on { background: rgba(98,182,255,.14); box-shadow: inset 0 0 0 1.5px rgba(98,182,255,.45); }
+.kk-mini.on svg, .kk-mini.on small { color: #8FD0FF; }
+.kk-mini.k-done small, .kk-mini.k-error small { color: #FFB86B; }
 .kk-mu { display: flex; gap: 20px; align-items: center; height: 100%; }
 .kk-mu .kk-cover { position: relative; left: 0; top: 0; width: 170px; height: 170px; flex: none; }
 .kk-mut { min-width: 0; flex: 1; display: grid; gap: 6px; }
@@ -1666,7 +1691,7 @@ const css = `
 `;
 
 const en = {
-  "Rundt i huset": "Around the house", "{n} apparater": "{n} appliances", "1 apparat": "1 appliance", "Åbn {what}": "Open {what}", "Hele huset": "The whole house",
+  "Rundt i huset": "Around the house", "{n} apparater": "{n} appliances", "1 apparat": "1 appliance", "Åbn {what}": "Open {what}", "Vis {what} stort": "Show {what} big", "Hele huset": "The whole house",
   "kører": "running", "{n} kører": "{n} running", "{n} vil have hjælp": "{n} want a hand", "Alt er stille": "All is quiet", "Ingen apparater": "No appliances", "Mere": "More", "Ingen indkøbsliste": "No shopping list", "1 vare": "1 item", "{n} varer": "{n} items", "ca. {n} kr": "about {n} kr", "Søger …": "Searching …", "Tilføj “{q}”": "Add “{q}”", "som tekst": "as text", "Ofte købt": "Often bought", "Lyn-tilføj": "Quick add", "Mangler I noget?": "Missing anything?", "Tilføj vare – fx mælk, bananer": "Add an item – e.g. milk, bananas", "Tilføj vare": "Add an item", "Tilføj": "Add", "{n} {u} tilbage": "{n} {u} left", "Køb {name}": "Buy {name}", "{name} er på listen": "{name} is on the list", "{name} er købt": "{name} is bought", "Frugt og grønt": "Fruit and vegetables", "Mejeri og æg": "Dairy and eggs", "Kød og fisk": "Meat and fish", "Brød": "Bread", "Frost": "Frozen", "Husholdning": "Household", "Kolonial": "Groceries", "Kameraer": "Cameras", "Kameraet svarer ikke": "The camera isn't responding", "Luk kamera": "Close camera",
   "Alle hjemme": "All home", "Klar": "Ready", "{n} af {m} hjemme": "{n} of {m} home", "Alle ude": "All away", "{n} biler · ingen lader": "{n} cars · none charging",
   "{name} lader nu": "{name} is charging now", "{name} lader {from}–{to}": "{name} charges {from}–{to}", "Ingen bil skal lade i nat": "No car needs to charge tonight", "{name} skal ikke lade": "{name} doesn't need to charge", "{n} kr. i alt": "{n} kr. in all", "klar {t}": "ready {t}", "tilsluttet": "plugged in", "ude": "away", "hjemme": "home", "Det næste døgn": "The next 24 hours", "billigst kl. {h}": "cheapest at {h}", "Madplanen": "The meal plan", "Indkøb · {n}": "Shopping · {n}", "Indkøb": "Shopping", "Døre lukket": "Doors closed", "Vinduer lukket": "Windows closed", "Låst": "Locked", "Røg OK": "Smoke OK", "Alarm": "Alarm", "Seneste døgn": "Last 24 hours", "Døre": "Doors", "Vinduer": "Windows", "Låse": "Locks", "Røg og vand": "Smoke and water", "{n} ulåst": "{n} unlocked", "Tjek nu": "Check now", "Alle låst": "All locked", "Alt OK": "All OK", "Alle lukket": "All closed", "Lås": "Lock", "+ {n} mere": "+ {n} more", "Ingen døre eller vinduer er sat op": "No doors or windows are set up", "{n} af {m} rum med lys tændt": "{n} of {m} rooms with lights on", "Dør": "Door", "åben": "open", "{n} af {m} tændt": "{n} of {m} on", "Ingen lamper": "No lamps", "Sluk alt": "All off", "Sluk {name}": "Turn off {name}", "Tænd {name}": "Turn on {name}", "Hele rummet": "The whole room", "Tændt": "On", "Lysstyrke i {name}": "Brightness in {name}", "Stemninger": "Moods", "Også i rummet": "Also in the room", "Lys": "Lights", "Ingen rum": "No rooms", "+ {n} varer mere": "+ {n} more items", "{n} mangler": "{n} missing", "Alt er købt.": "Everything is bought.", "Indkøbslisten": "The shopping list", "Ugens budget": "The week's budget", "tilbage": "left", "Brugt {a} af {b} {u}": "Spent {a} of {b} {u}", "{n} personer": "{n} people", "Favorit": "Favourite", "Note": "Note",
