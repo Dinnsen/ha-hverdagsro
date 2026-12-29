@@ -105,6 +105,8 @@ async def test_the_evening(
     hass_ws_client: WebSocketGenerator,
     freezer: FrozenDateTimeFactory,
 ) -> None:
+    # the websocket signs in before the clock is moved (its token is short-lived)
+    ws = await hass_ws_client(hass)
     tz = dt_util.get_default_time_zone()
     freezer.move_to(datetime(2026, 12, 31, 17, 0, tzinfo=tz))
     calls: list[ServiceCall] = []
@@ -154,7 +156,6 @@ async def test_the_evening(
         assert spoken == ["Velkommen, kære venner!"]
         assert family.panel_state(None)["party"]["speak"]["text"] == "Velkommen, kære venner!"
 
-        ws = await hass_ws_client(hass)
         # A step chosen by hand, then a scene for it, then party mode and the party light.
         await ws.send_json({"id": 1, "type": "hverdagsro/party/set", "step": "c"})
         assert (await ws.receive_json())["result"]["step"] == "c"
