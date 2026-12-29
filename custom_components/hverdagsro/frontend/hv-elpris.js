@@ -12,7 +12,7 @@
      Elpriser sheet) is drawn again in place. */
 import { esc, morph, startOfDay } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
-import { priceSlots, hourly, nextDeadline, cheapUntil, cheapestWindow, windowAvg, peakTomorrow, cost, progInfo, progLabel, startCapability, planStart, cancelPlan, planOf, machineState, priceSource, priceUnit, levelOf, Q } from "./hv-cheap.js";
+import { priceSlots, hourly, nextDeadline, cheapUntil, cheapestWindow, windowAvg, peakTomorrow, cost, progInfo, progLabel, startCapability, planStart, cancelPlan, planOf, machineState, priceSource, priceUnit, levelOf, Q, DOOR_TEXT } from "./hv-cheap.js";
 import { evDomain, swipeToClose, navigateHa } from "./hv-energy.js";
 import { own } from "./hv-text.js";
 
@@ -535,7 +535,8 @@ const acts = {
           const ms = machineState(ctx, a);
           if (!ms.later && !ms.run) ctx.toast(ctx.t("{name} svarede ikke – tjek at den er tændt og klar", { name }));
         }, 10000);
-    } else if (r.reason === "remote") ctx.toast(ctx.t("Tryk Fjernstart på maskinen først"));
+    } else if (r.reason === "door") ctx.toast(ctx.t(DOOR_TEXT));
+    else if (r.reason === "remote") ctx.toast(ctx.t("Tryk Fjernstart på maskinen først"));
     else if (r.reason === "program") ctx.toast(ctx.t("Vælg et program på maskinen først"));
     else if (r.reason === "none") ctx.toast(ctx.t("Hverdagsro kan ikke starte {name}", { name }));
     else ctx.toast(ctx.t("{name} kunne ikke planlægges: {err}", { name, err: r.err || "?" }));

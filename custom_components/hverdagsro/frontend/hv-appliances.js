@@ -1046,6 +1046,7 @@ const acts = {
     if (isHc(ctx, a)) {
       const r = await Cheap.planStart(ctx, a, { start: Date.now() });
       if (r.ok) ctx.toast(ctx.t("{name} går i gang", { name: nm }));
+      else if (r.reason === "door") ctx.toast(ctx.t(Cheap.DOOR_TEXT));
       else if (r.reason === "remote") ctx.toast(ctx.t("Tryk Fjernstart på maskinen først"));
       return;
     }
@@ -1068,7 +1069,8 @@ const acts = {
       sched[a.id] = c;
       ctx.render();
       ctx.toast(ctx.t("{name} starter kl. {time}, når strømmen er billigst", { name: nm, time: ctx.fmt.time(c) }));
-    } else if (r.reason === "remote") ctx.toast(ctx.t("Tryk Fjernstart på maskinen først"));
+    } else if (r.reason === "door") ctx.toast(ctx.t(Cheap.DOOR_TEXT));
+    else if (r.reason === "remote") ctx.toast(ctx.t("Tryk Fjernstart på maskinen først"));
   },
   "ap-dishstop": async (el, e, ctx) => {
     const a = find(ctx, el.dataset.id), x = a && details(ctx, a);
