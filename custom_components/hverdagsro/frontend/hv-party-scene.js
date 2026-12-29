@@ -107,10 +107,16 @@ export function nowLook(ctx) {
   for (const r of rooms(ctx))
     for (const id of r.lamps) {
       const a = ctx.hass.states[id]?.attributes || {}, on = ctx.hass.states[id]?.state === "on";
-      let c = "2700";
-      if (on && Array.isArray(a.rgb_color) && ["hs", "xy", "rgb", "rgbw", "rgbww"].includes(a.color_mode)) c = nearest(a.rgb_color);
-      else if (on && a.color_temp_kelvin) c = a.color_temp_kelvin < 2450 ? "2200" : a.color_temp_kelvin < 3300 ? "2700" : "4000";
-      look[id] = { on, bri: on ? Math.max(1, Math.round(((a.brightness ?? 255) / 255) * 100)) : 50, c };
+      let c = "2700", x = {};
+      if (on && Array.isArray(a.rgb_color) && ["hs", "xy", "rgb", "rgbw", "rgbww"].includes(a.color_mode)) {
+        c = nearest(a.rgb_color);
+        // 0.88.3: the exact colour, not only the nearest of the nine
+        if (Array.isArray(a.hs_color)) x = { hs: [Math.round(a.hs_color[0]), Math.round(a.hs_color[1])] };
+      } else if (on && a.color_temp_kelvin) {
+        c = a.color_temp_kelvin < 2450 ? "2200" : a.color_temp_kelvin < 3300 ? "2700" : "4000";
+        x = { k: Math.round(a.color_temp_kelvin / 50) * 50 };
+      }
+      look[id] = { on, bri: on ? Math.max(1, Math.round(((a.brightness ?? 255) / 255) * 100)) : 50, c, ...x };
     }
   return look;
 }
@@ -176,6 +182,114 @@ export function houseSvg(ctx, look, w = 330) {
   return `<svg class="ps-house" viewBox="0 0 330 ${H}" width="${w}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><radialGradient id="psg" cx=".5" cy=".35" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><rect width="330" height="${H}" rx="14" fill="#1F1B3A"/><circle cx="300" cy="18" r="6" fill="#FFF4DD" opacity=".8"/>${out.length ? `<rect y="${ground}" width="330" height="${H - ground}" fill="#1E2A22"/>` : ""}<path d="M${hx - 8} ${top + 2} L${hx + hw / 2} 14 L${hx + hw + 8} ${top + 2} Z" fill="#2E2A45"/><rect x="${hx}" y="${top}" width="${hw}" height="${body}" fill="#2E2A45"/>${g}</svg>`;
 }
 
+/* ---------------------------------------------------------------- the colour wheel (0.88.3, as Rum › Lys)
+   Colour = the angle (hue, red at the top, clockwise), saturation = the distance from the middle on the outer ring;
+   white = the inner ring, 2000 K to 6500 K from the left round over the top. A lamp is a dot to drag. */
+const WH = 260, RC0 = 0.53, RC1 = 0.97, RK = 0.41, M0 = 1e6 / 2000, M1 = 1e6 / 6500;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const fK = (k) => clamp((M0 - 1e6 / k) / (M0 - M1), 0, 1);
+const kF = (f) => Math.round(1e6 / (M0 - clamp(f, 0, 1) * (M0 - M1)) / 50) * 50;
+const KEY_K = { 2200: 2200, 2700: 2700, 4000: 4000 };
+function rgbHs([r, g, b]) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = 0;
+  if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [Math.round(((h * 60) % 360 + 360) % 360), Math.round(mx ? (d / mx) * 100 : 0)];
+}
+const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+/* A lamp's light as the wheel sees it: { hs } or { k }. */
+export function lampLight(l) {
+  if (l?.hs) return { hs: l.hs };
+  if (l?.k) return { k: l.k };
+  const c = l?.c || "2700";
+  return COLS[c]?.white ? { k: KEY_K[c] || 2700 } : { hs: rgbHs(hexRgb(COLS[c]?.hex || "#FFCE8F")) };
+}
+export function lightCss(v) {
+  if (v.hs) return `hsl(${v.hs[0]} ${Math.round(40 + v.hs[1] * 0.55)}% ${Math.round(72 - v.hs[1] * 0.14)}%)`;
+  const f = fK(v.k || 2700);
+  return `hsl(${Math.round(30 + f * 20)} ${Math.round(100 - f * 70)}% ${Math.round(66 + f * 26)}%)`;
+}
+export function wheelPos(v) {
+  const R = WH / 2;
+  if (v.hs) {
+    const a = (v.hs[0] * Math.PI) / 180, r = R * (RC0 + ((clamp(v.hs[1], 25, 100) - 25) / 75) * (RC1 - RC0));
+    return [R + r * Math.sin(a), R - r * Math.cos(a)];
+  }
+  const a = ((240 + fK(v.k || 2700) * 240) * Math.PI) / 180, r = R * RK;
+  return [R + r * Math.sin(a), R - r * Math.cos(a)];
+}
+/* A point on the wheel → a light (a white lamp only gets whites). */
+export function wheelLight(x, y, colour) {
+  const R = WH / 2, dx = x - R, dy = y - R, r = Math.hypot(dx, dy) / R;
+  const a = ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
+  if (colour && r >= (RK + RC0) / 2) return { hs: [Math.round(a), Math.round(clamp(25 + ((r - RC0) / (RC1 - RC0)) * 75, 25, 100))] };
+  let f = (((a - 240) % 360) + 360) % 360;
+  if (f > 240) f = f > 300 ? 0 : 240;
+  return { k: kF(f / 240) };
+}
+/* The colour key nearest to a light, for the room's summary and the house tile. */
+export function keyOf(v) {
+  if (v.k) return v.k < 2450 ? "2200" : v.k < 3300 ? "2700" : "4000";
+  let best = "rod", d = 1e9;
+  for (const k of COLOURS) {
+    const [h] = rgbHs(hexRgb(COLS[k].hex)), e = Math.min(Math.abs(h - v.hs[0]), 360 - Math.abs(h - v.hs[0]));
+    if (e < d) [best, d] = [k, e];
+  }
+  return v.hs[1] < 20 ? "4000" : best;
+}
+function wheelHtml(ctx, r, draft) {
+  const lit = r.lamps.filter((id) => draft[id]?.on && dims(ctx, id) && hasWhite(ctx, id));
+  if (!lit.length) return "";
+  const hue = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 360].map((h) => `hsl(${h} 90% 60%) ${h}deg`).join(",");
+  const kel = [0, 0.25, 0.5, 0.75, 1].map((f) => `${lightCss({ k: kF(f) })} ${(f * 240).toFixed(0)}deg`).join(",");
+  const dots = lit
+    .map((id) => {
+      const v = lampLight(draft[id]), [x, y] = wheelPos(v);
+      return `<button class="ps-wh-h" data-wh="${esc(id)}" data-colour="${hasColour(ctx, id) ? 1 : 0}" style="left:${((x / WH) * 100).toFixed(2)}%;top:${((y / WH) * 100).toFixed(2)}%;--hc:${lightCss(v)}" aria-label="${esc(ctx.name(id))}"><span>${esc(initials(ctx.name(id)))}</span></button>`;
+    })
+    .join("");
+  return `<div class="ps-wh" style="--hue:conic-gradient(${hue});--kel:conic-gradient(from 240deg,${kel},transparent 240deg)"><i class="ps-wh-c"></i><i class="ps-wh-k"></i>${dots}</div><p class="ps-wh-p">${esc(T(ctx, "Træk en lampe rundt på hjulet: ydre ring farver, indre ring hvidt lys"))}</p>`;
+}
+const initials = (n) => String(n).replace(/[^\p{L}\p{N} ]/gu, "").split(" ").filter(Boolean).slice(0, 2).map((w) => (/\d/.test(w) ? w.slice(0, 2) : w[0])).join("").toUpperCase().slice(0, 3);
+
+/* Dragging a lamp on the wheel: only the dot moves while the finger is down; on release onSet(id, light). */
+export function bindWheel(ctx, onSet) {
+  if (ctx.root.__psWh) return;
+  ctx.root.__psWh = true;
+  let g = null;
+  const at = (wheel, ev) => {
+    const b = wheel.getBoundingClientRect(), sc = b.width / WH || 1;
+    return [(ev.clientX - b.left) / sc, (ev.clientY - b.top) / sc];
+  };
+  ctx.root.addEventListener("pointerdown", (ev) => {
+    const h = ev.composedPath().find((n) => n?.dataset?.wh);
+    if (!h) return;
+    const wheel = h.closest(".ps-wh");
+    g = { h, wheel, id: h.dataset.wh, colour: h.dataset.colour === "1", v: null };
+    h.setPointerCapture?.(ev.pointerId);
+    h.classList.add("drag");
+    ev.preventDefault();
+  });
+  ctx.root.addEventListener("pointermove", (ev) => {
+    if (!g) return;
+    const [x, y] = at(g.wheel, ev);
+    g.v = wheelLight(x, y, g.colour);
+    const [px, py] = wheelPos(g.v);
+    g.h.style.left = `${((px / WH) * 100).toFixed(2)}%`;
+    g.h.style.top = `${((py / WH) * 100).toFixed(2)}%`;
+    g.h.style.setProperty("--hc", lightCss(g.v));
+  });
+  const end = () => {
+    if (!g) return;
+    const { id, v, h } = g;
+    g = null;
+    h.classList.remove("drag");
+    if (v) onSet(id, v);
+  };
+  ctx.root.addEventListener("pointerup", end);
+  ctx.root.addEventListener("pointercancel", end);
+}
+
 /* The builder in the scene's sheet. draft: the look being built; open: the room folded out. */
 export function builderHtml(ctx, scene, draft, open, from) {
   const t = (s, v) => T(ctx, s, v);
@@ -191,11 +305,12 @@ export function builderHtml(ctx, scene, draft, open, from) {
     // 0.88.1: the whole room's brightness at once
     if (s.state === "on" && r.lamps.some((id) => dims(ctx, id))) html += `<label class="ps-bri ps-rbri">${svg("sun")}<input type="range" min="1" max="100" value="${s.bri}" data-in="ps-rbri" data-room="${esc(r.key)}" style="--c:${COLS[s.c]?.hex}" aria-label="${esc(t("Lysstyrke i {room}", { room: r.name }))}"><b class="num">${s.bri} %</b></label>`;
     if (isOpen) {
-      html += `<div class="ps-lamps">${r.lamps
+      html += `<div class="ps-lamps">${wheelHtml(ctx, r, draft)}${r.lamps
         .map((id) => {
           const l = draft[id] || { on: false, bri: 50, c: "2700" }, inLook = !!draft[id];
-          const swatches = !dims(ctx, id) || !hasWhite(ctx, id) ? "" : `<div class="ps-cols">${WHITES.map((c) => `<button class="ps-c${l.c === c ? " on" : ""}" data-act="ps-lc" data-id="${esc(id)}" data-c="${c}" style="--c:${COLS[c].hex}" aria-label="${esc(t(COLS[c].n))}" aria-pressed="${l.c === c}"></button>`).join("")}${hasColour(ctx, id) ? `<i></i>${COLOURS.map((c) => `<button class="ps-c${l.c === c ? " on" : ""}" data-act="ps-lc" data-id="${esc(id)}" data-c="${c}" style="--c:${COLS[c].hex}" aria-label="${esc(t(COLS[c].n))}" aria-pressed="${l.c === c}"></button>`).join("")}` : ""}</div>`;
-          return `<div class="ps-lp${inLook && l.on ? "" : " dim"}"><b>${esc(ctx.name(id).replace(new RegExp(`^${r.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*`, "i"), "") || ctx.name(id))}</b><button class="pp-tg ps-ltg" data-act="ps-lon" data-id="${esc(id)}" aria-pressed="${inLook && l.on}"><i class="pp-tog${inLook && l.on ? " on" : ""}"></i></button>
+          const swatches = !dims(ctx, id) || !hasWhite(ctx, id) ? "" : `<div class="ps-cols">${WHITES.map((c) => `<button class="ps-c${l.c === c && !l.hs && !l.k ? " on" : ""}" data-act="ps-lc" data-id="${esc(id)}" data-c="${c}" style="--c:${COLS[c].hex}" aria-label="${esc(t(COLS[c].n))}" aria-pressed="${l.c === c && !l.hs && !l.k}"></button>`).join("")}${hasColour(ctx, id) ? `<i></i>${COLOURS.map((c) => `<button class="ps-c${l.c === c && !l.hs && !l.k ? " on" : ""}" data-act="ps-lc" data-id="${esc(id)}" data-c="${c}" style="--c:${COLS[c].hex}" aria-label="${esc(t(COLS[c].n))}" aria-pressed="${l.c === c && !l.hs && !l.k}"></button>`).join("")}` : ""}</div>`;
+          const custom = l.hs || l.k ? `<i class="ps-dot" style="--hc:${lightCss(lampLight(l))}"></i>` : "";
+          return `<div class="ps-lp${inLook && l.on ? "" : " dim"}"><b>${custom}${esc(ctx.name(id).replace(new RegExp(`^${r.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*`, "i"), "") || ctx.name(id))}</b><button class="pp-tg ps-ltg" data-act="ps-lon" data-id="${esc(id)}" aria-pressed="${inLook && l.on}"><i class="pp-tog${inLook && l.on ? " on" : ""}"></i></button>
             ${dims(ctx, id) ? `<label class="ps-bri">${svg("sun")}<input type="range" min="1" max="100" value="${l.bri}" data-in="ps-bri" data-id="${esc(id)}" style="--c:${COLS[l.c]?.hex}" aria-label="${esc(t("Lysstyrke"))}"><b class="num">${l.bri} %</b></label>` : ""}${swatches}</div>`;
         })
         .join("")}${r.lamps.some((id) => draft[id]) ? `<button class="ps-skip" data-act="ps-room-skip" data-room="${esc(r.key)}">${esc(t("Rør ikke {room}", { room: r.name }))}</button>` : ""}</div>`;
@@ -237,6 +352,14 @@ export const css = `
 .ps-cols i { width: 1px; height: 20px; background: var(--line); margin: 0 2px; }
 .ps-c { width: 28px; height: 28px; border: 0; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); cursor: pointer; padding: 0; }
 .ps-c.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--violet, #6E4AFF); }
+.ps-wh { position: relative; width: min(260px, 100%); aspect-ratio: 1; margin: 10px auto 4px; touch-action: none; }
+.ps-wh-c { position: absolute; inset: 1.5%; border-radius: 50%; background: radial-gradient(circle, var(--surface) 0 49%, transparent 50%), radial-gradient(circle, rgba(255,255,255,.75) 50%, rgba(255,255,255,0) 100%), var(--hue); }
+.ps-wh-k { position: absolute; inset: 27%; border-radius: 50%; background: radial-gradient(circle, var(--surface) 0 58%, transparent 59%), var(--kel); }
+.ps-wh-h { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; padding: 0; border: 3px solid #fff; border-radius: 50%; background: var(--hc); box-shadow: 0 2px 8px rgba(0,0,0,.35); cursor: grab; touch-action: none; color: #1B1530; font: 900 10px var(--font-body, inherit); }
+.ps-wh-h.drag { cursor: grabbing; transform: scale(1.2); z-index: 3; }
+.ps-wh-h span { pointer-events: none; }
+.ps-wh-p { margin: 0 0 6px; text-align: center; color: var(--muted); font-size: 12px; font-weight: 600; }
+.ps-dot { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; background: var(--hc); vertical-align: middle; }
 .ps-skip { margin-top: 6px; border: 0; background: none; color: var(--violet, #6E4AFF); font: 800 13px var(--font-body, inherit); cursor: pointer; padding: 6px 0; }
 .ps-try { background: linear-gradient(135deg, #FFE6A8, #FFB54D) !important; color: #3A2206 !important; }
 .pp-srow .ps-house { width: 96px; border-radius: 10px; }

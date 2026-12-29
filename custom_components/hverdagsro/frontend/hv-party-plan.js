@@ -14,7 +14,7 @@ import * as L from "./hv-plan-live.js";
 import { IMAGES, loadImage } from "./hv-plan-blocks.js";
 import { plateUri, plateFor, PLATES } from "./hv-party-art.js";
 import { SCN, SCENES, KINDS, KIND_ORDER, coursesOf, TONES, LENGTHS, newParty, dot, cfgOf, wifiUrl } from "./hv-party.js";
-import { rooms as houseRooms, budLook, nowLook, offLook, builderHtml, houseSvg, litRooms, shown } from "./hv-party-scene.js";
+import { rooms as houseRooms, budLook, nowLook, offLook, builderHtml, houseSvg, litRooms, shown, bindWheel, keyOf } from "./hv-party-scene.js";
 
 const T = (ctx, s, v) => ctx.t(s, v);
 const nid = (p) => `${p}${Math.random().toString(36).slice(2, 10)}`;
@@ -143,6 +143,14 @@ const head = (ctx, title) => `<div class="pp-shh"><h2>${esc(title)}</h2><button 
 const tog = (on, act, attrs, title, sub) => `<button class="pp-tg" data-act="${act}" ${attrs} aria-pressed="${!!on}"><span>${title}<small>${sub}</small></span><i class="pp-tog${on ? " on" : ""}"></i></button>`;
 function paintSheet(ctx) {
   if (!SH?.s) return;
+  // 0.88.3: a lamp dragged on the colour wheel gets that exact colour or white
+  bindWheel(ctx, (id, v) => {
+    if (!SH?.look) return;
+    const { hs, k, ...l } = SH.look[id] || {};
+    SH.look[id] = { ...l, bri: l.bri || 60, on: true, c: keyOf(v), ...v };
+    SH.from = null;
+    paintSheet(ctx);
+  });
   const t = (s, v) => T(ctx, s, v);
   let html = "";
   if (SH.kind === "scene") {
@@ -552,7 +560,7 @@ export const acts = {
   },
   "ps-lon": (el, ev, ctx) => {
     const id = el.dataset.id, l = SH.look[id];
-    SH.look[id] = { bri: l?.bri || 60, c: l?.c || shown(ctx, id, "2700"), on: !(l && l.on) };
+    SH.look[id] = { ...(l || {}), bri: l?.bri || 60, c: l?.c || shown(ctx, id, "2700"), on: !(l && l.on) };
     SH.from = null;
     paintSheet(ctx);
   },
@@ -708,7 +716,7 @@ export const inputs = {
   },
   "ps-bri": (el, ev, ctx) => {
     const id = el.dataset.id;
-    SH.look[id] = { c: SH.look[id]?.c || shown(ctx, id, "2700"), on: true, bri: +el.value };
+    SH.look[id] = { ...(SH.look[id] || {}), c: SH.look[id]?.c || shown(ctx, id, "2700"), on: true, bri: +el.value };
     SH.from = null;
     el.nextElementSibling.textContent = `${el.value} %`;
     if (ev.type === "change") paintSheet(ctx);

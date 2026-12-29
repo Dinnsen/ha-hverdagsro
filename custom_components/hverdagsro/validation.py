@@ -1477,6 +1477,13 @@ PARTY_LAMP = vol.Schema(
         vol.Optional("on", default=True): cv.boolean,
         vol.Optional("bri", default=60): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
         vol.Optional("c", default="2700"): vol.In(PARTY_LOOK_COLOURS),
+        # 0.88.3: a colour picked on the wheel (hue 0-360, saturation 0-100) or a white (kelvin), over c
+        vol.Optional("hs"): vol.All(
+            [vol.Coerce(float)],
+            vol.Length(min=2, max=2),
+            lambda v: [round(min(360.0, max(0.0, v[0])), 1), round(min(100.0, max(0.0, v[1])), 1)],
+        ),
+        vol.Optional("k"): vol.All(vol.Coerce(int), vol.Range(min=1500, max=9000)),
     }
 )
 

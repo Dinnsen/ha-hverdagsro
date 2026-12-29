@@ -227,7 +227,8 @@ export default {
     "Aftenen": "The evening",
     "Festen": "The party",
     "Køb fyrværkeri": "Buy fireworks",
-    "Champagne på køl": "Champagne on ice"
+    "Champagne på køl": "Champagne on ice",
+    "Træk en lampe rundt på hjulet: ydre ring farver, indre ring hvidt lys": "Drag a lamp round the wheel: outer ring colours, inner ring white light"
   },
   init(ctx) {
     startTicker(ctx.root);
