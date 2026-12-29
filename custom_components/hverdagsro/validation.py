@@ -1456,8 +1456,8 @@ def _party(value: Any) -> dict[str, Any] | None:
         return None
     if not isinstance(value, dict):
         raise vol.Invalid("expected a party")
-    ai = value.get("ai") if isinstance(value.get("ai"), dict) else {}
-    scenes = value.get("scenes") if isinstance(value.get("scenes"), dict) else {}
+    ai: dict[str, Any] = value["ai"] if isinstance(value.get("ai"), dict) else {}
+    scenes: dict[str, Any] = value["scenes"] if isinstance(value.get("scenes"), dict) else {}
     return {
         "kind": vol.In(PARTY_KINDS)(value.get("kind") or "egen"),
         "start": hhmm(value.get("start")) or "18:00",

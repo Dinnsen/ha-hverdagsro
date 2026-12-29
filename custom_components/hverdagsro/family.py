@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from .looks import Looks
     from .messages import Notifier
     from .osky import Osky
+    from .party import Party
     from .planner import Planner
     from .roomba import RobotQueue, RoombaRooms
 
@@ -119,6 +120,7 @@ class Family:
         self.osky: Osky
         self.notifier: Notifier
         self.planner: Planner
+        self.party: Party
         self.looks: Looks
         self.roomba: RoombaRooms
         self.robot_queue: RobotQueue

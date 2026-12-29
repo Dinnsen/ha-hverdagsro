@@ -62,7 +62,7 @@ MAX_BEAT_LAMPS = 8
 WARM = [(28, 92), (16, 88), (8, 80), (35, 85), (350, 70)]
 SATURATED = [(0, 100), (300, 100), (270, 100), (220, 100), (185, 100), (140, 100), (55, 100), (25, 100)]
 
-DEFAULT = {
+DEFAULT: dict[str, Any] = {
     "active": False,
     "plan": None,
     "block": None,
@@ -202,7 +202,7 @@ class Party:
     # -------------------------------------------------------------------------------- state
     @property
     def data(self) -> dict[str, Any]:
-        stored = self.family.data.setdefault("party", {})
+        stored: dict[str, Any] = self.family.data.setdefault("party", {})
         for key, value in DEFAULT.items():
             stored.setdefault(key, json.loads(json.dumps(value)))
         return stored
@@ -260,7 +260,7 @@ class Party:
         plan, block, times = sched
         step = times[self._index(times)][1]
         override = self.data.get("override") or {}
-        scene = override.get("scene") if override.get("step") == step["id"] else step.get("scene", "Hygge")
+        scene = str(override.get("scene") if override.get("step") == step["id"] else step.get("scene", "Hygge"))
         return plan, block, step, scene
 
     def party_on(self) -> bool:
@@ -451,7 +451,7 @@ class Party:
         d = self.data
         if not d["active"]:
             return
-        players = []
+        players: list[str] = []
         found = self._find(d["plan"], d["block"])
         if found:
             players = found[1]["party"].get("music") or []
