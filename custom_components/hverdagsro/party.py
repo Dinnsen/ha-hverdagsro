@@ -192,7 +192,7 @@ def look_entities(hass: HomeAssistant, look: dict[str, Any]) -> dict[str, Any]:
         modes = set(state.attributes.get("supported_color_modes") or [])
         e: dict[str, Any] = {"state": "on"}
         if modes - {"onoff"}:
-            e["brightness"] = max(1, round(int(lamp.get("bri", 60)) * 2.55))
+            e["brightness"] = max(1, round(int(lamp.get("bri", 60)) * 255 / 100))
         c = str(lamp.get("c", "2700"))
         if c in LOOK_RGB and modes & COLOR_MODES:
             e["rgb_color"] = LOOK_RGB[c]
