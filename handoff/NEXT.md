@@ -1,6 +1,19 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-29 (0.87.1).
+Last updated: 2026-12-29 (0.88.0).
+
+## 0.88.0 (approved canvas "Selskab", Prototype 7: byg scenerne)
+- A party scene can have `look` = {light: {on, bri 1–100, c}} (`validation.party_look`, `PARTY_LOOK_COLOURS`);
+  `party.look_entities` turns it into `scene.apply` entities by what each lamp supports (rgb for colours, kelvin for
+  whites and as the nearest white on a white lamp, only brightness on a dimmer, only on/off); unavailable lamps are
+  skipped. `apply_scene` uses `look` before the old `scene`. `hverdagsro/party/try` (managers) = Prøv på lamperne.
+- `hv-party-scene.js`: `rooms` (areas with lights, no groups/Hue rooms; outside by area/floor name; kind by name;
+  party rooms first), `budLook` (per kind and scene; other kinds untouched), `nowLook`, `offLook`, `houseSvg` (rooms
+  under a roof, outside on the ground), `builderHtml`. The scene sheet in hv-party-plan keeps a draft (`SH.look`)
+  until Gem scenen. Fixed: the party light's room chips used area ids, now names.
+- Kitchen (hv-kokken.js): `ACTIVE`/`restRank`: idle → the dishwasher first (small and big card). `dishButtons`
+  (Home Connect only; Eco and Quick from `cap.programs`), `kk-dish` → `planStart` with the programme (cheapest:
+  `cheapestWindow` of Eco's length before the deadline). Smoke kk DISH.
 
 ## 0.87.1
 - `party.WIFI_NAME` matches wifi/wi-fi/qr as a word (not inside a hash like `…GeQrA.svg`); `WIFI_SKIP` leaves out

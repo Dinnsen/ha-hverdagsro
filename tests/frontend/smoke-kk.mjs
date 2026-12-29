@@ -302,6 +302,19 @@ const OCC = `(async () => { ${READY} p._preview = 'halloween'; ${OPEN.replace(RE
   return 'the occasion: ' + root.querySelector('.kk-clock .kk-dchip')?.textContent;
 })()`;
 
+// 0.88.0: the dishwasher on the big card has Start nu (Eco), Start billigst (Eco) and Quick (Hurtig 45° now)
+const DISH = `(async () => { ${OPEN}
+  root.querySelector('[data-act=kk-focus][data-k=appl]').click(); await wait(900);
+  const pick = root.querySelector('[data-act=kk-apick][data-id=opvask]'); if (pick) { pick.click(); await wait(800); }
+  const bs = [...root.querySelectorAll('.kk-dbtns .kk-db')]; if (bs.length < 2) throw new Error(bs.length + ' dishwasher buttons');
+  const q = root.querySelector('.kk-dbtns [data-v=quick]'); if (!q) throw new Error('no Quick');
+  const before = calls.length; q.click(); await wait(800);
+  const sent = calls.slice(before).find((c) => c.domain === 'home_connect' && c.service === 'set_program_and_options');
+  if (!sent || !/quick_45/.test(sent.data.program)) throw new Error('Quick did not start Hurtig 45°: ' + JSON.stringify(sent));
+  const n = root.querySelector('.kk-dbtns [data-v=now]'); if (n) { const b2 = calls.length; n.click(); await wait(800); const s2 = calls.slice(b2).find((c) => c.service === 'set_program_and_options'); if (!s2 || !/eco/.test(s2.data.program)) throw new Error('Start nu did not start Eco'); }
+  return 'dishwasher: ' + bs.map((b) => b.dataset.v).join(', ');
+})()`;
+
 // 0.85.0: Apparater on the kitchen screen: the big card shows the one picked below (active ones first), the popup has
 // all of the board on its left (no Mere, no other popup), and the coffee machine keeps its body in the small card
 const APPL = `(async () => { ${OPEN}
@@ -346,6 +359,7 @@ const SPQ = `(async () => { ${OPEN}
 export const runs = [
   ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", SPQ],
   ["--mock", "appl", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", APPL],
+  ["--mock", "appl", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", DISH],
   ["--mock", "husfront", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", OCC],
   ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", PIN],
   ["--mock", "middagsro", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", FULLPOP],

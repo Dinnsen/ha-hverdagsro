@@ -2,6 +2,18 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.88.0
+
+### Added
+- Planlægger › Selskab: the scenes are built of your own rooms and lamps, inside and outside, instead of picked from a long list of Home Assistant scenes. Hverdagsro suggests each of the five scenes (Middag, Hygge, Fest, Nytår, Jul) from the rooms' names; start from the suggestion, the light as it is now, or all off. Tap a room for its lamps: on or off, brightness, and colour (three whites and six colours; white lamps only get whites). "Prøv på lamperne" shows the scene in the house right away; "Gem scenen" keeps it for every party. Rooms you don't touch are left as they are. Outside is an area or floor named have, terrasse, indkørsel, ude and the like.
+- Kitchen screen, Apparater: the big dishwasher card has three buttons: Start nu (Eco), Start billigst (Eco at the cheapest time) and Quick (Hurtig 45° now).
+
+### Changed
+- Kitchen screen, Apparater: when no appliance is busy, the small and the big card show the dishwasher.
+
+### Fixed
+- Planlægger › Selskab: the party light's rooms are shown by their names.
+
 ## 0.87.1
 
 ### Fixed

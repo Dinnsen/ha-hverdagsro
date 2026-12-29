@@ -27,7 +27,7 @@ from .music import FOLLOW, TRACK_URI, URI, music
 from .party import MAX_MENU_FILE, wifi_pictures
 from .schema import vol
 from .spotify import BROWSE_KINDS, spotify
-from .validation import PLAN_MODES, iso_date
+from .validation import PLAN_MODES, iso_date, party_look
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1236,6 +1236,23 @@ async def ws_party_hush(
     connection.send_result(msg["id"], family.party.state())
 
 
+@websocket_api.websocket_command({vol.Required("type"): "hverdagsro/party/try", vol.Required("look"): dict})
+@websocket_api.async_response
+@_with_family
+async def ws_party_try(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Planlægger > Selskab's Prøv på lamperne: a scene being built, on the lamps now."""
+    _require_manager(connection, family)
+    try:
+        look = party_look(msg["look"])
+    except vol.Invalid as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    await family.party.async_look(look or {})
+    connection.send_result(msg["id"], {"ok": True})
+
+
 @websocket_api.websocket_command({vol.Required("type"): "hverdagsro/party/wifi"})
 @websocket_api.async_response
 @_with_family
@@ -1340,6 +1357,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_party_say,
         ws_party_hush,
         ws_party_wifi,
+        ws_party_try,
         ws_party_menu,
     ):
         websocket_api.async_register_command(hass, command)

@@ -142,8 +142,20 @@ const SETTINGS = `(async () => { ${READY} ${SEED(false)}
   const sh = root.querySelector('.sheet.pp-sh'); if (!sh || !sh.querySelector('[data-in=ps-plq]')) throw new Error('no scene sheet');
   const vol = sh.querySelector('[data-in=ps-sc][data-f=vol]'); vol.value = '42'; vol.dispatchEvent(new Event('change', { bubbles: true })); await wait(500);
   if (ctx.data.settings.party.scenes?.Fest?.vol !== 42) throw new Error('the volume was not saved');
-  sh.querySelector('[data-close]').click(); await wait(300);
-  const row = root.querySelector('.pp-srow[data-scn=Fest] small'); if (!/42/.test(row.textContent)) throw new Error('the scene line');
+  // 0.88.0: the scene is built of the rooms and lamps; Hverdagsro's suggestion, all off, try it, save it
+  const S = () => root.querySelector('.sheet.pp-sh');
+  if (!S().querySelector('.ps-hero svg') || !S().querySelectorAll('.ps-rm').length) throw new Error('no rooms in the scene');
+  if (S().querySelector('select')) throw new Error('the long list of scenes is still there');
+  S().querySelector('.ps-rmb').click(); await wait(300);
+  if (!S().querySelector('.ps-lamps .ps-lp')) throw new Error('the room did not fold out');
+  S().querySelector('[data-act=ps-from][data-v=off]').click(); await wait(300);
+  const b0 = calls.length; S().querySelector('[data-act=ps-try]').click(); await wait(400);
+  if (!calls.slice(b0).some((c) => c.type === 'hverdagsro/party/try')) throw new Error('Prøv på lamperne did not send');
+  S().querySelector('[data-act=ps-save]').click(); await wait(600);
+  if (S()) throw new Error('the sheet did not close');
+  const look = ctx.data.settings.party.scenes?.Fest?.look; if (!look || !Object.keys(look).length || Object.values(look).some((l) => l.on)) throw new Error('the scene was not saved: ' + JSON.stringify(look));
+  if (ctx.data.settings.party.scenes.Fest.vol !== 42) throw new Error('the volume was lost');
+  const row = root.querySelector('.pp-srow[data-scn=Fest]'); if (!row.querySelector('.ps-house') || !/42/.test(row.textContent)) throw new Error('the scene line');
   const w = root.querySelector('.pp-setp').getBoundingClientRect(); if (w.right > innerWidth + 1) throw new Error('the page sticks out');
   return 'Planlægger › Selskab: tone, wifi, scene';
 })()`;

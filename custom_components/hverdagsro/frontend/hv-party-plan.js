@@ -14,6 +14,7 @@ import * as L from "./hv-plan-live.js";
 import { IMAGES, loadImage } from "./hv-plan-blocks.js";
 import { plateUri, plateFor, PLATES } from "./hv-party-art.js";
 import { SCN, SCENES, KINDS, KIND_ORDER, COURSES, TONES, LENGTHS, newParty, dot, cfgOf, wifiUrl } from "./hv-party.js";
+import { rooms as houseRooms, budLook, nowLook, offLook, builderHtml, houseSvg, litRooms, shown } from "./hv-party-scene.js";
 
 const T = (ctx, s, v) => ctx.t(s, v);
 const nid = (p) => `${p}${Math.random().toString(36).slice(2, 10)}`;
@@ -218,24 +219,23 @@ function voicesFor(ctx, engine) {
 const isCol = (ctx, id) => (ctx.attr(id, "supported_color_modes") || []).some((m) => ["hs", "xy", "rgb", "rgbw", "rgbww"].includes(m));
 /* The lamps by room: a chip turns all of a room's lamps on or off at once. */
 function lampRooms(ctx) {
-  const lights = ctx.entities("light").filter((id) => !/_group$|^light\.all/.test(id));
-  const rooms = new Map();
-  for (const id of lights) {
-    const a = ctx.area(id) || ctx.name(id);
-    rooms.set(a, [...(rooms.get(a) || []), id]);
-  }
-  return [...rooms].slice(0, 40);
+  return houseRooms(ctx).map((r) => [r.name, r.lamps]);
 }
 function sceneLine(ctx, c) {
   const t = (s) => T(ctx, s);
-  return [c.scene ? ctx.name(c.scene) : t("Ingen lysscene"), c.name || t("Ingen playlist"), c.vol != null ? `${c.vol} %` : ""].filter(Boolean).join(" · ");
+  return [c.scene ? ctx.name(c.scene) : t("Byg scenen"), c.name || t("Ingen playlist"), c.vol != null ? `${c.vol} %` : ""].filter(Boolean).join(" · ");
 }
 export function partySettingsHtml(ctx) {
   const t = (s, v) => T(ctx, s, v);
   const C = cur(ctx);
   const q = (k) => `<details class="pp-q"><summary aria-label="?">?</summary><p>${esc(t(k))}</p></details>`;
   const scenes = `<section class="pp-card"><h3>${esc(t("Scener"))}${q("Når et punkt i tidsplanen starter, tænder scenens lys, og dens playliste spiller på højttalerne med dens lydstyrke.")}</h3>
-    ${SCENES.map((k) => `<button class="pp-srow" data-act="ps-scene" data-scn="${k}" style="--a:${SCN[k].c1};--b:${SCN[k].c2}"><span class="pp-si">${svg(SCN[k].ic)}</span><span><b>${esc(t(SCN[k].n))}</b><small>${esc(sceneLine(ctx, C.scenes[k] || {}))}</small></span>${svg("chev")}</button>`).join("")}</section>`;
+    ${SCENES.map((k) => {
+      const c = C.scenes[k] || {};
+      return c.look
+        ? `<button class="pp-srow ps-r" data-act="ps-scene" data-scn="${k}" style="--a:${SCN[k].c1};--b:${SCN[k].c2}">${houseSvg(ctx, c.look, 96)}<span><b>${esc(t(SCN[k].n))}</b><small>${esc([t("{n} rum tændt", { n: litRooms(ctx, c.look) }), c.name || "", c.vol != null ? `${c.vol} %` : ""].filter(Boolean).join(" · "))}</small></span>${svg("chev")}</button>`
+        : `<button class="pp-srow" data-act="ps-scene" data-scn="${k}" style="--a:${SCN[k].c1};--b:${SCN[k].c2}"><span class="pp-si">${svg(SCN[k].ic)}</span><span><b>${esc(t(SCN[k].n))}</b><small>${esc(sceneLine(ctx, c))}</small></span>${svg("chev")}</button>`;
+    }).join("")}</section>`;
   const sp = speakers(ctx);
   const rooms = lampRooms(ctx);
   const lit = new Set(C.lights);
@@ -268,15 +268,15 @@ function sceneSheet(ctx) {
   const t = (s, v) => T(ctx, s, v);
   const name = SH.scn;
   const c = cur(ctx).scenes[name] || {};
-  const haScenes = ctx.entities("scene");
   return `<div class="pp-shw" data-scn="${name}">${head(ctx, t(SCN[name].n))}
-    <div class="pp-k">${esc(t("Lysscene"))}</div><div class="pp-sel"><select data-in="ps-sc" data-f="scene"><option value="">${esc(t("Ingen lysscene"))}</option>${haScenes.map((id) => `<option value="${esc(id)}"${c.scene === id ? " selected" : ""}>${esc(ctx.name(id))}</option>`).join("")}</select></div>
+    ${builderHtml(ctx, name, SH.look, SH.open, SH.from)}
+    ${c.scene && !c.look ? `<p class="ps-old">${esc(t("Bruger nu Home Assistant-scenen {s}. Gem for at bruge den, du bygger her.", { s: ctx.name(c.scene) }))}</p>` : ""}
     <div class="pp-k">${esc(t("Playliste"))}</div>
     ${c.uri ? `<div class="pp-plc">${svg("music")}<b>${esc(c.name || t("Playliste"))}</b><button class="pp-chip" data-act="ps-plpick" data-uri="">${esc(t("Fjern"))}</button></div>` : ""}
     <label class="pp-url">${svg("search")}<input type="search" value="${esc(PP.plQ)}" data-in="ps-plq" placeholder="${esc(t("Søg i Spotify …"))}" enterkeyhint="search"></label>
     <div class="pp-hits">${hitsHtml()}</div>
     <div class="pp-k">${esc(t("Lydstyrke"))}</div><label class="pp-vol">${svg("speaker")}<input type="range" min="0" max="100" value="${c.vol ?? 20}" data-in="ps-sc" data-f="vol" aria-label="${esc(t("Lydstyrke"))}"><b class="num">${c.vol ?? "–"}</b></label>
-    <div class="pp-save"><button class="pp-b1" data-close>${esc(t("Gem"))}</button></div></div>`;
+    <div class="pp-save"><button class="pp-b2 ps-try" data-act="ps-try">${svg("play")}${esc(t("Prøv på lamperne"))}</button><button class="pp-b1" data-act="ps-save">${esc(t("Gem scenen"))}</button></div></div>`;
 }
 const hitsHtml = () => PP.plHits.map((h) => `<button class="pp-hit" data-act="ps-plpick" data-uri="${esc(h.uri)}" data-name="${esc(h.name)}" data-acc="${esc(h.account)}">${h.image ? `<img src="${esc(h.image)}" alt="">` : svg("music")}<b>${esc(h.name)}</b><small>${esc(h.sub || "")}</small></button>`).join("");
 
@@ -507,7 +507,63 @@ export const acts = {
   "ps-scene": (el, ev, ctx) => {
     PP.plQ = "";
     PP.plHits = [];
-    openSheet(ctx, "scene", { scn: el.dataset.scn });
+    const own = cur(ctx).scenes[el.dataset.scn]?.look;
+    openSheet(ctx, "scene", { scn: el.dataset.scn, look: own ? JSON.parse(JSON.stringify(own)) : budLook(ctx, el.dataset.scn), from: own ? null : "bud", open: null });
+  },
+  // ---- building a scene (0.88.0): the draft is kept in the sheet until Gem scenen
+  "ps-from": (el, ev, ctx) => {
+    const v = el.dataset.v;
+    SH.look = v === "now" ? nowLook(ctx) : v === "off" ? offLook(ctx) : budLook(ctx, SH.scn);
+    SH.from = v;
+    paintSheet(ctx);
+  },
+  "ps-room-open": (el, ev, ctx) => {
+    SH.open = SH.open === el.dataset.room ? null : el.dataset.room;
+    paintSheet(ctx);
+  },
+  "ps-room-on": (el, ev, ctx) => {
+    const r = houseRooms(ctx).find((x) => x.key === el.dataset.room);
+    if (!r) return;
+    const lit = r.lamps.some((id) => SH.look[id]?.on);
+    const bud = budLook(ctx, SH.scn);
+    for (const id of r.lamps) {
+      const was = SH.look[id] || bud[id] || { bri: 60, c: shown(ctx, id, "2700") };
+      SH.look[id] = { bri: was.bri || 60, c: was.c || "2700", on: !lit };
+    }
+    SH.from = null;
+    paintSheet(ctx);
+  },
+  "ps-room-skip": (el, ev, ctx) => {
+    const r = houseRooms(ctx).find((x) => x.key === el.dataset.room);
+    for (const id of r?.lamps || []) delete SH.look[id];
+    SH.from = null;
+    paintSheet(ctx);
+  },
+  "ps-lon": (el, ev, ctx) => {
+    const id = el.dataset.id, l = SH.look[id];
+    SH.look[id] = { bri: l?.bri || 60, c: l?.c || shown(ctx, id, "2700"), on: !(l && l.on) };
+    SH.from = null;
+    paintSheet(ctx);
+  },
+  "ps-lc": (el, ev, ctx) => {
+    const id = el.dataset.id;
+    SH.look[id] = { bri: SH.look[id]?.bri || 60, on: true, c: el.dataset.c };
+    SH.from = null;
+    paintSheet(ctx);
+  },
+  "ps-try": async (el, ev, ctx) => {
+    try {
+      await ctx.ws("party/try", { look: SH.look });
+      ctx.toast(T(ctx, "Scenen er tændt"));
+    } catch (e) {
+      ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: e?.message || e }));
+    }
+  },
+  "ps-save": (el, ev, ctx) => {
+    const name = SH.scn, look = SH.look;
+    setC(ctx, (C) => (C.scenes[name] = { ...(C.scenes[name] || {}), look: Object.keys(look).length ? look : null, scene: null }), { sheet: false });
+    SH?.s?.close();
+    ctx.toast(T(ctx, "{s} er gemt", { s: T(ctx, SCN[name].n) }));
   },
   "ps-plpick": (el, ev, ctx) => {
     const name = el.closest("[data-scn]").dataset.scn;
@@ -612,6 +668,17 @@ export const inputs = {
     }
     const name = el.closest("[data-scn]").dataset.scn;
     setC(ctx, (C) => (C.scenes[name] = { ...(C.scenes[name] || {}), [el.dataset.f]: el.dataset.f === "vol" ? +el.value : el.value || null }), { sheet: false });
+  },
+  "ps-bri": (el, ev, ctx) => {
+    const id = el.dataset.id;
+    SH.look[id] = { c: SH.look[id]?.c || shown(ctx, id, "2700"), on: true, bri: +el.value };
+    SH.from = null;
+    el.nextElementSibling.textContent = `${el.value} %`;
+    if (ev.type === "change") paintSheet(ctx);
+    else {
+      const h = SH.s?.el.querySelector(".ps-hero");
+      if (h) h.innerHTML = houseSvg(ctx, SH.look, 400);
+    }
   },
   "ps-plq": (el, ev, ctx) => {
     PP.plQ = el.value;
