@@ -85,7 +85,7 @@ function pop(ctx, key, icon, col, title, draw) {
   return s;
 }
 /* 0.80.0: a wide popup in Fuld's frame (icon, title and a line, Luk), standing still; its line and body are drawn again. */
-function popWide(ctx, key, icon, col, title, sub, draw) {
+export function popWide(ctx, key, icon, col, title, sub, draw) {
   const s = ctx.sheet(`<div class="kk-sh kf-pop kl-wpop kl-wpop-${key}"><div class="kk-shh"><span class="kk-shi" style="--c:${col}">${svg(icon)}</span><div><h2>${esc(title)}</h2><small id="kl-sub"></small></div><button class="kk-shx" data-close>${svg("x")}${esc(ctx.t("Luk"))}</button></div><div class="kk-shb kf-pb kl-wb" id="kl-b"></div></div>`, { wide: true, cls: "kk-sheet kf-psheet kl-still", onClose: () => (L.pop = null) });
   const body = s.el.querySelector("#kl-b"), line = s.el.querySelector("#kl-sub");
   const d = own("kokken", draw), u = own("kokken", sub);

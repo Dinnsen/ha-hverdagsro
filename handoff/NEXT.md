@@ -1,6 +1,34 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-27 (0.85.1).
+Last updated: 2026-12-29 (0.86.0).
+
+## 0.86.0 Selskab (approved canvas "Selskab", prototype 5)
+- Backend `party.py` (`Party`, `family.party`): a 15 s tick starts today's party block with `auto` at its start
+  (`_due`; never templates or archived plans; once per plan/block/day in `data.party.started`), follows the step by
+  time (`step_times`: a time more than an hour before the start is after midnight) or a step chosen by hand
+  (`manual`, dropped when the schedule passes it), and on a new step `_apply`s it: pause → `media_player.media_pause`,
+  else its scene (`apply_scene`: `scene.turn_on`, the playlist with `music.play(..., "stop")` on the first speaker
+  after `media_player.join`, volume); ✦ steps → `async_say` once (`said`). Speech: `ai_task.generate_data` with
+  `prompt()` (tone, length, kind, the plan's steps and menu; no guest names), `template_text` without an AI Task;
+  spoken with `tts.generate_media_source_id` (da-DK, da, default) as `play_media` with `announce: true`.
+  Party light: `_sync_light` snapshots the lamps (`scene.create` hverdagsro_party_light) and runs `_light_loop`
+  (LIGHT_PACE per mode; Beat: colour lamps only, white ones off), restores on stop. Party mode auto = Fest/Nytår.
+  State in `data["party"]` (DEFAULT), shown as `panel_state.party` (`Party.state()`).
+- Schema: `validation._party` (PARTY_STEP/DISH/SCENE) in PL_BLOCK `party`; `const.PARTY_*`; dishes' and the wifi
+  picture's ids count as used plan pictures (`planfiles.used_images`). `planfiles.fetch_page` (shared with link cards).
+- Websocket `hverdagsro/party/`: start, stop (sleep), resume (within 60 s), set (step, scene, mode, light, godnat),
+  say (kind, dish, again; or plan+block for Planlægger's Hør den), hush, menu (url, or data+mime: the file lies in the
+  first media folder's `hverdagsro-menu/` only while the AI reads it).
+- Frontend: `hv-party.js` (model, Hjem card, kitchen card/line/countdown/house light/popup, DJ desk, acts),
+  `hv-party-plan.js` (the block; `partyFor` for templates), `hv-party-art.js` (12 drawn plates from the prototype),
+  `hv-party-mod.js` (module: acts, inputs, css, en), `hv-style-party.js` (py-, pp-). Hooks: hv-home (card in the
+  plan's slot), hv-kokken (`cSelskab` first in MAKERS, Let face, `kitchenLine` in `.kk-clock`, `kitchenTop`,
+  `#py-kfx` behind `#kk-ui`, `letPaint` now also in Fuld for the Selskab popup; `popWide` exported from
+  hv-kokken-let), hv-music (desk instead of the player in party mode), hv-plans STARTERS (s-nytar, s-jul; party
+  blocks in Julefrokost and Fødselsdag), hv-plan-util BLOCKS.party, hv-plan-note insert sheet and /selskab.
+- Tests: `tests/test_party.py`, smoke part `party` (mock-hass answers `hverdagsro/party/*`).
+- Not yet: the desk's second deck shows the next step (no real second track); BPM is not measured (Beat runs at a
+  fixed tempo); voices are listed from `tts/engine/voices`.
 
 ## 0.85.1
 - Musik popup › Udforsk (`popExplore`, hv-kokken-fuld.js): `.kfx-q` search field (`kf-q`, 350 ms) over the browse

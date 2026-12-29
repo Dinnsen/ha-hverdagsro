@@ -35,11 +35,12 @@ import { quickSpeakers, quickZone, areaSpeakers, cover } from "./hv-music.js";
 import { deck } from "./hv-deck.js";
 import { dishArt } from "./hv-dish.js";
 import { dinnerOn, mealsFor } from "./hv-lists.js";
+import * as Party from "./hv-party.js";
 import { faces, fullActs, fullInputs, fullCss, paintEv, fullPaint, musicTick, openMusic, openCars, openMeals, plate, mealDays } from "./hv-kokken-fuld.js";
-import { openCarsLet, openSikLet, sikLeft, openRoomsLet, openApplLet, openShopLet, applLite, lApplList, roomsBig, roomsLite, letPaint, letActs, letInputs, letCss, lf, lBars, lAppl, lDeck, lDish, lCars, lShield, lRooms, lWx, lBins } from "./hv-kokken-let.js";
+import { openCarsLet, openSikLet, sikLeft, openRoomsLet, openApplLet, openShopLet, applLite, lApplList, roomsBig, roomsLite, letPaint, popWide, letActs, letInputs, letCss, lf, lBars, lAppl, lDeck, lDish, lCars, lShield, lRooms, lWx, lBins } from "./hv-kokken-let.js";
 
 const SM = 132, BIG = 440, GAP = 10, BH = 360, IDLE = 120e3;
-const C = { strom: "#F5C84B", appl: "#62B6FF", musik: "#FFA15C", biler: "#4ADE80", mad: "#FF7A6B", rut: "#9C8CFF", sik: "#4ADE80", rum: "#F5C84B", kal: "#F98BC4", vejr: "#62B6FF", ur: "#FFA15C", affald: "#4ADE80" };
+const C = { selskab: "#FF6FA8", strom: "#F5C84B", appl: "#62B6FF", musik: "#FFA15C", biler: "#4ADE80", mad: "#FF7A6B", rut: "#9C8CFF", sik: "#4ADE80", rum: "#F5C84B", kal: "#F98BC4", vejr: "#62B6FF", ur: "#FFA15C", affald: "#4ADE80" };
 const K = { ctx: null, open: false, full: false, focus: null, pg: 0, el: null, timer: null, last: 0, away: false, x: null, swiped: 0, wake: null, ring: null };
 const pad = (n) => String(n).padStart(2, "0");
 const BAD = new Set(["unknown", "unavailable", "", undefined, null]);
@@ -408,6 +409,15 @@ function cMusik(ctx) {
     };
   }
   const s = ctx.st(z.id), a = s?.attributes || {}, play = s?.state === "playing";
+  // 0.86.0: party mode – the DJ desk instead of the record player (hv-party.js)
+  if (Party.partyMode(ctx))
+    return {
+      k: "musik", label: t("Musik"), icon: "music",
+      let: K.full ? null : () => lf(Party.deskHtml(ctx, z.id, "mini"), esc(a.media_title || (play ? t("Spiller") : t("Stille"))), `${z.name} · ${t("Party mode")}`),
+      small: `${Party.deskHtml(ctx, z.id, "mini")}<b class="kk-v t">${esc(a.media_title || (play ? t("Spiller") : t("Stille")))}</b>`,
+      big: () => Party.deskHtml(ctx, z.id, "card"),
+      open: (c) => (K.full ? leave(c, "musik") : openMusic(c, z.id)),
+    };
   const pic = a.entity_picture ? `<img src="${esc(a.entity_picture)}" alt="" loading="lazy">` : svg("music");
   const vol = a.volume_level != null ? Math.round(a.volume_level * 100) : null;
   // 0.79.0 (Let): Musik's own record player, standing still
@@ -428,6 +438,14 @@ function cMusik(ctx) {
     // 0.80.0 (Let): Musik's popup with its three tabs (Afspiller, Højttalere, Udforsk), standing still
     open: (c) => (K.full ? leave(c, "musik") : openMusic(c, z.id)),
   };
+}
+
+/* 0.86.0: Selskab – the party's step now (hv-party.js); only on the day of a party. Its popup is a wide Let popup. */
+function cSelskab(ctx) {
+  Party.setPopup(popWide);
+  const c = Party.kitchenCard(ctx);
+  if (c && !K.full) c.let = () => lf(c.face.art, c.face.val, c.face.sub);
+  return c;
 }
 
 function cBiler(ctx) {
@@ -779,7 +797,7 @@ function cAffald(ctx) {
   };
 }
 
-const MAKERS = [cStrom, cAppl, cMusik, cBiler, cMad, cRut, cSik, cRum, cKal, cVejr, cUr, cAffald];
+const MAKERS = [cSelskab, cStrom, cAppl, cMusik, cBiler, cMad, cRut, cSik, cRum, cKal, cVejr, cUr, cAffald];
 /* 0.78.0: Let (a slow tablet) shows fewer cards: no Næste, Kalender or Køkkenur. */
 const LET_OFF = new Set([cRut, cKal, cUr]);
 function cards(ctx) {
@@ -841,7 +859,8 @@ function topHtml(ctx) {
   }
   // 0.84.0: the occasion as on Hjem ("Jul i morgen", "Glædelig jul"), under the date; only to read here
   const oc = (ctx.panel?._decorChip?.() || "").replace(/^<button class="hl dchip" data-decor="1"/, '<span class="hl dchip kk-dchip"').replace(/<\/button>$/, "</span>");
-  return `<div class="kk-clock"><b class="num" id="kk-time">${ctx.fmt.time(now)}</b><span>${esc(day)}</span>${oc}</div>${wx}`;
+  // 0.86.0: the party under the date (in the clock's column), and the New Year's countdown at the top
+  return `<div class="kk-clock"><b class="num" id="kk-time">${ctx.fmt.time(now)}</b><span>${esc(day)}</span>${oc}${Party.kitchenLine(ctx)}</div>${wx}${Party.kitchenTop(ctx)}`;
 }
 function html(ctx) {
   const t = ctx.t, L = cards(ctx), n = L.length;
@@ -873,7 +892,7 @@ function shell(ctx) {
   const el = document.createElement("div");
   el.className = "kk";
   el.id = "kk";
-  el.innerHTML = `<div class="kk-sky" id="kk-sky"></div><div class="kk-occ" id="kk-occ" aria-hidden="true"></div><div class="kk-house"><div class="kk-frame" id="kk-frame"><canvas id="kk-cv" width="2" height="2"></canvas><div class="kk-deco" id="kk-deco"></div></div></div><div class="kk-fx" id="kk-fx" aria-hidden="true"></div><div class="kk-shade"></div><div class="kk-ui" id="kk-ui"></div>`;
+  el.innerHTML = `<div class="kk-sky" id="kk-sky"></div><div class="kk-occ" id="kk-occ" aria-hidden="true"></div><div class="kk-house"><div class="kk-frame" id="kk-frame"><canvas id="kk-cv" width="2" height="2"></canvas><div class="kk-deco" id="kk-deco"></div></div></div><div class="kk-fx" id="kk-fx" aria-hidden="true"></div><div class="py-kfx" id="py-kfx" aria-hidden="true"></div><div class="kk-shade"></div><div class="kk-ui" id="kk-ui"></div>`;
   ctx.root.appendChild(el);
   K.el = el;
   // a swipe along the row: the next page of cards, or the next card when one is big
@@ -1006,6 +1025,13 @@ function paint(ctx) {
     console.error("Hverdagsro:", e);
   }
   fx();
+  // 0.86.0: the party's light in the house (drawn again only when it changes)
+  const pfx = el.querySelector("#py-kfx"), pk = Party.houseFxKey(ctx);
+  if (pfx && pfx._k !== pk) {
+    pfx._k = pk;
+    pfx.className = `py-kfx ${pk}`;
+    pfx.innerHTML = Party.houseFx(pk);
+  }
   const ui = el.querySelector("#kk-ui"), h = own("kokken", html)(ctx);
   if (ui._h !== h) {
     ui._h = h;
@@ -1020,7 +1046,7 @@ function paint(ctx) {
   fullPaint(ctx, morph);
   const pop = ctx.root.querySelector(".kf-psheet");
   if (pop) paintEv(ctx, pop, () => paint(ctx));
-  if (!K.full) letPaint(ctx, morph);
+  letPaint(ctx, morph); // 0.86.0: also in Fuld (only the Selskab popup is a Let popup there)
   pinSheets(ctx);
   pagePaint(ctx);
   // the timers ring when they are done (once each)

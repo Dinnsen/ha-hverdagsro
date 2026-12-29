@@ -16,6 +16,7 @@ from .messages import Notifier
 from .model3d import async_register_views, remove_all
 from .osky import Osky
 from .panel import async_register_panel, async_unregister_panel
+from .party import Party
 from .planner import Planner
 from .roomba import STORE_KEY as ROOMBA_STORE, RobotQueue, RoombaRooms
 from .services import async_setup_services
@@ -43,6 +44,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HverdagsroConfigEntry) -
     family.notifier.async_start()
     family.planner = Planner(hass, family, family.notifier)
     family.planner.async_start()
+    family.party = Party(hass, family)
+    family.party.async_start()
     family.looks = Looks(hass, family)
     family.looks.async_start()
     family.roomba = RoombaRooms(hass, entry.entry_id)
@@ -67,6 +70,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: HverdagsroConfigEntry) 
         family = entry.runtime_data
         family.notifier.async_stop()
         family.planner.async_stop()
+        family.party.async_stop()
         family.looks.async_stop()
         family.osky.async_stop()
         family.roomba.async_unload()

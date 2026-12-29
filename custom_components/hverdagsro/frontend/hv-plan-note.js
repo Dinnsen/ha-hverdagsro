@@ -1033,6 +1033,7 @@ const SLASH = [
   ["pack", "Pakkeliste", ["pak", "pakkeliste"]],
   ["budget", "Budget", ["budget", "pris"]],
   ["drive", "Kørsel", ["kørsel", "rute", "køre"]],
+  ["party", "Selskab", ["selskab", "fest", "party", "nytår", "middag"]],
 ];
 function pick(ctx, k) {
   if (k === "image") return pickImage(ctx);
@@ -1047,7 +1048,7 @@ function insertSheet(ctx, focus = "all") {
     <span class="pn-k">${esc(T(ctx, "Indsæt"))}</span>
     <div class="pn-tgrid">${tile("table", "Tabel", "table", "#C3B4FF")}${tile("image", "Billede", "image", "#C3B4FF")}${tile("link", "Link", "link", "#C3B4FF")}</div>
     <span class="pn-k">${esc(T(ctx, "Smart"))}</span>
-    <div class="pn-tgrid">${["shop", "todo", "bring", "time", "pack", "budget", "drive"].map((k) => tile(k, BLOCKS[k][0], BLOCKS[k][1], BLOCKS[k][2])).join("")}${tile("day", "Dag", "cal", "#FFC2A6")}</div></div>`, { cls: "pn-inssheet" });
+    <div class="pn-tgrid">${["shop", "todo", "bring", "time", "pack", "budget", "drive", "party"].map((k) => tile(k, BLOCKS[k][0], BLOCKS[k][1], BLOCKS[k][2])).join("")}${tile("day", "Dag", "cal", "#FFC2A6")}</div></div>`, { cls: "pn-inssheet" });
   s.el.addEventListener("click", (e) => {
     const k = e.target.closest("[data-k]")?.dataset.k;
     if (!k) return;

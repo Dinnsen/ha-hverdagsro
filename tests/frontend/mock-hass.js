@@ -419,6 +419,8 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
     if (answers.length === 1) return answers[0];
     if (answers.length > 1) return answers.every(Array.isArray) ? answers.flat() : answers.every((a) => a && typeof a === "object" && !Array.isArray(a)) ? Object.assign({}, ...answers) : answers[0];
     if (t === "hverdagsro/state") return panelState();
+    // Selskab (0.86.0): Home Assistant carries out the party; here every command just answers
+    if (t.startsWith("hverdagsro/party/")) return t === "hverdagsro/party/menu" ? { dishes: [{ course: "Hovedret", name: "Lasagne", desc: "Med salat" }] } : t === "hverdagsro/party/say" ? { text: "Velkommen til aftenen." } : { ok: true, ...(store.party || {}) };
     if (t === "middagsro/state") return middagsroState();
     if (t === "middagsro/baskets/compare") throw { code: "not_found", message: "Ingen sammenligning i testen" };
     if (t.startsWith("middagsro/")) return t === "middagsro/search" ? [{ id: 101, name: "Letmælk 1 l", underline: "1 L / ARLA", price: 11.95, is_advertised: true }, { id: 102, name: `${msg.query[0].toUpperCase()}${msg.query.slice(1)} øko.`, underline: "1 KG", price: 14.4 }].map((p) => ({ ...p, store: "Butik B", entry_id: "mr2", wanted: "Butik A" })) : {};

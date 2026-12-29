@@ -143,7 +143,17 @@ PLAN_BLOCKS: Final = (
     "table",
     "image",
     "link",
+    "party",
 )
+# Selskab (0.86.0): the scenes a party's step can have, the kinds of party (the starters), what the AI can say, its
+# tones and lengths, the party light's modes and the course names of a menu.
+PARTY_SCENES: Final = ("Middag", "Hygge", "Fest", "Nytar", "Jul")
+PARTY_KINDS: Final = ("nytar", "jul", "julefrokost", "middag", "fest", "fodselsdag", "egen")
+PARTY_SAY: Final = ("velkomst", "plan", "ret", "skaal", "nedtaelling", "tak")
+PARTY_TONES: Final = ("sjov", "hjertelig", "formel", "rim")
+PARTY_LENGTHS: Final = ("kort", "mellem", "lang")
+PARTY_LIGHTS: Final = ("fra", "glod", "bolge", "puls", "takt", "beat")
+PARTY_COURSES: Final = ("Snacks", "Forret", "Hovedret", "Dessert", "Natmad")
 # A budget line's price is for the whole thing, per person, per day or per person per day.
 PLAN_UNITS: Final = ("total", "person", "day", "person_day")
 # Pictures in plans (kept under .storage/hverdagsro/planner, never in www) and the ops of one save.

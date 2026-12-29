@@ -20,6 +20,7 @@ export const BLOCKS = {
   table: ["Tabel", "table", "#A9A3C4", "rækker og kolonner"],
   image: ["Billede", "image", "#A9A3C4", "et billede"],
   link: ["Link", "link", "#A9A3C4", "en side på nettet"],
+  party: ["Selskab", "party", "#D1477A", "tidsplan, scener, menu og AI"],
 };
 export const TEXTS = { t: "Titel", h1: "Overskrift", h2: "Underoverskrift", p: "Brødtekst" };
 export const LISTS = { list: "Tjekliste", bullet: "Punktliste", num: "Nummereret", counts: "Antal" };
@@ -445,6 +446,7 @@ export function planText(ctx, p, onlyBlock = null) {
     const rows = [];
     if (TEXTS[b.type]) return b.text ? [b.text] : [];
     if (b.type === "table") return (b.table?.rows || []).map((r) => r.join(" | "));
+    if (b.type === "party") return (b.party?.steps || []).map((x) => `${x.t.replace(":", ".")} ${x.title}`);
     if (b.type === "link") return b.link?.url ? [[b.link.title, b.link.url].filter(Boolean).join(" – ")] : [];
     if (b.type === "image") return b.image?.caption ? [`[${b.image.caption}]`] : [];
     if (b.type === "drive") return b.drive?.to ? [`${head}: ${b.drive.to}`] : [];

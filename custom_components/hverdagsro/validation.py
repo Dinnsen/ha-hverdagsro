@@ -37,6 +37,11 @@ from .const import (
     MAX_ROOM_PREFS_BYTES,
     MAX_ROUTINES_BYTES,
     MODULES,
+    PARTY_COURSES,
+    PARTY_KINDS,
+    PARTY_LENGTHS,
+    PARTY_SCENES,
+    PARTY_TONES,
     PET_KINDS,
     PLAN_BLOCKS,
     PLAN_UNITS,
@@ -1387,6 +1392,95 @@ def _back(value: Any) -> dict[str, Any] | None:
     }
 
 
+def _hhmm_required(value: Any) -> str:
+    result = hhmm(value)
+    if result is None:
+        raise vol.Invalid("expected a time like 18:30")
+    return result
+
+
+def _party_image(value: Any) -> str | None:
+    """A dish's picture: the id of a private plan picture."""
+    if value in (None, ""):
+        return None
+    if not _IMAGE_ID.match(str(value)):
+        raise vol.Invalid("expected a picture")
+    return str(value)
+
+
+PARTY_STEP = vol.Schema(
+    {
+        vol.Required("id"): ident,
+        vol.Required("t"): _hhmm_required,
+        vol.Optional("title", default=""): text(60),
+        vol.Optional("line", default=""): text(200),
+        vol.Optional("scene", default="Hygge"): vol.In(PARTY_SCENES),
+        # the AI says something when the step starts
+        vol.Optional("say", default=False): cv.boolean,
+        # what is served at this step (the menu's courses)
+        vol.Optional("courses", default=[]): vol.All(cv.ensure_list, [vol.In(PARTY_COURSES)], vol.Length(max=5)),
+        # the music pauses (a speech on the TV, the countdown)
+        vol.Optional("pause", default=False): cv.boolean,
+        # the Godnat check comes up
+        vol.Optional("check", default=False): cv.boolean,
+    }
+)
+PARTY_DISH = vol.Schema(
+    {
+        vol.Required("id"): ident,
+        vol.Optional("course", default="Hovedret"): vol.In(PARTY_COURSES),
+        vol.Optional("name", default=""): text(80),
+        vol.Optional("desc", default=""): text(240),
+        vol.Optional("img", default=None): _party_image,
+        # a drawn plate when there is no picture (0-11)
+        vol.Optional("art", default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=11)),
+    }
+)
+PARTY_SCENE = vol.Schema(
+    {
+        vol.Optional("scene", default=None): optional_entity,
+        vol.Optional("uri", default=None): vol.Any(
+            None, vol.All(cv.string, vol.Match(r"^spotify:[a-z]+:[A-Za-z0-9]{8,40}$"))
+        ),
+        vol.Optional("name", default=""): text(120),
+        vol.Optional("account", default=""): vol.Any(None, text(80)),
+        vol.Optional("vol", default=None): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0, max=100))),
+    }
+)
+
+
+def _party(value: Any) -> dict[str, Any] | None:
+    """Selskab (0.86.0): a party on the block's day. Its steps, scenes (a light scene and a playlist each), menu, the
+    AI that presents it, the speakers and lamps, and the guests' wifi picture."""
+    if value in (None, "", {}):
+        return None
+    if not isinstance(value, dict):
+        raise vol.Invalid("expected a party")
+    ai = value.get("ai") if isinstance(value.get("ai"), dict) else {}
+    scenes = value.get("scenes") if isinstance(value.get("scenes"), dict) else {}
+    return {
+        "kind": vol.In(PARTY_KINDS)(value.get("kind") or "egen"),
+        "start": hhmm(value.get("start")) or "18:00",
+        "auto": value.get("auto") is not False,
+        "guests": bool(value.get("guests")),
+        "steps": vol.All(cv.ensure_list, [PARTY_STEP], vol.Length(max=30), _unique_ids)(value.get("steps") or []),
+        "scenes": {k: PARTY_SCENE(scenes[k]) for k in PARTY_SCENES if isinstance(scenes.get(k), dict)},
+        "menu": vol.All(cv.ensure_list, [PARTY_DISH], vol.Length(max=20), _unique_ids)(value.get("menu") or []),
+        "ai": {
+            "tone": vol.In(PARTY_TONES)(ai.get("tone") or "hjertelig"),
+            "len": vol.In(PARTY_LENGTHS)(ai.get("len") or "mellem"),
+            "tts": optional_entity(ai.get("tts")),
+            "voice": text(80)(ai.get("voice") or ""),
+            "task": optional_entity(ai.get("task")),
+            "where": vol.In(("kok", "stue", "alle"))(ai.get("where") or "stue"),
+            "speakers": entity_list(ai.get("speakers") or []),
+        },
+        "music": entity_list(value.get("music") or []),
+        "lights": entity_list(value.get("lights") or []),
+        "wifi": _party_image(value.get("wifi")),
+    }
+
+
 PL_BLOCK = vol.Schema(
     {
         vol.Required("id"): ident,
@@ -1403,6 +1497,7 @@ PL_BLOCK = vol.Schema(
         vol.Optional("table", default=None): _table,
         vol.Optional("image", default=None): _image,
         vol.Optional("link", default=None): _linkcard,
+        vol.Optional("party", default=None): _party,
     }
 )
 PL_DAY = vol.Schema(
