@@ -246,3 +246,84 @@ async def test_menu_from_a_page(
     assert "Oksemørbrad & kartoffelpuré" in asked[0].data["instructions"]
     assert "x()" not in asked[0].data["instructions"]
     family.party.async_stop()
+
+
+def test_central_settings() -> None:
+    """0.87.0: Planlægger > Selskab keeps only what has been set; a party uses it over its own block."""
+    clean = validate_section(
+        "settings",
+        {
+            "party": {
+                "scenes": {"Fest": {"scene": "scene.fest", "vol": 40}, "Ukendt": {"vol": 1}},
+                "lights": ["light.a"],
+                "ai": {"tone": "formel"},
+                "wifi": "/local/images/wifi.png",
+                "white_off": False,
+            }
+        },
+    )
+    s = clean["party"]
+    assert set(s["scenes"]) == {"Fest"} and s["ai"]["tone"] == "formel" and s["ai"]["len"] == "mellem"
+    assert s["wifi"] == "/local/images/wifi.png" and s["white_off"] is False and "music" not in s
+    assert validate_section("settings", {})["party"] == {}
+    for bad in ("/local/../secrets.yaml", "/config/x.png", "https://x/y.png", "/local/a.yaml"):
+        with pytest.raises(vol.Invalid):
+            validate_section("settings", {"party": {"wifi": bad}})
+    # a block's own wifi may be a www picture too
+    plan = _plan("2026-12-31")
+    plan["blocks"][0]["party"]["wifi"] = "/local/qr.png"
+    assert validate_section("planner", {"plans": [plan]})["plans"][0]["blocks"][0]["party"]["wifi"] == "/local/qr.png"
+
+    party = _plan("2026-12-31")["blocks"][0]["party"]
+    m = party_mod.merged(party, s)
+    assert m["lights"] == ["light.a"] and m["music"] == ["media_player.stue"]  # music was not set: the block's own
+    assert m["scenes"]["Fest"]["vol"] == 40 and m["scenes"]["Hygge"]["vol"] == 25
+    assert m["ai"]["tone"] == "formel" and m["wifi"] == "/local/images/wifi.png" and m["white_off"] is False
+    assert party_mod.merged(party, None)["white_off"] is True and party_mod.merged(party, {})["lights"] == [
+        "light.lampe"
+    ]
+    # the central wifi picture is kept and may be shown
+    assert planfiles.used_images([], {"wifi": "c" * 24}) == {"c" * 24}
+
+
+def test_wifi_pictures(tmp_path: Any) -> None:
+    (tmp_path / "images").mkdir()
+    (tmp_path / "images" / "WiFi_QR_Code.png").write_bytes(b"x")
+    (tmp_path / "images" / "kat.png").write_bytes(b"x")
+    (tmp_path / "qr.txt").write_text("x")
+    (tmp_path / ".skjult").mkdir()
+    (tmp_path / ".skjult" / "wifi.png").write_bytes(b"x")
+    deep = tmp_path / "a" / "b" / "c" / "d"
+    deep.mkdir(parents=True)
+    (deep / "wifi.png").write_bytes(b"x")
+    assert party_mod.wifi_pictures(str(tmp_path)) == ["/local/images/WiFi_QR_Code.png"]
+    assert party_mod.wifi_pictures(str(tmp_path / "nope")) == []
+
+
+async def test_the_party_uses_the_settings(
+    hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    played: list[dict[str, Any]] = []
+
+    async def record(call: ServiceCall) -> None:
+        played.append({"service": call.service, **call.data})
+
+    for domain, service in (("scene", "turn_on"), ("media_player", "media_play"), ("media_player", "volume_set")):
+        hass.services.async_register(domain, service, record)
+    hass.states.async_set("media_player.stue", "idle")
+    hass.states.async_set("media_player.kokken", "idle")
+    family = init_integration.runtime_data
+    await family.async_save_section("planner", {"plans": [_plan(dt_util.now().date().isoformat(), auto=False)]})
+    settings = dict(family.data["settings"])
+    lys = {"scene": "scene.lys", "vol": 30}
+    settings["party"] = {"music": ["media_player.kokken"], "scenes": {"Hygge": lys, "Middag": lys, "Nytar": lys}}
+    await family.async_save_section("settings", settings)
+    await family.party.async_begin("nyt", "s1")
+    await hass.async_block_till_done()
+    assert {"service": "turn_on", "entity_id": "scene.lys"} in played
+    assert any(c["service"] == "volume_set" and c["entity_id"] == ["media_player.kokken"] for c in played)
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": "hverdagsro/party/wifi"})
+    msg = await ws.receive_json()
+    assert msg["success"] and isinstance(msg["result"]["files"], list)
+    family.party.async_stop()

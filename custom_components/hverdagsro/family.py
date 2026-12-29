@@ -206,7 +206,7 @@ class Family:
         @callback
         def run(_now: Any) -> None:
             self._img_timer = None
-            keep = planfiles.used_images(self.data["planner"]["plans"])
+            keep = planfiles.used_images(self.data["planner"]["plans"], self.data["settings"].get("party"))
             self.hass.async_add_executor_job(planfiles.cleanup, self.hass, keep)
 
         self._img_timer = async_call_later(self.hass, 60, run)

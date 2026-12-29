@@ -89,17 +89,31 @@ const MUSIK = `(async () => { ${READY} ${SEED(true, true)}
   return 'desk on Musik';
 })()`;
 
-/* Planlægger: the block draws its timetable, scenes, menu, AI and speakers; a toggle and a template send an op. */
+/* Planlægger: the short block (0.87.0): one line per step and the menu as cards; a tap opens a sheet that changes
+   the step or the dish; a template fills a new block. */
 const PLAN = `(async () => { ${READY} ${SEED(false)}
   ctx.go('plan:pfest/d1'); await wait(1200);
   const b = root.querySelector('.pn-party .pp'); if (!b) throw new Error('no Selskab block');
-  if (b.querySelectorAll('.pp-step').length !== 6 || b.querySelectorAll('.pp-dish').length !== 3 || !b.querySelector('.pp-scene')) throw new Error('the block lacks a part');
-  b.querySelector('.pp-step[data-sid=d] [data-act=pp-stog][data-f=say]').click(); await wait(400);
-  const P = ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party;
-  if (!P.steps.find((s) => s.id === 'd').say) throw new Error('the ✦ toggle did not change the step');
-  b.querySelector('[data-act=pp-dart]').click(); await wait(400);
+  if (b.querySelectorAll('.pp-st').length !== 6 || b.querySelectorAll('.pp-dc:not(.new)').length !== 3) throw new Error('the block lacks a part');
+  if (b.querySelector('.pp-scene, .pp-step, select')) throw new Error('the long block is still there');
+  if (!b.querySelector('[data-act=pp-set]')) throw new Error('no link to the settings');
+  b.querySelector('.pp-st[data-sid=d]').click(); await wait(500);
+  const sh = () => root.querySelector('.sheet.pp-sh');
+  if (!sh() || !/Dessert/.test(sh().querySelector('[data-f=title]').value)) throw new Error('no sheet for the step');
+  sh().querySelector('[data-act=pp-stog][data-f=say]').click(); await wait(400);
+  sh().querySelector('[data-act=pp-sscene][data-v=Fest]').click(); await wait(400);
+  let P = ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party;
+  const d = P.steps.find((s) => s.id === 'd');
+  if (!d.say || d.scene !== 'Fest') throw new Error('the sheet did not change the step');
+  if (sh().querySelector('[data-act=pp-sscene][data-v=Fest]').getAttribute('aria-pressed') !== 'true') throw new Error('the sheet was not redrawn');
+  const r = sh().getBoundingClientRect(); if (r.right > innerWidth + 1 || r.left < -1) throw new Error('the sheet sticks out');
+  sh().querySelector('[data-close]').click(); await wait(400);
+  if (sh()) throw new Error('the sheet did not close');
+  root.querySelector('.pn-party .pp-dc[data-did=m1]').click(); await wait(500);
+  sh().querySelector('[data-act=pp-dart]').click(); await wait(400);
   if (ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party.menu[0].art !== 4) throw new Error('the plate did not change');
-  // a new, empty Selskab block offers the templates; Nytårsaften fills it
+  sh().querySelector('[data-close]').click(); await wait(400);
+  // a new, empty Selskab block offers the templates; Juleaften fills it
   const pl = ctx.data.planner.plans.find((x) => x.id === 'pfest');
   const nbq = { id: 'bq', type: 'party', day: 'd1', title: '', text: '', items: [], lists: [], party: null };
   pl.blocks.push(nbq); p.hass.__store.planner.plans.find((x) => x.id === 'pfest').blocks.push(JSON.parse(JSON.stringify(nbq))); ctx.render(true); await wait(500);
@@ -108,6 +122,30 @@ const PLAN = `(async () => { ${READY} ${SEED(false)}
   const nb = ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks.find((x) => x.id === 'bq');
   if (nb.party?.kind !== 'jul' || nb.party.steps.length < 4 || !nb.party.menu.length) throw new Error('the template did not fill the block');
   return 'plan block: ' + nb.party.steps.length + ' steps from the template';
+})()`;
+
+/* Planlægger › Selskab (0.87.0): the scenes, speakers, lamps, AI and the guest wifi, set once for every party. */
+const SETTINGS = `(async () => { ${READY} ${SEED(false)}
+  ctx.go('plan:pfest/d1'); await wait(1000);
+  root.querySelector('.pn-party [data-act=pp-set]').click(); await wait(900);
+  const tab = root.querySelector('[data-act=pn-tab][data-id=selskab]'); if (!tab || tab.getAttribute('aria-selected') !== 'true') throw new Error('the link did not open the Selskab tab');
+  const page = root.querySelector('.pp-setp'); if (!page || page.querySelectorAll('.pp-card').length !== 4) throw new Error('the settings page');
+  if (page.querySelectorAll('.pp-srow').length !== 5) throw new Error('the five scenes');
+  if (!/wifi-gaester/.test(page.textContent)) throw new Error('the wifi picture in www was not offered');
+  page.querySelector('[data-act=ps-ai][data-f=tone][data-v=formel]').click(); await wait(500);
+  let s = ctx.data.settings.party; if (s?.ai?.tone !== 'formel') throw new Error('the tone was not saved: ' + JSON.stringify(s));
+  // what was not touched comes from the party's own block, so nothing changes
+  if (JSON.stringify(s.music) !== JSON.stringify(['media_player.stue'])) throw new Error('the speakers changed: ' + JSON.stringify(s.music));
+  root.querySelector('.pp-setp [data-act=ps-wifi]').click(); await wait(500);
+  if (ctx.data.settings.party.wifi !== '/local/billeder/wifi-gaester.png') throw new Error('the wifi picture was not used');
+  root.querySelector('.pp-setp [data-act=ps-scene][data-scn=Fest]').click(); await wait(500);
+  const sh = root.querySelector('.sheet.pp-sh'); if (!sh || !sh.querySelector('[data-in=ps-plq]')) throw new Error('no scene sheet');
+  const vol = sh.querySelector('[data-in=ps-sc][data-f=vol]'); vol.value = '42'; vol.dispatchEvent(new Event('change', { bubbles: true })); await wait(500);
+  if (ctx.data.settings.party.scenes?.Fest?.vol !== 42) throw new Error('the volume was not saved');
+  sh.querySelector('[data-close]').click(); await wait(300);
+  const row = root.querySelector('.pp-srow[data-scn=Fest] small'); if (!/42/.test(row.textContent)) throw new Error('the scene line');
+  const w = root.querySelector('.pp-setp').getBoundingClientRect(); if (w.right > innerWidth + 1) throw new Error('the page sticks out');
+  return 'Planlægger › Selskab: tone, wifi, scene';
 })()`;
 
 /* The templates in Planlægger: Nytårsaften and Juleaften are there, and Julefrokost has a Selskab block. */
@@ -128,5 +166,7 @@ export const runs = [
   ["--view", "hjem", ...phone, "--eval", MUSIK],
   ["--view", "planer", "--width", "1280", "--eval", PLAN],
   ["--view", "planer", ...phone, "--dark", "--eval", PLAN],
+  ["--view", "planer", ...phone, "--eval", SETTINGS],
+  ["--view", "planer", "--width", "1280", "--dark", "--eval", SETTINGS],
   ["--view", "planer", "--width", "1280", "--eval", STARTERS],
 ];

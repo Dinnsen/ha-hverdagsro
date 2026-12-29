@@ -25,6 +25,7 @@ import contextlib
 from datetime import date, datetime, timedelta
 import json
 import logging
+import os
 from pathlib import Path
 import random
 import re
@@ -156,6 +157,21 @@ TEMPLATES = {
 }
 
 
+def merged(party: dict[str, Any], central: dict[str, Any] | None) -> dict[str, Any]:
+    """The party with Planlægger > Selskab's settings (0.87.0): what has been set there is used, and the block's
+    own speakers, lamps, scenes, AI and wifi only for the rest (parties made before 0.87.0)."""
+    c = central or {}
+    out = dict(party)
+    scenes = dict(party.get("scenes") or {})
+    scenes.update(c.get("scenes") or {})
+    out["scenes"] = scenes
+    for key in ("music", "lights", "ai", "wifi"):
+        if key in c:
+            out[key] = c[key]
+    out["white_off"] = c.get("white_off", True)
+    return out
+
+
 def facts(plan: dict[str, Any], block: dict[str, Any], dish: dict[str, Any] | None) -> dict[str, str]:
     party = block["party"]
     steps = [s for s in party.get("steps") or [] if not s.get("check")]
@@ -217,7 +233,8 @@ class Party:
             for block in plan.get("blocks", []):
                 if block["id"] == block_id and block.get("type") == "party" and block.get("party"):
                     day = self._day(plan, block)
-                    return plan, block, day
+                    central = self.family.data.get("settings", {}).get("party")
+                    return plan, {**block, "party": merged(block["party"], central)}, day
         return None
 
     def _day(self, plan: dict[str, Any], block: dict[str, Any]) -> date:
@@ -683,9 +700,15 @@ class Party:
         pace, transition = LIGHT_PACE[mode]
         colour = [x for x in lamps if self._colour(x)]
         white = [x for x in lamps if x not in colour]
+        found = self._find(self.data["plan"], self.data["block"])
+        white_off = found[1]["party"].get("white_off", True) if found else True
         if mode == "beat":
             colour = colour[:MAX_BEAT_LAMPS]
-            await self._call("light", "turn_off", {"entity_id": white}, blocking=False)
+            if white_off:
+                await self._call("light", "turn_off", {"entity_id": white}, blocking=False)
+            white = []
+        elif white_off:
+            # Kun lamper med farver: the white lamps are left as they are
             white = []
         palette = WARM if mode == "glod" else SATURATED
         tick = 0
@@ -713,6 +736,33 @@ class Party:
             await asyncio.gather(*calls)
             tick += 1
             await asyncio.sleep(pace * (1 + random.uniform(-0.05, 0.05)) if mode == "glod" else pace)
+
+
+WIFI_NAME = re.compile(r"wifi|wi-fi|qr", re.IGNORECASE)
+WIFI_KINDS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")
+
+
+def wifi_pictures(www: str, limit: int = 8) -> list[str]:
+    """Pictures in the www folder whose name says wifi or QR, as /local/ addresses (blocking; four folders deep)."""
+    root = Path(www)
+    if not root.is_dir():
+        return []
+    found: list[str] = []
+    seen = 0
+    for folder, dirs, files in os.walk(root):
+        depth = len(Path(folder).relative_to(root).parts)
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".")) if depth < 3 else []
+        for name in sorted(files):
+            seen += 1
+            if name.startswith(".") or not name.lower().endswith(WIFI_KINDS) or not WIFI_NAME.search(name):
+                continue
+            rel = (Path(folder) / name).relative_to(root).as_posix()
+            found.append(f"/local/{rel}")
+            if len(found) >= limit:
+                return found
+        if seen > 20000:
+            break
+    return found
 
 
 def parse_menu(text: str) -> list[dict[str, Any]]:

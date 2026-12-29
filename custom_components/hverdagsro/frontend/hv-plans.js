@@ -75,12 +75,12 @@ import {
   prodOf,
   fromLine,
 } from "./hv-plan-util.js";
-import { partyFor } from "./hv-party-plan.js";
+import { partyFor, partySettingsHtml, GO as PARTY_GO } from "./hv-party-plan.js";
 
 const commit = (ctx, fn) => L.commit(ctx, fn);
 
 /* ---------------------------------------------------------------- module state */
-let TAB = "aktive"; // overview: aktive | skabeloner | arkiv
+let TAB = "aktive"; // overview: aktive | skabeloner | arkiv | selskab (0.87.0, parents)
 let MINE = null; // a new plan: the family's (false) or my own (true); null: kids their own, grown-ups the family's
 const OPEN = UI.open;
 const PACK = UI.pack;
@@ -128,8 +128,17 @@ const pOverview = own("plans", (ctx) => {
   const temps = [...plans.filter((p) => p.kind === "template"), ...STARTERS(ctx).filter((s) => !plans.some((p) => p.kind === "template" && p.title === s.title))];
   const arch = plans.filter(inArchive);
   const tabs = [["aktive", T(ctx, "I gang · {n}", { n: active.length })], ["skabeloner", T(ctx, "Skabeloner · {n}", { n: temps.length })], ["arkiv", T(ctx, "Arkiv")]];
+  // 0.87.0: what every party uses (the Selskab block's link opens it)
+  if (ctx.isParent) tabs.push(["selskab", T(ctx, "Selskab")]);
+  if (PARTY_GO.tab) {
+    TAB = PARTY_GO.tab;
+    PARTY_GO.tab = null;
+  }
+  if (TAB === "selskab" && !ctx.isParent) TAB = "aktive";
   let body = "";
-  if (TAB === "skabeloner") {
+  if (TAB === "selskab") {
+    body = partySettingsHtml(ctx);
+  } else if (TAB === "skabeloner") {
     body = `<div class="pn-grid">${temps
       .map(
         (t) => `<div class="pn-temp" style="--pc:${esc(t.color)}"><b>${esc(t.title)}</b><small>${esc(tempLine(ctx, t))}</small><span class="pn-tacts">${ctx.isParent ? `<button class="btn sm" data-act="pn-use" data-id="${esc(t.id)}">${esc(T(ctx, "Brug"))}</button>` : ""}${ctx.isParent && t.kind === "template" ? `<button class="btn soft sm" data-act="pn-open" data-id="${esc(t.id)}">${esc(T(ctx, "Ret"))}</button>` : ""}</span></div>`
