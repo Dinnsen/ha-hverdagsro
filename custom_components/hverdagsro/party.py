@@ -38,7 +38,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
-from .const import PARTY_LIGHTS
+from .const import PARTY_COURSES, PARTY_LIGHTS
 
 if TYPE_CHECKING:
     from .family import Family
@@ -656,8 +656,9 @@ class Party:
         if not task:
             raise HomeAssistantError("no AI Task entity")
         ask = (
-            "Læs menuen og svar kun med JSON: en liste af retter med felterne course (en af Snacks, Forret, "
-            "Hovedret, Dessert, Natmad), name (kort, på dansk) og desc (én kort linje på dansk). Højst 8 retter. "
+            "Læs menuen og svar kun med JSON: en liste af retter med felterne course (en af "
+            + ", ".join(PARTY_COURSES)
+            + "), name (kort, på dansk) og desc (én kort linje på dansk). Højst 8 retter. "
             "Er der flere menuer, så tag den første med tre retter."
         )
         data: dict[str, Any] = {"task_name": "Selskab menu", "entity_id": task, "instructions": ask}
@@ -829,15 +830,15 @@ def parse_menu(text: str) -> list[dict[str, Any]]:
         items = json.loads(found.group(0))
     except ValueError:
         return []
-    courses = ("Snacks", "Forret", "Hovedret", "Dessert", "Natmad")
+    courses = PARTY_COURSES
     out = []
     for item in items[:8] if isinstance(items, list) else []:
         if not isinstance(item, dict) or not str(item.get("name") or "").strip():
             continue
-        course = str(item.get("course") or "Hovedret").strip().capitalize()
+        course = str(item.get("course") or "Hovedret").strip().lower()
         out.append(
             {
-                "course": course if course in courses else "Hovedret",
+                "course": next((c for c in courses if c.lower() == course), "Hovedret"),
                 "name": str(item["name"]).strip()[:80],
                 "desc": str(item.get("desc") or "").strip()[:240],
             }

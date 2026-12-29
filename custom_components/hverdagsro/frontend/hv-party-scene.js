@@ -130,24 +130,30 @@ export function litRooms(ctx, look) {
   return rooms(ctx).filter((r) => roomSum(ctx, r, look || {}).state === "on").length;
 }
 
-/* A small drawing of the house: the rooms inside under the roof, outside on the ground, lit as the look makes them. */
+/* A small drawing of the house: the rooms inside under the roof, outside on the ground, lit as the look makes them.
+   0.88.1: wider, up to three rooms a row, and each name shortened to its tile (they stood on top of each other). */
 export function houseSvg(ctx, look, w = 330) {
-  const rs = rooms(ctx), inn = rs.filter((r) => !r.out && r.key !== "_").slice(0, 8), out = rs.filter((r) => r.out).slice(0, 4);
-  const cols = Math.min(4, Math.max(2, Math.ceil(inn.length / 2))), rows = Math.max(1, Math.ceil(inn.length / cols));
-  const hx = 70, hw = 190, top = 58, rh = Math.min(30, 60 / rows), cw = (hw - 8) / cols;
+  const rs = rooms(ctx), inn = rs.filter((r) => !r.out && r.key !== "_").slice(0, 9), out = rs.filter((r) => r.out).slice(0, 3);
+  const cols = Math.max(1, Math.min(3, inn.length)), rows = Math.max(1, Math.ceil(inn.length / cols));
+  const hx = 30, hw = 270, top = 52, rh = 22, gap = 4, cw = (hw - 8 - gap * (cols - 1)) / cols;
+  const H = top + 4 + rows * (rh + gap) + (out.length ? 30 : 8) + 8;
+  const fit = (name, ww) => {
+    const n = Math.max(3, Math.floor((ww - 8) / 5.4));
+    return name.length > n ? name.slice(0, n - 1) + "…" : name;
+  };
   const tile = (x, y, ww, hh, r) => {
     const s = roomSum(ctx, r, look || {});
     const c = s.state === "on" ? COLS[s.c]?.hex || "#FFCE8F" : "#3A3552", o = s.state === "on" ? 0.35 + 0.65 * (s.bri / 100) : 0.9;
     const glow = s.state === "on" ? `<rect x="${x}" y="${y}" width="${ww}" height="${hh}" rx="4" fill="url(#psg)" opacity="${((s.bri / 100) * 0.55).toFixed(2)}"/>` : "";
-    const label = esc(r.name.length > 12 ? r.name.slice(0, 11) + "…" : r.name);
-    return `<rect x="${x}" y="${y}" width="${ww}" height="${hh}" rx="4" fill="${c}" opacity="${o.toFixed(2)}"/>${glow}<text x="${x + ww / 2}" y="${y + hh / 2 + 3}" text-anchor="middle" font-size="8.5" font-weight="800" fill="${s.state === "on" ? "#1B1530" : "#9A96AE"}">${label}</text>`;
+    return `<rect x="${x}" y="${y}" width="${ww}" height="${hh}" rx="4" fill="${c}" opacity="${o.toFixed(2)}"/>${glow}<text x="${x + ww / 2}" y="${y + hh / 2 + 3}" text-anchor="middle" font-size="9" font-weight="800" fill="${s.state === "on" ? "#1B1530" : "#9A96AE"}">${esc(fit(r.name, ww))}</text>`;
   };
   let g = "";
-  inn.forEach((r, i) => (g += tile(hx + 4 + (i % cols) * cw, top + 4 + Math.floor(i / cols) * (rh + 3), cw - 3, rh, r)));
-  const ow = out.length ? Math.min(78, 316 / out.length - 4) : 0;
-  out.forEach((r, i) => (g += tile(i % 2 ? 330 - 8 - (Math.floor(i / 2) + 1) * (ow + 4) + 4 : 8 + Math.floor(i / 2) * (ow + 4), 128, ow, 16, r)));
-  const hh = rows * (rh + 3) + 8;
-  return `<svg class="ps-house" viewBox="0 0 330 150" width="${w}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><radialGradient id="psg" cx=".5" cy=".35" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><rect width="330" height="150" rx="14" fill="#1F1B3A"/><circle cx="296" cy="20" r="6" fill="#FFF4DD" opacity=".8"/><rect y="122" width="330" height="28" fill="#1E2A22"/><path d="M${hx - 6} ${top + 2} L${hx + hw / 2} 18 L${hx + hw + 6} ${top + 2} Z" fill="#2E2A45"/><rect x="${hx}" y="${top}" width="${hw}" height="${Math.min(64, hh)}" fill="#2E2A45"/>${g}</svg>`;
+  inn.forEach((r, i) => (g += tile(hx + 4 + (i % cols) * (cw + gap), top + 4 + Math.floor(i / cols) * (rh + gap), cw, rh, r)));
+  const ground = H - 30;
+  const ow = out.length ? (330 - 16 - gap * (out.length - 1)) / out.length : 0;
+  out.forEach((r, i) => (g += tile(8 + i * (ow + gap), ground + 6, ow, 18, r)));
+  const body = rows * (rh + gap) + 4;
+  return `<svg class="ps-house" viewBox="0 0 330 ${H}" width="${w}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><radialGradient id="psg" cx=".5" cy=".35" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><rect width="330" height="${H}" rx="14" fill="#1F1B3A"/><circle cx="300" cy="18" r="6" fill="#FFF4DD" opacity=".8"/>${out.length ? `<rect y="${ground}" width="330" height="${H - ground}" fill="#1E2A22"/>` : ""}<path d="M${hx - 8} ${top + 2} L${hx + hw / 2} 14 L${hx + hw + 8} ${top + 2} Z" fill="#2E2A45"/><rect x="${hx}" y="${top}" width="${hw}" height="${body}" fill="#2E2A45"/>${g}</svg>`;
 }
 
 /* The builder in the scene's sheet. draft: the look being built; open: the room folded out. */
@@ -162,6 +168,8 @@ export function builderHtml(ctx, scene, draft, open, from) {
     const sub = `${n} · ${s.state === "on" ? `${s.bri} % · ${t(COLS[s.c]?.n || "")}` : s.state === "off" ? t("slukket") : t("røres ikke")}`;
     const isOpen = open === r.key;
     let html = `<div class="ps-rm${isOpen ? " open" : ""}"><button class="ps-rmb" data-act="ps-room-open" data-room="${esc(r.key)}" aria-expanded="${isOpen}">${s.state === "on" ? sw(s.c, true) : `<span class="ps-sw ${s.state}"></span>`}<span><b>${esc(r.name)}</b><small>${esc(sub)}</small></span></button><button class="pp-tg ps-rtg" data-act="ps-room-on" data-room="${esc(r.key)}" aria-pressed="${s.state === "on"}" aria-label="${esc(r.name)}"><i class="pp-tog${s.state === "on" ? " on" : ""}"></i></button></div>`;
+    // 0.88.1: the whole room's brightness at once
+    if (s.state === "on" && r.lamps.some((id) => dims(ctx, id))) html += `<label class="ps-bri ps-rbri">${svg("sun")}<input type="range" min="1" max="100" value="${s.bri}" data-in="ps-rbri" data-room="${esc(r.key)}" style="--c:${COLS[s.c]?.hex}" aria-label="${esc(t("Lysstyrke i {room}", { room: r.name }))}"><b class="num">${s.bri} %</b></label>`;
     if (isOpen) {
       html += `<div class="ps-lamps">${r.lamps
         .map((id) => {
@@ -188,7 +196,8 @@ export const css = `
 .ps-g .ic { width: 14px; height: 14px; }
 .ps-rooms { border-radius: 16px; background: var(--surface-2); overflow: hidden; }
 .ps-rm { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; }
-.ps-rm + .ps-rm, .ps-lamps + .ps-rm { border-top: 1px solid var(--line); }
+.ps-rm + .ps-rm, .ps-lamps + .ps-rm, .ps-rbri + .ps-rm { border-top: 1px solid var(--line); }
+.ps-rbri { padding: 0 14px 12px 58px; }
 .ps-rmb { display: grid; grid-template-columns: 34px minmax(0,1fr); gap: 12px; align-items: center; padding: 10px 0 10px 12px; border: 0; background: none; color: var(--ink); text-align: left; font: inherit; cursor: pointer; min-width: 0; }
 .ps-rmb b { font-size: 15px; } .ps-rmb small { display: block; color: var(--muted); font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ps-rtg, .ps-ltg { width: auto; padding: 0 12px; border-top: 0 !important; }

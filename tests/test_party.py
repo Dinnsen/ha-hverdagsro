@@ -388,3 +388,19 @@ async def test_look_entities(hass: HomeAssistant) -> None:
     assert e["light.hvid"] == {"state": "on", "brightness": 128, "color_temp_kelvin": 2200}
     assert e["light.daempes"] == {"state": "on", "brightness": 51}
     assert e["light.taend"] == {"state": "on"} and e["light.sluk"] == {"state": "off"} and "light.vaek" not in e
+
+
+def test_courses() -> None:
+    """0.88.1: Appetizer, Mellemret and Kaffe og kage, and a party's own courses."""
+    plan = _plan("2026-12-31")
+    party = plan["blocks"][0]["party"]
+    party["steps"][1]["courses"] = ["Mellemret", "  Ost  ", "Kaffe og kage"]
+    party["menu"][0]["course"] = "Ost"
+    party["courses"] = ["Ost", "Forret", "Ost"]
+    p = validate_section("planner", {"plans": [plan]})["plans"][0]["blocks"][0]["party"]
+    assert p["steps"][1]["courses"] == ["Mellemret", "Ost", "Kaffe og kage"] and p["menu"][0]["course"] == "Ost"
+    assert p["courses"] == ["Ost", "Ost"] or p["courses"] == ["Ost"]
+    party["steps"][1]["courses"] = [""]
+    with pytest.raises(vol.Invalid):
+        validate_section("planner", {"plans": [plan]})
+    assert party_mod.parse_menu('[{"course": "kaffe og kage", "name": "Lagkage"}]')[0]["course"] == "Kaffe og kage"

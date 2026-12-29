@@ -12,6 +12,12 @@ export default {
   inputs: { ...inputs, ...planInputs },
   css,
   en: {
+    "Appetizer": "Appetizer",
+    "Mellemret": "Intermediate course",
+    "Kaffe og kage": "Coffee and cake",
+    "Fx Ost": "E.g. Cheese",
+    "Ny slags ret": "New kind of dish",
+    "Lysstyrke i {room}": "Brightness in {room}",
     "Byg scenen": "Build the scene",
     "Andre lamper": "Other lamps",
     "Ingen lamper i Home Assistant": "No lamps in Home Assistant",

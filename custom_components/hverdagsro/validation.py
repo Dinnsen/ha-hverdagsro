@@ -1436,6 +1436,14 @@ def _party_ai(ai: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _course(value: Any) -> str:
+    """A course: one of PARTY_COURSES, or the party's own (0.88.1), a short name."""
+    name = " ".join(str(value or "").split())[:30]
+    if not name:
+        raise vol.Invalid("expected a course")
+    return name
+
+
 PARTY_STEP = vol.Schema(
     {
         vol.Required("id"): ident,
@@ -1446,7 +1454,7 @@ PARTY_STEP = vol.Schema(
         # the AI says something when the step starts
         vol.Optional("say", default=False): cv.boolean,
         # what is served at this step (the menu's courses)
-        vol.Optional("courses", default=[]): vol.All(cv.ensure_list, [vol.In(PARTY_COURSES)], vol.Length(max=5)),
+        vol.Optional("courses", default=[]): vol.All(cv.ensure_list, [_course], vol.Length(max=8)),
         # the music pauses (a speech on the TV, the countdown)
         vol.Optional("pause", default=False): cv.boolean,
         # the Godnat check comes up
@@ -1456,7 +1464,7 @@ PARTY_STEP = vol.Schema(
 PARTY_DISH = vol.Schema(
     {
         vol.Required("id"): ident,
-        vol.Optional("course", default="Hovedret"): vol.In(PARTY_COURSES),
+        vol.Optional("course", default="Hovedret"): _course,
         vol.Optional("name", default=""): text(80),
         vol.Optional("desc", default=""): text(240),
         vol.Optional("img", default=None): _party_image,
@@ -1518,6 +1526,14 @@ def _party(value: Any) -> dict[str, Any] | None:
         "auto": value.get("auto") is not False,
         "guests": bool(value.get("guests")),
         "steps": vol.All(cv.ensure_list, [PARTY_STEP], vol.Length(max=30), _unique_ids)(value.get("steps") or []),
+        # the party's own courses (0.88.1), beside PARTY_COURSES
+        "courses": list(
+            dict.fromkeys(
+                c
+                for c in vol.All(cv.ensure_list, [_course], vol.Length(max=12))(value.get("courses") or [])
+                if c not in PARTY_COURSES
+            )
+        ),
         "scenes": {k: PARTY_SCENE(scenes[k]) for k in PARTY_SCENES if isinstance(scenes.get(k), dict)},
         "menu": vol.All(cv.ensure_list, [PARTY_DISH], vol.Length(max=20), _unique_ids)(value.get("menu") or []),
         "ai": _party_ai(ai),

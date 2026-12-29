@@ -1,6 +1,13 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-29 (0.88.0).
+Last updated: 2026-12-29 (0.88.1).
+
+## 0.88.1
+- `PARTY_COURSES` + Appetizer, Mellemret, Kaffe og kage; steps' and dishes' courses are any short name
+  (`validation._course`); a party's own in `party.courses` (unique, not PARTY_COURSES); frontend `coursesOf(P)`,
+  the sheets' + (`pp-cnew`: a field, added on change). The AI's menu prompt lists PARTY_COURSES.
+- `houseSvg`: up to three rooms a row, wider, names cut to the tile; `ps-rbri` = a lit room's brightness for all
+  its lit lamps.
 
 ## 0.88.0 (approved canvas "Selskab", Prototype 7: byg scenerne)
 - A party scene can have `look` = {light: {on, bri 1–100, c}} (`validation.party_look`, `PARTY_LOOK_COLOURS`);

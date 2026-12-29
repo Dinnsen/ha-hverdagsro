@@ -286,6 +286,8 @@ button.pp-dc { cursor: pointer; }
 .pp-chip { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; border: 0; border-radius: 16px; background: var(--surface-2); color: var(--muted); font: 800 13px var(--font-body, inherit); cursor: pointer; }
 .pp-chip.on { background: color-mix(in srgb, var(--violet, #6E4AFF) 16%, transparent); color: var(--violet, #6E4AFF); }
 .pp-chip .ic { width: 14px; height: 14px; }
+.pp-cplus { width: 36px; padding: 0; justify-content: center; }
+.pp-cin { width: 150px; height: 32px; border: 0; border-radius: 16px; padding: 0 12px; background: var(--surface-2); color: var(--ink); font: 800 13px var(--font-body, inherit); box-shadow: inset 0 0 0 1.5px var(--violet, #6E4AFF); outline: none; }
 .pp-col { width: 10px; height: 10px; border-radius: 50%; background: conic-gradient(#FF4F4F, #FFD66B, #5CE1A6, #6AD1FF, #9B83FF, #FF4FD8, #FF4F4F); }
 .pp-none { color: var(--muted); font-size: 13px; font-weight: 600; margin: 0; }
 /* the sheets */

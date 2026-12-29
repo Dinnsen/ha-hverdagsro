@@ -33,7 +33,9 @@ export const KINDS = {
   egen: { n: "Selskab", start: "18:00", c1: "#8B6CFF", c2: "#C2415F", ic: "party", sub: "", tone: "hjertelig" },
 };
 export const KIND_ORDER = ["nytar", "jul", "julefrokost", "middag", "fest", "fodselsdag"];
-export const COURSES = ["Snacks", "Forret", "Hovedret", "Dessert", "Natmad"];
+export const COURSES = ["Snacks", "Appetizer", "Forret", "Mellemret", "Hovedret", "Dessert", "Kaffe og kage", "Natmad"];
+/* 0.88.1: the courses of a party: Hverdagsro's and the party's own */
+export const coursesOf = (P) => [...COURSES, ...(P?.courses || []).filter((c) => !COURSES.includes(c))];
 export const LIGHTS = [["fra", "Fra"], ["glod", "Glød"], ["bolge", "Bølge"], ["puls", "Puls"], ["takt", "Takt"], ["beat", "Beat"]];
 export const TONES = [["sjov", "Sjov"], ["hjertelig", "Hjertelig"], ["formel", "Formel"], ["rim", "På rim"]];
 export const LENGTHS = [["kort", "Kort", "1–2 sætninger"], ["mellem", "Mellem", "Et par sætninger"], ["lang", "Lang", "En lille tale"]];
@@ -124,6 +126,7 @@ export function newParty(kind = "egen", start = null) {
     steps,
     scenes: {},
     menu: (MENU[kind] || (() => []))(),
+    courses: [],
     ai: { tone: k.tone, len: "mellem", tts: null, voice: null, task: null, where: "stue", speakers: [] },
     music: [],
     lights: [],
