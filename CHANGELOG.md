@@ -2,6 +2,14 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.88.3
+
+### Added
+- Selskab's scene builder: a colour wheel in each room, as in Rum › Lys. Drag a lamp round the wheel to give it any colour (outer ring) or any white (inner ring); the scene keeps that exact colour. "Som lyset er nu" keeps the lamps' exact colours too.
+
+### Changed
+- Selskab's scene builder, Hverdagsro's suggestion: Fest puts the colour lamps at 100 % in different colours, lamp by lamp (pink, purple, blue, red, gold, green), in the living room, kitchen, dining room, terrace and garden; Jul turns the lamps outside red and green by turns. A room with several colours shows them. Press "Hverdagsros bud" to get the new suggestion in a scene you have saved.
+
 ## 0.88.2
 
 ### Fixed

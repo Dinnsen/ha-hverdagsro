@@ -194,10 +194,17 @@ def look_entities(hass: HomeAssistant, look: dict[str, Any]) -> dict[str, Any]:
         if modes - {"onoff"}:
             e["brightness"] = max(1, round(int(lamp.get("bri", 60)) * 255 / 100))
         c = str(lamp.get("c", "2700"))
-        if c in LOOK_RGB and modes & COLOR_MODES:
+        white = "color_temp" in modes or bool(modes & COLOR_MODES)
+        lo = int(state.attributes.get("min_color_temp_kelvin") or 2000)
+        hi = int(state.attributes.get("max_color_temp_kelvin") or 6500)
+        if lamp.get("hs") and modes & COLOR_MODES:
+            e["hs_color"] = list(lamp["hs"])
+        elif lamp.get("k") and white:
+            e["color_temp_kelvin"] = min(hi, max(lo, int(lamp["k"])))
+        elif c in LOOK_RGB and modes & COLOR_MODES:
             e["rgb_color"] = LOOK_RGB[c]
-        elif "color_temp" in modes or modes & COLOR_MODES:
-            e["color_temp_kelvin"] = LOOK_KELVIN.get(c, 2700)
+        elif white:
+            e["color_temp_kelvin"] = min(hi, max(lo, LOOK_KELVIN.get(c, 2700)))
         out[eid] = e
     return out
 

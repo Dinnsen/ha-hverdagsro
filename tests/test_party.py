@@ -390,6 +390,35 @@ async def test_look_entities(hass: HomeAssistant) -> None:
     assert e["light.taend"] == {"state": "on"} and e["light.sluk"] == {"state": "off"} and "light.vaek" not in e
 
 
+async def test_wheel_colours(hass: HomeAssistant) -> None:
+    """0.88.3: a lamp in a built scene can have any colour (hs) or white (kelvin) from the colour wheel."""
+    from custom_components.hverdagsro.validation import party_look
+
+    hass.states.async_set(
+        "light.farve",
+        "on",
+        {"supported_color_modes": ["xy", "color_temp"], "min_color_temp_kelvin": 2200, "max_color_temp_kelvin": 6500},
+    )
+    hass.states.async_set(
+        "light.hvid",
+        "on",
+        {"supported_color_modes": ["color_temp"], "min_color_temp_kelvin": 2700, "max_color_temp_kelvin": 4000},
+    )
+    look = party_look(
+        {
+            "light.farve": {"on": True, "bri": 80, "c": "pink", "hs": [400, 120]},
+            "light.hvid": {"on": True, "bri": 50, "c": "2700", "hs": [200, 80], "k": 2000},
+        }
+    )
+    assert look["light.farve"]["hs"] == [360.0, 100.0] and look["light.hvid"]["k"] == 2000
+    e = party_mod.look_entities(hass, look)
+    assert e["light.farve"] == {"state": "on", "brightness": 204, "hs_color": [360.0, 100.0]}
+    # a white lamp cannot show a colour: it gets the white, inside what it can do
+    assert e["light.hvid"] == {"state": "on", "brightness": 128, "color_temp_kelvin": 2700}
+    with pytest.raises(vol.Invalid):
+        party_look({"light.farve": {"on": True, "k": 900}})
+
+
 def test_courses() -> None:
     """0.88.1: Appetizer, Mellemret and Kaffe og kage, and a party's own courses."""
     plan = _plan("2026-12-31")

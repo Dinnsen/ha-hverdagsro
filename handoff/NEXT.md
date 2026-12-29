@@ -1,6 +1,15 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-29 (0.88.2).
+Last updated: 2026-12-29 (0.88.3).
+
+## 0.88.3
+- `BUD` values may give a list of colours: `budLook` spreads it over the colour lamps (a counter across the house);
+  a lamp without colours gets the first colour's nearest white. Fest = 100 % in FEST's six colours; Jul outside
+  red/green(/gold). `roomSum.mix` (two or more colours): a conic swatch, "Flere farver", stripes in the house tile.
+- Colour wheel per room (`hv-party-scene.wheelHtml`, `bindWheel` once per panel root, called from `paintSheet`):
+  a lamp in `look` may carry `hs` [hue 0–360, sat 0–100] or `k` (1500–9000) next to `c` (`c` = `keyOf()` the nearest
+  of the nine, for summaries and the house). Backend `look_entities`: hs → `hs_color` on colour lamps, k → kelvin
+  clamped to the lamp's min/max; whites clamp too now. `nowLook` keeps exact hs/kelvin.
 
 ## 0.88.2
 - `hv-party-scene.roomSum`: the room's colour is the most common of its lit lamps (colours weigh 1.5, whites 1),

@@ -160,6 +160,18 @@ const SETTINGS = `(async () => { ${READY} ${SEED(false)}
   const rb = S().querySelector('[data-in=ps-rbri]'); if (!rb) throw new Error('no brightness for the room');
   const room = rb.dataset.room; rb.value = '25'; rb.dispatchEvent(new Event('change', { bubbles: true, composed: true })); await wait(400);
   const sum = S().querySelector('[data-in=ps-rbri][data-room="' + room + '"]'); if (!sum || sum.value !== '25') throw new Error('the room did not take the brightness');
+  // 0.88.3: a colour wheel as in Rum › Lys; drag a lamp to any colour
+  const dot = S().querySelector('.ps-wh .ps-wh-h[data-colour="1"]') || S().querySelector('.ps-wh .ps-wh-h');
+  if (!dot) throw new Error('no colour wheel in the room');
+  const wb = dot.closest('.ps-wh').getBoundingClientRect(), wid = dot.dataset.wh;
+  const pe = (type, x, y) => new PointerEvent(type, { bubbles: true, composed: true, clientX: x, clientY: y, pointerId: 1 });
+  dot.dispatchEvent(pe('pointerdown', wb.left + wb.width / 2, wb.top + wb.height / 2));
+  dot.dispatchEvent(pe('pointermove', wb.right - wb.width * 0.06, wb.top + wb.height / 2));
+  dot.dispatchEvent(pe('pointerup', wb.right - wb.width * 0.06, wb.top + wb.height / 2)); await wait(300);
+  const w0 = calls.length; S().querySelector('[data-act=ps-try]').click(); await wait(400);
+  const tried = calls.slice(w0).find((c) => c.type === 'hverdagsro/party/try')?.look?.[wid];
+  if (!tried || !(tried.hs || tried.k)) throw new Error('the wheel did not set the lamp: ' + JSON.stringify(tried));
+  if (tried.hs && Math.abs(tried.hs[0] - 90) > 6) throw new Error('the wheel gave the wrong colour: ' + JSON.stringify(tried));
   S().querySelector('[data-act=ps-from][data-v=off]').click(); await wait(300);
   const b0 = calls.length; S().querySelector('[data-act=ps-try]').click(); await wait(400);
   if (!calls.slice(b0).some((c) => c.type === 'hverdagsro/party/try')) throw new Error('Prøv på lamperne did not send');
