@@ -22,7 +22,7 @@ import { own } from "./hv-text.js";
 import { weatherKind } from "./hv-sky.js";
 import { housePicture, paintInto } from "./hv-husfront.js";
 import { skyDeco } from "./hv-husfront-sky.js";
-import { priceSlots, hourly, levelOf, priceUnit } from "./hv-cheap.js";
+import { priceSlots, hourly, levelOf, priceUnit, startCapability, cheapestWindow, nextDeadline, progInfo, planStart, DOOR_TEXT } from "./hv-cheap.js";
 import { openElpriser, elprisHero } from "./hv-elpris.js";
 import { evCars, carSheet, priceColor } from "./hv-energy.js";
 import { roomCards } from "./hv-rumkort.js";
@@ -314,11 +314,38 @@ function pickAppliance(ctx) {
   const near = K.full ? null : applLite(ctx)?.nearIds;
   const list = (ctx.data.appliances || []).filter((a) => a?.entity && ["washer", "dryer", "dish", "oven", "airfryer", "coffee", "vacuum", "mower", "hob"].includes(a.kind) && (!near || !near.size || near.has(a.id)));
   if (!list.length) return null;
-  const rank = (a) => {
-    const s = applStatus(ctx, a);
-    return { run: 0, paused: 1, scheduled: 2, done: 3, ready: 4, error: 0 }[s.key] ?? 9;
-  };
+  const rank = (a) => ACTIVE[applStatus(ctx, a).key] ?? restRank(a);
   return { a: [...list].sort((x, y) => rank(x) - rank(y))[0], list };
+}
+/* 0.88.0: the busy ones first; when nothing is busy, the dishwasher */
+const ACTIVE = { run: 0, error: 0, paused: 1, scheduled: 2, done: 3 };
+const restRank = (a) => (a.kind === "dish" ? 4 : 5);
+/* The dishwasher's own buttons on the big card: Eco now, Eco at the cheapest time, Quick 45° now (Home Connect). */
+function dishProgs(ctx, a) {
+  const cap = startCapability(ctx, a);
+  if (cap.mode !== "hc") return null;
+  const find = (re) => cap.programs.find((p) => re.test(p.key))?.key || null;
+  const eco = find(/eco/i);
+  const quick = find(/quick_?45|quick.*45|hurtig.*45|kurz.*45/i) || find(/quick|kurz|express|speed|short|hurtig/i);
+  return eco || quick ? { cap, eco, quick } : null;
+}
+function dishCheap(ctx, a, prog) {
+  let slots = [];
+  try {
+    slots = priceSlots(ctx);
+  } catch (e) {
+    slots = [];
+  }
+  if (slots.length < 2) return null;
+  const w = cheapestWindow(slots, progInfo(a, prog || "", ctx).min, { until: nextDeadline(new Date(), ctx) });
+  return w.fits ? +w.start : null;
+}
+function dishButtons(ctx, a) {
+  const t = ctx.t, D = dishProgs(ctx, a);
+  if (!D) return "";
+  const c = D.eco ? dishCheap(ctx, a, D.eco) : null;
+  const b = (v, icon, label, sub, pri = false) => `<button class="kk-db${pri ? " pri" : ""}" data-act="kk-dish" data-v="${v}" data-id="${esc(a.id)}">${svg(icon)}<b>${esc(label)}</b><small>${esc(sub)}</small></button>`;
+  return `<div class="kk-dbtns">${D.eco ? b("now", "play", t("Start nu"), t("Eco"), true) : ""}${D.eco && c ? b("cheap", "bolt", t("Start billigst"), c - Date.now() > 15 * 60e3 ? t("Eco kl. {t}", { t: ctx.fmt.time(c) }) : t("Eco nu")) : ""}${D.quick ? b("quick", "clock", t("Quick"), t("Hurtig 45° nu")) : ""}</div>`;
 }
 const SHORT = { washer: "Vask", dryer: "Tørring", dish: "Opvask", oven: "Ovn", hob: "Kogeplade", airfryer: "Airfryer", coffee: "Kaffe", vacuum: "Støvsuger", mower: "Græsslåning" };
 function cAppl(ctx) {
@@ -338,7 +365,7 @@ function cAppl(ctx) {
   let big = a, bigHero = hero, order = P.list;
   if (!K.full) {
     const act = (applLite(ctx)?.active || []).map((r) => r.a.id);
-    const rk = (x) => (act.includes(x.id) ? act.indexOf(x.id) : 100 + ({ run: 0, paused: 1, scheduled: 2, done: 3, ready: 4, error: 0 }[applStatus(ctx, x).key] ?? 9));
+    const rk = (x) => (act.includes(x.id) ? act.indexOf(x.id) : 100 + (ACTIVE[applStatus(ctx, x).key] ?? restRank(x)));
     order = [...P.list].sort((x, y) => rk(x) - rk(y));
     big = order.find((x) => x.id === K.applPick) || order[0];
     if (big !== a) {
@@ -380,7 +407,7 @@ function cAppl(ctx) {
     k: "appl", label: t(!K.full && (applLite(ctx)?.active.length || 0) > 1 ? "Apparater" : SHORT[(K.focus === "appl" ? big : a).kind] || "Apparater"), icon: (K.focus === "appl" ? big : a).kind,
     let: K.full ? null : letFace,
     small: `<span class="kk-sart">${svg(a.kind)}</span><b class="kk-v t">${esc(s.txt.length > 11 ? s.txt.split(" ").slice(-1)[0] : s.txt)}</b>`,
-    big: `<div class="kk-appl">${bigHero || `<div class="kk-applf">${svg(big.kind)}<b>${esc(bs.txt)}</b></div>`}</div>${others ? `<div class="kk-minis">${others}</div>` : ""}`,
+    big: `<div class="kk-appl">${bigHero || `<div class="kk-applf">${svg(big.kind)}<b>${esc(bs.txt)}</b></div>`}</div>${big.kind === "dish" && !(bs.key in ACTIVE) ? dishButtons(ctx, big) : ""}${others ? `<div class="kk-minis">${others}</div>` : ""}`,
     open: (c) => (K.full ? openBoard(c, a.id) : openApplLet(c, big.id)),
   };
 }
@@ -1341,6 +1368,27 @@ const acts = {
   "kk-weather": (el, ev, ctx) => openWeather(ctx),
   "kk-close": (el, ev, ctx) => close(ctx),
   "kk-board": (el, ev, ctx) => openBoard(ctx, el.dataset.id),
+  // 0.88.0: the dishwasher from the big card: Eco now, Eco at the cheapest time, Quick 45° now
+  "kk-dish": async (el, ev, ctx) => {
+    const a = (ctx.data.appliances || []).find((x) => x.id === el.dataset.id);
+    const D = a && dishProgs(ctx, a);
+    if (!D) return;
+    const t = ctx.t, nm = a.name || kindName(a.kind), v = el.dataset.v;
+    const prog = v === "quick" ? D.quick : D.eco;
+    let at = Date.now();
+    if (v === "cheap") {
+      const c = dishCheap(ctx, a, prog);
+      if (c && c - Date.now() > 15 * 60e3) at = c;
+    }
+    el.disabled = true;
+    const r = await planStart(ctx, a, { program: prog, start: at });
+    el.disabled = false;
+    if (r.ok) ctx.toast(at > Date.now() + 60e3 ? t("{name} starter Eco kl. {time}, når strømmen er billigst", { name: nm, time: ctx.fmt.time(at) }) : v === "quick" ? t("{name} kører Hurtig 45°", { name: nm }) : t("{name} kører Eco", { name: nm }));
+    else if (r.reason === "door") ctx.toast(t(DOOR_TEXT));
+    else if (r.reason === "remote") ctx.toast(t("Tryk Fjernstart på maskinen først"));
+    else ctx.toast(t("{name} ville ikke starte", { name: nm }));
+    paint(ctx);
+  },
   "kk-apick": (el, ev, ctx) => {
     K.applPick = el.dataset.id;
     paint(ctx);
@@ -1513,6 +1561,15 @@ const css = `
 .kk-applf { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(255,255,255,.05); color: var(--c); font-size: 20px; }
 .kk-applf svg { width: 64px; height: 64px; }
 .kk-minis { display: flex; gap: 8px; margin-top: 10px; }
+.kk-dbtns { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.kk-appl:has(+ .kk-dbtns) { height: 132px; }
+.kk-db { position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; min-height: 56px; padding: 8px 10px; border: 0; border-radius: 16px; background: rgba(255,255,255,.08); color: #fff; text-align: left; font: inherit; cursor: pointer; }
+.kk-db .ic { position: absolute; top: 9px; right: 9px; width: 16px; height: 16px; color: var(--c, #62B6FF); }
+.kk-db b { font-size: 14.5px; padding-right: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kk-db small { font-size: 12px; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kk-db.pri { background: var(--c, #62B6FF); color: #0E1424; }
+.kk-db.pri .ic { color: #0E1424; }
+.kk-db:disabled { opacity: .55; }
 .kk-mini { flex: 1; min-width: 0; height: 54px; border-radius: 16px; border: 0; background: rgba(255,255,255,.06); display: flex; align-items: center; gap: 8px; padding: 0 10px; text-align: left; cursor: pointer; }
 .kk-mini svg { width: 24px; height: 24px; flex: none; color: #B4AECB; }
 .kk-mini span { min-width: 0; display: grid; }
@@ -1717,6 +1774,7 @@ const css = `
 `;
 
 const en = {
+  "Eco": "Eco", "Eco kl. {t}": "Eco at {t}", "Eco nu": "Eco now", "Start nu": "Start now", "Start billigst": "Start cheapest", "Quick": "Quick", "Hurtig 45° nu": "Quick 45° now", "{name} kører Hurtig 45°": "{name} is running Quick 45°", "{name} kører Eco": "{name} is running Eco", "{name} ville ikke starte": "{name} would not start", "{name} starter Eco kl. {time}, når strømmen er billigst": "{name} starts Eco at {time}, when power is cheapest", "Tryk Fjernstart på maskinen først": "Press Remote start on the machine first", "Lågen er ikke lukket ordentligt. Luk den, og prøv igen.": "The door isn't closed properly. Close it and try again.",
   "Rundt i huset": "Around the house", "{n} apparater": "{n} appliances", "1 apparat": "1 appliance", "Åbn {what}": "Open {what}", "Vis {what} stort": "Show {what} big", "Hele huset": "The whole house",
   "kører": "running", "{n} kører": "{n} running", "{n} vil have hjælp": "{n} want a hand", "Alt er stille": "All is quiet", "Ingen apparater": "No appliances", "Mere": "More", "Ingen indkøbsliste": "No shopping list", "1 vare": "1 item", "{n} varer": "{n} items", "ca. {n} kr": "about {n} kr", "Søger …": "Searching …", "Tilføj “{q}”": "Add “{q}”", "som tekst": "as text", "Ofte købt": "Often bought", "Lyn-tilføj": "Quick add", "Mangler I noget?": "Missing anything?", "Tilføj vare – fx mælk, bananer": "Add an item – e.g. milk, bananas", "Tilføj vare": "Add an item", "Tilføj": "Add", "{n} {u} tilbage": "{n} {u} left", "Køb {name}": "Buy {name}", "{name} er på listen": "{name} is on the list", "{name} er købt": "{name} is bought", "Frugt og grønt": "Fruit and vegetables", "Mejeri og æg": "Dairy and eggs", "Kød og fisk": "Meat and fish", "Brød": "Bread", "Frost": "Frozen", "Husholdning": "Household", "Kolonial": "Groceries", "Kameraer": "Cameras", "Kameraet svarer ikke": "The camera isn't responding", "Luk kamera": "Close camera",
   "Alle hjemme": "All home", "Klar": "Ready", "{n} af {m} hjemme": "{n} of {m} home", "Alle ude": "All away", "{n} biler · ingen lader": "{n} cars · none charging",

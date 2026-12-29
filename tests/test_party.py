@@ -319,14 +319,72 @@ async def test_the_party_uses_the_settings(
     await family.async_save_section("planner", {"plans": [_plan(dt_util.now().date().isoformat(), auto=False)]})
     settings = dict(family.data["settings"])
     lys = {"scene": "scene.lys", "vol": 30}
+    hass.services.async_register("scene", "apply", record)
+    hass.states.async_set("light.stue", "off", {"supported_color_modes": ["color_temp"]})
     settings["party"] = {"music": ["media_player.kokken"], "scenes": {"Hygge": lys, "Middag": lys, "Nytar": lys}}
     await family.async_save_section("settings", settings)
     await family.party.async_begin("nyt", "s1")
     await hass.async_block_till_done()
     assert {"service": "turn_on", "entity_id": "scene.lys"} in played
+    # a built scene goes on the lamps instead of the Home Assistant scene
+    played.clear()
+    built = {"look": {"light.stue": {"on": True, "bri": 40, "c": "2200"}}, "vol": 30}
+    settings["party"] = {"music": ["media_player.kokken"], "scenes": {"Hygge": built, "Middag": built, "Nytar": built}}
+    await family.async_save_section("settings", settings)
+    await family.party.async_end(sleep=False)
+    await family.party.async_begin("nyt", "s1")
+    await hass.async_block_till_done()
+    applied = [c for c in played if c["service"] == "apply"]
+    assert applied and applied[0]["entities"]["light.stue"] == {
+        "state": "on",
+        "brightness": 102,
+        "color_temp_kelvin": 2200,
+    }
+    assert not any(c["service"] == "turn_on" for c in played)
     assert any(c["service"] == "volume_set" and c["entity_id"] == ["media_player.kokken"] for c in played)
     ws = await hass_ws_client(hass)
     await ws.send_json({"id": 1, "type": "hverdagsro/party/wifi"})
     msg = await ws.receive_json()
     assert msg["success"] and isinstance(msg["result"]["files"], list)
     family.party.async_stop()
+
+
+def test_built_scene() -> None:
+    """0.88.0: a scene built of the lamps: validated, and turned into scene.apply's entities as each lamp can show it."""
+    clean = validate_section(
+        "settings",
+        {
+            "party": {
+                "scenes": {
+                    "Fest": {"look": {"light.a": {"on": True, "bri": 80, "c": "pink"}, "light.b": {"on": False}}}
+                }
+            }
+        },
+    )
+    look = clean["party"]["scenes"]["Fest"]["look"]
+    assert look["light.a"] == {"on": True, "bri": 80, "c": "pink"} and look["light.b"]["on"] is False
+    for bad in ({"switch.x": {}}, {"light.a": {"c": "lilla2"}}, {"light.a": {"bri": 0}}):
+        with pytest.raises(vol.Invalid):
+            validate_section("settings", {"party": {"scenes": {"Fest": {"look": bad}}}})
+
+
+async def test_look_entities(hass: HomeAssistant) -> None:
+    hass.states.async_set("light.farve", "off", {"supported_color_modes": ["xy", "color_temp"]})
+    hass.states.async_set("light.hvid", "on", {"supported_color_modes": ["color_temp"]})
+    hass.states.async_set("light.daempes", "on", {"supported_color_modes": ["brightness"]})
+    hass.states.async_set("light.taend", "on", {"supported_color_modes": ["onoff"]})
+    hass.states.async_set("light.vaek", "unavailable", {})
+    look = {
+        "light.farve": {"on": True, "bri": 100, "c": "pink"},
+        "light.hvid": {"on": True, "bri": 50, "c": "guld"},
+        "light.daempes": {"on": True, "bri": 20, "c": "bla"},
+        "light.taend": {"on": True, "bri": 20, "c": "2700"},
+        "light.vaek": {"on": True, "bri": 20, "c": "2700"},
+        "light.sluk": {"on": False},
+    }
+    hass.states.async_set("light.sluk", "on", {"supported_color_modes": ["brightness"]})
+    e = party_mod.look_entities(hass, look)
+    assert e["light.farve"] == {"state": "on", "brightness": 255, "rgb_color": [255, 60, 200]}
+    assert e["light.hvid"] == {"state": "on", "brightness": 128, "color_temp_kelvin": 2200}
+    assert e["light.daempes"] == {"state": "on", "brightness": 51}
+    assert e["light.taend"] == {"state": "on"} and e["light.sluk"] == {"state": "off"} and "light.vaek" not in e

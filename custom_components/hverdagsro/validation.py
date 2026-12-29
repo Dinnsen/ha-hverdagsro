@@ -40,6 +40,7 @@ from .const import (
     PARTY_COURSES,
     PARTY_KINDS,
     PARTY_LENGTHS,
+    PARTY_LOOK_COLOURS,
     PARTY_SCENES,
     PARTY_TONES,
     PET_KINDS,
@@ -1463,8 +1464,34 @@ PARTY_DISH = vol.Schema(
         vol.Optional("art", default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=11)),
     }
 )
+PARTY_LAMP = vol.Schema(
+    {
+        vol.Optional("on", default=True): cv.boolean,
+        vol.Optional("bri", default=60): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
+        vol.Optional("c", default="2700"): vol.In(PARTY_LOOK_COLOURS),
+    }
+)
+
+
+def party_look(value: Any) -> dict[str, Any] | None:
+    """A scene built in Planlægger > Selskab (0.88.0): each lamp on or off, its brightness and colour. A lamp that is
+    not in it is left as it is."""
+    if value in (None, "", {}):
+        return None
+    if not isinstance(value, dict) or len(value) > 150:
+        raise vol.Invalid("expected lamps")
+    out: dict[str, Any] = {}
+    for key, lamp in value.items():
+        eid = cv.entity_id(key)
+        if not eid.startswith("light."):
+            raise vol.Invalid("expected a light")
+        out[eid] = PARTY_LAMP(lamp if isinstance(lamp, dict) else {})
+    return out
+
+
 PARTY_SCENE = vol.Schema(
     {
+        vol.Optional("look", default=None): party_look,
         vol.Optional("scene", default=None): optional_entity,
         vol.Optional("uri", default=None): vol.Any(
             None, vol.All(cv.string, vol.Match(r"^spotify:[a-z]+:[A-Za-z0-9]{8,40}$"))

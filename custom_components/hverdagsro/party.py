@@ -157,6 +157,51 @@ TEMPLATES = {
 }
 
 
+# 0.88.0: a built scene's colours on the lamps; a lamp without colours gets the nearest white
+LOOK_KELVIN = {
+    "2200": 2200,
+    "2700": 2700,
+    "4000": 4000,
+    "guld": 2200,
+    "rod": 2200,
+    "gron": 2700,
+    "lilla": 2700,
+    "pink": 2700,
+    "bla": 4000,
+}
+LOOK_RGB = {
+    "guld": [255, 176, 30],
+    "rod": [229, 40, 40],
+    "gron": [30, 180, 90],
+    "lilla": [139, 108, 255],
+    "pink": [255, 60, 200],
+    "bla": [60, 110, 255],
+}
+
+
+def look_entities(hass: HomeAssistant, look: dict[str, Any]) -> dict[str, Any]:
+    """scene.apply's entities for a built scene: each lamp as it can be (colour, white or only brightness)."""
+    out: dict[str, Any] = {}
+    for eid, lamp in look.items():
+        state = hass.states.get(eid)
+        if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            continue
+        if not lamp.get("on", True):
+            out[eid] = {"state": "off"}
+            continue
+        modes = set(state.attributes.get("supported_color_modes") or [])
+        e: dict[str, Any] = {"state": "on"}
+        if modes - {"onoff"}:
+            e["brightness"] = max(1, round(int(lamp.get("bri", 60)) * 255 / 100))
+        c = str(lamp.get("c", "2700"))
+        if c in LOOK_RGB and modes & COLOR_MODES:
+            e["rgb_color"] = LOOK_RGB[c]
+        elif "color_temp" in modes or modes & COLOR_MODES:
+            e["color_temp_kelvin"] = LOOK_KELVIN.get(c, 2700)
+        out[eid] = e
+    return out
+
+
 def merged(party: dict[str, Any], central: dict[str, Any] | None) -> dict[str, Any]:
     """The party with Planlægger > Selskab's settings (0.87.0): what has been set there is used, and the block's
     own speakers, lamps, scenes, AI and wifi only for the rest (parties made before 0.87.0)."""
@@ -397,7 +442,9 @@ class Party:
     async def apply_scene(self, party: dict[str, Any], scene: str) -> None:
         """The scene's light scene, and its playlist on the party's speakers at its volume."""
         cfg = (party.get("scenes") or {}).get(scene) or {}
-        if cfg.get("scene"):
+        if cfg.get("look"):
+            await self.async_look(cfg["look"])
+        elif cfg.get("scene"):
             await self._call("scene", "turn_on", {"entity_id": cfg["scene"]})
         players = [p for p in party.get("music") or [] if self._usable(p)]
         if not players:
@@ -418,6 +465,12 @@ class Party:
             await self._call("media_player", "media_play", {"entity_id": players})
         if cfg.get("vol") is not None:
             await self._call("media_player", "volume_set", {"entity_id": players, "volume_level": cfg["vol"] / 100})
+
+    async def async_look(self, look: dict[str, Any]) -> None:
+        """A built scene on the lamps now (a scene, and Prøv på lamperne)."""
+        entities = look_entities(self.hass, look)
+        if entities:
+            await self._call("scene", "apply", {"entities": entities, "transition": 2})
 
     async def _account(self) -> str | None:
         from .spotify import spotify

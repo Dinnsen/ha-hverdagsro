@@ -1,7 +1,10 @@
 /* Hverdagsro – Selskab's module (0.86.0): its actions and styles (hv-party.js, hv-party-plan.js, hv-style-party.js). */
 import { acts, inputs, startTicker } from "./hv-party.js";
 import { acts as planActs, inputs as planInputs } from "./hv-party-plan.js";
-import { css } from "./hv-style-party.js";
+import { css as baseCss } from "./hv-style-party.js";
+import { css as sceneCss } from "./hv-party-scene.js";
+
+const css = baseCss + sceneCss;
 
 export default {
   id: "party",
@@ -9,6 +12,40 @@ export default {
   inputs: { ...inputs, ...planInputs },
   css,
   en: {
+    "Byg scenen": "Build the scene",
+    "Andre lamper": "Other lamps",
+    "Ingen lamper i Home Assistant": "No lamps in Home Assistant",
+    "1 lampe": "1 lamp",
+    "{n} lamper": "{n} lamps",
+    "slukket": "off",
+    "røres ikke": "not touched",
+    "Rør ikke {room}": "Leave {room} alone",
+    "Lysstyrke": "Brightness",
+    "Hverdagsros bud": "Hverdagsro's suggestion",
+    "Som lyset er nu": "As the light is now",
+    "Alt slukket": "All off",
+    "Inde": "Inside",
+    "Ude": "Outside",
+    "{n} rum tændt": "{n} rooms lit",
+    "Bruger nu Home Assistant-scenen {s}. Gem for at bruge den, du bygger her.": "Uses the Home Assistant scene {s} now. Save to use the one you build here.",
+    "Prøv på lamperne": "Try it on the lamps",
+    "Gem scenen": "Save the scene",
+    "Scenen er tændt": "The scene is on",
+    "{s} er gemt": "{s} is saved",
+    "Stearin": "Candle",
+    "Varm": "Warm",
+    "Dagslys": "Daylight",
+    "Guld": "Gold",
+    "Rød": "Red",
+    "Grøn": "Green",
+    "Lilla": "Purple",
+    "Pink": "Pink",
+    "Blå": "Blue",
+    "Lyst over bordet, lunt omkring. Ude lyser stien gæsterne ind.": "Bright over the table, cosy around it. Outside the path lights the guests in.",
+    "Lavt og varmt overalt, som stearinlys. Indkørslen slukker.": "Low and warm everywhere, like candles. The drive goes dark.",
+    "Farver i stuen og på terrassen. Gangen forbliver hvid, så man kan finde vej.": "Colours in the living room and on the terrace. The hall stays white, so people find their way.",
+    "Guld inde. Ude fuldt lys, så alle kan se, når raketterne tændes.": "Gold inside. Full light outside, so everyone can see when the rockets are lit.",
+    "Varmt inde med rødt i entréen. Ude rødt og grønt i haven.": "Warm inside with red in the hall. Red and green in the garden.",
     "Giv dagen en dato, så kan selskabet starte": "Give the day a date, and the party can start",
     "Starter kl. {t} af sig selv · {d}": "Starts at {t} by itself · {d}",
     "Starter kl. {t}, når I trykker Start nu · {d}": "Starts at {t} when you press Start now · {d}",
