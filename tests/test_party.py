@@ -102,11 +102,8 @@ def test_pictures_are_kept() -> None:
 async def test_the_evening(
     hass: HomeAssistant,
     init_integration: MockConfigEntry,
-    hass_ws_client: WebSocketGenerator,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    # the websocket signs in before the clock is moved (its token is short-lived)
-    ws = await hass_ws_client(hass)
     tz = dt_util.get_default_time_zone()
     freezer.move_to(datetime(2026, 12, 31, 17, 0, tzinfo=tz))
     calls: list[ServiceCall] = []
@@ -157,28 +154,56 @@ async def test_the_evening(
         assert family.panel_state(None)["party"]["speak"]["text"] == "Velkommen, kære venner!"
 
         # A step chosen by hand, then a scene for it, then party mode and the party light.
-        await ws.send_json({"id": 1, "type": "hverdagsro/party/set", "step": "c"})
-        assert (await ws.receive_json())["result"]["step"] == "c"
+        await family.party.async_set(step="c")
+        assert family.party.state()["step"] == "c"
         assert any(c.data.get("entity_id") == "scene.fest" for c in calls)
-        await ws.send_json({"id": 2, "type": "hverdagsro/party/set", "scene": "Middag", "mode": "on", "light": "takt"})
-        result = (await ws.receive_json())["result"]
-        assert result["scene"] == "Middag" and result["party"] is True and result["light"] == "takt"
+        await family.party.async_set(scene="Middag", mode="on", light="takt")
+        state = family.party.state()
+        assert state["scene"] == "Middag" and state["party"] is True and state["light"] == "takt"
         await hass.async_block_till_done()
         assert any(c.domain == "scene" and c.service == "create" for c in calls)
 
         # Godnat pauses the music, and Fortryd takes the party back.
-        await ws.send_json({"id": 3, "type": "hverdagsro/party/stop", "sleep": True})
-        assert (await ws.receive_json())["result"]["active"] is False
+        await family.party.async_end(sleep=True)
+        assert family.party.state()["active"] is False
         assert any(c.service == "media_pause" for c in calls)
-        await ws.send_json({"id": 4, "type": "hverdagsro/party/resume"})
-        assert (await ws.receive_json())["result"]["active"] is True
+        assert await family.party.async_resume() is True
+        assert family.party.state()["active"] is True
 
         # The plan's Hør den speaks without a running party.
-        await ws.send_json({"id": 5, "type": "hverdagsro/party/say", "kind": "tak", "plan": "nyt", "block": "s1"})
-        assert (await ws.receive_json())["result"]["text"] == "Velkommen, kære venner!"
-        await ws.send_json({"id": 6, "type": "hverdagsro/party/stop"})
-        await ws.receive_json()
+        assert await family.party.async_say("tak", plan_id="nyt", block_id="s1") == "Velkommen, kære venner!"
+        await family.party.async_end(sleep=False)
         family.party.async_stop()
+
+
+async def test_the_commands(
+    hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    async def record(_call: ServiceCall) -> None:
+        return None
+
+    for domain, service in (("scene", "turn_on"), ("media_player", "media_play"), ("media_player", "media_pause")):
+        hass.services.async_register(domain, service, record)
+    hass.states.async_set("media_player.stue", "idle")
+    family = init_integration.runtime_data
+    await family.async_save_section("planner", {"plans": [_plan(dt_util.now().date().isoformat(), auto=False)]})
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": "hverdagsro/party/start", "plan": "nyt", "block": "s1"})
+    msg = await ws.receive_json()
+    assert msg["success"], msg
+    assert msg["result"]["active"] is True
+    await ws.send_json({"id": 2, "type": "hverdagsro/party/set", "step": "b", "mode": "off"})
+    msg = await ws.receive_json()
+    assert msg["result"]["step"] == "b" and msg["result"]["party"] is False
+    await ws.send_json({"id": 3, "type": "hverdagsro/party/set", "light": "disco"})
+    assert not (await ws.receive_json())["success"]
+    await ws.send_json({"id": 4, "type": "hverdagsro/party/stop", "sleep": True})
+    assert (await ws.receive_json())["result"]["active"] is False
+    await ws.send_json({"id": 5, "type": "hverdagsro/party/resume"})
+    assert (await ws.receive_json())["result"]["ok"] is True
+    await ws.send_json({"id": 6, "type": "hverdagsro/party/start", "plan": "nope", "block": "s1"})
+    assert not (await ws.receive_json())["success"]
+    family.party.async_stop()
 
 
 async def test_a_template_never_starts(
