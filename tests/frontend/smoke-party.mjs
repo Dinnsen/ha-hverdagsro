@@ -102,6 +102,14 @@ const PLAN = `(async () => { ${READY} ${SEED(false)}
   if (!sh() || !/Dessert/.test(sh().querySelector('[data-f=title]').value)) throw new Error('no sheet for the step');
   sh().querySelector('[data-act=pp-stog][data-f=say]').click(); await wait(400);
   sh().querySelector('[data-act=pp-sscene][data-v=Fest]').click(); await wait(400);
+  // 0.88.1: the new courses, and + for the party's own
+  if (!sh().querySelector('[data-act=pp-course][data-c="Kaffe og kage"]') || !sh().querySelector('[data-act=pp-course][data-c=Mellemret]')) throw new Error('the new courses are missing');
+  sh().querySelector('[data-act=pp-cnew]').click(); await wait(300);
+  const cin = sh().querySelector('.pp-cin'); if (!cin) throw new Error('no field for a new course');
+  cin.value = 'Ost'; cin.dispatchEvent(new Event('change', { bubbles: true, composed: true })); await wait(400);
+  const P1 = ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party;
+  if (!(P1.courses || []).includes('Ost') || !P1.steps.find((x) => x.id === 'd').courses.includes('Ost')) throw new Error('the new course was not added: ' + JSON.stringify(P1.courses));
+  if (!sh().querySelector('[data-act=pp-course][data-c=Ost][aria-pressed=true]')) throw new Error('the new course is not shown');
   let P = ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party;
   const d = P.steps.find((s) => s.id === 'd');
   if (!d.say || d.scene !== 'Fest') throw new Error('the sheet did not change the step');
@@ -148,6 +156,10 @@ const SETTINGS = `(async () => { ${READY} ${SEED(false)}
   if (S().querySelector('select')) throw new Error('the long list of scenes is still there');
   S().querySelector('.ps-rmb').click(); await wait(300);
   if (!S().querySelector('.ps-lamps .ps-lp')) throw new Error('the room did not fold out');
+  // 0.88.1: the whole room's brightness at once
+  const rb = S().querySelector('[data-in=ps-rbri]'); if (!rb) throw new Error('no brightness for the room');
+  const room = rb.dataset.room; rb.value = '25'; rb.dispatchEvent(new Event('change', { bubbles: true, composed: true })); await wait(400);
+  const sum = S().querySelector('[data-in=ps-rbri][data-room="' + room + '"]'); if (!sum || sum.value !== '25') throw new Error('the room did not take the brightness');
   S().querySelector('[data-act=ps-from][data-v=off]').click(); await wait(300);
   const b0 = calls.length; S().querySelector('[data-act=ps-try]').click(); await wait(400);
   if (!calls.slice(b0).some((c) => c.type === 'hverdagsro/party/try')) throw new Error('Prøv på lamperne did not send');

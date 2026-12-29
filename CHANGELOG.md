@@ -2,6 +2,15 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.88.1
+
+### Added
+- Selskab: Appetizer, Mellemret and Kaffe og kage among what is served, and + to add the party's own (on a step and on a dish).
+- Selskab's scene builder: a slider for the whole room's brightness at once.
+
+### Fixed
+- Selskab's scene builder: the rooms' names in the drawing of the house no longer stand on top of each other.
+
 ## 0.88.0
 
 ### Added
