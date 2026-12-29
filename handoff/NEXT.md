@@ -1,6 +1,10 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-29 (0.86.1).
+Last updated: 2026-12-29 (0.86.2).
+
+## 0.86.2
+- hv-style-party.js: the pp- block uses the panel's own `--surface`, `--surface-2`, `--line`, `--muted`, `--ink` (the
+  fallbacks were light, so dark mode had white text on white fields).
 
 ## 0.86.1
 - `hv-cheap.planStart`: Home Connect's WrongDoorState ("door is not closed") → `reason: "door"` at once (no
