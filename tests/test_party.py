@@ -1,0 +1,248 @@
+"""Selskab (0.86.0): a party block in Planlægger, carried out by Home Assistant."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+from typing import Any
+from unittest.mock import patch
+
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.util import dt as dt_util
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+from pytest_homeassistant_custom_component.typing import WebSocketGenerator
+import voluptuous as vol
+
+from custom_components.hverdagsro import party as party_mod, planfiles
+from custom_components.hverdagsro.validation import validate_section
+
+
+def _plan(day: str, auto: bool = True) -> dict[str, Any]:
+    return {
+        "id": "nyt",
+        "title": "Nytårsaften",
+        "days": [{"id": "d1", "name": "Nytårsaften", "date": day}],
+        "blocks": [
+            {
+                "id": "s1",
+                "type": "party",
+                "day": "d1",
+                "party": {
+                    "kind": "nytar",
+                    "start": "17:30",
+                    "auto": auto,
+                    "steps": [
+                        {"id": "a", "t": "17:30", "title": "Velkomst", "scene": "Hygge", "say": True},
+                        {"id": "b", "t": "18:30", "title": "Forret", "scene": "Middag", "courses": ["Forret"]},
+                        {"id": "c", "t": "23:59", "title": "Nedtælling", "scene": "Nytar", "say": True},
+                        {"id": "d", "t": "00:30", "title": "Godnat", "scene": "Hygge", "check": True},
+                    ],
+                    "scenes": {
+                        "Hygge": {"scene": "scene.hygge", "vol": 25},
+                        "Middag": {"scene": "scene.middag"},
+                        "Nytar": {"scene": "scene.fest", "vol": 45},
+                    },
+                    "menu": [{"id": "m1", "course": "Forret", "name": "Suppe", "desc": "Varm", "art": 6}],
+                    "ai": {"tone": "sjov", "len": "kort", "speakers": ["media_player.stue"]},
+                    "music": ["media_player.stue"],
+                    "lights": ["light.lampe"],
+                },
+            }
+        ],
+    }
+
+
+def test_validation() -> None:
+    clean = validate_section("planner", {"plans": [_plan("2026-12-31")]})
+    p = clean["plans"][0]["blocks"][0]["party"]
+    assert p["steps"][2]["t"] == "23:59" and p["steps"][0]["say"] is True
+    assert p["scenes"]["Hygge"]["vol"] == 25
+    assert p["ai"]["tone"] == "sjov" and p["ai"]["len"] == "kort"
+    assert p["menu"][0]["art"] == 6
+    bad = _plan("2026-12-31")
+    bad["blocks"][0]["party"]["steps"][0]["t"] = ""
+    with pytest.raises(vol.Invalid):
+        validate_section("planner", {"plans": [bad]})
+    bad = _plan("2026-12-31")
+    bad["blocks"][0]["party"]["scenes"]["Hygge"]["uri"] = "https://example.com"
+    with pytest.raises(vol.Invalid):
+        validate_section("planner", {"plans": [bad]})
+
+
+def test_step_times_after_midnight() -> None:
+    steps = _plan("2026-12-31")["blocks"][0]["party"]["steps"]
+    times = party_mod.step_times(date(2026, 12, 31), "17:30", steps)
+    assert [s["id"] for _w, s in times] == ["a", "b", "c", "d"]
+    assert times[-1][0].date() == date(2027, 1, 1)
+
+
+def test_words() -> None:
+    plan = _plan("2026-12-31")
+    block = plan["blocks"][0]
+    menu = block["party"]["menu"]
+    assert party_mod.kind_for(block["party"]["steps"][1], menu) == "ret"
+    assert party_mod.kind_for(block["party"]["steps"][2], menu) == "nedtaelling"
+    text = party_mod.template_text("ret", party_mod.facts(plan, block, menu[0]))
+    assert "suppe" in text
+    ask = party_mod.prompt("velkomst", "rim", "lang", party_mod.facts(plan, block, None), menu, 2)
+    assert "rim" in ask and "nr. 3" in ask
+    dishes = party_mod.parse_menu('Her: ```json\n[{"course":"forret","name":"Suppe","desc":"Varm"},{"x":1}]\n```')
+    assert dishes == [{"course": "Forret", "name": "Suppe", "desc": "Varm"}]
+    assert party_mod.parse_menu("ingen menu") == []
+
+
+def test_pictures_are_kept() -> None:
+    plan = _plan("2026-12-31")
+    plan["blocks"][0]["party"]["menu"][0]["img"] = "a" * 24
+    plan["blocks"][0]["party"]["wifi"] = "b" * 24
+    assert planfiles.used_images([plan]) == {"a" * 24, "b" * 24}
+
+
+async def test_the_evening(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    tz = dt_util.get_default_time_zone()
+    freezer.move_to(datetime(2026, 12, 31, 17, 0, tzinfo=tz))
+    calls: list[ServiceCall] = []
+
+    async def record(call: ServiceCall) -> None:
+        calls.append(call)
+
+    async def generate(call: ServiceCall) -> ServiceResponse:
+        calls.append(call)
+        return {"data": "Velkommen, kære venner!"}
+
+    for service in ("turn_on", "create"):
+        hass.services.async_register("scene", service, record)
+    for service in ("media_pause", "media_play", "media_stop", "volume_set", "play_media", "join"):
+        hass.services.async_register("media_player", service, record)
+    hass.services.async_register("light", "turn_on", record)
+    hass.services.async_register("light", "turn_off", record)
+    hass.services.async_register("ai_task", "generate_data", generate, supports_response=SupportsResponse.ONLY)
+    hass.states.async_set("media_player.stue", "idle")
+    hass.states.async_set("light.lampe", "on", {"supported_color_modes": ["hs"]})
+    hass.states.async_set("ai_task.test", "unknown")
+    hass.states.async_set("tts.test", "unknown")
+
+    family = init_integration.runtime_data
+    await family.async_save_section("planner", {"plans": [_plan("2026-12-31")]})
+    spoken: list[str] = []
+
+    async def speak(_self: Any, _engine: str, _voice: str, text: str, _speakers: list[str]) -> None:
+        spoken.append(text)
+
+    with patch.object(party_mod.Party, "_speak", speak):
+        # Before the start nothing happens.
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=20))
+        await hass.async_block_till_done()
+        assert not family.party.state()["active"]
+
+        # At the start: the first step's scene, its volume and the AI's welcome.
+        freezer.move_to(datetime(2026, 12, 31, 17, 31, tzinfo=tz))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+        state = family.party.state()
+        assert state["active"] and state["step"] == "a" and state["scene"] == "Hygge"
+        assert any(c.domain == "scene" and c.data.get("entity_id") == "scene.hygge" for c in calls)
+        assert any(c.service == "volume_set" and c.data["volume_level"] == 0.25 for c in calls)
+        gen = next(c for c in calls if c.domain == "ai_task")
+        assert "sjov" in gen.data["instructions"]
+        assert spoken == ["Velkommen, kære venner!"]
+        assert family.panel_state(None)["party"]["speak"]["text"] == "Velkommen, kære venner!"
+
+        # A step chosen by hand, then a scene for it, then party mode and the party light.
+        await family.party.async_set(step="c")
+        assert family.party.state()["step"] == "c"
+        assert any(c.data.get("entity_id") == "scene.fest" for c in calls)
+        await family.party.async_set(scene="Middag", mode="on", light="takt")
+        state = family.party.state()
+        assert state["scene"] == "Middag" and state["party"] is True and state["light"] == "takt"
+        await hass.async_block_till_done()
+        assert any(c.domain == "scene" and c.service == "create" for c in calls)
+
+        # Godnat pauses the music, and Fortryd takes the party back.
+        await family.party.async_end(sleep=True)
+        assert family.party.state()["active"] is False
+        assert any(c.service == "media_pause" for c in calls)
+        assert await family.party.async_resume() is True
+        assert family.party.state()["active"] is True
+
+        # The plan's Hør den speaks without a running party.
+        assert await family.party.async_say("tak", plan_id="nyt", block_id="s1") == "Velkommen, kære venner!"
+        await family.party.async_end(sleep=False)
+        family.party.async_stop()
+
+
+async def test_the_commands(
+    hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    async def record(_call: ServiceCall) -> None:
+        return None
+
+    for domain, service in (("scene", "turn_on"), ("media_player", "media_play"), ("media_player", "media_pause")):
+        hass.services.async_register(domain, service, record)
+    hass.states.async_set("media_player.stue", "idle")
+    family = init_integration.runtime_data
+    await family.async_save_section("planner", {"plans": [_plan(dt_util.now().date().isoformat(), auto=False)]})
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": "hverdagsro/party/start", "plan": "nyt", "block": "s1"})
+    msg = await ws.receive_json()
+    assert msg["success"], msg
+    assert msg["result"]["active"] is True
+    await ws.send_json({"id": 2, "type": "hverdagsro/party/set", "step": "b", "mode": "off"})
+    msg = await ws.receive_json()
+    assert msg["result"]["step"] == "b" and msg["result"]["party"] is False
+    await ws.send_json({"id": 3, "type": "hverdagsro/party/set", "light": "disco"})
+    assert not (await ws.receive_json())["success"]
+    await ws.send_json({"id": 4, "type": "hverdagsro/party/stop", "sleep": True})
+    assert (await ws.receive_json())["result"]["active"] is False
+    await ws.send_json({"id": 5, "type": "hverdagsro/party/resume"})
+    assert (await ws.receive_json())["result"]["ok"] is True
+    await ws.send_json({"id": 6, "type": "hverdagsro/party/start", "plan": "nope", "block": "s1"})
+    assert not (await ws.receive_json())["success"]
+    family.party.async_stop()
+
+
+async def test_a_template_never_starts(
+    hass: HomeAssistant, init_integration: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    tz = dt_util.get_default_time_zone()
+    freezer.move_to(datetime(2026, 12, 31, 18, 0, tzinfo=tz))
+    plan = {**_plan("2026-12-31"), "kind": "template"}
+    family = init_integration.runtime_data
+    await family.async_save_section("planner", {"plans": [plan]})
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=20))
+    await hass.async_block_till_done()
+    assert not family.party.state()["active"]
+    family.party.async_stop()
+
+
+async def test_menu_from_a_page(
+    hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    family = init_integration.runtime_data
+    await family.async_save_section("planner", {"plans": [_plan("2026-12-31", auto=False)]})
+    asked: list[ServiceCall] = []
+
+    async def generate(call: ServiceCall) -> ServiceResponse:
+        asked.append(call)
+        return {"data": '[{"course":"Hovedret","name":"Oksemørbrad","desc":"Med kartoffelpuré"}]'}
+
+    hass.services.async_register("ai_task", "generate_data", generate, supports_response=SupportsResponse.ONLY)
+    hass.states.async_set("ai_task.test", "unknown")
+
+    async def page(_hass: HomeAssistant, _url: str) -> tuple[str, str]:
+        return "<html><script>x()</script><p>Oksemørbrad &amp; kartoffelpuré</p></html>", "example.com"
+
+    ws = await hass_ws_client(hass)
+    with patch.object(planfiles, "fetch_page", page):
+        await ws.send_json({"id": 1, "type": "hverdagsro/party/menu", "plan": "nyt", "url": "https://example.com/menu"})
+        msg = await ws.receive_json()
+    assert msg["success"], msg
+    assert msg["result"]["dishes"][0]["name"] == "Oksemørbrad"
+    assert "Oksemørbrad & kartoffelpuré" in asked[0].data["instructions"]
+    assert "x()" not in asked[0].data["instructions"]
+    family.party.async_stop()

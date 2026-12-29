@@ -13,6 +13,7 @@
    Data attributes the note listens to: data-line (an editable line: its id), data-kind (text, item, btitle, cell,
    cap), data-blk (the block), data-plan. */
 import { esc } from "./hv-core.js";
+import { partyPlanHtml } from "./hv-party-plan.js";
 import { richHtml } from "./hv-plan-rich.js";
 import { svg } from "./hv-icons.js";
 import { evCars, evDomain } from "./hv-energy.js";
@@ -150,6 +151,7 @@ export function blockHtml(ctx, p, b, edit, day) {
   if (k === "table") return wrap(p, b, tableHtml(ctx, p, b, edit));
   if (k === "image") return wrap(p, b, imageHtml(ctx, p, b, edit), "pn-img");
   if (k === "link") return wrap(p, b, linkHtml(ctx, p, b, edit));
+  if (k === "party") return wrap(p, b, partyPlanHtml(ctx, p, b, edit), "pn-party");
   return "";
 }
 

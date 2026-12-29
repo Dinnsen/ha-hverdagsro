@@ -75,6 +75,7 @@ import {
   prodOf,
   fromLine,
 } from "./hv-plan-util.js";
+import { partyFor } from "./hv-party-plan.js";
 
 const commit = (ctx, fn) => L.commit(ctx, fn);
 
@@ -183,7 +184,7 @@ function STARTERS(ctx) {
       title: T(ctx, "Fødselsdag"),
       color: "#D1477A",
       days: [{ id: "d1", name: T(ctx, "Fødselsdag"), date: null, from: null, to: null, place: "", cal: null, uid: null }],
-      blocks: [blank("counts", "d1", { items: [item({ text: T(ctx, "Voksne"), value: "" }), item({ text: T(ctx, "Børn"), value: "" })] }), blank("time", "d1"), blank("bring", "d1"), blank("shop", "d1"), blank("todo", null, { items: [item({ text: T(ctx, "Invitationer") }), item({ text: T(ctx, "Gave") })] })],
+      blocks: [blank("party", "d1", { title: T(ctx, "Festen"), party: partyFor(ctx, "fodselsdag") }), blank("counts", "d1", { items: [item({ text: T(ctx, "Voksne"), value: "" }), item({ text: T(ctx, "Børn"), value: "" })] }), blank("bring", "d1"), blank("shop", "d1"), blank("todo", null, { items: [item({ text: T(ctx, "Invitationer") }), item({ text: T(ctx, "Gave") })] })],
     },
     {
       id: "s-julefrokost",
@@ -191,7 +192,24 @@ function STARTERS(ctx) {
       title: T(ctx, "Julefrokost"),
       color: "#C2415F",
       days: [{ id: "d1", name: T(ctx, "Julefrokost"), date: null, from: null, to: null, place: "", cal: null, uid: null }],
-      blocks: [blank("counts", "d1", { items: [item({ text: T(ctx, "Voksne"), value: "" }), item({ text: T(ctx, "Børn"), value: "" })] }), blank("bring", "d1"), blank("shop", "d1"), blank("num", "d1", { title: T(ctx, "Pakkelegsgaver") })],
+      blocks: [blank("party", "d1", { title: T(ctx, "Aftenen"), party: partyFor(ctx, "julefrokost") }), blank("counts", "d1", { items: [item({ text: T(ctx, "Voksne"), value: "" }), item({ text: T(ctx, "Børn"), value: "" })] }), blank("bring", "d1"), blank("shop", "d1"), blank("num", "d1", { title: T(ctx, "Pakkelegsgaver") })],
+    },
+    // 0.86.0: Selskab – the evening is carried out by Home Assistant (party.py)
+    {
+      id: "s-nytar",
+      kind: "starter",
+      title: T(ctx, "Nytårsaften"),
+      color: "#B8860B",
+      days: [{ id: "d1", name: T(ctx, "Nytårsaften"), date: null, from: null, to: null, place: "", cal: null, uid: null }],
+      blocks: [blank("party", "d1", { title: T(ctx, "Aftenen"), party: partyFor(ctx, "nytar") }), blank("counts", "d1", { items: [item({ text: T(ctx, "Voksne"), value: "" }), item({ text: T(ctx, "Børn"), value: "" })] }), blank("shop", "d1"), blank("todo", null, { items: [item({ text: T(ctx, "Køb fyrværkeri") }), item({ text: T(ctx, "Champagne på køl") })] })],
+    },
+    {
+      id: "s-jul",
+      kind: "starter",
+      title: T(ctx, "Juleaften"),
+      color: "#C2415F",
+      days: [{ id: "d1", name: T(ctx, "Juleaften"), date: null, from: null, to: null, place: "", cal: null, uid: null }],
+      blocks: [blank("party", "d1", { title: T(ctx, "Aftenen"), party: partyFor(ctx, "jul") }), blank("counts", "d1", { items: [item({ text: T(ctx, "Voksne"), value: "" }), item({ text: T(ctx, "Børn"), value: "" })] }), blank("shop", "d1"), blank("bring", "d1")],
     },
   ];
 }

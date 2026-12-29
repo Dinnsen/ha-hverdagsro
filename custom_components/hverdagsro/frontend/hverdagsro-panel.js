@@ -45,6 +45,7 @@ import klima from "./hv-klima.js";
 import elpris from "./hv-elpris.js";
 import r5app from "./hv-r5-app.js";
 import appboard from "./hv-appboard.js";
+import party from "./hv-party-mod.js";
 import kokken, * as Kk from "./hv-kokken.js";
 import apphouse from "./hv-apphouse.js";
 // 0.38.0: 3D-hus (the family's own 3D file of the house)
@@ -62,7 +63,7 @@ import husbyg, * as Husbyg from "./hv-husbyg.js";
 
 /* The version this code was loaded as (its folder in the panel's url, see panel.py). */
 const LOADED = (String(import.meta.url).match(/\/([0-9][^/]*)\/hverdagsro-panel\.js/) || [])[1] || "";
-const MODULES = [home, lists, deck, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse, m3, m3import, m3edit, m3house, husbyg, rumkort, forside, himmel, roomba, opret, rplus, plans, kokken];
+const MODULES = [home, lists, deck, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse, m3, m3import, m3edit, m3house, husbyg, rumkort, forside, himmel, roomba, opret, rplus, plans, party, kokken];
 
 /* The tabs, in order. [view, label, icon, module flag (or null), who] */
 const PARENT_TABS = [

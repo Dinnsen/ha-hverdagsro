@@ -2,6 +2,16 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.86.0
+
+### Added
+- Selskab: a new block in Planlægger that sets up a party in one place: a timetable (each step with a time, a line, a scene, the courses served, a pause for the music, the Good night check, and ✦ when the AI should say something), five scenes (a Home Assistant scene, a Spotify playlist and a volume each), the menu (your own pictures or drawn plates, or let the AI read the menu from a link, a picture or a PDF), the AI's settings (tone, length, voice, where it speaks, "Hør den"), the party's speakers and lamps, and the guests' wifi as a picture of its QR code.
+- Templates for Nytårsaften and Juleaften; Julefrokost and Fødselsdag now have a Selskab block. A party started from a template is a plan, so the planner and the screens show the same.
+- Home Assistant carries out the evening: on the day the party starts by itself, each step puts on its scene (light and music), pauses the music where the step says so, and the AI speaks the ✦ steps with your AI Task and a Danish text-to-speech voice as an announcement on the speakers (the music is turned down meanwhile). Good night ends the party and pauses the music; it can be undone for a short while.
+- Party mode (on by itself in the Fest and Nytår scenes, or by hand): a DJ desk with two decks instead of the record player on Musik and on the kitchen's music cards, and the party light, which makes the party's lamps change colour in five modes from a slow warm glow to the beat; the lamps are put back as they were afterwards.
+- Hjem: on the day of a party the Selskab card shows the step now, the scenes, the timeline (tap a step to see it with its dishes, start it now or go back), Præsentér, the AI's words while it speaks (Ny tekst, Stop), and the Good night check with "Ikke endnu".
+- Kitchen screen: a Selskab card (the step now with its dish; the big card with the step and its dishes, or the next step, the countdown and the scenes), a line under the date, the popup with the timeline, the DJ desk, Spotify search and the scenes, and at New Year a countdown to midnight that grows in the last minutes. In party mode a disco ball, light spots and lasers behind the cards; at New Year stars and fireworks.
+
 ## 0.85.1
 
 ### Added

@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from .looks import Looks
     from .messages import Notifier
     from .osky import Osky
+    from .party import Party
     from .planner import Planner
     from .roomba import RobotQueue, RoombaRooms
 
@@ -86,6 +87,8 @@ def default_data() -> dict[str, Any]:
         "model3d_undo": {},
         # Planlæggeren (0.68.0): {"plans": [...], "products": {word: product}} (validation._planner).
         "planner": {"plans": [], "products": {}},
+        # Selskab (0.86.0): the party running now (party.py DEFAULT); {} = none.
+        "party": {},
     }
 
 
@@ -117,6 +120,7 @@ class Family:
         self.osky: Osky
         self.notifier: Notifier
         self.planner: Planner
+        self.party: Party
         self.looks: Looks
         self.roomba: RoombaRooms
         self.robot_queue: RobotQueue
@@ -794,6 +798,7 @@ class Family:
             "model3d": self.data["model3d"],
             "model3d_undo": bool(self.data["model3d_undo"]),
             "planner": self.hub.visible(user),
+            "party": self.party.state() if hasattr(self, "party") else {"active": False},
             "points": self.data["points"],
             "game": self.data["game"],
             "gamecfg": self.gamecfg(),

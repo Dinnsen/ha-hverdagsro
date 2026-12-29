@@ -60,12 +60,21 @@ def kind_of(head: bytes) -> str | None:
 
 
 def used_images(plans: list[dict[str, Any]]) -> set[str]:
-    return {
+    used = {
         str(b["image"]["id"])
         for p in plans
         for b in p.get("blocks", [])
         if isinstance(b.get("image"), dict) and b["image"].get("id")
     }
+    # 0.86.0: a party's dishes and the guests' wifi picture
+    for p in plans:
+        for b in p.get("blocks", []):
+            party = b.get("party")
+            if isinstance(party, dict):
+                used.update(str(d["img"]) for d in party.get("menu") or [] if isinstance(d, dict) and d.get("img"))
+                if party.get("wifi"):
+                    used.add(str(party["wifi"]))
+    return used
 
 
 def find_file(hass: HomeAssistant, image_id: str) -> Path | None:
@@ -223,6 +232,14 @@ def read_card(page: str, host: str) -> dict[str, str]:
 
 async def link_card(hass: HomeAssistant, url: str) -> dict[str, str]:
     """A page's title and site, for a link block."""
+    page, host = await fetch_page(hass, url)
+    if page is None:
+        return {"title": "", "site": host.removeprefix("www.")}
+    return read_card(page, host)
+
+
+async def fetch_page(hass: HomeAssistant, url: str) -> tuple[str | None, str]:
+    """A page on the internet (its HTML, or None when it is not HTML) and its host."""
     session = async_get_clientsession(hass)
     headers = {
         "User-Agent": "Mozilla/5.0 (compatible; Hverdagsro link card)",
@@ -243,10 +260,10 @@ async def link_card(hass: HomeAssistant, url: str) -> dict[str, str]:
                 if resp.status >= 400:
                     raise LinkError("Siden kunne ikke hentes")
                 if "html" not in resp.headers.get("Content-Type", "html"):
-                    return {"title": "", "site": parts.hostname.removeprefix("www.")}
+                    return None, parts.hostname
                 body = await resp.content.read(LINK_MAX)
                 page = body.decode(resp.charset or "utf-8", errors="replace")
         except (aiohttp.ClientError, TimeoutError, LookupError) as err:
             raise LinkError("Siden kunne ikke hentes") from err
-        return read_card(page, parts.hostname)
+        return page, parts.hostname
     raise LinkError("Siden sender videre for mange gange")

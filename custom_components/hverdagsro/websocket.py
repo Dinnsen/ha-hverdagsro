@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Awaitable, Callable
 from datetime import date
 import functools
+import html
 import logging
+import re
 import time
 from typing import Any
 
@@ -18,9 +21,10 @@ from homeassistant.util import dt as dt_util
 
 from . import funplay, model3d, planfiles, trips
 from .appicons import app_icons
-from .const import BOARD_SLOTS, DOMAIN, ROLE_PARENT, SECTIONS, SKIN_MODES, SKINS
+from .const import BOARD_SLOTS, DOMAIN, PARTY_LIGHTS, PARTY_SAY, PARTY_SCENES, ROLE_PARENT, SECTIONS, SKIN_MODES, SKINS
 from .family import MAX_UNLOCK, Family
 from .music import FOLLOW, TRACK_URI, URI, music
+from .party import MAX_MENU_FILE
 from .schema import vol
 from .spotify import BROWSE_KINDS, spotify
 from .validation import PLAN_MODES, iso_date
@@ -1117,6 +1121,152 @@ async def ws_planner_link(
     connection.send_result(msg["id"], card)
 
 
+# ------------------------------------------------------------------------------------------- Selskab (0.86.0)
+def _party_plan(connection: websocket_api.ActiveConnection, family: Family, plan_id: str, edit: bool = False) -> None:
+    """The user may see (or edit) the plan the party is in."""
+    plan = next((p for p in family.data["planner"]["plans"] if p["id"] == plan_id), None)
+    allowed = plan is not None and (
+        family.hub.can_edit(connection.user, plan) if edit else family.hub.can_see(connection.user, plan)
+    )
+    if not allowed:
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_allowed")
+
+
+def _running(connection: websocket_api.ActiveConnection, family: Family) -> None:
+    if not family.party.data["active"] and not family.party.data.get("ended"):
+        raise HomeAssistantError("no party")
+    _party_plan(connection, family, family.party.data["plan"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "hverdagsro/party/start", vol.Required("plan"): cv.string, vol.Required("block"): cv.string}
+)
+@websocket_api.async_response
+@_with_family
+async def ws_party_start(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Start a party now (from the screens or Planlægger)."""
+    _party_plan(connection, family, msg["plan"])
+    await family.party.async_begin(msg["plan"], msg["block"])
+    connection.send_result(msg["id"], family.party.state())
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "hverdagsro/party/stop", vol.Optional("sleep", default=False): cv.boolean}
+)
+@websocket_api.async_response
+@_with_family
+async def ws_party_stop(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """End the party (Godnat: and pause the music)."""
+    _running(connection, family)
+    await family.party.async_end(msg["sleep"])
+    connection.send_result(msg["id"], family.party.state())
+
+
+@websocket_api.websocket_command({vol.Required("type"): "hverdagsro/party/resume"})
+@websocket_api.async_response
+@_with_family
+async def ws_party_resume(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Fortryd: take a party that just ended back."""
+    _running(connection, family)
+    ok = await family.party.async_resume()
+    connection.send_result(msg["id"], {"ok": ok, **family.party.state()})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/party/set",
+        vol.Optional("step"): vol.Any(None, cv.string),
+        vol.Optional("scene"): vol.In(PARTY_SCENES),
+        vol.Optional("mode"): vol.In(("auto", "on", "off")),
+        vol.Optional("light"): vol.In(PARTY_LIGHTS),
+        vol.Optional("godnat"): cv.boolean,
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_party_set(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """A step or scene chosen by hand, party mode, the party light, the Godnat check."""
+    _running(connection, family)
+    changes = {k: msg[k] for k in ("step", "scene", "mode", "light", "godnat") if k in msg}
+    await family.party.async_set(**changes)
+    connection.send_result(msg["id"], family.party.state())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/party/say",
+        vol.Optional("kind", default="velkomst"): vol.In(PARTY_SAY),
+        vol.Optional("dish"): vol.Any(None, cv.string),
+        vol.Optional("again", default=False): cv.boolean,
+        vol.Optional("plan"): cv.string,
+        vol.Optional("block"): cv.string,
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_party_say(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Let the AI say something now (Præsentér, Ny tekst, Hør den in Planlægger)."""
+    if msg.get("plan"):
+        _party_plan(connection, family, msg["plan"])
+    else:
+        _running(connection, family)
+    text = await family.party.async_say(msg["kind"], msg.get("dish"), msg["again"], msg.get("plan"), msg.get("block"))
+    connection.send_result(msg["id"], {"text": text})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "hverdagsro/party/hush"})
+@websocket_api.async_response
+@_with_family
+async def ws_party_hush(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Stop the AI's speech (the banner's Stop)."""
+    _running(connection, family)
+    await family.party.async_hush()
+    connection.send_result(msg["id"], family.party.state())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/party/menu",
+        vol.Required("plan"): cv.string,
+        vol.Exclusive("url", "src"): vol.All(cv.string, vol.Length(max=2000)),
+        vol.Exclusive("data", "src"): vol.All(cv.string, vol.Length(max=MAX_MENU_FILE * 4 // 3 + 8)),
+        vol.Optional("mime"): vol.In(("image/jpeg", "image/png", "image/webp", "application/pdf")),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_party_menu(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """A menu's dishes read by the AI from a page or an uploaded picture or PDF (nothing is saved)."""
+    _party_plan(connection, family, msg["plan"], edit=True)
+    if msg.get("url"):
+        try:
+            page, _host = await planfiles.fetch_page(hass, msg["url"])
+        except planfiles.LinkError as err:
+            raise HomeAssistantError(str(err)) from err
+        text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", page or "", flags=re.DOTALL | re.IGNORECASE)
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text))
+        dishes = await family.party.async_menu(html.unescape(text), None, None)
+    elif msg.get("data"):
+        dishes = await family.party.async_menu_file(base64.b64decode(msg["data"]), msg.get("mime") or "image/jpeg")
+    else:
+        raise vol.Invalid("url or data")
+    connection.send_result(msg["id"], {"dishes": dishes})
+
+
 @callback
 def async_register_websocket(hass: HomeAssistant) -> None:
     for command in (
@@ -1171,5 +1321,12 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_planner_presence,
         ws_planner_places,
         ws_planner_link,
+        ws_party_start,
+        ws_party_stop,
+        ws_party_resume,
+        ws_party_set,
+        ws_party_say,
+        ws_party_hush,
+        ws_party_menu,
     ):
         websocket_api.async_register_command(hass, command)

@@ -10,6 +10,7 @@ import * as House from "./hv-house.js";
 import { evInstalled } from "./hv-evhouse.js";
 import { roomCards } from "./hv-rumkort.js";
 import { homeLayout } from "./hv-forside.js";
+import * as Party from "./hv-party.js";
 import { homeNote } from "./hv-rplus.js";
 import * as PL from "./hv-plans.js";
 import { skyCard } from "./hv-himmel.js";
@@ -650,7 +651,8 @@ function pHome(ctx) {
   const robo = homeNote(ctx);
   if (robo != null) cards.robo = robo;
   // 0.68.0: the next plan within two weeks (Planlæggeren)
-  const plan = ctx.on("lists") ? PL.homeCard(ctx) : null;
+  // 0.86.0: on the day of a party, the Selskab card stands where the plan's card is (hv-party.js)
+  const plan = ctx.on("lists") ? (Party.homeCard(ctx) ?? PL.homeCard(ctx)) : null;
   if (plan != null) cards.plan = plan;
   const span = `${cap(shortDay(ctx, t0))} ${t0.getDate()}. – ${shortDay(ctx, t1)} ${ctx.fmt.date(t1, { day: "numeric", month: "short" })}`;
   cards.dag = `<section class="card s12">

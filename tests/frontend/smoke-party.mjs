@@ -1,0 +1,132 @@
+/* Smoke runs for Selskab (0.86.0, hv-party.js, hv-party-plan.js): a party set up in Planlægger and carried out on
+   the screens. A New Year's party today with a step running now; generic test data only.
+   Run alone: node tests/frontend/smoke.mjs --only party */
+const READY = "const wait = (ms) => new Promise((r) => setTimeout(r, ms)); for (let i = 0; i < 80 && !window.__panel?.ctx?.data; i++) await wait(100); const p = window.__panel, root = p.shadowRoot, ctx = p.ctx, calls = p.hass.__calls;";
+/* a plan today with a Selskab block: six steps around now, the third running ("c"); party: party mode on; speak: the AI talks */
+const SEED = (live = true, party = false, speak = false) => `{
+  const now = new Date(), pad = (n) => String(n).padStart(2, '0');
+  const iso = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
+  const hm = (off) => { const d = new Date(now.getTime() + off * 60000); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+  const S = (id, off, title, scene, more) => Object.assign({ id, t: hm(off), title, line: 'En linje om ' + title.toLowerCase(), scene, say: false, courses: [], pause: false, check: false }, more || {});
+  const steps = [S('a', -120, 'Velkomst', 'Hygge', { say: true }), S('b', -60, 'Talen', 'Hygge', { pause: true }), S('c', -10, 'Middagen', 'Middag', { say: true, courses: ['Forret', 'Hovedret'] }), S('d', 50, 'Dessert', 'Hygge', { courses: ['Dessert'] }), S('e', 110, 'Festen', 'Fest'), S('f', 170, 'Afrunding', 'Hygge', { check: true })];
+  const party = { kind: 'nytar', start: steps[0].t, auto: true, guests: true, steps, scenes: {}, menu: [{ id: 'm1', course: 'Forret', name: 'Suppe', desc: 'Varm', img: null, art: 3 }, { id: 'm2', course: 'Hovedret', name: 'Steg', desc: 'Med kartofler', img: null, art: 1 }, { id: 'm3', course: 'Dessert', name: 'Kage', desc: '', img: null, art: 2 }], ai: { tone: 'sjov', len: 'kort', tts: null, voice: null, task: null, where: 'stue', speakers: [] }, music: ['media_player.stue'], lights: [], wifi: null };
+  const plan = { id: 'pfest', title: 'Nytårsaften', color: '#B8860B', kind: 'plan', archived: false, days: [{ id: 'd1', name: 'Aftenen', date: iso }], blocks: [{ id: 'bp', type: 'party', day: 'd1', title: 'Aftenen', text: '', items: [], lists: [], party }] };
+  ctx.data.planner = ctx.data.planner || { plans: [], products: {} };
+  ctx.data.planner.plans = [plan, ...ctx.data.planner.plans.filter((x) => x.id !== 'pfest')];
+  ctx.data.party = ${live} ? { active: true, plan: 'pfest', block: 'bp', since: now.toISOString(), step: 'c', manual: false, scene: 'Middag', mode: ${party} ? 'on' : 'auto', party: ${party}, light: 'puls', godnat: false, speak: ${speak} ? { text: 'Velkommen til aftenen.', who: '', until: new Date(now.getTime() + 60000).toISOString() } : null, ended: null } : { active: false };
+  p.hass.__store.planner = p.hass.__store.planner || { plans: [], products: {} };
+  p.hass.__store.planner.plans = [JSON.parse(JSON.stringify(plan)), ...p.hass.__store.planner.plans.filter((x) => x.id !== 'pfest')];
+  ctx.render(true); await wait(500); }`;
+
+/* Hjem: the Selskab card stands where the plan's card is; the step running now, the scenes, the dishes, a step chosen
+   in the timeline, Præsentér and a scene send to Home Assistant. */
+const HOME = (speak) => `(async () => { ${READY} ${SEED(true, false, speak)}
+  const card = root.querySelector('.py-card'); if (!card) throw new Error('no Selskab card on Hjem');
+  if (!card.classList.contains('ny')) throw new Error('no New Year look');
+  if (!/Middagen/.test(card.querySelector('.py-hdt b').textContent)) throw new Error('the step now is not shown');
+  if (card.querySelectorAll('.py-st').length !== 6 || !card.querySelector('.py-st.now')) throw new Error('the timeline');
+  if (card.querySelectorAll('.py-dish').length !== 2) throw new Error('the dishes of the step: ' + card.querySelectorAll('.py-dish').length);
+  if (${speak} && !card.querySelector('.py-speak p')) throw new Error('the AI banner');
+  card.querySelector('.py-st[data-id=d]').click(); await wait(400);
+  const sel = root.querySelector('.py-card .py-sel'); if (!/Dessert/.test(sel.textContent) || !sel.querySelector('[data-act=py-step][data-id=d]')) throw new Error('the chosen step');
+  root.querySelector('.py-card .py-foot [data-act=py-say]').click(); await wait(300);
+  root.querySelector('.py-card .py-scb[data-v=Fest]').click(); await wait(300);
+  const sent = calls.filter((c) => c.type && c.type.startsWith('hverdagsro/party/')).map((c) => c.type + ':' + (c.scene || c.kind || ''));
+  if (!sent.includes('hverdagsro/party/say:ret') && !sent.some((x) => x.startsWith('hverdagsro/party/say'))) throw new Error('Præsentér did not send: ' + sent);
+  if (!sent.includes('hverdagsro/party/set:Fest')) throw new Error('the scene did not send: ' + sent);
+  const r = card.getBoundingClientRect(); if (r.right > innerWidth + 1) throw new Error('the card sticks out');
+  return 'Selskab card: ' + sent.join(', ');
+})()`;
+
+/* Godnat: the check comes at the step that has it; Ikke endnu hides it; Godnat ends the party with Fortryd. */
+const GODNAT = `(async () => { ${READY} ${SEED(true)}
+  ctx.data.party.step = 'f'; ctx.render(true); await wait(400);
+  const gn = root.querySelector('.py-gn'); if (!gn) throw new Error('no Godnat check');
+  gn.querySelector('[data-act=py-notyet]').click(); await wait(300);
+  if (root.querySelector('.py-gn')) throw new Error('Ikke endnu did not hide it');
+  root.querySelector('.py-card .py-foot [data-act=py-stop]').click(); await wait(500);
+  if (!calls.some((c) => c.type === 'hverdagsro/party/stop')) throw new Error('not stopped');
+  const toast = root.querySelector('.py-toast button'); if (!toast) throw new Error('no Fortryd');
+  toast.click(); await wait(300);
+  if (!calls.some((c) => c.type === 'hverdagsro/party/resume')) throw new Error('Fortryd did not send');
+  return 'Godnat with Fortryd';
+})()`;
+
+/* Before the start: the card says when it starts and has Start nu. */
+const BEFORE = `(async () => { ${READY} ${SEED(false)}
+  const card = root.querySelector('.py-card'); if (!card) throw new Error('no card before the start');
+  if (!card.querySelector('[data-act=py-start]')) throw new Error('no Start nu');
+  return 'before the start';
+})()`;
+
+/* Køkkenskærmen: the Selskab card first, its big card with the step, the line under the date, the popup with the
+   timeline and the DJ desk, and party mode: the desk on Musik's card and the light in the house behind the cards. */
+const KITCHEN = `(async () => { ${READY} ${SEED(true, true, true)}
+  p.setAttribute('screen', 'koekken'); p._kkStarted = false; p.requestRender(true); await wait(1400);
+  ${SEED(true, true, true)} await wait(600);
+  const card = (k) => root.querySelector('.kk-c[data-kk=' + k + ']');
+  if (root.querySelector('.kk-c').dataset.kk !== 'selskab') throw new Error('Selskab is not the first card');
+  if (!card('selskab').querySelector('.kl-art img, .kl-art .py-kic')) throw new Error('no Let face');
+  if (!root.querySelector('.kk-clock .py-kl')) throw new Error('no line under the date');
+  if (!card('musik').querySelector('.py-desk.mini')) throw new Error('no desk on the music card');
+  const fx = root.querySelector('#py-kfx'); if (!fx.querySelector('.py-ball') || !fx.querySelector('.py-ny')) throw new Error('no light in the house');
+  const z = (el) => +getComputedStyle(el).zIndex || 0;
+  const ui = root.querySelector('#kk-ui'); if (fx.compareDocumentPosition(ui) & Node.DOCUMENT_POSITION_PRECEDING) throw new Error('the light is above the cards');
+  card('selskab').querySelector('.kk-hit').click(); await wait(1200);
+  if (!card('selskab').querySelector('.py-kbig .py-sel')) throw new Error('no big card');
+  root.querySelector('.py-kl').click(); await wait(1200);
+  const pop = root.querySelector('.py-pop'); if (!pop) throw new Error('no popup');
+  if (!pop.querySelector('.py-tl') || !pop.querySelector('.py-desk.page') || !pop.querySelector('.py-lights')) throw new Error('the popup lacks a part');
+  pop.querySelector('.py-lights [data-v=beat]').click(); await wait(300);
+  if (!calls.some((c) => c.type === 'hverdagsro/party/set' && c.light === 'beat')) throw new Error('the party light did not send');
+  return 'kitchen: card, line, popup, desk, light';
+})()`;
+
+/* Musik in party mode: the DJ desk where the record player is. */
+const MUSIK = `(async () => { ${READY} ${SEED(true, true)}
+  ctx.go('musik'); await wait(900);
+  if (!root.querySelector('.py-mucard .py-desk.page')) throw new Error('no DJ desk on Musik');
+  return 'desk on Musik';
+})()`;
+
+/* Planlægger: the block draws its timetable, scenes, menu, AI and speakers; a toggle and a template send an op. */
+const PLAN = `(async () => { ${READY} ${SEED(false)}
+  ctx.go('plan:pfest/d1'); await wait(1200);
+  const b = root.querySelector('.pn-party .pp'); if (!b) throw new Error('no Selskab block');
+  if (b.querySelectorAll('.pp-step').length !== 6 || b.querySelectorAll('.pp-dish').length !== 3 || !b.querySelector('.pp-scene')) throw new Error('the block lacks a part');
+  b.querySelector('.pp-step[data-sid=d] [data-act=pp-stog][data-f=say]').click(); await wait(400);
+  const P = ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party;
+  if (!P.steps.find((s) => s.id === 'd').say) throw new Error('the ✦ toggle did not change the step');
+  b.querySelector('[data-act=pp-dart]').click(); await wait(400);
+  if (ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party.menu[0].art !== 4) throw new Error('the plate did not change');
+  // a new, empty Selskab block offers the templates; Nytårsaften fills it
+  const pl = ctx.data.planner.plans.find((x) => x.id === 'pfest');
+  const nbq = { id: 'bq', type: 'party', day: 'd1', title: '', text: '', items: [], lists: [], party: null };
+  pl.blocks.push(nbq); p.hass.__store.planner.plans.find((x) => x.id === 'pfest').blocks.push(JSON.parse(JSON.stringify(nbq))); ctx.render(true); await wait(500);
+  const tpl = root.querySelector('.pp[data-pblk=bq] [data-act=pp-tpl][data-k=jul]'); if (!tpl) throw new Error('no templates');
+  tpl.click(); await wait(500);
+  const nb = ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks.find((x) => x.id === 'bq');
+  if (nb.party?.kind !== 'jul' || nb.party.steps.length < 4 || !nb.party.menu.length) throw new Error('the template did not fill the block');
+  return 'plan block: ' + nb.party.steps.length + ' steps from the template';
+})()`;
+
+/* The templates in Planlægger: Nytårsaften and Juleaften are there, and Julefrokost has a Selskab block. */
+const STARTERS = `(async () => { ${READY}
+  ctx.go('planer'); await wait(800);
+  root.querySelector('[data-act=pn-tab][data-id=skabeloner]').click(); await wait(500);
+  const t = root.textContent; if (!/Nytårsaften/.test(t) || !/Juleaften/.test(t)) throw new Error('no Nytårsaften or Juleaften template');
+  return 'templates';
+})()`;
+
+const phone = ["--narrow", "--width", "390", "--height", "844"];
+export const runs = [
+  ["--view", "hjem", ...phone, "--eval", HOME(true)],
+  ["--view", "hjem", "--width", "1280", "--dark", "--eval", HOME(false)],
+  ["--view", "hjem", ...phone, "--lang", "en", "--eval", GODNAT],
+  ["--view", "hjem", "--width", "834", "--eval", BEFORE],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", KITCHEN],
+  ["--view", "hjem", ...phone, "--eval", MUSIK],
+  ["--view", "planer", "--width", "1280", "--eval", PLAN],
+  ["--view", "planer", ...phone, "--dark", "--eval", PLAN],
+  ["--view", "planer", "--width", "1280", "--eval", STARTERS],
+];

@@ -2,6 +2,10 @@
 export const P = {
   sofa: '<path d="M4 11V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3"/><path d="M3 11a1.5 1.5 0 0 1 3 0v3h12v-3a1.5 1.5 0 0 1 3 0v6H3z"/><path d="M5 17v2M19 17v2"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  party: '<path d="M7 3h5l-.6 6.2A2 2 0 0 1 9.5 11a2 2 0 0 1-1.9-1.8z"/><path d="M9.5 11v7M7 21h5"/><path d="M15.5 6.5h4.5l-.5 5a1.8 1.8 0 0 1-3.5 0z"/><path d="M17.8 13.2V19M16 21h3.6"/><path d="M14 2.5l.5 1.2M19 2.5l-.6 1.4M21.5 5l-1.2.3"/>',
+  disco: '<circle cx="12" cy="13" r="7.5"/><path d="M12 2v3.5M4.5 13h15M12 5.5c2.2 2 3.2 4.6 3.2 7.5s-1 5.5-3.2 7.5M12 5.5c-2.2 2-3.2 4.6-3.2 7.5s1 5.5 3.2 7.5M6 9h12M6 17h12"/>',
+  fw: '<path d="M12 21v-7"/><path d="M12 14l-1.5-3h3z"/><path d="M12 3v2.5M12 8.5V10M6.5 5.2l1.8 1.8M15.7 7l1.8-1.8M4.5 10.5H7M17 10.5h2.5"/><circle cx="12" cy="7" r=".7" fill="currentColor"/>',
+  mic: '<rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',
   sparkle: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
   calendar2: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/>',
 
