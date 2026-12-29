@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.87.1
+
+### Fixed
+- Planlægger › Selskab, Gæste-wifi: only pictures with wifi or qr as a word of the name are offered (not a dashboard card's files whose names happen to contain the letters).
+
 ## 0.87.0
 
 ### Changed

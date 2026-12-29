@@ -738,7 +738,9 @@ class Party:
             await asyncio.sleep(pace * (1 + random.uniform(-0.05, 0.05)) if mode == "glod" else pace)
 
 
-WIFI_NAME = re.compile(r"wifi|wi-fi|qr", re.IGNORECASE)
+# wifi or qr as a word of the name (not letters inside another word); HACS' own files are skipped
+WIFI_NAME = re.compile(r"(?:^|[^a-z])(?:wifi|wi-fi|qr)(?:[^a-z]|$)", re.IGNORECASE)
+WIFI_SKIP = {"community"}
 WIFI_KINDS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")
 
 
@@ -751,7 +753,7 @@ def wifi_pictures(www: str, limit: int = 8) -> list[str]:
     seen = 0
     for folder, dirs, files in os.walk(root):
         depth = len(Path(folder).relative_to(root).parts)
-        dirs[:] = sorted(d for d in dirs if not d.startswith(".")) if depth < 3 else []
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in WIFI_SKIP) if depth < 3 else []
         for name in sorted(files):
             seen += 1
             if name.startswith(".") or not name.lower().endswith(WIFI_KINDS) or not WIFI_NAME.search(name):
