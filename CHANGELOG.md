@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.86.2
+
+### Fixed
+- Planlægger, Selskab: the fields (times, titles, scenes, lines and the menu) can be read in dark mode.
+
 ## 0.86.1
 
 ### Fixed
