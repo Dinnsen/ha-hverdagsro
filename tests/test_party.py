@@ -291,6 +291,9 @@ def test_wifi_pictures(tmp_path: Any) -> None:
     (tmp_path / "images" / "WiFi_QR_Code.png").write_bytes(b"x")
     (tmp_path / "images" / "kat.png").write_bytes(b"x")
     (tmp_path / "qr.txt").write_text("x")
+    (tmp_path / "community" / "card").mkdir(parents=True)
+    (tmp_path / "community" / "card" / "wifi.svg").write_bytes(b"x")
+    (tmp_path / "images" / "wind-alert-C_MGeQrA.svg").write_bytes(b"x")
     (tmp_path / ".skjult").mkdir()
     (tmp_path / ".skjult" / "wifi.png").write_bytes(b"x")
     deep = tmp_path / "a" / "b" / "c" / "d"

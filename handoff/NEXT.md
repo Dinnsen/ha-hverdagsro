@@ -1,6 +1,10 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-29 (0.87.0).
+Last updated: 2026-12-29 (0.87.1).
+
+## 0.87.1
+- `party.WIFI_NAME` matches wifi/wi-fi/qr as a word (not inside a hash like `…GeQrA.svg`); `WIFI_SKIP` leaves out
+  www/community (HACS cards).
 
 ## 0.87.0 Selskab simpler and shared (approved canvas "Selskab", Prototype 6: enkel og fælles)
 - `settings.party` (`validation._party_settings`, only what has been set): scenes, music, lights, ai, wifi,
