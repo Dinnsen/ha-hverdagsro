@@ -131,6 +131,23 @@ export function newParty(kind = "egen", start = null) {
   };
 }
 
+/* Planlægger › Selskab (0.87.0): the scenes, speakers, lamps, AI and guest wifi that every party uses. What has been
+   set there wins; a party made before 0.87.0 keeps its own for the rest (the same as party.py's merged). */
+export function cfgOf(ctx, P) {
+  const c = ctx.data?.settings?.party || {};
+  const out = { ...P, scenes: { ...(P?.scenes || {}), ...(c.scenes || {}) } };
+  for (const k of ["music", "lights", "ai", "wifi"]) if (k in c) out[k] = c[k];
+  out.white_off = c.white_off !== false;
+  return out;
+}
+/* The wifi picture's address: a picture in the www folder, or a private plan picture (loaded on first use). */
+export function wifiUrl(ctx, w) {
+  if (!w) return "";
+  if (String(w).startsWith("/local/")) return w;
+  if (!IMAGES[w]) loadImage(ctx, w).then(() => ctx.render(true));
+  return IMAGES[w] && !["loading", "error"].includes(IMAGES[w]) ? IMAGES[w] : "";
+}
+
 /* ---------------------------------------------------------------- the party now */
 const dayDate = (iso) => (iso ? new Date(`${iso}T00:00:00`) : null);
 export function blockDay(p, b) {
@@ -176,7 +193,7 @@ export function model(ctx) {
     if (b && ps.ended && ps.plan === p.id && ps.block === b.id) return null; // it has ended (Godnat)
   }
   if (!b) return null;
-  const P = b.party;
+  const P = cfgOf(ctx, b.party);
   const iso = blockDay(p, b) || (ps.since ? ps.since.slice(0, 10) : null);
   const steps = timed(P, iso);
   const live = !!(ps.active && ps.plan === p.id && ps.block === b.id);
@@ -420,8 +437,7 @@ function popBody(ctx) {
   const right = `<div class="py-pr">${countdownHtml(ctx, M, "sm")}${M.live ? deskHtml(ctx, null, "page") : ""}
     <label class="py-q">${svg("search")}<input type="search" value="${esc(UI.q)}" placeholder="${esc(t("Søg i Spotify …"))}" data-in="py-q" enterkeyhint="search" aria-label="${esc(t("Søg i Spotify"))}"></label>${hits}
     ${M.live ? `<div class="py-scs">${SCENES.map((k) => `<button class="py-scb${M.scene === k ? " on" : ""}" data-act="py-scene" data-v="${k}" style="${sceneStyle(k)}"><span>${svg(SCN[k].ic)}</span>${esc(t(SCN[k].n))}</button>`).join("")}</div>` : ""}</div>`;
-  if (UI.wifi && M.P.wifi && !IMAGES[M.P.wifi]) loadImage(ctx, M.P.wifi).then(() => ctx.render(true));
-  const qr = UI.wifi && M.P.wifi ? `<div class="py-qr"><img src="${esc(IMAGES[M.P.wifi] && !["loading", "error"].includes(IMAGES[M.P.wifi]) ? IMAGES[M.P.wifi] : "")}" alt="${esc(t("Gæste-wifi"))}"><small>${esc(t("Scan for at komme på wifi"))}</small></div>` : "";
+  const qr = UI.wifi && M.P.wifi ? `<div class="py-qr"><img src="${esc(wifiUrl(ctx, M.P.wifi))}" alt="${esc(t("Gæste-wifi"))}"><small>${esc(t("Scan for at komme på wifi"))}</small></div>` : "";
   return `<div class="py-pop${M.ny ? " ny" : ""}">${qr}${left}${right}</div>`;
 }
 

@@ -59,7 +59,7 @@ def kind_of(head: bytes) -> str | None:
     return None
 
 
-def used_images(plans: list[dict[str, Any]]) -> set[str]:
+def used_images(plans: list[dict[str, Any]], central: dict[str, Any] | None = None) -> set[str]:
     used = {
         str(b["image"]["id"])
         for p in plans
@@ -74,6 +74,9 @@ def used_images(plans: list[dict[str, Any]]) -> set[str]:
                 used.update(str(d["img"]) for d in party.get("menu") or [] if isinstance(d, dict) and d.get("img"))
                 if party.get("wifi"):
                     used.add(str(party["wifi"]))
+    # 0.87.0: Planlægger > Selskab's guest wifi picture
+    if central and central.get("wifi"):
+        used.add(str(central["wifi"]))
     return used
 
 
@@ -167,7 +170,7 @@ class PlanImageView(HomeAssistantView):
             return _err("not_found", HTTPStatus.NOT_FOUND)
         hub = getattr(family, "hub", None)
         plans = [p for p in family.data["planner"]["plans"] if hub is None or hub.can_see(user, p)]
-        if image_id not in used_images(plans):
+        if image_id not in used_images(plans, family.data.get("settings", {}).get("party")):
             return _err("not_found", HTTPStatus.NOT_FOUND)
         path = await hass.async_add_executor_job(find_file, hass, image_id)
         if path is None:

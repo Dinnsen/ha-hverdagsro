@@ -1,22 +1,27 @@
-/* Hverdagsro – Selskab in Planlægger (0.86.0): the party block, the one place a party is set up.
+/* Hverdagsro – Selskab in Planlægger (0.87.0).
 
-   The block holds what Home Assistant carries out on the day (party.py) and what the screens show (hv-party.js):
-   the start and whether it starts by itself, the tidsplan (time, title, line, scene, ✦ the AI says it, the courses
-   served, pause, Godnat), the five scenes (a Home Assistant scene, a Spotify playlist, the volume), the menu (a picture
-   or a drawn plate per dish; made by the AI from a link, a picture or a PDF), the AI's settings (tone, length, voice,
-   where it is said, Hør den), the party's speakers and lamps, and the guests' wifi as a picture of its QR code.
+   The block is short: the party's start and whether it starts by itself, a tidsplan of one line per step (time,
+   title, what is served, small signs for ✦ the AI says something, pause and Godnat, and the scene), and the menu as
+   cards. A tap on a step or a dish opens a sheet to change it. What every party uses is set once in Planlægger's tab
+   Selskab (settings.party): the five scenes (a Home Assistant scene, a Spotify playlist, the volume), the speakers and
+   lamps, the AI (tone, length, voice, where it is said, Hør den) and the guests' wifi (a picture in the www folder or
+   one laid in). A party made before 0.87.0 keeps its own for what has not been set there (cfgOf, party.merged).
    A new block starts from a template (Nytårsaften, Juleaften, Julefrokost, Middag med venner, Fest, Fødselsdag).
-   Every change sends the whole party as one block op. CSS prefix pp-. */
+   Every change to a party sends the whole party as one block op. CSS prefix pp-. */
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import * as L from "./hv-plan-live.js";
 import { IMAGES, loadImage } from "./hv-plan-blocks.js";
 import { plateUri, plateFor, PLATES } from "./hv-party-art.js";
-import { SCN, SCENES, KINDS, KIND_ORDER, COURSES, TONES, LENGTHS, newParty, dot } from "./hv-party.js";
+import { SCN, SCENES, KINDS, KIND_ORDER, COURSES, TONES, LENGTHS, newParty, dot, cfgOf, wifiUrl } from "./hv-party.js";
 
 const T = (ctx, s, v) => ctx.t(s, v);
 const nid = (p) => `${p}${Math.random().toString(36).slice(2, 10)}`;
-const PP = { open: {}, pl: null, plQ: "", plHits: [], menuBusy: false, voices: {} };
+const PP = { plQ: "", plHits: [], menuBusy: false, murl: "" };
+/* A request from the block's link: Planlægger opens on this tab (read by hv-plans). */
+export const GO = { tab: null };
+/* The open sheet: a step, a dish, the menu's AI or a scene in the settings. */
+let SH = null;
 
 function plansOf(ctx) {
   return ctx.data?.planner?.plans || [];
@@ -25,21 +30,18 @@ function find(ctx, pid, bid) {
   const p = plansOf(ctx).find((x) => x.id === pid);
   return { p, b: p?.blocks?.find((x) => x.id === bid) };
 }
-function save(ctx, pid, bid, fn, { quiet = false } = {}) {
+function save(ctx, pid, bid, fn, { sheet = true } = {}) {
   const { b } = find(ctx, pid, bid);
   if (!b) return;
   const party = JSON.parse(JSON.stringify(b.party || newParty()));
   fn(party);
-  L.op(ctx, pid, [{ op: "block", block: { id: bid, party } }], { quiet, group: `py:${bid}` });
+  L.op(ctx, pid, [{ op: "block", block: { id: bid, party } }], { group: `py:${bid}` });
+  if (sheet) paintSheet(ctx);
 }
 const mins = (t) => (t ? +t.slice(0, 2) * 60 + +t.slice(3, 5) : 0);
 const at = (el) => [el.closest("[data-plan]")?.dataset.plan || el.dataset.plan, el.closest("[data-pblk]")?.dataset.pblk];
 
-/* ---------------------------------------------------------------- drawing */
-const chip = (on, act, attrs, label) => `<button class="pp-chip${on ? " on" : ""}" data-act="${act}" ${attrs} aria-pressed="${!!on}">${label}</button>`;
-function sceneOpts(ctx, cur) {
-  return SCENES.map((k) => `<option value="${k}"${k === cur ? " selected" : ""}>${esc(T(ctx, SCN[k].n))}</option>`).join("");
-}
+/* ---------------------------------------------------------------- speakers */
 function speakers(ctx) {
   const chosen = (ctx.data?.settings?.media || []).filter((id) => ctx.hass?.states[id]);
   return chosen.length ? chosen : ctx.entities("media_player");
@@ -60,100 +62,223 @@ export function partyFor(ctx, kind) {
   return P;
 }
 
+/* ---------------------------------------------------------------- the block */
+const chip = (on, act, attrs, label) => `<button class="pp-chip${on ? " on" : ""}" data-act="${act}" ${attrs} aria-pressed="${!!on}">${label}</button>`;
+const lower = (list) => list.map((s, i) => (i ? s.toLowerCase() : s)).join(", ");
+function dishUrl(ctx, d) {
+  if (d.img && !IMAGES[d.img]) loadImage(ctx, d.img).then(() => ctx.render(true));
+  return d.img && IMAGES[d.img] && !["loading", "error"].includes(IMAGES[d.img]) ? IMAGES[d.img] : plateUri(plateFor(d));
+}
+function ordered(P) {
+  // in time order; a time before the start is after midnight
+  const s0 = mins(P.start || "18:00"), key = (s) => (mins(s.t) < s0 - 60 ? mins(s.t) + 1440 : mins(s.t));
+  return [...(P.steps || [])].sort((a, c) => key(a) - key(c));
+}
+
 export function partyPlanHtml(ctx, p, b, edit) {
   const P = b.party;
   const t = (s, v) => T(ctx, s, v);
   if (!P) {
     if (!edit) return "";
-    return `<div class="pp" data-pblk="${esc(b.id)}" data-plan="${esc(p.id)}"><div class="pp-h"><span class="pp-ic">${svg("party")}</span><b>${esc(t("Selskab"))}</b><small>${esc(t("Vælg en skabelon at starte fra"))}</small></div>
+    return `<div class="pp" data-pblk="${esc(b.id)}" data-plan="${esc(p.id)}"><div class="pp-pick"><span class="pp-ic">${svg("party")}</span><b>${esc(t("Selskab"))}</b><small>${esc(t("Vælg en skabelon at starte fra"))}</small></div>
       <div class="pp-tpls">${[...KIND_ORDER, "egen"].map((k) => `<button class="pp-tpl" data-act="pp-tpl" data-k="${k}" style="--a:${KINDS[k].c1};--b:${KINDS[k].c2}"><span>${svg(KINDS[k].ic)}</span><b>${esc(t(KINDS[k].n))}</b><small>${esc(KINDS[k].sub ? `${dot(KINDS[k].start)} · ${t(KINDS[k].sub)}` : t("Tom tidsplan"))}</small></button>`).join("")}</div></div>`;
   }
   const k = KINDS[P.kind] || KINDS.egen;
   const ro = edit ? "" : " disabled";
   const day = (p.days || []).find((d) => d.id === b.day) || ((p.days || []).length === 1 ? p.days[0] : null);
+  const when = day?.date ? ctx.fmt.date(`${day.date}T00:00:00`) : "";
+  const sub = !day?.date
+    ? t("Giv dagen en dato, så kan selskabet starte")
+    : P.auto
+      ? t("Starter kl. {t} af sig selv · {d}", { t: dot(P.start), d: when })
+      : t("Starter kl. {t}, når I trykker Start nu · {d}", { t: dot(P.start), d: when });
   const head = `<div class="pp-h" style="--a:${k.c1};--b:${k.c2}"><span class="pp-ic">${svg(k.ic)}</span><b>${esc(t(k.n))}</b>
-    <label class="pp-start">${esc(t("Start"))}<input type="time" value="${esc(P.start)}" data-in="pp-f" data-f="start"${ro}></label>
-    ${chip(P.auto, "pp-tog", 'data-f="auto"', `${svg("clock")}${esc(t("Starter af sig selv"))}`)}
-    ${day?.date ? "" : `<small class="pp-warn">${esc(t("Giv dagen en dato, så starter selskabet af sig selv"))}</small>`}
-    ${day?.date ? `<button class="pp-go" data-act="py-start" data-plan="${esc(p.id)}" data-blk="${esc(b.id)}">${svg("play")}${esc(t("Start nu"))}</button>` : ""}</div>`;
+    ${day?.date ? `<button class="pp-go" data-act="py-start" data-plan="${esc(p.id)}" data-blk="${esc(b.id)}">${svg("play")}${esc(t("Start nu"))}</button>` : ""}<small>${esc(sub)}</small></div>`;
+  const A = cfgOf(ctx, P).ai || {};
+  const tone = TONES.find(([v]) => v === A.tone)?.[1] || "Hjertelig", len = LENGTHS.find(([v]) => v === A.len)?.[1] || "Mellem";
+  const meta = `<div class="pp-meta"><label class="pp-mt">${svg("clock")}<input type="time" value="${esc(P.start)}" data-in="pp-f" data-f="start" aria-label="${esc(t("Start"))}"${ro}></label>
+    ${edit ? chip(P.auto, "pp-tog", 'data-f="auto"', esc(t("Starter af sig selv"))) : P.auto ? `<span class="pp-mt on">${esc(t("Starter af sig selv"))}</span>` : ""}
+    ${ctx.isParent ? `<button class="pp-mt" data-act="pp-set">✦ ${esc(t("AI: {a} · {b}", { a: t(tone), b: t(len) }))}</button>` : `<span class="pp-mt">✦ ${esc(t("AI: {a} · {b}", { a: t(tone), b: t(len) }))}</span>`}</div>`;
   // Tidsplan
-  // in time order; a time before the start is after midnight
-  const s0 = mins(P.start || "18:00"), key = (s) => (mins(s.t) < s0 - 60 ? mins(s.t) + 1440 : mins(s.t));
-  const ordered = [...(P.steps || [])].sort((a, c) => key(a) - key(c));
-  const row = (s) => `<div class="pp-step" data-sid="${esc(s.id)}" style="--a:${SCN[s.scene]?.c1};--b:${SCN[s.scene]?.c2}">
-      <input class="num" type="time" value="${esc(s.t)}" data-in="pp-s" data-f="t" aria-label="${esc(t("Tidspunkt"))}"${ro}>
-      <input value="${esc(s.title)}" data-in="pp-s" data-f="title" placeholder="${esc(t("Punkt"))}" maxlength="60"${ro}>
-      <select data-in="pp-s" data-f="scene" aria-label="${esc(t("Scene"))}"${ro}>${sceneOpts(ctx, s.scene)}</select>
-      <input class="pp-line" value="${esc(s.line || "")}" data-in="pp-s" data-f="line" placeholder="${esc(t("En linje om punktet"))}" maxlength="200"${ro}>
-      <div class="pp-flags">${chip(s.say, "pp-stog", 'data-f="say"', `✦ ${esc(t("AI siger det"))}`)}${chip(s.pause, "pp-stog", 'data-f="pause"', `${svg("pause")}${esc(t("Pause"))}`)}${chip(s.check, "pp-stog", 'data-f="check"', `${svg("moon")}${esc(t("Godnat"))}`)}
-        <span class="pp-food">${svg("food")}${COURSES.map((c) => chip((s.courses || []).includes(c), "pp-course", `data-c="${c}"`, esc(t(c)))).join("")}</span>
-        ${edit ? `<button class="pp-x" data-act="pp-sdel" aria-label="${esc(t("Fjern punktet"))}">${svg("trash")}</button>` : ""}</div></div>`;
-  const tid = `<section class="pp-sec"><h4>${svg("clock")}${esc(t("Tidsplan"))}<small>${esc(t("✦ = AI'en siger noget, når punktet starter"))}</small></h4>${ordered.map(row).join("")}${edit ? `<button class="pp-add" data-act="pp-sadd">${svg("plus")}${esc(t("Nyt punkt"))}</button>` : ""}</section>`;
-  // Scener
-  const haScenes = ctx.entities("scene");
-  const used = SCENES.filter((x) => (P.steps || []).some((s) => s.scene === x));
-  const scRow = (name) => {
-    const c = P.scenes?.[name] || {};
-    const open = PP.pl === `${b.id}:${name}`;
-    return `<div class="pp-scene" data-scn="${name}" style="--a:${SCN[name].c1};--b:${SCN[name].c2}"><span class="pp-sci">${svg(SCN[name].ic)}</span><b>${esc(t(SCN[name].n))}</b>
-      <select data-in="pp-sc" data-f="scene" aria-label="${esc(t("Lysscene"))}"${ro}><option value="">${esc(t("Ingen lysscene"))}</option>${haScenes.map((id) => `<option value="${esc(id)}"${c.scene === id ? " selected" : ""}>${esc(ctx.name(id))}</option>`).join("")}</select>
-      <button class="pp-pl${c.uri ? " on" : ""}" data-act="pp-plopen"${ro}>${svg("music")}<span>${esc(c.name || t("Vælg playlist"))}</span></button>
-      <label class="pp-vol">${svg("speaker")}<input type="range" min="0" max="100" value="${c.vol ?? 20}" data-in="pp-sc" data-f="vol" aria-label="${esc(t("Lydstyrke"))}"${ro}><b class="num">${c.vol ?? "–"}</b></label>
-      ${open ? `<div class="pp-plq"><label>${svg("search")}<input type="search" value="${esc(PP.plQ)}" data-in="pp-plq" placeholder="${esc(t("Søg i Spotify …"))}" enterkeyhint="search"></label>${PP.plHits.map((h) => `<button class="pp-hit" data-act="pp-plpick" data-uri="${esc(h.uri)}" data-name="${esc(h.name)}" data-acc="${esc(h.account)}">${h.image ? `<img src="${esc(h.image)}" alt="">` : svg("music")}<b>${esc(h.name)}</b><small>${esc(h.sub || "")}</small></button>`).join("")}${c.uri ? `<button class="pp-chip" data-act="pp-plpick" data-uri="">${esc(t("Ingen playlist"))}</button>` : ""}</div>` : ""}</div>`;
+  const row = (s) => {
+    const sc = SCN[s.scene] || SCN.Hygge;
+    const flags = `${s.say ? `<em>✦</em>` : ""}${s.pause ? svg("pause") : ""}${(s.courses || []).length ? svg("food") : ""}${s.check ? svg("moon") : ""}`;
+    const inner = `<time class="num">${esc(dot(s.t))}</time><i class="pp-d"></i><span class="pp-sn">${esc(s.title || t("Punkt"))}${(s.courses || []).length ? `<small>${esc(lower((s.courses || []).map((c) => t(c))))}</small>` : ""}</span><span class="pp-fl">${flags}</span><u>${esc(t(sc.n))}</u>`;
+    return edit
+      ? `<button class="pp-st" data-act="pp-step" data-sid="${esc(s.id)}" style="--a:${sc.c1};--b:${sc.c2}">${inner}</button>`
+      : `<div class="pp-st" style="--a:${sc.c1};--b:${sc.c2}">${inner}</div>`;
   };
-  const sce = `<section class="pp-sec"><h4>${svg("sparkle")}${esc(t("Scener"))}<small>${esc(t("Lys og musik, når et punkt med scenen starter"))}</small></h4>${(used.length ? used : SCENES).map(scRow).join("")}</section>`;
+  const tid = `<div class="pp-lab">${esc(t("Tidsplan"))}${edit ? `<small>${esc(t("Tryk på et punkt for at rette det"))}</small>` : ""}</div>
+    <div class="pp-tl">${ordered(P).map(row).join("")}</div>${edit ? `<button class="pp-add" data-act="pp-sadd">${svg("plus")}${esc(t("Nyt punkt"))}</button>` : ""}`;
   // Menu
-  const dish = (d) => {
-    const url = d.img && IMAGES[d.img] && !["loading", "error"].includes(IMAGES[d.img]) ? IMAGES[d.img] : plateUri(plateFor(d));
-    if (d.img && !IMAGES[d.img]) loadImage(ctx, d.img).then(() => ctx.render(true));
-    return `<div class="pp-dish" data-did="${esc(d.id)}"><button class="pp-dimg" data-act="pp-dart" aria-label="${esc(t("Skift tegning"))}"${ro}><img src="${esc(url)}" alt=""></button>
-      <div class="pp-dcol"><select data-in="pp-d" data-f="course"${ro}>${COURSES.map((c) => `<option${d.course === c ? " selected" : ""}>${esc(t(c))}</option>`).join("")}</select>
-      <input value="${esc(d.name)}" data-in="pp-d" data-f="name" placeholder="${esc(t("Retten"))}" maxlength="80"${ro}><input value="${esc(d.desc || "")}" data-in="pp-d" data-f="desc" placeholder="${esc(t("Kort beskrivelse"))}" maxlength="240"${ro}></div>
-      ${edit ? `<div class="pp-dbtn"><button data-act="pp-dpic" aria-label="${esc(t("Eget billede"))}">${svg("camera")}</button><button data-act="pp-ddel" aria-label="${esc(t("Fjern retten"))}">${svg("trash")}</button></div>` : ""}</div>`;
+  const card = (d) => {
+    const inner = `<img src="${esc(dishUrl(ctx, d))}" alt=""><span><small>${esc(t(d.course))}</small><b>${esc(d.name || t("Retten"))}</b></span>`;
+    return edit ? `<button class="pp-dc" data-act="pp-dish" data-did="${esc(d.id)}">${inner}</button>` : `<div class="pp-dc">${inner}</div>`;
   };
-  const ai = edit
-    ? `<div class="pp-mai"><b>✦ ${esc(t("Lav menuen med AI"))}</b><label>${svg("link")}<input type="url" data-in="pp-murl" placeholder="${esc(t("Link til menuen"))}" value="${esc(PP.murl || "")}"></label><button class="pp-chip" data-act="pp-mlink"${PP.menuBusy ? " disabled" : ""}>${esc(PP.menuBusy ? t("Læser menuen …") : t("Hent"))}</button><button class="pp-chip" data-act="pp-mfile"${PP.menuBusy ? " disabled" : ""}>${svg("image")}${esc(t("Billede eller PDF"))}</button></div>`
+  const menu = (P.menu || []).length || edit
+    ? `<div class="pp-lab">${esc(t("Menu"))}${edit ? `<button class="pp-lk" data-act="pp-mai">✦ ${esc(t("Lav menuen med AI"))}</button>` : ""}</div>
+      <div class="pp-menu">${(P.menu || []).map(card).join("")}${edit ? `<button class="pp-dc new" data-act="pp-dadd">${svg("plus")}${esc(t("Ny ret"))}</button>` : ""}</div>`
     : "";
-  const menu = `<section class="pp-sec"><h4>${svg("food")}${esc(t("Menu"))}<small>${esc(t("Tryk på tallerkenen for en anden tegning"))}</small></h4>${(P.menu || []).map(dish).join("")}${edit ? `<button class="pp-add" data-act="pp-dadd">${svg("plus")}${esc(t("Ny ret"))}</button>` : ""}${ai}</section>`;
-  // AI
-  const A = P.ai || {};
-  const ttsList = ctx.entities("tts");
-  const eng = A.tts || ttsList.find((x) => /cloud/.test(x)) || ttsList[0] || "";
-  const vs = voicesFor(ctx, eng);
-  const aiSec = `<section class="pp-sec"><h4>✦ ${esc(t("AI"))}<small>${esc(t("Indstilles én gang. Præsentér og ✦-punkter siger resten selv"))}</small></h4>
-    <div class="pp-row"><span>${esc(t("Tone"))}</span>${TONES.map(([v, n]) => chip(A.tone === v, "pp-ai", `data-f="tone" data-v="${v}"`, esc(t(n)))).join("")}</div>
-    <div class="pp-row"><span>${esc(t("Længde"))}</span>${LENGTHS.map(([v, n, d]) => chip(A.len === v, "pp-ai", `data-f="len" data-v="${v}" title="${esc(t(d))}"`, esc(t(n)))).join("")}</div>
-    <div class="pp-row"><span>${esc(t("Stemme"))}</span><select data-in="pp-ai" data-f="tts"${ro}>${ttsList.map((id) => `<option value="${esc(id)}"${id === eng ? " selected" : ""}>${esc(ctx.name(id))}</option>`).join("") || `<option value="">${esc(t("Ingen tekst-til-tale"))}</option>`}</select>${vs.length ? `<select data-in="pp-ai" data-f="voice"${ro}><option value="">${esc(t("Standardstemme"))}</option>${vs.map((v) => `<option value="${esc(v.id)}"${A.voice === v.id ? " selected" : ""}>${esc(v.name)}</option>`).join("")}</select>` : ""}</div>
-    <div class="pp-row"><span>${esc(t("Hvor"))}</span>${[["kok", "Køkken"], ["stue", "Stue + køkken"], ["alle", "Hele huset"]].map(([v, n]) => chip(A.where === v, "pp-where", `data-v="${v}"`, esc(t(n)))).join("")}${edit ? `<button class="pp-hear" data-act="pp-hear">${svg("play")}${esc(t("Hør den"))}</button>` : ""}</div></section>`;
-  // Musik og lys
-  const sp = speakers(ctx);
-  const lights = ctx.entities("light").filter((id) => !/_group$|^light\.all/.test(id)).slice(0, 60);
-  const isCol = (id) => (ctx.attr(id, "supported_color_modes") || []).some((m) => ["hs", "xy", "rgb", "rgbw", "rgbww"].includes(m));
-  const ml = `<section class="pp-sec"><h4>${svg("speaker")}${esc(t("Højttalere og lys"))}<small>${esc(t("Partylyset bruger lamperne, mens party mode er tændt"))}</small></h4>
-    <div class="pp-row wrap"><span>${esc(t("Musik"))}</span>${sp.map((id) => chip((P.music || []).includes(id), "pp-list", `data-f="music" data-id="${esc(id)}"`, esc(ctx.name(id)))).join("")}</div>
-    <div class="pp-row wrap"><span>${esc(t("Lamper"))}</span>${[...lights.filter(isCol), ...lights.filter((x) => !isCol(x))].map((id) => chip((P.lights || []).includes(id), "pp-list", `data-f="lights" data-id="${esc(id)}"`, `${isCol(id) ? '<i class="pp-col"></i>' : ""}${esc(ctx.name(id))}`)).join("")}</div></section>`;
-  // Gæste-wifi
-  const wf = P.wifi && IMAGES[P.wifi] && !["loading", "error"].includes(IMAGES[P.wifi]) ? IMAGES[P.wifi] : null;
-  if (P.wifi && !IMAGES[P.wifi]) loadImage(ctx, P.wifi).then(() => ctx.render(true));
-  const wifi = `<section class="pp-sec"><h4>${svg("wifi")}${esc(t("Gæste-wifi"))}<small>${esc(t("Et billede af QR-koden, som gæsterne kan scanne"))}</small></h4><div class="pp-row">${wf ? `<img class="pp-qr" src="${esc(wf)}" alt="">` : ""}${edit ? `<button class="pp-chip" data-act="pp-wifi">${svg("image")}${esc(t(wf ? "Skift billedet" : "Læg et billede ind"))}</button>${P.wifi ? `<button class="pp-chip" data-act="pp-wifix">${esc(t("Fjern"))}</button>` : ""}` : ""}</div></section>`;
-  return `<div class="pp" data-pblk="${esc(b.id)}" data-plan="${esc(p.id)}">${head}${tid}${sce}${menu}${aiSec}${ml}${wifi}</div>`;
+  const set = ctx.isParent
+    ? `<button class="pp-set" data-act="pp-set">${svg("gear")}<span><b>${esc(t("Scener, højttalere, lys og AI"))}</b><small>${esc(t("Fælles for alle selskaber · Planlægger › Selskab"))}</small></span>${svg("chev")}</button>`
+    : "";
+  return `<div class="pp" data-pblk="${esc(b.id)}" data-plan="${esc(p.id)}">${head}${meta}${tid}${menu}${set}</div>`;
 }
 
+/* ---------------------------------------------------------------- the sheets */
+function openSheet(ctx, kind, ids) {
+  SH?.s?.close();
+  SH = { kind, ...ids };
+  SH.s = ctx.sheet("", { cls: "pp-sh", onClose: () => (SH = null) });
+  paintSheet(ctx);
+}
+const head = (ctx, title) => `<div class="pp-shh"><h2>${esc(title)}</h2><button class="pp-shx" data-close aria-label="${esc(T(ctx, "Luk"))}">${svg("x")}</button></div>`;
+const tog = (on, act, attrs, title, sub) => `<button class="pp-tg" data-act="${act}" ${attrs} aria-pressed="${!!on}"><span>${title}<small>${sub}</small></span><i class="pp-tog${on ? " on" : ""}"></i></button>`;
+function paintSheet(ctx) {
+  if (!SH?.s) return;
+  const t = (s, v) => T(ctx, s, v);
+  let html = "";
+  if (SH.kind === "scene") {
+    html = sceneSheet(ctx);
+  } else {
+    const { p, b } = find(ctx, SH.pid, SH.bid);
+    const P = b?.party;
+    if (!P) return SH.s.close();
+    const ids = `data-plan="${esc(p.id)}" data-pblk="${esc(b.id)}"`;
+    if (SH.kind === "step") {
+      const s = P.steps.find((x) => x.id === SH.sid);
+      if (!s) return SH.s.close();
+      html = `<div class="pp-shw" ${ids} data-sid="${esc(s.id)}">${head(ctx, t("Ret punktet"))}
+        <div class="pp-f2"><input class="pp-in num" type="time" value="${esc(s.t)}" data-in="pp-s" data-f="t" aria-label="${esc(t("Tidspunkt"))}"><input class="pp-in" value="${esc(s.title)}" data-in="pp-s" data-f="title" placeholder="${esc(t("Punkt"))}" maxlength="60"></div>
+        <input class="pp-in pp-line" value="${esc(s.line || "")}" data-in="pp-s" data-f="line" placeholder="${esc(t("En linje om punktet"))}" maxlength="200">
+        <div class="pp-k">${esc(t("Scene"))}</div><div class="pp-scs">${SCENES.map((k) => `<button class="pp-sc${s.scene === k ? " on" : ""}" data-act="pp-sscene" data-v="${k}" aria-pressed="${s.scene === k}" style="--a:${SCN[k].c1};--b:${SCN[k].c2}"><span>${svg(SCN[k].ic)}</span>${esc(t(SCN[k].n))}</button>`).join("")}</div>
+        <div class="pp-k">${esc(t("Serveres"))}</div><div class="pp-chips">${COURSES.map((c) => chip((s.courses || []).includes(c), "pp-course", `data-c="${c}"`, esc(t(c)))).join("")}</div>
+        <div class="pp-tgs">${tog(s.say, "pp-stog", 'data-f="say"', `✦ ${esc(t("AI siger noget"))}`, esc(t("Når punktet starter")))}${tog(s.pause, "pp-stog", 'data-f="pause"', esc(t("Musikken holder pause")), esc(t("Fx under talen eller nedtællingen")))}${tog(s.check, "pp-stog", 'data-f="check"', esc(t("Godnat-tjek")), esc(t("Spørger, om selskabet skal slutte")))}</div>
+        <div class="pp-save"><button class="pp-b2" data-act="pp-sdel">${svg("trash")}${esc(t("Slet"))}</button><button class="pp-b1" data-close>${esc(t("Gem"))}</button></div></div>`;
+    } else if (SH.kind === "dish") {
+      const d = P.menu.find((x) => x.id === SH.did);
+      if (!d) return SH.s.close();
+      html = `<div class="pp-shw" ${ids} data-did="${esc(d.id)}">${head(ctx, t("Ret retten"))}
+        <div class="pp-dish"><button class="pp-dimg" data-act="pp-dart" aria-label="${esc(t("Skift tegning"))}"><img src="${esc(dishUrl(ctx, d))}" alt=""></button>
+          <div class="pp-dcol"><input class="pp-in" value="${esc(d.name)}" data-in="pp-d" data-f="name" placeholder="${esc(t("Retten"))}" maxlength="80"><input class="pp-in pp-line" value="${esc(d.desc || "")}" data-in="pp-d" data-f="desc" placeholder="${esc(t("Kort beskrivelse"))}" maxlength="240"></div></div>
+        <div class="pp-k">${esc(t("Serveres som"))}</div><div class="pp-chips">${COURSES.map((c) => chip(d.course === c, "pp-dcourse", `data-c="${c}"`, esc(t(c)))).join("")}</div>
+        <div class="pp-chips pp-more"><button class="pp-chip" data-act="pp-dart">${esc(t("Anden tegning"))}</button><button class="pp-chip" data-act="pp-dpic">${svg("camera")}${esc(t("Eget billede"))}</button></div>
+        <div class="pp-save"><button class="pp-b2" data-act="pp-ddel">${svg("trash")}${esc(t("Slet"))}</button><button class="pp-b1" data-close>${esc(t("Gem"))}</button></div></div>`;
+    } else if (SH.kind === "mai") {
+      html = `<div class="pp-shw" ${ids}>${head(ctx, `✦ ${t("Lav menuen med AI")}`)}
+        <p class="pp-p">${esc(t("Fra et link til menuen eller et billede eller en PDF af den. Den nuværende menu bliver erstattet."))}</p>
+        <label class="pp-url">${svg("link")}<input type="url" data-in="pp-murl" placeholder="${esc(t("Link til menuen"))}" value="${esc(PP.murl || "")}"></label>
+        <div class="pp-save"><button class="pp-b2" data-act="pp-mfile"${PP.menuBusy ? " disabled" : ""}>${svg("image")}${esc(t("Billede eller PDF"))}</button><button class="pp-b1" data-act="pp-mlink"${PP.menuBusy ? " disabled" : ""}>${esc(PP.menuBusy ? t("Læser menuen …") : t("Hent"))}</button></div></div>`;
+    }
+  }
+  SH.s.el.innerHTML = html;
+}
+
+/* ---------------------------------------------------------------- Planlægger › Selskab */
+/* The party settings shown: what has been set, and otherwise what a party made before 0.87.0 uses, so nothing changes
+   the first time something is set. */
+function seed(ctx) {
+  for (const p of plansOf(ctx)) for (const b of p.blocks || []) if (b.type === "party" && b.party && p.kind !== "template") return { p, b };
+  return null;
+}
+function cur(ctx) {
+  const c = ctx.data?.settings?.party || {};
+  const own = seed(ctx)?.b.party;
+  const base = own || { scenes: {}, music: where(ctx, "stue"), lights: [], ai: { tone: "hjertelig", len: "mellem", tts: null, voice: "", task: null, where: "stue", speakers: where(ctx, "stue") }, wifi: null };
+  return {
+    scenes: { ...(base.scenes || {}), ...(c.scenes || {}) },
+    music: "music" in c ? c.music : base.music || [],
+    lights: "lights" in c ? c.lights : base.lights || [],
+    ai: c.ai || base.ai,
+    wifi: "wifi" in c ? c.wifi : base.wifi || null,
+    white_off: c.white_off !== false,
+  };
+}
+function setC(ctx, fn, { sheet = true } = {}) {
+  const next = JSON.parse(JSON.stringify(cur(ctx)));
+  fn(next);
+  ctx.save("settings", { ...ctx.data.settings, party: next }).then(() => ctx.render(true));
+  ctx.render(true);
+  if (sheet) paintSheet(ctx);
+}
 function voicesFor(ctx, engine) {
   if (!engine) return [];
-  const lang = "da-DK";
   return (
     ctx.load(
       `pp-voices:${engine}`,
       () =>
         ctx.hass
-          .callWS({ type: "tts/engine/voices", engine_id: engine, language: lang })
+          .callWS({ type: "tts/engine/voices", engine_id: engine, language: "da-DK" })
           .then((r) => (r?.voices || []).map((v) => ({ id: v.voice_id, name: v.name })))
           .catch(() => []),
       3600e3
     ) || []
   );
 }
+const isCol = (ctx, id) => (ctx.attr(id, "supported_color_modes") || []).some((m) => ["hs", "xy", "rgb", "rgbw", "rgbww"].includes(m));
+/* The lamps by room: a chip turns all of a room's lamps on or off at once. */
+function lampRooms(ctx) {
+  const lights = ctx.entities("light").filter((id) => !/_group$|^light\.all/.test(id));
+  const rooms = new Map();
+  for (const id of lights) {
+    const a = ctx.area(id) || ctx.name(id);
+    rooms.set(a, [...(rooms.get(a) || []), id]);
+  }
+  return [...rooms].slice(0, 40);
+}
+function sceneLine(ctx, c) {
+  const t = (s) => T(ctx, s);
+  return [c.scene ? ctx.name(c.scene) : t("Ingen lysscene"), c.name || t("Ingen playlist"), c.vol != null ? `${c.vol} %` : ""].filter(Boolean).join(" · ");
+}
+export function partySettingsHtml(ctx) {
+  const t = (s, v) => T(ctx, s, v);
+  const C = cur(ctx);
+  const q = (k) => `<details class="pp-q"><summary aria-label="?">?</summary><p>${esc(t(k))}</p></details>`;
+  const scenes = `<section class="pp-card"><h3>${esc(t("Scener"))}${q("Når et punkt i tidsplanen starter, tænder scenens lys, og dens playliste spiller på højttalerne med dens lydstyrke.")}</h3>
+    ${SCENES.map((k) => `<button class="pp-srow" data-act="ps-scene" data-scn="${k}" style="--a:${SCN[k].c1};--b:${SCN[k].c2}"><span class="pp-si">${svg(SCN[k].ic)}</span><span><b>${esc(t(SCN[k].n))}</b><small>${esc(sceneLine(ctx, C.scenes[k] || {}))}</small></span>${svg("chev")}</button>`).join("")}</section>`;
+  const sp = speakers(ctx);
+  const rooms = lampRooms(ctx);
+  const lit = new Set(C.lights);
+  const lamps = `<section class="pp-card"><h3>${esc(t("Højttalere og lys"))}${q("Musikken spiller på højttalerne. Partylyset bruger lamperne, mens party mode er tændt.")}</h3>
+    <div class="pp-k">${esc(t("Musikken spiller i"))}</div><div class="pp-chips">${sp.map((id) => chip(C.music.includes(id), "ps-music", `data-id="${esc(id)}"`, esc(ctx.name(id)))).join("") || `<small class="pp-none">${esc(t("Ingen højttalere"))}</small>`}</div>
+    <div class="pp-k">${esc(t("Partylyset bruger"))}</div><div class="pp-chips">${rooms.map(([room, ids]) => chip(ids.every((x) => lit.has(x)), "ps-room", `data-room="${esc(room)}"`, `${ids.some((x) => isCol(ctx, x)) ? '<i class="pp-col"></i>' : ""}${esc(room)}`)).join("") || `<small class="pp-none">${esc(t("Ingen lamper"))}</small>`}</div>
+    ${tog(C.white_off, "ps-white", "", esc(t("Kun lamper med farver")), esc(t("Hvide lamper slukkes i Beat")))}</section>`;
+  const A = C.ai || {};
+  const ttsList = ctx.entities("tts");
+  const eng = A.tts || ttsList.find((x) => /cloud/.test(x)) || ttsList[0] || "";
+  const vs = voicesFor(ctx, eng);
+  const ai = `<section class="pp-card"><h3>✦ ${esc(t("AI"))}${q("AI'en præsenterer retterne og siger noget ved punkter med ✦. Den bruger Home Assistants AI og tekst-til-tale.")}</h3>
+    <div class="pp-k">${esc(t("Tone"))}</div><div class="pp-chips">${TONES.map(([v, n]) => chip(A.tone === v, "ps-ai", `data-f="tone" data-v="${v}"`, esc(t(n)))).join("")}</div>
+    <div class="pp-k">${esc(t("Længde"))}</div><div class="pp-chips">${LENGTHS.map(([v, n, d]) => chip(A.len === v, "ps-ai", `data-f="len" data-v="${v}" title="${esc(t(d))}"`, esc(t(n)))).join("")}</div>
+    <div class="pp-k">${esc(t("Stemme"))}</div><div class="pp-sel"><select data-in="ps-ai" data-f="tts" aria-label="${esc(t("Stemme"))}">${ttsList.map((id) => `<option value="${esc(id)}"${id === eng ? " selected" : ""}>${esc(ctx.name(id))}</option>`).join("") || `<option value="">${esc(t("Ingen tekst-til-tale"))}</option>`}</select>${vs.length ? `<select data-in="ps-ai" data-f="voice" aria-label="${esc(t("Stemme"))}"><option value="">${esc(t("Standardstemme"))}</option>${vs.map((v) => `<option value="${esc(v.id)}"${A.voice === v.id ? " selected" : ""}>${esc(v.name)}</option>`).join("")}</select>` : ""}</div>
+    <div class="pp-k">${esc(t("Siges i"))}</div><div class="pp-chips">${[["kok", "Køkken"], ["stue", "Stue + køkken"], ["alle", "Hele huset"]].map(([v, n]) => chip(A.where === v, "ps-where", `data-v="${v}"`, esc(t(n)))).join("")}<button class="pp-hear" data-act="ps-hear">${svg("play")}${esc(t("Hør den"))}</button></div></section>`;
+  const files = ctx.load("pp-wifi-files", () => ctx.ws("party/wifi").then((r) => r?.files || []).catch(() => []), 600e3) || [];
+  const src = wifiUrl(ctx, C.wifi);
+  const local = String(C.wifi || "").startsWith("/local/");
+  const sug = !C.wifi && files[0];
+  const qr = C.wifi || sug
+    ? `<div class="pp-qr"><img src="${esc(C.wifi ? src : sug)}" alt=""><span><b>${esc(t(C.wifi ? (local ? "Fundet i www" : "Eget billede") : "Fundet i www"))}</b><small>${esc(C.wifi ? (local ? C.wifi : t("Lagt ind her")) : sug)}</small></span></div>`
+    : `<p class="pp-none">${esc(t("Intet billede af QR-koden endnu"))}</p>`;
+  const others = files.filter((f) => f !== C.wifi && f !== sug);
+  const wifi = `<section class="pp-card"><h3>${esc(t("Gæste-wifi"))}${q("Gæsterne scanner QR-koden på køkkenskærmen. Hverdagsro finder billeder i www-mappen, der hedder noget med wifi eller qr.")}</h3>${qr}
+    <div class="pp-chips pp-more">${sug ? `<button class="pp-chip on" data-act="ps-wifi" data-v="${esc(sug)}">${esc(t("Brug det"))}</button>` : ""}${others.map((f) => `<button class="pp-chip" data-act="ps-wifi" data-v="${esc(f)}">${esc(f.split("/").pop())}</button>`).join("")}<button class="pp-chip" data-act="ps-wifiup">${svg("image")}${esc(t(C.wifi ? "Skift billedet" : "Læg et billede ind"))}</button>${C.wifi ? `<button class="pp-chip" data-act="ps-wifi" data-v="">${esc(t("Fjern"))}</button>` : ""}</div></section>`;
+  return `<div class="pp-setp">${scenes}${lamps}${ai}${wifi}</div>`;
+}
+function sceneSheet(ctx) {
+  const t = (s, v) => T(ctx, s, v);
+  const name = SH.scn;
+  const c = cur(ctx).scenes[name] || {};
+  const haScenes = ctx.entities("scene");
+  return `<div class="pp-shw" data-scn="${name}">${head(ctx, t(SCN[name].n))}
+    <div class="pp-k">${esc(t("Lysscene"))}</div><div class="pp-sel"><select data-in="ps-sc" data-f="scene"><option value="">${esc(t("Ingen lysscene"))}</option>${haScenes.map((id) => `<option value="${esc(id)}"${c.scene === id ? " selected" : ""}>${esc(ctx.name(id))}</option>`).join("")}</select></div>
+    <div class="pp-k">${esc(t("Playliste"))}</div>
+    ${c.uri ? `<div class="pp-plc">${svg("music")}<b>${esc(c.name || t("Playliste"))}</b><button class="pp-chip" data-act="ps-plpick" data-uri="">${esc(t("Fjern"))}</button></div>` : ""}
+    <label class="pp-url">${svg("search")}<input type="search" value="${esc(PP.plQ)}" data-in="ps-plq" placeholder="${esc(t("Søg i Spotify …"))}" enterkeyhint="search"></label>
+    <div class="pp-hits">${hitsHtml()}</div>
+    <div class="pp-k">${esc(t("Lydstyrke"))}</div><label class="pp-vol">${svg("speaker")}<input type="range" min="0" max="100" value="${c.vol ?? 20}" data-in="ps-sc" data-f="vol" aria-label="${esc(t("Lydstyrke"))}"><b class="num">${c.vol ?? "–"}</b></label>
+    <div class="pp-save"><button class="pp-b1" data-close>${esc(t("Gem"))}</button></div></div>`;
+}
+const hitsHtml = () => PP.plHits.map((h) => `<button class="pp-hit" data-act="ps-plpick" data-uri="${esc(h.uri)}" data-name="${esc(h.name)}" data-acc="${esc(h.account)}">${h.image ? `<img src="${esc(h.image)}" alt="">` : svg("music")}<b>${esc(h.name)}</b><small>${esc(h.sub || "")}</small></button>`).join("");
 
 /* ---------------------------------------------------------------- pictures */
 async function shrink(file, max = 1400) {
@@ -208,6 +333,7 @@ function addDishes(ctx, pid, bid, list) {
   save(ctx, pid, bid, (P) => {
     P.menu = list.slice(0, 20).map((d) => ({ id: nid("m"), course: d.course, name: d.name, desc: d.desc, img: null, art: plateFor(d) }));
   });
+  SH?.s?.close();
   ctx.toast(T(ctx, "Menuen har {n} retter", { n: list.length }));
 }
 
@@ -239,11 +365,22 @@ export const acts = {
     const [pid, bid] = at(el);
     save(ctx, pid, bid, (P) => (P[el.dataset.f] = !P[el.dataset.f]));
   },
+  "pp-step": (el, ev, ctx) => {
+    const [pid, bid] = at(el);
+    openSheet(ctx, "step", { pid, bid, sid: el.dataset.sid });
+  },
   "pp-stog": (el, ev, ctx) => {
     const [pid, bid] = at(el);
     save(ctx, pid, bid, (P) => {
       const s = stepOf(P, el);
       if (s) s[el.dataset.f] = !s[el.dataset.f];
+    });
+  },
+  "pp-sscene": (el, ev, ctx) => {
+    const [pid, bid] = at(el);
+    save(ctx, pid, bid, (P) => {
+      const s = stepOf(P, el);
+      if (s) s.scene = el.dataset.v;
     });
   },
   "pp-course": (el, ev, ctx) => {
@@ -258,35 +395,36 @@ export const acts = {
   },
   "pp-sdel": (el, ev, ctx) => {
     const [pid, bid] = at(el);
-    save(ctx, pid, bid, (P) => (P.steps = P.steps.filter((s) => s.id !== el.closest("[data-sid]")?.dataset.sid)));
+    const sid = el.closest("[data-sid]")?.dataset.sid;
+    SH?.s?.close();
+    save(ctx, pid, bid, (P) => (P.steps = P.steps.filter((s) => s.id !== sid)), { sheet: false });
   },
   "pp-sadd": (el, ev, ctx) => {
     const [pid, bid] = at(el);
-    save(ctx, pid, bid, (P) => {
-      const last = [...P.steps].pop();
-      const m = last ? (+last.t.slice(0, 2) * 60 + +last.t.slice(3, 5) + 30) % 1440 : 18 * 60;
-      P.steps.push({ id: nid("s"), t: `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`, title: "", line: "", scene: last?.scene || "Hygge", say: false, courses: [], pause: false, check: false });
-    });
+    const sid = nid("s");
+    save(
+      ctx,
+      pid,
+      bid,
+      (P) => {
+        const last = ordered(P).pop();
+        const m = last ? (mins(last.t) + 30) % 1440 : mins(P.start || "18:00");
+        P.steps.push({ id: sid, t: `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`, title: "", line: "", scene: last?.scene || "Hygge", say: false, courses: [], pause: false, check: false });
+      },
+      { sheet: false }
+    );
+    openSheet(ctx, "step", { pid, bid, sid });
   },
-  "pp-plopen": (el, ev, ctx) => {
-    const [, bid] = at(el);
-    const k = `${bid}:${el.closest("[data-scn]").dataset.scn}`;
-    PP.pl = PP.pl === k ? null : k;
-    PP.plHits = [];
-    PP.plQ = "";
-    ctx.render(true);
-  },
-  "pp-plpick": (el, ev, ctx) => {
+  "pp-dish": (el, ev, ctx) => {
     const [pid, bid] = at(el);
-    const name = el.closest("[data-scn]").dataset.scn;
+    openSheet(ctx, "dish", { pid, bid, did: el.dataset.did });
+  },
+  "pp-dcourse": (el, ev, ctx) => {
+    const [pid, bid] = at(el);
     save(ctx, pid, bid, (P) => {
-      P.scenes = P.scenes || {};
-      const c = { ...(P.scenes[name] || {}) };
-      if (el.dataset.uri) Object.assign(c, { uri: el.dataset.uri, name: el.dataset.name, account: el.dataset.acc || null });
-      else Object.assign(c, { uri: null, name: "", account: null });
-      P.scenes[name] = c;
+      const d = dishOf(P, el);
+      if (d) d.course = el.dataset.c;
     });
-    PP.pl = null;
   },
   "pp-dart": (el, ev, ctx) => {
     const [pid, bid] = at(el);
@@ -312,18 +450,26 @@ export const acts = {
   },
   "pp-ddel": (el, ev, ctx) => {
     const [pid, bid] = at(el);
-    save(ctx, pid, bid, (P) => (P.menu = P.menu.filter((d) => d.id !== el.closest("[data-did]")?.dataset.did)));
+    const did = el.closest("[data-did]")?.dataset.did;
+    SH?.s?.close();
+    save(ctx, pid, bid, (P) => (P.menu = P.menu.filter((d) => d.id !== did)), { sheet: false });
   },
   "pp-dadd": (el, ev, ctx) => {
     const [pid, bid] = at(el);
-    save(ctx, pid, bid, (P) => P.menu.push({ id: nid("m"), course: "Hovedret", name: "", desc: "", img: null, art: 1 }));
+    const did = nid("m");
+    save(ctx, pid, bid, (P) => P.menu.push({ id: did, course: "Hovedret", name: "", desc: "", img: null, art: 1 }), { sheet: false });
+    openSheet(ctx, "dish", { pid, bid, did });
+  },
+  "pp-mai": (el, ev, ctx) => {
+    const [pid, bid] = at(el);
+    openSheet(ctx, "mai", { pid, bid });
   },
   "pp-mlink": async (el, ev, ctx) => {
     const [pid, bid] = at(el);
     const url = (PP.murl || "").trim();
     if (!/^https?:\/\//.test(url)) return ctx.toast(T(ctx, "Skriv et link, der starter med https://"));
     PP.menuBusy = true;
-    ctx.render(true);
+    paintSheet(ctx);
     try {
       const r = await ctx.ws("party/menu", { plan: pid, url });
       addDishes(ctx, pid, bid, r?.dishes);
@@ -331,14 +477,14 @@ export const acts = {
       ctx.toast(T(ctx, "Menuen kunne ikke læses: {e}", { e: e?.message || e }));
     } finally {
       PP.menuBusy = false;
-      ctx.render(true);
+      paintSheet(ctx);
     }
   },
   "pp-mfile": (el, ev, ctx) => {
     const [pid, bid] = at(el);
     pick(ctx, "image/*,application/pdf", async (f) => {
       PP.menuBusy = true;
-      ctx.render(true);
+      paintSheet(ctx);
       try {
         const pdf = f.type === "application/pdf";
         const blob = pdf ? f : await shrink(f, 2000);
@@ -349,50 +495,72 @@ export const acts = {
         ctx.toast(T(ctx, "Menuen kunne ikke læses: {e}", { e: e?.message || e }));
       } finally {
         PP.menuBusy = false;
-        ctx.render(true);
+        paintSheet(ctx);
       }
     });
   },
-  "pp-ai": (el, ev, ctx) => {
-    const [pid, bid] = at(el);
-    save(ctx, pid, bid, (P) => (P.ai = { ...P.ai, [el.dataset.f]: el.dataset.v }));
+  "pp-set": (el, ev, ctx) => {
+    GO.tab = "selskab";
+    ctx.go("planer");
   },
-  "pp-where": (el, ev, ctx) => {
-    const [pid, bid] = at(el);
-    save(ctx, pid, bid, (P) => (P.ai = { ...P.ai, where: el.dataset.v, speakers: where(ctx, el.dataset.v) }));
+  // ---- Planlægger › Selskab
+  "ps-scene": (el, ev, ctx) => {
+    PP.plQ = "";
+    PP.plHits = [];
+    openSheet(ctx, "scene", { scn: el.dataset.scn });
   },
-  "pp-hear": async (el, ev, ctx) => {
-    const [pid, bid] = at(el);
+  "ps-plpick": (el, ev, ctx) => {
+    const name = el.closest("[data-scn]").dataset.scn;
+    setC(ctx, (C) => {
+      const c = { ...(C.scenes[name] || {}) };
+      if (el.dataset.uri) Object.assign(c, { uri: el.dataset.uri, name: el.dataset.name, account: el.dataset.acc || null });
+      else Object.assign(c, { uri: null, name: "", account: null });
+      C.scenes[name] = c;
+    });
+    PP.plHits = [];
+    PP.plQ = "";
+    paintSheet(ctx);
+  },
+  "ps-music": (el, ev, ctx) => {
+    setC(ctx, (C) => {
+      const s = new Set(C.music);
+      s.has(el.dataset.id) ? s.delete(el.dataset.id) : s.add(el.dataset.id);
+      C.music = [...s];
+    });
+  },
+  "ps-room": (el, ev, ctx) => {
+    const ids = lampRooms(ctx).find(([room]) => room === el.dataset.room)?.[1] || [];
+    setC(ctx, (C) => {
+      const s = new Set(C.lights);
+      const all = ids.every((x) => s.has(x));
+      ids.forEach((x) => (all ? s.delete(x) : s.add(x)));
+      C.lights = [...s];
+    });
+  },
+  "ps-white": (el, ev, ctx) => setC(ctx, (C) => (C.white_off = !C.white_off)),
+  "ps-ai": (el, ev, ctx) => setC(ctx, (C) => (C.ai = { ...C.ai, [el.dataset.f]: el.dataset.v })),
+  "ps-where": (el, ev, ctx) => setC(ctx, (C) => (C.ai = { ...C.ai, where: el.dataset.v, speakers: where(ctx, el.dataset.v) })),
+  "ps-hear": async (el, ev, ctx) => {
+    const s = seed(ctx);
+    if (!s) return ctx.toast(T(ctx, "Lav et selskab i en plan først"));
     await L.flush(ctx);
     try {
-      const r = await ctx.ws("party/say", { kind: "velkomst", plan: pid, block: bid });
+      const r = await ctx.ws("party/say", { kind: "velkomst", plan: s.p.id, block: s.b.id });
       if (r?.text) ctx.toast(`✦ ${r.text}`);
     } catch (e) {
       ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: e?.message || e }));
     }
   },
-  "pp-list": (el, ev, ctx) => {
-    const [pid, bid] = at(el);
-    save(ctx, pid, bid, (P) => {
-      const s = new Set(P[el.dataset.f] || []);
-      s.has(el.dataset.id) ? s.delete(el.dataset.id) : s.add(el.dataset.id);
-      P[el.dataset.f] = [...s];
-    });
-  },
-  "pp-wifi": (el, ev, ctx) => {
-    const [pid, bid] = at(el);
+  "ps-wifi": (el, ev, ctx) => setC(ctx, (C) => (C.wifi = el.dataset.v || null)),
+  "ps-wifiup": (el, ev, ctx) => {
     pick(ctx, "image/*", async (f) => {
       try {
         const id = await upload(ctx, f);
-        save(ctx, pid, bid, (P) => (P.wifi = id));
+        setC(ctx, (C) => (C.wifi = id));
       } catch (e) {
         ctx.toast(T(ctx, "Billedet kom ikke med: {e}", { e: e?.message || e }));
       }
     });
-  },
-  "pp-wifix": (el, ev, ctx) => {
-    const [pid, bid] = at(el);
-    save(ctx, pid, bid, (P) => (P.wifi = null));
   },
 };
 export const inputs = {
@@ -402,43 +570,50 @@ export const inputs = {
     save(ctx, pid, bid, (P) => (P[el.dataset.f] = el.value || P[el.dataset.f]));
   },
   "pp-s": (el, ev, ctx) => {
+    if (ev.type !== "change") return;
     const f = el.dataset.f;
-    if (ev.type !== "change" && f !== "scene") return;
     const [pid, bid] = at(el);
-    save(ctx, pid, bid, (P) => {
-      const s = stepOf(P, el);
-      if (s && (f !== "t" || el.value)) s[f] = el.value;
-    });
-  },
-  "pp-sc": (el, ev, ctx) => {
-    if (ev.type !== "change") {
-      if (el.dataset.f === "vol") el.nextElementSibling.textContent = el.value;
-      return;
-    }
-    const [pid, bid] = at(el);
-    const name = el.closest("[data-scn]").dataset.scn;
-    save(ctx, pid, bid, (P) => {
-      P.scenes = P.scenes || {};
-      P.scenes[name] = { ...(P.scenes[name] || {}), [el.dataset.f]: el.dataset.f === "vol" ? +el.value : el.value || null };
-    });
+    save(
+      ctx,
+      pid,
+      bid,
+      (P) => {
+        const s = stepOf(P, el);
+        if (s && (f !== "t" || el.value)) s[f] = el.value;
+      },
+      { sheet: false }
+    );
   },
   "pp-d": (el, ev, ctx) => {
     if (ev.type !== "change") return;
     const [pid, bid] = at(el);
-    save(ctx, pid, bid, (P) => {
-      const d = dishOf(P, el);
-      if (d) d[el.dataset.f] = el.dataset.f === "course" ? COURSES.find((c) => T(ctx, c) === el.value) || el.value : el.value;
-    });
-  },
-  "pp-ai": (el, ev, ctx) => {
-    if (ev.type !== "change") return;
-    const [pid, bid] = at(el);
-    save(ctx, pid, bid, (P) => (P.ai = { ...P.ai, [el.dataset.f]: el.value || null, ...(el.dataset.f === "tts" ? { voice: null } : {}) }));
+    save(
+      ctx,
+      pid,
+      bid,
+      (P) => {
+        const d = dishOf(P, el);
+        if (d) d[el.dataset.f] = el.value;
+      },
+      { sheet: false }
+    );
   },
   "pp-murl": (el) => {
     PP.murl = el.value;
   },
-  "pp-plq": (el, ev, ctx) => {
+  "ps-ai": (el, ev, ctx) => {
+    if (ev.type !== "change") return;
+    setC(ctx, (C) => (C.ai = { ...C.ai, [el.dataset.f]: el.value || null, ...(el.dataset.f === "tts" ? { voice: "" } : {}) }), { sheet: false });
+  },
+  "ps-sc": (el, ev, ctx) => {
+    if (ev.type !== "change") {
+      if (el.dataset.f === "vol") el.nextElementSibling.textContent = el.value;
+      return;
+    }
+    const name = el.closest("[data-scn]").dataset.scn;
+    setC(ctx, (C) => (C.scenes[name] = { ...(C.scenes[name] || {}), [el.dataset.f]: el.dataset.f === "vol" ? +el.value : el.value || null }), { sheet: false });
+  },
+  "ps-plq": (el, ev, ctx) => {
     PP.plQ = el.value;
     clearTimeout(plT);
     const q = PP.plQ.trim();
@@ -450,7 +625,8 @@ export const inputs = {
         const r = await ctx.ws("spotify/search", { account: acc, query: q });
         if (PP.plQ.trim() !== q) return;
         PP.plHits = [...(r?.playlists || []), ...(r?.albums || [])].slice(0, 8).map((x) => ({ uri: x.uri, name: x.name, sub: x.sub, image: x.image, account: acc }));
-        ctx.render(true);
+        const box = SH?.s?.el.querySelector(".pp-hits");
+        if (box) box.innerHTML = hitsHtml();
       } catch (e) {
         /* no Spotify */
       }

@@ -325,6 +325,8 @@ SETTINGS = vol.Schema(
         vol.Optional("waste", default=[]): vol.All(cv.ensure_list, [WASTE], vol.Length(max=8)),
         vol.Optional("decor", default={}): {vol.Coerce(str): cv.boolean},
         vol.Optional("decor_days", default={}): {vol.Coerce(str): vol.All(vol.Coerce(int), vol.Range(min=0, max=60))},
+        # Planlægger > Selskab (0.87.0): what every party uses
+        vol.Optional("party", default={}): lambda v: _party_settings(v),
         # Fejlsøgning af berøring: panels send a description of each gesture to the log (hv-debug.js).
         vol.Optional("debug_touch", default=False): cv.boolean,
         # EV Planner's house and the family's cars in the header (when EV Planner is installed); no house: Hverdagsro's own.
@@ -1408,6 +1410,31 @@ def _party_image(value: Any) -> str | None:
     return str(value)
 
 
+# a picture in Home Assistant's own www folder (/local/…), such as the wifi's QR code
+_LOCAL_IMAGE = re.compile(r"^/local/(?!.*\.\.)[A-Za-z0-9_\-./ ]{1,200}\.(png|jpe?g|webp|gif|svg)$", re.IGNORECASE)
+
+
+def _party_wifi(value: Any) -> str | None:
+    """The guests' wifi: a private plan picture, or a picture in the www folder (0.87.0)."""
+    if value in (None, ""):
+        return None
+    if _LOCAL_IMAGE.match(str(value)):
+        return str(value)
+    return _party_image(value)
+
+
+def _party_ai(ai: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "tone": vol.In(PARTY_TONES)(ai.get("tone") or "hjertelig"),
+        "len": vol.In(PARTY_LENGTHS)(ai.get("len") or "mellem"),
+        "tts": optional_entity(ai.get("tts")),
+        "voice": text(80)(ai.get("voice") or ""),
+        "task": optional_entity(ai.get("task")),
+        "where": vol.In(("kok", "stue", "alle"))(ai.get("where") or "stue"),
+        "speakers": entity_list(ai.get("speakers") or []),
+    }
+
+
 PARTY_STEP = vol.Schema(
     {
         vol.Required("id"): ident,
@@ -1466,19 +1493,32 @@ def _party(value: Any) -> dict[str, Any] | None:
         "steps": vol.All(cv.ensure_list, [PARTY_STEP], vol.Length(max=30), _unique_ids)(value.get("steps") or []),
         "scenes": {k: PARTY_SCENE(scenes[k]) for k in PARTY_SCENES if isinstance(scenes.get(k), dict)},
         "menu": vol.All(cv.ensure_list, [PARTY_DISH], vol.Length(max=20), _unique_ids)(value.get("menu") or []),
-        "ai": {
-            "tone": vol.In(PARTY_TONES)(ai.get("tone") or "hjertelig"),
-            "len": vol.In(PARTY_LENGTHS)(ai.get("len") or "mellem"),
-            "tts": optional_entity(ai.get("tts")),
-            "voice": text(80)(ai.get("voice") or ""),
-            "task": optional_entity(ai.get("task")),
-            "where": vol.In(("kok", "stue", "alle"))(ai.get("where") or "stue"),
-            "speakers": entity_list(ai.get("speakers") or []),
-        },
+        "ai": _party_ai(ai),
         "music": entity_list(value.get("music") or []),
         "lights": entity_list(value.get("lights") or []),
-        "wifi": _party_image(value.get("wifi")),
+        "wifi": _party_wifi(value.get("wifi")),
     }
+
+
+def _party_settings(value: Any) -> dict[str, Any]:
+    """Planlægger > Selskab (0.87.0): the scenes, speakers, lamps, AI and guest wifi every party uses. Only what has
+    been set is kept: a party falls back on its own block for the rest (parties made before 0.87.0)."""
+    if not isinstance(value, dict):
+        return {}
+    out: dict[str, Any] = {}
+    scenes = value.get("scenes")
+    if isinstance(scenes, dict):
+        out["scenes"] = {k: PARTY_SCENE(scenes[k]) for k in PARTY_SCENES if isinstance(scenes.get(k), dict)}
+    for key in ("music", "lights"):
+        if key in value:
+            out[key] = entity_list(value.get(key) or [])
+    if isinstance(value.get("ai"), dict):
+        out["ai"] = _party_ai(value["ai"])
+    if "wifi" in value:
+        out["wifi"] = _party_wifi(value.get("wifi"))
+    if "white_off" in value:
+        out["white_off"] = bool(value.get("white_off"))
+    return out
 
 
 PL_BLOCK = vol.Schema(

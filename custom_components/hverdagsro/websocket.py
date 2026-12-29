@@ -24,7 +24,7 @@ from .appicons import app_icons
 from .const import BOARD_SLOTS, DOMAIN, PARTY_LIGHTS, PARTY_SAY, PARTY_SCENES, ROLE_PARENT, SECTIONS, SKIN_MODES, SKINS
 from .family import MAX_UNLOCK, Family
 from .music import FOLLOW, TRACK_URI, URI, music
-from .party import MAX_MENU_FILE
+from .party import MAX_MENU_FILE, wifi_pictures
 from .schema import vol
 from .spotify import BROWSE_KINDS, spotify
 from .validation import PLAN_MODES, iso_date
@@ -1236,6 +1236,18 @@ async def ws_party_hush(
     connection.send_result(msg["id"], family.party.state())
 
 
+@websocket_api.websocket_command({vol.Required("type"): "hverdagsro/party/wifi"})
+@websocket_api.async_response
+@_with_family
+async def ws_party_wifi(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Pictures in the www folder that look like a wifi QR code, for Planlægger > Selskab's Gæste-wifi."""
+    _require_manager(connection, family)
+    found = await hass.async_add_executor_job(wifi_pictures, hass.config.path("www"))
+    connection.send_result(msg["id"], {"files": found})
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "hverdagsro/party/menu",
@@ -1327,6 +1339,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_party_set,
         ws_party_say,
         ws_party_hush,
+        ws_party_wifi,
         ws_party_menu,
     ):
         websocket_api.async_register_command(hass, command)

@@ -1,6 +1,23 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-29 (0.86.2).
+Last updated: 2026-12-29 (0.87.0).
+
+## 0.87.0 Selskab simpler and shared (approved canvas "Selskab", Prototype 6: enkel og fælles)
+- `settings.party` (`validation._party_settings`, only what has been set): scenes, music, lights, ai, wifi,
+  white_off. `party.merged(block_party, central)` puts it over the block's own (key present wins; scenes per scene);
+  `Party._find` returns the block with the merged party, so everything in the runner uses it. Frontend `cfgOf`
+  (hv-party.js) does the same for the screens (`model`), `wifiUrl` shows a `/local/` picture or a plan picture.
+- Wifi: `_party_wifi` = a plan picture id or `/local/…` (png/jpg/webp/gif/svg, no `..`); `party.wifi_pictures`
+  finds www pictures named wifi/qr (4 folders deep) for `hverdagsro/party/wifi`. The central wifi picture counts as
+  a used plan picture (`planfiles.used_images(plans, central)`, also for showing it).
+- `white_off` (Kun lamper med farver, default on): white lamps are left out of Puls/Takt and turned off in Beat; off:
+  they pulse and stay on in Beat.
+- `hv-party-plan.js` rewritten: the short block, sheets via `ctx.sheet` (`SH`, `paintSheet`; step, dish, the menu's
+  AI, a scene), `partySettingsHtml` for Planlægger's tab `selskab` (parents; `GO.tab` lets the block's link open it;
+  `cur()` shows what is set, else the first party block's own, so a first change keeps the rest as it was).
+- Smoke: party PLAN (sheet) and SETTINGS; mock answers `party/wifi`. Pytest: central settings, wifi pictures, the
+  runner using the settings.
+
 
 ## 0.86.2
 - hv-style-party.js: the pp- block uses the panel's own `--surface`, `--surface-2`, `--line`, `--muted`, `--ink` (the

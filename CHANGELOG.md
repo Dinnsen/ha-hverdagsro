@@ -2,6 +2,16 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.87.0
+
+### Changed
+- Planlægger, Selskab: the block is short and clear: the start and "Starter af sig selv", one line per step in the timetable (time, title, what is served, small signs for ✦, pause and Good night, and the scene), and the menu as cards. Tap a step or a dish to change it in a sheet (on a PC it opens beside the plan).
+- The scenes (light scene, playlist, volume), the speakers, the party light's lamps, the AI (tone, length, voice, where it speaks, "Hør den") and the guests' wifi are now set once in Planlægger's new Selskab tab and used by every party. Parties made before keep their own for what has not been set there.
+
+### Added
+- Gæste-wifi can use a picture already in Home Assistant's www folder: Hverdagsro offers pictures named with wifi or qr.
+- "Kun lamper med farver": white lamps can be left out of the party light (and turned off in Beat), or follow it.
+
 ## 0.86.2
 
 ### Fixed
