@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.88.2
+
+### Fixed
+- Selskab's scene builder: a room shows the colour most of its lamps get (a kitchen of colour lamps with one white dimmer showed "Varm", though its colour lamps were set to the scene's colour).
+
 ## 0.88.1
 
 ### Added
