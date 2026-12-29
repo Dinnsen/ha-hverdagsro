@@ -1340,6 +1340,7 @@ const acts = {
         }
       }, CHECK_START);
     }
+    else if (r.reason === "door") ctx.toast(ctx.t(Cheap.DOOR_TEXT));
     else if (r.reason === "remote") ctx.toast(ctx.t("Tryk Fjernstart på maskinen først"));
     else ctx.toast(ctx.t("{name} kunne ikke startes", { name: a.name || ctx.name(a.entity) }));
     redraw(ctx);

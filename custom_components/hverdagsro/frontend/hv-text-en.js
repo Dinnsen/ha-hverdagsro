@@ -1,6 +1,7 @@
 /* English texts for the panel frame and the shared parts, keyed by the Danish text.
    Each module brings its own texts (its `en`). */
 export default {
+  "Lågen er ikke lukket ordentligt. Luk den, og prøv igen.": "The door is not closed properly. Close it and try again.",
   // Tabs and menus
   Hjem: "Home",
   Kalender: "Calendar",

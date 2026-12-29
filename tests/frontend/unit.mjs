@@ -52,6 +52,13 @@ const quarterly = (day, f) => {
   return out;
 };
 
+/* ------------------------------------------------------------------ 0.86.1: the door is open */
+test("doorRefused: Home Connect's answer for an open door is known, other errors are not", () => {
+  const msg = "Error starting program Dishcare.Dishwasher.Program.Eco50: Request cannot be performed since door is not closed (SDK.Error.WrongDoorState)";
+  if (!C.doorRefused(msg)) throw new Error("not known");
+  if (C.doorRefused("Remote start not allowed") || C.doorRefused(undefined)) throw new Error("another error counted");
+});
+
 /* ------------------------------------------------------------------ priceSlots */
 test("priceSlots: hourly prices become four quarters each", () => {
   const now = L(2026, 12, 8, 14, 7);

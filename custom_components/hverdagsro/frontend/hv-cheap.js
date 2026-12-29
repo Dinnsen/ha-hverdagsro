@@ -552,8 +552,11 @@ async function remember(ctx, a, start, end, program, mode, label = "") {
     return false;
   }
 }
+/* Home Connect's answer when the door is not closed (SDK.Error.WrongDoorState). */
+export const doorRefused = (err) => /WrongDoorState|door is not closed/i.test(String(err || ""));
+export const DOOR_TEXT = "Lågen er ikke lukket ordentligt. Luk den, og prøv igen.";
 /* Start a at `start` (Date/ms; now or earlier = start now) with `program` for about `minutes`.
-   → { ok, mode, reason?: "remote" | "program" | "none" | "failed", err?, sent?: the Home Connect data } */
+   → { ok, mode, reason?: "remote" | "program" | "none" | "door" | "failed", err?, sent?: the Home Connect data } */
 export async function planStart(ctx, a, { program = null, start = Date.now(), minutes = null, label = "" } = {}) {
   const cap = startCapability(ctx, a);
   const now = Date.now();
@@ -586,6 +589,8 @@ export async function planStart(ctx, a, { program = null, start = Date.now(), mi
     // 14.11 waited eight hours). A machine that refuses the option starts without it.
     if (secs > 0 || opt === "b_s_h_common_option_start_in_relative") data[opt] = Math.max(0, secs);
     let r = await svc(ctx, "home_connect", "set_program_and_options", data);
+    // 0.86.1: the machine refuses while its door is open; trying again in other ways would not help
+    if (!r.ok && doorRefused(r.err)) return { ok: false, mode: "hc", reason: "door", err: r.err, sent: data };
     if (!r.ok && secs === 0 && opt in data) {
       delete data[opt];
       r = await svc(ctx, "home_connect", "set_program_and_options", data);

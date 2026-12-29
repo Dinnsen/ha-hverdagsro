@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.86.1
+
+### Fixed
+- Appliances: when a Home Connect machine refuses to start because its door is not closed, Hverdagsro says "Lågen er ikke lukket ordentligt. Luk den, og prøv igen." instead of the machine's raw error, and stops trying the other ways to start it.
+
 ## 0.86.0
 
 ### Added

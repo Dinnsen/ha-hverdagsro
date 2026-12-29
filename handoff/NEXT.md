@@ -1,6 +1,10 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-29 (0.86.0).
+Last updated: 2026-12-29 (0.86.1).
+
+## 0.86.1
+- `hv-cheap.planStart`: Home Connect's WrongDoorState ("door is not closed") → `reason: "door"` at once (no
+  retries); `doorRefused`, `DOOR_TEXT`; shown in hv-appboard, hv-appliances and hv-elpris. Unit test.
 
 ## 0.86.0 Selskab (approved canvas "Selskab", prototype 5)
 - Backend `party.py` (`Party`, `family.party`): a 15 s tick starts today's party block with `auto` at its start
