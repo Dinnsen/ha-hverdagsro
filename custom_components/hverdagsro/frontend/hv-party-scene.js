@@ -124,7 +124,12 @@ function roomSum(ctx, r, look) {
   const on = ls.filter((l) => l.on);
   if (!on.length) return { state: "off", c: null };
   const bri = Math.round(on.reduce((s, l) => s + l.bri, 0) / on.length);
-  return { state: "on", c: on[0].c, bri, n: on.length };
+  // 0.88.2: the room's colour is the one most of its lamps have, a colour before a white (a room of colour lamps
+  // with one white dimmer showed the dimmer's white)
+  const count = {};
+  for (const l of on) count[l.c] = (count[l.c] || 0) + 1 + (COLS[l.c]?.white ? 0 : 0.5);
+  const c = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
+  return { state: "on", c, bri, n: on.length };
 }
 export function litRooms(ctx, look) {
   return rooms(ctx).filter((r) => roomSum(ctx, r, look || {}).state === "on").length;

@@ -1,6 +1,10 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-29 (0.88.1).
+Last updated: 2026-12-29 (0.88.2).
+
+## 0.88.2
+- `hv-party-scene.roomSum`: the room's colour is the most common of its lit lamps (colours weigh 1.5, whites 1),
+  not the first lamp's.
 
 ## 0.88.1
 - `PARTY_COURSES` + Appetizer, Mellemret, Kaffe og kage; steps' and dishes' courses are any short name
