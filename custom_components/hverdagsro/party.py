@@ -413,7 +413,7 @@ class Party:
         return bool(state and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN))
 
     async def _call(self, domain: str, service: str, data: dict[str, Any], blocking: bool = True) -> None:
-        if not data.get("entity_id"):
+        if "entity_id" in data and not data["entity_id"]:
             return
         try:
             await self.hass.services.async_call(domain, service, data, blocking=blocking)
