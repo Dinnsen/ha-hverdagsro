@@ -43,9 +43,7 @@ def _plan(day: str, auto: bool = True) -> dict[str, Any]:
                         "Middag": {"scene": "scene.middag"},
                         "Nytar": {"scene": "scene.fest", "vol": 45},
                     },
-                    "menu": [
-                        {"id": "m1", "course": "Forret", "name": "Suppe", "desc": "Varm", "art": 6}
-                    ],
+                    "menu": [{"id": "m1", "course": "Forret", "name": "Suppe", "desc": "Varm", "art": 6}],
                     "ai": {"tone": "sjov", "len": "kort", "speakers": ["media_player.stue"]},
                     "music": ["media_player.stue"],
                     "lights": ["light.lampe"],
