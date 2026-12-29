@@ -32,20 +32,22 @@ const KIND = [
   ["terrace", /terrasse|terrace|altan|balkon|patio|gårdhave/i],
   ["drive", /indkørsel|indkoersel|carport|driveway|facade|forhave|garage/i],
 ];
+const FEST = ["pink", "lilla", "bla", "rod", "guld", "gron"];
 /* Hverdagsro's proposal: per kind of room, the brightness and colour (null: off). Rooms of other kinds are untouched. */
 const BUD = {
   Middag: { living: [35, "2200"], dining: [80, "2700"], kitchen: [60, "2700"], entry: [30, "2200"], terrace: [30, "2200"], garden: [20, "2200"], drive: [40, "2700"] },
   Hygge: { living: [40, "2200"], dining: [30, "2200"], kitchen: [20, "2200"], entry: [15, "2200"], terrace: [20, "2200"], garden: [15, "guld"], drive: null },
-  Fest: { living: [80, "pink"], dining: [60, "bla"], kitchen: [60, "lilla"], entry: [40, "2700"], terrace: [70, "pink"], garden: [60, "lilla"], drive: [50, "2700"] },
+  // 0.88.3: a list of colours is spread over the room's colour lamps, each lamp its own
+  Fest: { living: [100, FEST], dining: [100, FEST], kitchen: [100, FEST], entry: [40, "2700"], terrace: [100, FEST], garden: [100, FEST], drive: [50, "2700"] },
   Nytar: { living: [70, "guld"], dining: [60, "2700"], kitchen: [50, "2700"], entry: [40, "2700"], terrace: [100, "4000"], garden: [100, "4000"], drive: [100, "4000"] },
-  Jul: { living: [45, "2200"], dining: [60, "2700"], kitchen: [40, "2200"], entry: [30, "rod"], terrace: [40, "rod"], garden: [50, "gron"], drive: [40, "2200"] },
+  Jul: { living: [45, "2200"], dining: [60, "2700"], kitchen: [40, "2200"], entry: [30, "rod"], terrace: [60, ["rod", "gron"]], garden: [60, ["rod", "gron", "guld"]], drive: [40, "2200"] },
 };
 export const WHY = {
   Middag: "Lyst over bordet, lunt omkring. Ude lyser stien gæsterne ind.",
   Hygge: "Lavt og varmt overalt, som stearinlys. Indkørslen slukker.",
-  Fest: "Farver i stuen og på terrassen. Gangen forbliver hvid, så man kan finde vej.",
+  Fest: "Fuldt lys i mange farver, lampe for lampe. Gangen forbliver hvid, så man kan finde vej.",
   Nytar: "Guld inde. Ude fuldt lys, så alle kan se, når raketterne tændes.",
-  Jul: "Varmt inde med rødt i entréen. Ude rødt og grønt i haven.",
+  Jul: "Varmt inde med rødt i entréen. Ude skiftevis rødt og grønt.",
 };
 
 const T = (ctx, s, v) => ctx.t(s, v);
@@ -82,10 +84,20 @@ export function rooms(ctx) {
 /* Hverdagsro's proposal for a scene (Nytår's key is Nytar, as in SCN). */
 export function budLook(ctx, scene) {
   const P = BUD[scene] || BUD.Hygge, look = {};
+  let n = 0; // across the house, so two rooms side by side don't start on the same colour
   for (const r of rooms(ctx)) {
     if (!(r.kind in P)) continue;
     const v = P[r.kind];
-    for (const id of r.lamps) look[id] = v ? { on: true, bri: v[0], c: shown(ctx, id, v[1]) } : { on: false, bri: 50, c: "2700" };
+    for (const id of r.lamps) {
+      if (!v) {
+        look[id] = { on: false, bri: 50, c: "2700" };
+        continue;
+      }
+      const list = Array.isArray(v[1]) ? v[1] : [v[1]];
+      // a colour lamp takes the next colour of the list; a lamp without colours its nearest white of the first
+      const c = hasColour(ctx, id) ? list[n++ % list.length] : list[0];
+      look[id] = { on: true, bri: v[0], c: shown(ctx, id, c) };
+    }
   }
   return look;
 }
@@ -129,7 +141,9 @@ function roomSum(ctx, r, look) {
   const count = {};
   for (const l of on) count[l.c] = (count[l.c] || 0) + 1 + (COLS[l.c]?.white ? 0 : 0.5);
   const c = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
-  return { state: "on", c, bri, n: on.length };
+  // 0.88.3: several colours in the room
+  const mix = [...new Set(on.map((l) => l.c).filter((x) => !COLS[x]?.white))];
+  return { state: "on", c, bri, n: on.length, mix: mix.length > 1 ? mix : null };
 }
 export function litRooms(ctx, look) {
   return rooms(ctx).filter((r) => roomSum(ctx, r, look || {}).state === "on").length;
@@ -149,8 +163,9 @@ export function houseSvg(ctx, look, w = 330) {
   const tile = (x, y, ww, hh, r) => {
     const s = roomSum(ctx, r, look || {});
     const c = s.state === "on" ? COLS[s.c]?.hex || "#FFCE8F" : "#3A3552", o = s.state === "on" ? 0.35 + 0.65 * (s.bri / 100) : 0.9;
+    const bands = s.mix ? s.mix.slice(0, 6).map((k, i, a) => `<rect x="${(x + (ww * i) / a.length).toFixed(1)}" y="${y}" width="${(ww / a.length + 0.5).toFixed(1)}" height="${hh}" fill="${COLS[k].hex}" opacity="${o.toFixed(2)}"/>`).join("") : "";
     const glow = s.state === "on" ? `<rect x="${x}" y="${y}" width="${ww}" height="${hh}" rx="4" fill="url(#psg)" opacity="${((s.bri / 100) * 0.55).toFixed(2)}"/>` : "";
-    return `<rect x="${x}" y="${y}" width="${ww}" height="${hh}" rx="4" fill="${c}" opacity="${o.toFixed(2)}"/>${glow}<text x="${x + ww / 2}" y="${y + hh / 2 + 3}" text-anchor="middle" font-size="9" font-weight="800" fill="${s.state === "on" ? "#1B1530" : "#9A96AE"}">${esc(fit(r.name, ww))}</text>`;
+    return `<rect x="${x}" y="${y}" width="${ww}" height="${hh}" rx="4" fill="${c}" opacity="${o.toFixed(2)}"/>${bands}${glow}<text x="${x + ww / 2}" y="${y + hh / 2 + 3}" text-anchor="middle" font-size="9" font-weight="800" fill="${s.state === "on" ? "#1B1530" : "#9A96AE"}">${esc(fit(r.name, ww))}</text>`;
   };
   let g = "";
   inn.forEach((r, i) => (g += tile(hx + 4 + (i % cols) * (cw + gap), top + 4 + Math.floor(i / cols) * (rh + gap), cw, rh, r)));
@@ -170,9 +185,9 @@ export function builderHtml(ctx, scene, draft, open, from) {
   const room = (r) => {
     const s = roomSum(ctx, r, draft);
     const n = r.lamps.length === 1 ? t("1 lampe") : t("{n} lamper", { n: r.lamps.length });
-    const sub = `${n} · ${s.state === "on" ? `${s.bri} % · ${t(COLS[s.c]?.n || "")}` : s.state === "off" ? t("slukket") : t("røres ikke")}`;
+    const sub = `${n} · ${s.state === "on" ? `${s.bri} % · ${s.mix ? t("Flere farver") : t(COLS[s.c]?.n || "")}` : s.state === "off" ? t("slukket") : t("røres ikke")}`;
     const isOpen = open === r.key;
-    let html = `<div class="ps-rm${isOpen ? " open" : ""}"><button class="ps-rmb" data-act="ps-room-open" data-room="${esc(r.key)}" aria-expanded="${isOpen}">${s.state === "on" ? sw(s.c, true) : `<span class="ps-sw ${s.state}"></span>`}<span><b>${esc(r.name)}</b><small>${esc(sub)}</small></span></button><button class="pp-tg ps-rtg" data-act="ps-room-on" data-room="${esc(r.key)}" aria-pressed="${s.state === "on"}" aria-label="${esc(r.name)}"><i class="pp-tog${s.state === "on" ? " on" : ""}"></i></button></div>`;
+    let html = `<div class="ps-rm${isOpen ? " open" : ""}"><button class="ps-rmb" data-act="ps-room-open" data-room="${esc(r.key)}" aria-expanded="${isOpen}">${s.state === "on" ? (s.mix ? `<span class="ps-sw lit mix" style="--c:${COLS[s.c]?.hex};background:conic-gradient(${s.mix.map((x) => COLS[x].hex).join(",")},${COLS[s.mix[0]].hex})"></span>` : sw(s.c, true)) : `<span class="ps-sw ${s.state}"></span>`}<span><b>${esc(r.name)}</b><small>${esc(sub)}</small></span></button><button class="pp-tg ps-rtg" data-act="ps-room-on" data-room="${esc(r.key)}" aria-pressed="${s.state === "on"}" aria-label="${esc(r.name)}"><i class="pp-tog${s.state === "on" ? " on" : ""}"></i></button></div>`;
     // 0.88.1: the whole room's brightness at once
     if (s.state === "on" && r.lamps.some((id) => dims(ctx, id))) html += `<label class="ps-bri ps-rbri">${svg("sun")}<input type="range" min="1" max="100" value="${s.bri}" data-in="ps-rbri" data-room="${esc(r.key)}" style="--c:${COLS[s.c]?.hex}" aria-label="${esc(t("Lysstyrke i {room}", { room: r.name }))}"><b class="num">${s.bri} %</b></label>`;
     if (isOpen) {

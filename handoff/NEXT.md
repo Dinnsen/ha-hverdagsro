@@ -1,6 +1,11 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-29 (0.88.2).
+Last updated: 2026-12-29 (0.88.3).
+
+## 0.88.3
+- `BUD` values may give a list of colours: `budLook` spreads it over the colour lamps (a counter across the house);
+  a lamp without colours gets the first colour's nearest white. Fest = 100 % in FEST's six colours; Jul outside
+  red/green(/gold). `roomSum.mix` (two or more colours): a conic swatch, "Flere farver", stripes in the house tile.
 
 ## 0.88.2
 - `hv-party-scene.roomSum`: the room's colour is the most common of its lit lamps (colours weigh 1.5, whites 1),

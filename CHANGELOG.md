@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.88.3
+
+### Changed
+- Selskab's scene builder, Hverdagsro's suggestion: Fest puts the colour lamps at 100 % in different colours, lamp by lamp (pink, purple, blue, red, gold, green), in the living room, kitchen, dining room, terrace and garden; Jul turns the lamps outside red and green by turns. A room with several colours shows them. Press "Hverdagsros bud" to get the new suggestion in a scene you have saved.
+
 ## 0.88.2
 
 ### Fixed
