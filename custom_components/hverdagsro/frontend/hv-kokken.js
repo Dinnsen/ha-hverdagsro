@@ -372,6 +372,47 @@ function skyReport(ctx, how) {
   ctx.ws("client_log", { data: "sky " + JSON.stringify({ how, gl, size: [innerWidth, innerHeight, devicePixelRatio], ...info }).slice(0, 1500) }).catch(() => {});
 }
 
+/* 0.90.2: a picture that cannot be fetched shows the browser's broken-picture icon (seen in the corner of a kitchen
+   tablet). On the kitchen screen it is hidden at once, and the screen tells the log once which one it was: the
+   picture's path without its query (no tokens), its place and its parent's class, and what lies in the top corner. */
+const PIC = { on: false, seen: [], sent: false };
+const picPath = (src) => String(src || "").replace(/[?#].*$/, "").replace(/^https?:\/\/[^/]+/, "").slice(-120);
+function picHide(img) {
+  if (!img || img.tagName !== "IMG" || img.dataset.kkBroken) return;
+  img.dataset.kkBroken = "1";
+  img.style.display = "none";
+  if (PIC.seen.length < 8) {
+    const b = img.getBoundingClientRect();
+    PIC.seen.push({ src: picPath(img.currentSrc || img.getAttribute("src")), at: [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)], in: String(img.parentElement?.className || img.parentElement?.tagName || "").slice(0, 60) });
+  }
+}
+function picScan(ctx) {
+  const roots = [document, ctx.root];
+  for (const r of roots) for (const img of r.querySelectorAll?.("img") || []) if (img.complete && img.getAttribute("src") && !img.naturalWidth) picHide(img);
+}
+function picWatch(ctx) {
+  if (PIC.on) return;
+  PIC.on = true;
+  // a picture's error does not bubble: listen while it falls through the tree (capture)
+  const onErr = (e) => picHide(e.target);
+  ctx.root.addEventListener("error", onErr, true);
+  document.addEventListener("error", onErr, true);
+  picScan(ctx);
+  setTimeout(() => {
+    picScan(ctx);
+    if (PIC.sent || !PIC.seen.length) return;
+    PIC.sent = true;
+    const cls = (e) => `${e.tagName.toLowerCase()}${e.id ? "#" + e.id : ""}.${String(e.className?.baseVal ?? e.className ?? "").split(/\s+/).slice(0, 2).join(".")}`;
+    let corner = [];
+    try {
+      corner = [...document.elementsFromPoint(10, 10), ...(ctx.root.elementsFromPoint?.(10, 10) || [])].slice(0, 8).map(cls);
+    } catch (e) {
+      corner = [];
+    }
+    ctx.ws("client_log", { data: "pic " + JSON.stringify({ broken: PIC.seen, corner }).slice(0, 1500) }).catch(() => {});
+  }, 20000);
+}
+
 /* 0.89.2: the coffee machine's big card: off → Tænd; on → Latte, Kaffe, Sluk (Home Connect) */
 function coffeeKit(ctx, a) {
   const cap = startCapability(ctx, a);
@@ -961,6 +1002,7 @@ function shell(ctx) {
   el.innerHTML = `<div class="kk-sky" id="kk-sky"><canvas class="kk-live" id="kk-live" aria-hidden="true"></canvas></div><div class="kk-occ" id="kk-occ" aria-hidden="true"></div><div class="kk-house"><div class="kk-frame" id="kk-frame"><canvas id="kk-cv" width="2" height="2"></canvas><div class="kk-deco" id="kk-deco"></div></div></div><div class="kk-fx" id="kk-fx" aria-hidden="true"></div><div class="py-kfx" id="py-kfx" aria-hidden="true"></div><div class="kk-shade"></div><div class="kk-ui" id="kk-ui"></div>`;
   ctx.root.appendChild(el);
   K.el = el;
+  picWatch(ctx);
   // a swipe along the row: the next page of cards, or the next card when one is big
   const row = () => el.querySelector("#kk-row");
   el.addEventListener("pointerdown", (e) => {

@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.90.2
+
+### Fixed
+- Køkkenskærmen: a picture that cannot be fetched no longer shows the browser's broken-picture icon (seen in the top corner of a kitchen tablet). The screen hides it and tells Home Assistant's log once which picture it was (its path without query, its place), so the cause can be found.
+
 ## 0.90.1
 
 ### Fixed
