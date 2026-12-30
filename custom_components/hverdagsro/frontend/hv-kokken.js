@@ -1128,7 +1128,7 @@ function paintHouse(ctx) {
   let live = false;
   if (liveOn && P.low != null) {
     const hz = Math.max(0.25, Math.min(0.97, (tp + P.low * h * k) / Hd));
-    live = headerSky(el.querySelector("#kk-live"), ctx, hz);
+    live = headerSky(el.querySelector("#kk-live"), ctx, hz, true);
     if (!live) {
       K.skyFail = true;
       skyReport(ctx, "failed");
