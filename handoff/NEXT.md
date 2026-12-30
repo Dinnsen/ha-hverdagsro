@@ -1,6 +1,9 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-30 (0.91.4).
+Last updated: 2026-12-30 (0.91.5).
+
+## 0.91.5
+- `errText(ctx, e)` in hv-party.js: HAWS rejects with a bare number (1 cannot connect, 2 auth, 3 connection lost).
 
 ## 0.91.4
 - `foodFor(M, step)` in hv-party.js (own / later / none / menu), used by hv-party-phone.js and hv-party-pop.js.

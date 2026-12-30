@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.91.5
+
+### Fixed
+- Selskab: an action that fails because the connection to Home Assistant is gone (for example while it restarts) now says so in words; it showed "Det lykkedes ikke: 3".
+
 ## 0.91.4
 
 ### Changed

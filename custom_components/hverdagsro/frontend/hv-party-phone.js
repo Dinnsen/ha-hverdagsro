@@ -9,7 +9,7 @@
    Markup and CSS are ported from the prototype (sx-, ph-party). The model and the actions are hv-party.js's. */
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
-import { SCN, UI, model, dishes, foodFor, imgUrl, dot, sayKind, speaking, deskHtml } from "./hv-party.js";
+import { SCN, UI, model, dishes, foodFor, imgUrl, dot, sayKind, speaking, deskHtml, errText } from "./hv-party.js";
 import { litRooms } from "./hv-party-scene.js";
 
 const T = (ctx, s, v) => ctx.t(s, v);
@@ -195,7 +195,7 @@ async function set(ctx, p, ok = "") {
     await ctx.ws("party/set", p);
     if (ok) ctx.toast(ok);
   } catch (e) {
-    ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: e?.message || e }));
+    ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: errText(ctx, e) }));
   }
 }
 export const acts = {
