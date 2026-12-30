@@ -177,7 +177,8 @@ export const css = `
 .hfx-fw { position: absolute; width: 0; height: 0; pointer-events: none; }
 .hfx-fw b { position: absolute; left: -1px; top: 0; width: 2px; height: 14px; border-radius: 2px; background: linear-gradient(#FFF6D0, rgba(255,200,120,0)); animation: hfxrocket 4.6s linear infinite; opacity: 0; }
 .hfx-fw span { position: absolute; left: 0; top: 0; animation: hfxfall 4.6s linear infinite; }
-.hfx-fw span i { position: absolute; left: 0; top: -0.8px; width: 0; height: 0; transform: rotate(var(--a)); }
+/* 0.89.1: the sparks take the burst's delay too (they had none, so they burst out of step with the rocket and jumped up when the fall began again) */
+.hfx-fw span i { position: absolute; left: 0; top: -0.8px; width: 0; height: 0; transform: rotate(var(--a)); animation-delay: inherit; }
 .hfx-fw span i::before { content: ""; position: absolute; right: 0; top: 0; width: var(--l, 10px); height: 1.7px; border-radius: 2px; background: linear-gradient(90deg, rgba(255,255,255,0), currentColor 70%, #fff); box-shadow: 0 0 4px currentColor; opacity: 0; animation: hfxspark 4.6s cubic-bezier(.1,.75,.25,1) infinite; animation-delay: inherit; }
 .hfx-fw em { position: absolute; left: -70px; top: -70px; width: 140px; height: 140px; border-radius: 50%; opacity: 0; animation: hfxglow 4.6s ease-out infinite; }
 @keyframes hfxrocket { 0% { opacity: 0; transform: translateY(170px); } 4% { opacity: 1; } 22% { opacity: 1; transform: translateY(6px); } 24%,100% { opacity: 0; transform: translateY(0); } }

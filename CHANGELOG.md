@@ -2,6 +2,14 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.89.1
+
+### Added
+- Køkkenskærmen: the living sky from Hjem behind the house (the weather, clouds, the sun and the moon), on a trial. It turns its quality down by itself if the screen cannot keep up. It can be turned off for the screen in Mine indstillinger › Himlen på Hjem › "Også på Køkkenskærmen".
+
+### Fixed
+- The New Year fireworks over the house: the sparks burst out of step with the rocket and jumped up when the fall began again.
+
 ## 0.89.0
 
 ### Added

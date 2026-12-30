@@ -1108,7 +1108,7 @@ export function housePicture(ctx, { cut = false, done = null } = {}) {
   const list = drawing(ctx, c, S, cars, occ), cutUrl = cut ? okUrl(c.day) || okUrl(c.night) : "";
   const k = cutUrl ? skyline(cutUrl, done) : null;
   if (k?.mask) list.push(["m", cutUrl]);
-  return { size, list, S, deco, occ, high: k ? k.high : null, sky: [rgb(S.top), rgb(mix(S.top, S.bot, 0.55)), rgb(S.bot)] };
+  return { size, list, S, deco, occ, high: k ? k.high : null, low: k ? k.low : null, sky: [rgb(S.top), rgb(mix(S.top, S.bot, 0.55)), rgb(S.bot)] };
 }
 /* Paints a list into a canvas (the newest list wins; at most 1600 px wide). */
 const INTO = new WeakMap();
