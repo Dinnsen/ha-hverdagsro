@@ -80,7 +80,7 @@ const KITCHEN = `(async () => { ${READY} ${SEED(true, true, true)}
   if (root.querySelector('.kk-c').dataset.kk !== 'selskab') throw new Error('Selskab is not the first card');
   if (!card('selskab').querySelector('.kkp-sm .kkp-img img, .kkp-sm .kkp-ic')) throw new Error('no small Selskab face');
   if (!root.querySelector('.kk-clock .kkp-l')) throw new Error('no line under the date');
-  if (!card('musik').querySelector('.py-desk.mini')) throw new Error('no desk on the music card');
+  if (!card('musik').querySelector('.dj5.ms5')) throw new Error('no desk on the music card');
   const fx = root.querySelector('#py-kfx'); if (!fx.querySelector('.py-ball') || !fx.querySelector('.py-ny')) throw new Error('no light in the house');
   const z = (el) => +getComputedStyle(el).zIndex || 0;
   const ui = root.querySelector('#kk-ui'); if (fx.compareDocumentPosition(ui) & Node.DOCUMENT_POSITION_PRECEDING) throw new Error('the light is above the cards');
@@ -88,8 +88,8 @@ const KITCHEN = `(async () => { ${READY} ${SEED(true, true, true)}
   if (!card('selskab').querySelector('.kkp-big .kkp-h')) throw new Error('no big card');
   card('selskab').querySelector('.kk-open').click(); await wait(1200);
   const pop = root.querySelector('.spp'); if (!pop) throw new Error('no popup');
-  if (!pop.querySelector('.stl') || !pop.querySelector('.spp-dj .py-desk') || !pop.querySelector('.py-lights')) throw new Error('the popup lacks a part');
-  pop.querySelector('.py-lights [data-v=beat]').click(); await wait(300);
+  if (!pop.querySelector('.stl') || !pop.querySelector('.spp-dj .dj5.dj3') || !pop.querySelector('.dj5 .djm-pl')) throw new Error('the popup lacks a part');
+  pop.querySelector('.djm-pl [data-v=beat]').click(); await wait(300);
   if (!calls.some((c) => c.type === 'hverdagsro/party/set' && c.light === 'beat')) throw new Error('the party light did not send');
   return 'kitchen: card, line, popup, desk, light';
 })()`;
@@ -103,11 +103,11 @@ const MUSIK = (party) => `(async () => { ${READY} ${SEED(true, party)}
   if (root.querySelector('.py-mucard')) throw new Error('the old desk card is still there');
   if (${party}) {
     if (!btn.classList.contains('on') || !/til/.test(btn.textContent)) throw new Error('Party is not shown on: ' + btn.textContent);
-    if (!card.classList.contains('sx-party') || !card.querySelector('.dk-stage .py-phdesk .py-desk')) throw new Error('no DJ desk on the card');
+    if (!card.classList.contains('sx-party') || !card.querySelector('.dk-stage .py-phdesk .dj5')) throw new Error('no DJ desk on the card');
     if (getComputedStyle(card.querySelector('.dk-stage > .dk')).display !== 'none') throw new Error('the record player is still shown');
     if (!card.querySelector('.dk-ctl') || !card.querySelector('.dk-txt b')) throw new Error('the rest of the card is gone');
   } else {
-    if (btn.classList.contains('on') || card.querySelector('.py-desk')) throw new Error('party mode shown while off');
+    if (btn.classList.contains('on') || card.querySelector('.dj5')) throw new Error('party mode shown while off');
     if (getComputedStyle(card.querySelector('.dk-stage > .dk')).display === 'none') throw new Error('no record player');
   }
   const b = btn.getBoundingClientRect(), r = card.getBoundingClientRect(); if (b.right > r.right || b.top < r.top) throw new Error('Party sits outside the card');
@@ -262,7 +262,7 @@ const POPUP = (lang = "da") => `(async () => { ${READY} ${SEED(true, true, true)
   const rows = pop.querySelectorAll('.stl-r'); if (rows.length !== 6 || pop.querySelector('.stl-r.now')?.dataset.sid !== 'c' || pop.querySelectorAll('.stl-r.done').length !== 2) throw new Error('Aftenen');
   if (!pop.querySelector('.stl-r.now .stl-sc') || pop.querySelectorAll('.stl-r .ai-b').length !== 6 || !pop.querySelector('.stl-r[data-sid=a].aiauto')) throw new Error('the rows of Aftenen');
   if (pop.querySelectorAll('.spp-sel .ppd').length !== 2 || !pop.querySelector('.spp-sel .ppd-i img')) throw new Error('the dishes now');
-  if (!pop.querySelector('.spp-dj .py-desk') || !pop.querySelector('.spp-q .q-s input') || pop.querySelectorAll('.spp-scenes .spp-sc').length !== 4 || pop.querySelector('.spp-sc[data-v=Jul]') || !pop.querySelector('.spp-sc.on[data-v=Middag]')) throw new Error('the right side');
+  if (!pop.querySelector('.spp-dj .dj5') || !pop.querySelector('.spp-q .q-s input') || pop.querySelectorAll('.spp-scenes .spp-sc').length !== 4 || pop.querySelector('.spp-sc[data-v=Jul]') || !pop.querySelector('.spp-sc.on[data-v=Middag]')) throw new Error('the right side');
   if (!pop.querySelector('.ais .ais-t small')) throw new Error('what the AI says');
   // a later step: its state, Start nu, Tilbage til nu, its dish
   pop.querySelector('.stl-r[data-sid=d] .stl-b').click(); await wait(500);

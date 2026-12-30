@@ -15,6 +15,7 @@ import { plateUri, plateFor } from "./hv-party-art.js";
 import { IMAGES, loadImage } from "./hv-plan-blocks.js";
 import { openPop } from "./hv-party-pop.js";
 import * as KK from "./hv-party-kk.js";
+import { deskHtml, musicHero, musicPop, partyButton } from "./hv-party-dj.js";
 
 /* ---------------------------------------------------------------- what a party is made of */
 export const SCN = {
@@ -306,36 +307,12 @@ export function countdownHtml(ctx, M, cls = "") {
     <i class="py-cdbar"><i style="width:${eve.toFixed(1)}%"></i></i><span class="py-spk"><i></i><i></i><i></i></span></div>`;
 }
 
-/* ---------------------------------------------------------------- the DJ desk */
+/* ---------------------------------------------------------------- the DJ desk (hv-party-dj.js) */
 const deskPlayer = (ctx, M, fallback) => {
   const ids = (M?.P.music || []).filter((id) => ctx.hass?.states[id]);
   return ids[0] || fallback || null;
 };
-const fmtT = (sec) => (sec == null || !isFinite(sec) ? "" : `${Math.floor(sec / 60)}:${pad(Math.floor(sec % 60))}`);
-function jog(play, cls = "") {
-  return `<span class="py-jog${play ? " spin" : ""} ${cls}"><i class="py-ring"></i><i class="py-plat"></i><i class="py-hub"></i></span>`;
-}
-function vu(play, n = 2) {
-  return `<span class="py-vu${play ? " on" : ""}">${"<i><b></b></i>".repeat(n)}</span>`;
-}
-/* size: "mini" (the small kitchen card), "card" (the big kitchen card), "page" (Musik and the popup), "phone" */
-export function deskHtml(ctx, id, size = "page") {
-  const M = model(ctx);
-  id = deskPlayer(ctx, M, id);
-  const s = id ? ctx.hass.states[id] : null, a = s?.attributes || {};
-  const play = s?.state === "playing";
-  const vol = a.volume_level != null ? Math.round(a.volume_level * 100) : null;
-  if (size === "mini") return `<span class="py-desk mini${play ? "" : " paused"}">${jog(play)}${vu(play)}${jog(play, "b")}<i class="py-xf"><b style="left:${vol ?? 50}%"></b></i></span>`;
-  const next = M?.next;
-  const pos = a.media_position != null && a.media_position_updated_at ? a.media_position + (play ? (Date.now() - new Date(a.media_position_updated_at)) / 1000 : 0) : null;
-  const deckA = `<div class="py-dk live"><div class="py-scr"><span class="py-tag2">A · ${esc(T(ctx, play ? "Spiller" : "Pause"))}</span><b>${esc(a.media_title || T(ctx, "Intet spiller"))}</b><small>${esc(a.media_artist || ctx.name?.(id) || "")}</small><em class="num">${esc(fmtT(pos))}${a.media_duration ? ` / ${esc(fmtT(a.media_duration))}` : ""}</em><i class="py-wv${play ? " run" : ""}"></i></div>${jog(play)}</div>`;
-  const deckB = `<div class="py-dk"><div class="py-scr"><span class="py-tag2 in">B · ${esc(T(ctx, "Næste"))}</span><b>${esc(next ? next.title : T(ctx, "Musikken fortsætter"))}</b><small>${esc(next ? `${dot(next.t)} · ${T(ctx, (SCN[next.scene] || SCN.Hygge).n)}` : "")}</small><i class="py-wv"></i></div>${jog(play, "b")}</div>`;
-  const mixer = `<div class="py-mx">${vu(play, 2)}<div class="py-pp">${id ? `<button data-act="py-media" data-id="${esc(id)}" data-s="media_previous_track" aria-label="${esc(T(ctx, "Forrige"))}">${svg("prev")}</button><button class="pp" data-act="py-media" data-id="${esc(id)}" data-s="media_play_pause" aria-label="${esc(T(ctx, play ? "Pause" : "Afspil"))}">${svg(play ? "pause" : "play")}</button><button data-act="py-media" data-id="${esc(id)}" data-s="media_next_track" aria-label="${esc(T(ctx, "Næste"))}">${svg("next")}</button>` : ""}</div></div>`;
-  const fader = id && vol != null ? `<label class="py-fader"><small>${esc(T(ctx, "Lydstyrke"))}</small><input type="range" min="0" max="100" value="${vol}" data-in="py-vol" data-id="${esc(id)}" aria-label="${esc(T(ctx, "Lydstyrke"))}" style="--v:${vol}%"><b class="num">${vol}</b></label>` : "";
-  const ps = ctx.data?.party || {};
-  const lights = ps.active ? `<div class="py-lights"><small>${esc(T(ctx, "Partylys"))}</small><div>${LIGHTS.map(([k, n]) => `<button class="${ps.light === k ? "on" : ""}" data-act="py-light" data-v="${k}" aria-pressed="${ps.light === k}">${esc(T(ctx, n))}</button>`).join("")}</div></div>` : "";
-  return `<div class="py-desk ${size}${play ? "" : " paused"}"><div class="py-dks">${deckA}${mixer}${deckB}</div>${fader}${lights}</div>`;
-}
+export { deskHtml, musicHero, musicPop, partyButton };
 
 /* ---------------------------------------------------------------- Hjem: the Selskab card (hv-party-phone.js) */
 export { homeCard } from "./hv-party-phone.js";

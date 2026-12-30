@@ -6,18 +6,20 @@ import { css as sceneCss } from "./hv-party-scene.js";
 import { css as popCss, acts as popActs, inputs as popInputs, en as popEn } from "./hv-party-pop.js";
 import { acts as phoneActs, css as phoneCss, en as phoneEn } from "./hv-party-phone.js";
 import { css as kkCss, en as kkEn } from "./hv-party-kk.js";
+import { css as djCss, inputs as djInputs, en as djEn } from "./hv-party-dj.js";
 
-const css = baseCss + sceneCss + popCss + phoneCss + kkCss;
+const css = baseCss + sceneCss + popCss + phoneCss + kkCss + djCss;
 
 export default {
   id: "party",
   acts: { ...acts, ...planActs, ...popActs, ...phoneActs },
-  inputs: { ...inputs, ...planInputs, ...popInputs },
+  inputs: { ...inputs, ...planInputs, ...popInputs, ...djInputs },
   css,
   en: {
     ...popEn,
     ...phoneEn,
     ...kkEn,
+    ...djEn,
     "Appetizer": "Appetizer",
     "Mellemret": "Intermediate course",
     "Kaffe og kage": "Coffee and cake",
