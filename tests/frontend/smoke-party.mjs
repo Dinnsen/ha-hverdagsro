@@ -18,33 +18,45 @@ const SEED = (live = true, party = false, speak = false) => `{
   p.hass.__store.planner.plans = [JSON.parse(JSON.stringify(plan)), ...p.hass.__store.planner.plans.filter((x) => x.id !== 'pfest')];
   ctx.render(true); await wait(500); }`;
 
-/* Hjem: the Selskab card stands where the plan's card is; the step running now, the scenes, the dishes, a step chosen
-   in the timeline, Præsentér and a scene send to Home Assistant. */
+/* Hjem: the Selskab card stands where the plan's card is (hv-party-phone.js, prototype 5): the step now with one
+   Præsentér, the scenes, the timeline, the step tapped in it with what is served, Tilbage til nu, the music, Stop and
+   Godnat; two columns on a wide screen; no Party mode button (it is on Musik). */
 const HOME = (speak) => `(async () => { ${READY} ${SEED(true, false, speak)}
-  const card = root.querySelector('.py-card'); if (!card) throw new Error('no Selskab card on Hjem');
-  if (!card.classList.contains('ny')) throw new Error('no New Year look');
-  if (!/Middagen/.test(card.querySelector('.py-hdt b').textContent)) throw new Error('the step now is not shown');
-  if (card.querySelectorAll('.py-st').length !== 6 || !card.querySelector('.py-st.now')) throw new Error('the timeline');
-  if (card.querySelectorAll('.py-dish').length !== 2) throw new Error('the dishes of the step: ' + card.querySelectorAll('.py-dish').length);
+  const card = root.querySelector('.sx-card'); if (!card) throw new Error('no Selskab card on Hjem');
+  if (!card.classList.contains('ny5')) throw new Error('no New Year look');
+  if (!/Middagen/.test(card.querySelector('.sx-nowln b').textContent)) throw new Error('the step now is not shown');
+  if (card.querySelectorAll('.sx-step').length !== 6 || !card.querySelector('.sx-step.now')) throw new Error('the timeline');
+  if (card.querySelectorAll('.sx-sel .ppd').length !== 2) throw new Error('the dishes of the step: ' + card.querySelectorAll('.sx-sel .ppd').length);
+  if (card.querySelectorAll('.ai-pill').length !== 1) throw new Error('Præsentér is not there once: ' + card.querySelectorAll('.ai-pill').length);
+  if (card.querySelector('[data-act=py-mode]')) throw new Error('Party mode is still on the card');
+  if (!card.querySelector('.sx-np') || !card.querySelector('.sx-acts [data-act=py-stop]') || !card.querySelector('.sx-acts [data-act=py-godnat]')) throw new Error('the music or Stop and Godnat');
   if (${speak} && !card.querySelector('.py-speak p')) throw new Error('the AI banner');
-  card.querySelector('.py-st[data-id=d]').click(); await wait(400);
-  const sel = root.querySelector('.py-card .py-sel'); if (!/Dessert/.test(sel.textContent) || !sel.querySelector('[data-act=py-step][data-id=d]')) throw new Error('the chosen step');
-  root.querySelector('.py-card .py-foot [data-act=py-say]').click(); await wait(300);
-  root.querySelector('.py-card .py-scb[data-v=Fest]').click(); await wait(300);
+  if (innerWidth >= 900 && getComputedStyle(card).display !== 'grid') throw new Error('not two columns on a wide screen');
+  card.querySelector('.sx-stp[data-id=d]').click(); await wait(400);
+  const sel = () => root.querySelector('.sx-card .sx-sel');
+  if (!/Dessert/.test(sel().textContent) || !sel().querySelector('[data-act=py-step][data-id=d]') || sel().querySelectorAll('.ppd').length !== 1) throw new Error('the chosen step');
+  if (!root.querySelector('.sx-card .sx-step.sel .sx-stp[data-id=d]')) throw new Error('the chosen step is not marked');
+  sel().querySelector('[data-act=py-sxback]').click(); await wait(400);
+  if (!/Middagen/.test(sel().textContent)) throw new Error('Tilbage til nu');
+  root.querySelector('.sx-card .sx-nowln [data-act=py-say]').click(); await wait(300);
+  root.querySelector('.sx-card .sx-sc[data-v=Fest]').click(); await wait(300);
   const sent = calls.filter((c) => c.type && c.type.startsWith('hverdagsro/party/')).map((c) => c.type + ':' + (c.scene || c.kind || ''));
-  if (!sent.includes('hverdagsro/party/say:ret') && !sent.some((x) => x.startsWith('hverdagsro/party/say'))) throw new Error('Præsentér did not send: ' + sent);
+  if (!sent.some((x) => x.startsWith('hverdagsro/party/say'))) throw new Error('Præsentér did not send: ' + sent);
   if (!sent.includes('hverdagsro/party/set:Fest')) throw new Error('the scene did not send: ' + sent);
   const r = card.getBoundingClientRect(); if (r.right > innerWidth + 1) throw new Error('the card sticks out');
+  for (const d of card.querySelectorAll('.ppd')) if (d.getBoundingClientRect().right > r.right + 1) throw new Error('a dish sticks out');
   return 'Selskab card: ' + sent.join(', ');
 })()`;
 
-/* Godnat: the check comes at the step that has it; Ikke endnu hides it; Godnat ends the party with Fortryd. */
+/* Godnat: the check comes at the step that has it; Ikke endnu hides it; Godnat asks; Stop ends the party with Fortryd. */
 const GODNAT = `(async () => { ${READY} ${SEED(true)}
   ctx.data.party.step = 'f'; ctx.render(true); await wait(400);
-  const gn = root.querySelector('.py-gn'); if (!gn) throw new Error('no Godnat check');
+  const gn = root.querySelector('.sx-card .py-gn'); if (!gn) throw new Error('no Godnat check');
   gn.querySelector('[data-act=py-notyet]').click(); await wait(300);
-  if (root.querySelector('.py-gn')) throw new Error('Ikke endnu did not hide it');
-  root.querySelector('.py-card .py-foot [data-act=py-stop]').click(); await wait(500);
+  if (root.querySelector('.sx-card .py-gn')) throw new Error('Ikke endnu did not hide it');
+  root.querySelector('.sx-card .sx-acts [data-act=py-godnat]').click(); await wait(300);
+  if (!calls.some((c) => c.type === 'hverdagsro/party/set' && c.godnat === true)) throw new Error('Godnat did not ask');
+  root.querySelector('.sx-card .sx-acts [data-act=py-stop]').click(); await wait(500);
   if (!calls.some((c) => c.type === 'hverdagsro/party/stop')) throw new Error('not stopped');
   const toast = root.querySelector('.py-toast button'); if (!toast) throw new Error('no Fortryd');
   toast.click(); await wait(300);
@@ -54,7 +66,7 @@ const GODNAT = `(async () => { ${READY} ${SEED(true)}
 
 /* Before the start: the card says when it starts and has Start nu. */
 const BEFORE = `(async () => { ${READY} ${SEED(false)}
-  const card = root.querySelector('.py-card'); if (!card) throw new Error('no card before the start');
+  const card = root.querySelector('.sx-card'); if (!card) throw new Error('no card before the start');
   if (!card.querySelector('[data-act=py-start]')) throw new Error('no Start nu');
   return 'before the start';
 })()`;
@@ -82,11 +94,28 @@ const KITCHEN = `(async () => { ${READY} ${SEED(true, true, true)}
   return 'kitchen: card, line, popup, desk, light';
 })()`;
 
-/* Musik in party mode: the DJ desk where the record player is. */
-const MUSIK = `(async () => { ${READY} ${SEED(true, true)}
+/* Musik (prototype 5): "Party" on the record player's card switches party mode; in party mode the DJ desk stands where
+   the record player is, and the card's title, controls and tools stay. Auto is kept where it gives the same. */
+const MUSIK = (party) => `(async () => { ${READY} ${SEED(true, party)}
   ctx.go('musik'); await wait(900);
-  if (!root.querySelector('.py-mucard .py-desk.page')) throw new Error('no DJ desk on Musik');
-  return 'desk on Musik';
+  const card = root.querySelector('.mu-pa .dk-card'); if (!card) throw new Error('no player card');
+  const btn = card.querySelector('.ph-party'); if (!btn) throw new Error('no Party on Musik');
+  if (root.querySelector('.py-mucard')) throw new Error('the old desk card is still there');
+  if (${party}) {
+    if (!btn.classList.contains('on') || !/til/.test(btn.textContent)) throw new Error('Party is not shown on: ' + btn.textContent);
+    if (!card.classList.contains('sx-party') || !card.querySelector('.dk-stage .py-phdesk .py-desk')) throw new Error('no DJ desk on the card');
+    if (getComputedStyle(card.querySelector('.dk-stage > .dk')).display !== 'none') throw new Error('the record player is still shown');
+    if (!card.querySelector('.dk-ctl') || !card.querySelector('.dk-txt b')) throw new Error('the rest of the card is gone');
+  } else {
+    if (btn.classList.contains('on') || card.querySelector('.py-desk')) throw new Error('party mode shown while off');
+    if (getComputedStyle(card.querySelector('.dk-stage > .dk')).display === 'none') throw new Error('no record player');
+  }
+  const b = btn.getBoundingClientRect(), r = card.getBoundingClientRect(); if (b.right > r.right || b.top < r.top) throw new Error('Party sits outside the card');
+  btn.click(); await wait(400);
+  const set = calls.filter((c) => c.type === 'hverdagsro/party/set').at(-1);
+  // a party in Middag: auto is off, so on is "on", and off is auto again
+  if (!set || set.mode !== (${party} ? 'auto' : 'on')) throw new Error('Party did not switch: ' + JSON.stringify(set));
+  return 'Party on Musik: ' + set.mode;
 })()`;
 
 /* Planlægger: the short block (0.87.0): one line per step and the menu as cards; a tap opens a sheet that changes
@@ -222,7 +251,10 @@ export const runs = [
   ["--view", "hjem", ...phone, "--lang", "en", "--eval", GODNAT],
   ["--view", "hjem", "--width", "834", "--eval", BEFORE],
   ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", KITCHEN],
-  ["--view", "hjem", ...phone, "--eval", MUSIK],
+  ["--view", "hjem", ...phone, "--eval", MUSIK(true)],
+  ["--view", "hjem", ...phone, "--dark", "--eval", MUSIK(false)],
+  ["--view", "hjem", "--width", "1440", "--eval", MUSIK(true)],
+  ["--view", "hjem", "--width", "1440", "--height", "900", "--eval", HOME(false)],
   ["--view", "planer", "--width", "1280", "--eval", PLAN],
   ["--view", "planer", ...phone, "--dark", "--eval", PLAN],
   ["--view", "planer", ...phone, "--eval", SETTINGS],

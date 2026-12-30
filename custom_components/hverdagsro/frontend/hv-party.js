@@ -4,7 +4,7 @@
    light scene and a playlist), the menu, the AI's settings, the speakers and the lamps. Home Assistant carries out the
    evening (party.py): at a step's time its scene goes on, ✦ steps are spoken by the AI, Godnat ends it. This module draws
    the party on the screens, from panel_state.party and the plan:
-     Hjem (phone, PC)   homeCard: the scenes, the timeline, the step chosen in it, Præsentér, Godnat with Fortryd
+     Hjem (phone, PC)   homeCard (hv-party-phone.js): the step now, the scenes, the timeline, the step chosen in it
      Køkkenskærmen      kitchenCard (small and big card), kitchenLine (under the date), the countdown, the popup with
                         the timeline and the DJ desk, and the house's light (disco ball, spots, lasers, fireworks)
      Musik              deskHtml: the DJ desk instead of the record player while party mode is on
@@ -335,24 +335,8 @@ export function deskHtml(ctx, id, size = "page") {
   return `<div class="py-desk ${size}${play ? "" : " paused"}"><div class="py-dks">${deckA}${mixer}${deckB}</div>${fader}${lights}</div>`;
 }
 
-/* ---------------------------------------------------------------- Hjem: the Selskab card */
-export function homeCard(ctx) {
-  const M = model(ctx);
-  if (!M) return null;
-  const t = (s, v) => T(ctx, s, v);
-  const s = M.step;
-  const head = M.live
-    ? `<small>${esc(t("Selskab · {n}", { n: M.p.title || t(M.k.n) }))}</small><b>${esc(s ? s.title : t("Starter snart"))}</b><span>${esc(s ? `${dot(s.t)}${M.next ? ` · ${t("Næste: {n} kl. {t}", { n: M.next.title, t: dot(M.next.t) })}` : ""}` : "")}</span>`
-    : `<small>${esc(t("I dag · Selskab"))}</small><b>${esc(M.p.title || t(M.k.n))}</b><span>${esc(t("Starter kl. {t}", { t: dot(M.steps[0]?.t) }))}${M.P.auto ? ` · ${esc(t("af sig selv"))}` : ""}</span>`;
-  const scenes = M.live ? `<div class="py-scs">${SCENES.map((k) => `<button class="py-scb${M.scene === k ? " on" : ""}" data-act="py-scene" data-v="${k}" style="${sceneStyle(k)}" aria-pressed="${M.scene === k}"><span>${svg(SCN[k].ic)}</span>${esc(t(SCN[k].n))}</button>`).join("")}</div>` : "";
-  const godnat = M.live && s?.check && UI.notYet !== s.id ? `<div class="py-gn"><span>${svg("moon")}</span><div><b>${esc(t("Godnat-tjek"))}</b><small>${esc(t("Musikken stopper, og selskabet slutter"))}</small></div><button class="py-btn" data-act="py-stop" data-sleep="1">${esc(t("Godnat"))}</button><button class="py-btn ghost" data-act="py-notyet" data-id="${esc(s.id)}">${esc(t("Ikke endnu"))}</button></div>` : "";
-  const foot = M.live
-    ? `<div class="py-foot"><button class="py-btn ai" data-act="py-say" data-k="${esc(sayKind(M, s))}">✦ ${esc(t("Præsentér"))}</button><button class="py-btn ghost${M.ps.party ? " on" : ""}" data-act="py-mode" aria-pressed="${!!M.ps.party}">${svg("disco")}${esc(t("Party mode"))}</button><button class="py-btn ghost" data-act="py-stop">${svg("moon")}${esc(t("Afslut"))}</button></div>`
-    : `<div class="py-foot"><button class="py-btn" data-act="py-start" data-plan="${esc(M.p.id)}" data-blk="${esc(M.b.id)}">${svg("play")}${esc(t("Start nu"))}</button><button class="py-btn ghost" data-go="planer:${esc(M.p.id)}">${svg("note")}${esc(t("Planen"))}</button></div>`;
-  return `<section class="card s12 py-card${M.ny ? " ny" : ""}" style="${sceneStyle(M.scene || M.steps[0]?.scene)};--k1:${M.k.c1};--k2:${M.k.c2}">${M.ny ? nyFx(10) : ""}
-    <div class="py-hd"><span class="py-ic">${svg(M.k.ic)}</span><div class="py-hdt">${head}</div>${countdownHtml(ctx, M, "sm")}</div>
-    ${speaking(ctx)}${godnat}${scenes}${timeline(ctx, M, { max: 300 })}${stepPanel(ctx, M)}${foot}</section>`;
-}
+/* ---------------------------------------------------------------- Hjem: the Selskab card (hv-party-phone.js) */
+export { homeCard } from "./hv-party-phone.js";
 
 /* ---------------------------------------------------------------- Køkkenskærmen */
 /* The card in the kitchen's row (hv-kokken.js MAKERS). */
