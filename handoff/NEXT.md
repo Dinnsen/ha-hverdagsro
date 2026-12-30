@@ -1,6 +1,12 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-30 (0.89.1).
+Last updated: 2026-12-30 (0.89.2).
+
+## 0.89.2
+- Kitchen big Apparater card, coffee machine: `coffeeKit`/`coffeeButtons`, act `kk-coffee` in hv-kokken.js. Off →
+  Tænd (switch power); on → Latte (caffe_latte, else any latte), Kaffe (beverage_coffee) via `planStart`, Sluk.
+  Proposals given for the other appliances (Roomba favourites incl. "Når I går", washer, dryer, oven, hob, charger);
+  waiting for the owner's choice before a prototype.
 
 ## 0.89.1
 - Køkkenskærmen's living sky: `#kk-live` canvas in `.kk-sky`; `paintHouse` cuts the picture's sky (`housePicture(..., {cut})`,

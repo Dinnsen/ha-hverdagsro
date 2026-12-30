@@ -314,6 +314,21 @@ const DISH = `(async () => { ${OPEN}
   const n = root.querySelector('.kk-dbtns [data-v=now]'); if (n) { const b2 = calls.length; n.click(); await wait(800); const s2 = calls.slice(b2).find((c) => c.service === 'set_program_and_options'); if (!s2 || !/eco/.test(s2.data.program)) throw new Error('Start nu did not start Eco'); }
   return 'dishwasher: ' + bs.map((b) => b.dataset.v).join(', ');
 })()`;
+// 0.89.2: the coffee machine's big card: on → Latte, Kaffe, Sluk; off → Tænd
+const COFFEE = `(async () => { ${OPEN}
+  root.querySelector('[data-act=kk-focus][data-k=appl]').click(); await wait(900);
+  const pick = root.querySelector('[data-act=kk-apick][data-id=kaffe]'); if (pick) { pick.click(); await wait(800); }
+  const vs = () => [...root.querySelectorAll('.kk-dbtns [data-act=kk-coffee]')].map((b) => b.dataset.v).join(',');
+  if (vs() !== 'latte,coffee,off') throw new Error('coffee buttons when on: ' + vs());
+  let before = calls.length; root.querySelector('.kk-dbtns [data-v=latte]').click(); await wait(800);
+  const sent = calls.slice(before).find((c) => c.domain === 'home_connect' && c.service === 'set_program_and_options');
+  if (!sent || !/latte/.test(sent.data.program)) throw new Error('Latte did not start: ' + JSON.stringify(sent));
+  before = calls.length; root.querySelector('.kk-dbtns [data-v=off]').click(); await wait(600);
+  if (!calls.slice(before).some((c) => c.domain === 'switch' && c.service === 'turn_off' && c.data.entity_id === 'switch.kaffemaskine_power')) throw new Error('Sluk did not turn it off');
+  p.hass.states['switch.kaffemaskine_power'] = { ...p.hass.states['switch.kaffemaskine_power'], state: 'off' }; p.hass = { ...p.hass }; await wait(900);
+  if (vs() !== 'on') throw new Error('coffee buttons when off: ' + vs());
+  return 'coffee: ok';
+})()`;
 
 // 0.85.0: Apparater on the kitchen screen: the big card shows the one picked below (active ones first), the popup has
 // all of the board on its left (no Mere, no other popup), and the coffee machine keeps its body in the small card
@@ -360,6 +375,7 @@ export const runs = [
   ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", SPQ],
   ["--mock", "appl", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", APPL],
   ["--mock", "appl", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", DISH],
+  ["--mock", "appl", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", COFFEE],
   ["--mock", "husfront", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", OCC],
   ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", PIN],
   ["--mock", "middagsro", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", FULLPOP],
