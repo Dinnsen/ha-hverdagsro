@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.89.2
+
+### Added
+- Køkkenskærmen › Apparater, the big card: the coffee machine has buttons. Off: Tænd. On: Latte, Kaffe and Sluk (Home Connect; the machine needs Remote start on and a cup under it).
+
 ## 0.89.1
 
 ### Added

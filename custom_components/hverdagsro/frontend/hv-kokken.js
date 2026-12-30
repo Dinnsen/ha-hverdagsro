@@ -348,6 +348,20 @@ function dishButtons(ctx, a) {
   const b = (v, icon, label, sub, pri = false) => `<button class="kk-db${pri ? " pri" : ""}" data-act="kk-dish" data-v="${v}" data-id="${esc(a.id)}">${svg(icon)}<b>${esc(label)}</b><small>${esc(sub)}</small></button>`;
   return `<div class="kk-dbtns">${D.eco ? b("now", "play", t("Start nu"), t("Eco"), true) : ""}${D.eco && c ? b("cheap", "bolt", t("Start billigst"), c - Date.now() > 15 * 60e3 ? t("Eco kl. {t}", { t: ctx.fmt.time(c) }) : t("Eco nu")) : ""}${D.quick ? b("quick", "clock", t("Quick"), t("Hurtig 45° nu")) : ""}</div>`;
 }
+/* 0.89.2: the coffee machine's big card: off → Tænd; on → Latte, Kaffe, Sluk (Home Connect) */
+function coffeeKit(ctx, a) {
+  const cap = startCapability(ctx, a);
+  if (cap.mode !== "hc" || !cap.ents.power) return null;
+  const find = (re) => cap.programs.find((p) => re.test(p.key))?.key || null;
+  return { cap, latte: find(/caffe_latte$/) || find(/latte/), coffee: find(/beverage_coffee$/) || find(/americano$/) };
+}
+function coffeeButtons(ctx, a) {
+  const t = ctx.t, C = coffeeKit(ctx, a);
+  if (!C) return "";
+  const b = (v, icon, label, sub, pri = false) => `<button class="kk-db${pri ? " pri" : ""}" data-act="kk-coffee" data-v="${v}" data-id="${esc(a.id)}">${svg(icon)}<b>${esc(label)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</button>`;
+  if (C.cap.power !== true) return `<div class="kk-dbtns">${b("on", "power", t("Tænd"), t("Kaffemaskinen"), true)}</div>`;
+  return `<div class="kk-dbtns">${C.latte ? b("latte", "coffee", t("Latte"), "", true) : ""}${C.coffee ? b("coffee", "coffee", t("Kaffe"), "") : ""}${b("off", "power", t("Sluk"), "")}</div>`;
+}
 const SHORT = { washer: "Vask", dryer: "Tørring", dish: "Opvask", oven: "Ovn", hob: "Kogeplade", airfryer: "Airfryer", coffee: "Kaffe", vacuum: "Støvsuger", mower: "Græsslåning" };
 function cAppl(ctx) {
   const t = ctx.t, P = pickAppliance(ctx);
@@ -408,7 +422,7 @@ function cAppl(ctx) {
     k: "appl", label: t(!K.full && (applLite(ctx)?.active.length || 0) > 1 ? "Apparater" : SHORT[(K.focus === "appl" ? big : a).kind] || "Apparater"), icon: (K.focus === "appl" ? big : a).kind,
     let: K.full ? null : letFace,
     small: `<span class="kk-sart">${svg(a.kind)}</span><b class="kk-v t">${esc(s.txt.length > 11 ? s.txt.split(" ").slice(-1)[0] : s.txt)}</b>`,
-    big: `<div class="kk-appl">${bigHero || `<div class="kk-applf">${svg(big.kind)}<b>${esc(bs.txt)}</b></div>`}</div>${big.kind === "dish" && !(bs.key in ACTIVE) ? dishButtons(ctx, big) : ""}${others ? `<div class="kk-minis">${others}</div>` : ""}`,
+    big: `<div class="kk-appl">${bigHero || `<div class="kk-applf">${svg(big.kind)}<b>${esc(bs.txt)}</b></div>`}</div>${big.kind === "dish" && !(bs.key in ACTIVE) ? dishButtons(ctx, big) : big.kind === "coffee" ? coffeeButtons(ctx, big) : ""}${others ? `<div class="kk-minis">${others}</div>` : ""}`,
     open: (c) => (K.full ? openBoard(c, a.id) : openApplLet(c, big.id)),
   };
 }
@@ -1402,6 +1416,28 @@ const acts = {
     else ctx.toast(t("{name} ville ikke starte", { name: nm }));
     paint(ctx);
   },
+  "kk-coffee": async (el, ev, ctx) => {
+    const a = (ctx.data.appliances || []).find((x) => x.id === el.dataset.id);
+    const C = a && coffeeKit(ctx, a);
+    if (!C) return;
+    const t = ctx.t, v = el.dataset.v;
+    el.disabled = true;
+    try {
+      if (v === "on" || v === "off") {
+        await ctx.hass.callService("switch", v === "on" ? "turn_on" : "turn_off", { entity_id: C.cap.ents.power });
+        ctx.toast(v === "on" ? t("Kaffemaskinen tænder") : t("Kaffemaskinen slukker"));
+      } else {
+        const r = await planStart(ctx, a, { program: v === "latte" ? C.latte : C.coffee, start: Date.now() });
+        if (r.ok) ctx.toast(v === "latte" ? t("Laver en latte") : t("Laver en kop kaffe"));
+        else if (r.reason === "remote") ctx.toast(t("Tryk Fjernstart på maskinen først"));
+        else ctx.toast(t("Kaffemaskinen ville ikke starte. Står der en kop?"));
+      }
+    } catch (e) {
+      ctx.toast(t("Kaffemaskinen ville ikke starte. Står der en kop?"));
+    }
+    el.disabled = false;
+    paint(ctx);
+  },
   "kk-apick": (el, ev, ctx) => {
     K.applPick = el.dataset.id;
     paint(ctx);
@@ -1788,7 +1824,7 @@ const css = `
 `;
 
 const en = {
-  "Eco": "Eco", "Eco kl. {t}": "Eco at {t}", "Eco nu": "Eco now", "Start nu": "Start now", "Start billigst": "Start cheapest", "Quick": "Quick", "Hurtig 45° nu": "Quick 45° now", "{name} kører Hurtig 45°": "{name} is running Quick 45°", "{name} kører Eco": "{name} is running Eco", "{name} ville ikke starte": "{name} would not start", "{name} starter Eco kl. {time}, når strømmen er billigst": "{name} starts Eco at {time}, when power is cheapest", "Tryk Fjernstart på maskinen først": "Press Remote start on the machine first", "Lågen er ikke lukket ordentligt. Luk den, og prøv igen.": "The door isn't closed properly. Close it and try again.",
+  "Eco": "Eco", "Eco kl. {t}": "Eco at {t}", "Eco nu": "Eco now", "Start nu": "Start now", "Start billigst": "Start cheapest", "Quick": "Quick", "Hurtig 45° nu": "Quick 45° now", "{name} kører Hurtig 45°": "{name} is running Quick 45°", "{name} kører Eco": "{name} is running Eco", "{name} ville ikke starte": "{name} would not start", "{name} starter Eco kl. {time}, når strømmen er billigst": "{name} starts Eco at {time}, when power is cheapest", "Tryk Fjernstart på maskinen først": "Press Remote start on the machine first", "Tænd": "Turn on", "Kaffemaskinen": "The coffee machine", "Latte": "Latte", "Kaffe": "Coffee", "Sluk": "Turn off", "Kaffemaskinen tænder": "The coffee machine is turning on", "Kaffemaskinen slukker": "The coffee machine is turning off", "Laver en latte": "Making a latte", "Laver en kop kaffe": "Making a cup of coffee", "Kaffemaskinen ville ikke starte. Står der en kop?": "The coffee machine would not start. Is there a cup?", "Lågen er ikke lukket ordentligt. Luk den, og prøv igen.": "The door isn't closed properly. Close it and try again.",
   "Rundt i huset": "Around the house", "{n} apparater": "{n} appliances", "1 apparat": "1 appliance", "Åbn {what}": "Open {what}", "Vis {what} stort": "Show {what} big", "Hele huset": "The whole house",
   "kører": "running", "{n} kører": "{n} running", "{n} vil have hjælp": "{n} want a hand", "Alt er stille": "All is quiet", "Ingen apparater": "No appliances", "Mere": "More", "Ingen indkøbsliste": "No shopping list", "1 vare": "1 item", "{n} varer": "{n} items", "ca. {n} kr": "about {n} kr", "Søger …": "Searching …", "Tilføj “{q}”": "Add “{q}”", "som tekst": "as text", "Ofte købt": "Often bought", "Lyn-tilføj": "Quick add", "Mangler I noget?": "Missing anything?", "Tilføj vare – fx mælk, bananer": "Add an item – e.g. milk, bananas", "Tilføj vare": "Add an item", "Tilføj": "Add", "{n} {u} tilbage": "{n} {u} left", "Køb {name}": "Buy {name}", "{name} er på listen": "{name} is on the list", "{name} er købt": "{name} is bought", "Frugt og grønt": "Fruit and vegetables", "Mejeri og æg": "Dairy and eggs", "Kød og fisk": "Meat and fish", "Brød": "Bread", "Frost": "Frozen", "Husholdning": "Household", "Kolonial": "Groceries", "Kameraer": "Cameras", "Kameraet svarer ikke": "The camera isn't responding", "Luk kamera": "Close camera",
   "Alle hjemme": "All home", "Klar": "Ready", "{n} af {m} hjemme": "{n} of {m} home", "Alle ude": "All away", "{n} biler · ingen lader": "{n} cars · none charging",
