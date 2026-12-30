@@ -219,7 +219,8 @@ async def test_the_robot_vacuum_starts_when_the_last_one_leaves(
     planner = family.planner
     await planner.async_run(now + timedelta(minutes=1))
     assert started == [] and "robot" in family.plans
-    hass.states.async_set("person.anna", "not_home")
+    for person in hass.states.async_all("person"):
+        hass.states.async_set(person.entity_id, "not_home")
     await planner.async_run(now + timedelta(minutes=2))
     assert [(c.domain, c.service, c.data["favorite_id"]) for c in started] == [("roomba_plus", "run_favorite", "abc")]
     assert "robot" not in family.plans
