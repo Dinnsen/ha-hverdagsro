@@ -185,7 +185,7 @@ export function musicCard(ctx, lead, html) {
   const btn = `<button class="ph-party${on ? " on" : ""}" data-act="py-phparty" aria-pressed="${on}">${esc(label)}</button>`;
   const end = html.indexOf(">");
   let out = `<section class="dk-card py-phc${on ? " sx-party" : ""}${html.slice('<section class="dk-card'.length, end + 1)}${btn}${html.slice(end + 1)}`;
-  if (on) out = out.replace('<div class="dk-stage">', `<div class="dk-stage"><div class="py-phdesk">${deskHtml(ctx, lead, ctx.narrow ? "phone" : "page")}</div>`);
+  if (on) out = out.replace('<div class="dk-stage">', `<div class="dk-stage"><div class="py-phdesk">${deskHtml(ctx, lead, "phone")}</div>`);
   return out;
 }
 

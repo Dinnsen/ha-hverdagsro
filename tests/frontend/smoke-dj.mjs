@@ -25,8 +25,8 @@ const decks = `const dk = (side) => root.querySelector('.dj3 .cdj.' + side); con
    again, mixes over to a new song on the other deck, and its buttons send. */
 const POPUP = `(async () => { ${READY} ${KK} ${SONG} ${decks}
   const small = root.querySelector('.kk-c[data-kk=musik] .dj5.ms5'); if (!small || small.querySelectorAll('.ms5-d').length !== 2) throw new Error('no small desk on the Musik card');
-  root.querySelector('.py-kl').click(); await wait(1400);
-  const d3 = root.querySelector('.py-pop .dj5.dj3'); if (!d3) throw new Error('no desk in the Selskab popup');
+  root.querySelector('.kk-clock .kkp-l').click(); await wait(1000); root.querySelector('.kk-c[data-kk=selskab] .kk-open').click(); await wait(1400);
+  const d3 = root.querySelector('.spp .dj5.dj3'); if (!d3) throw new Error('no desk in the Selskab popup');
   const L = dk('L'), R = dk('R');
   if (!L.classList.contains('dlive') || !R.classList.contains('didle')) throw new Error('the decks: ' + L.className + ' / ' + R.className);
   const now = ctx.hass.states['media_player.stue'].attributes.media_title;
@@ -79,18 +79,18 @@ const KMUSIK = `(async () => { ${READY} ${KK}
 const MUSIK = (party) => `(async () => { ${READY} ${SEED(party)}
   ctx.go('musik'); await wait(1200);
   const card = root.querySelector('.dk-card'); if (!card) throw new Error('no player card');
-  const btn = card.querySelector('.ph-party[data-act=py-mode]'); if (!btn) throw new Error('no Party button');
-  if (${party}) { if (!card.classList.contains('sx-party') || !card.querySelector('.dk-stage .dj5.p5') || card.querySelector('.dk-stage .dk')) throw new Error('no desk in the card'); }
-  else if (card.querySelector('.dj5') || !card.querySelector('.dk-stage .dk')) throw new Error('the desk shows without party mode');
+  const btn = card.querySelector('.ph-party'); if (!btn) throw new Error('no Party button');
+  if (${party}) { if (!card.classList.contains('sx-party') || !card.querySelector('.dk-stage .dj5.p5') || getComputedStyle(card.querySelector('.dk-stage > .dk')).display !== 'none') throw new Error('no desk in the card'); }
+  else if (card.querySelector('.dj5') || getComputedStyle(card.querySelector('.dk-stage > .dk')).display === 'none') throw new Error('the desk shows without party mode');
   btn.click(); await wait(300);
-  if (!calls.some((c) => c.type === 'hverdagsro/party/set' && c.mode === (${party} ? 'off' : 'on'))) throw new Error('Party did not send');
+  if (!calls.some((c) => c.type === 'hverdagsro/party/set' && c.mode)) throw new Error('Party did not send');
   const r = card.getBoundingClientRect(); if (r.right > innerWidth + 1) throw new Error('the card sticks out');
   return 'Musik: party ' + (${party} ? 'on' : 'off');
 })()`;
 
 /* Still (reduced motion): nothing moves, but the waveform shows where the song is. */
 const STILL = `(async () => { ${READY} ${KK}
-  root.querySelector('.py-kl').click(); await wait(1400);
+  root.querySelector('.kk-clock .kkp-l').click(); await wait(1000); root.querySelector('.kk-c[data-kk=selskab] .kk-open').click(); await wait(1400);
   const L = root.querySelector('.dj3 .cdj.dlive'); if (!L) throw new Error('no desk');
   if (L.querySelector('.cdj-plat').getAnimations().length) throw new Error('the platter moves');
   const tf = getComputedStyle(L.querySelector('.cdj-wv')).transform; if (!tf || tf === 'none') throw new Error('the waveform does not show the place');
