@@ -1,6 +1,9 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-30 (0.91.3).
+Last updated: 2026-12-30 (0.91.4).
+
+## 0.91.4
+- `foodFor(M, step)` in hv-party.js (own / later / none / menu), used by hv-party-phone.js and hv-party-pop.js.
 
 ## 0.91.3
 - hverdagsro-panel.js: `_dinner()`, `_dinnerIsOccasion()` (same day, one name holds the other's first word of 4+

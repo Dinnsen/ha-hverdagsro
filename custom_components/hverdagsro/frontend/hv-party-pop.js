@@ -12,7 +12,7 @@
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { own } from "./hv-text.js";
-import { model, dishes, imgUrl, SCN, SCENES, UI, dot, sayKind, countdown, wifiUrl, deskHtml } from "./hv-party.js";
+import { model, dishes, foodFor, imgUrl, SCN, SCENES, UI, dot, sayKind, countdown, wifiUrl, deskHtml } from "./hv-party.js";
 import { kitchenQueue } from "./hv-music.js";
 
 /* The prototype's AI star (✦). */
@@ -67,8 +67,8 @@ function chosen(ctx, M, sel) {
   if (!sel) return "";
   const i = M.steps.indexOf(sel), here = i === M.idx;
   const state = here ? t("Nu") : i < M.idx ? t("Har været") : i === M.idx + 1 ? t("Næste · {n}", { n: inText(ctx, sel.at) }) : t("Senere");
-  const own = dishes(M, sel), list = own.length ? own : M.P.menu || [];
-  const menuH = own.length ? (here ? t("Serveres nu") : t("Serveres")) : t("Menuen i aften");
+  const { list, kind } = foodFor(M, sel);
+  const menuH = kind === "own" ? (here ? t("Serveres nu") : t("Serveres")) : kind === "later" ? t("Senere i aften") : t("Menuen i aften");
   const acts = M.live && !here
     ? `<div class="pps-acts"><button class="pps-go" data-act="py-step" data-id="${esc(sel.id)}">${esc(t("Start nu"))}</button><button class="pps-bk" data-act="py-sel" data-id="">${esc(t("Tilbage til nu"))}</button></div>`
     : "";
@@ -415,6 +415,7 @@ export const en = {
   "Serveres nu": "Served now",
   Serveres: "Served",
   "Menuen i aften": "Tonight's menu",
+  "Senere i aften": "Later tonight",
   Playliste: "Playlist",
   "Søg på Spotify": "Search Spotify",
   Næste: "Next",

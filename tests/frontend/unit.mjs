@@ -16,6 +16,7 @@ const FE = (f) => pathToFileURL(path.join(ROOT, "custom_components/hverdagsro/fr
 const C = await import(FE("hv-cheap.js"));
 const Kit = await import(FE("hv-roomkit.js"));
 const HB = await import(FE("hv-husbillede.js"));
+const Party = await import(FE("hv-party.js"));
 const Mock = await import(pathToFileURL(path.join(ROOT, "tests/frontend/mock-hass.js")).href);
 
 let failed = 0, passed = 0;
@@ -53,6 +54,17 @@ const quarterly = (day, f) => {
 };
 
 /* ------------------------------------------------------------------ 0.86.1: the door is open */
+test("0.91.4 foodFor: a step without food shows what is still to come, and nothing after the last food", () => {
+  const menu = [{ id: "a", course: "Forret" }, { id: "b", course: "Hovedret" }, { id: "c", course: "Dessert" }, { id: "d", course: "Snacks" }];
+  const steps = [{ id: "s1" }, { id: "s2", courses: ["Forret", "Hovedret"] }, { id: "s3", courses: ["Dessert"] }, { id: "s4" }, { id: "s5" }];
+  const M = { P: { menu }, steps };
+  assert.deepEqual(Party.foodFor(M, steps[0]), { list: [menu[0], menu[1], menu[2]], kind: "later" });
+  assert.deepEqual(Party.foodFor(M, steps[1]).kind, "own");
+  assert.deepEqual(Party.foodFor(M, steps[3]), { list: [], kind: "none" });
+  const M2 = { P: { menu }, steps: [{ id: "x" }, { id: "y" }] };
+  assert.deepEqual(Party.foodFor(M2, M2.steps[1]), { list: menu, kind: "menu" });
+});
+
 test("doorRefused: Home Connect's answer for an open door is known, other errors are not", () => {
   const msg = "Error starting program Dishcare.Dishwasher.Program.Eco50: Request cannot be performed since door is not closed (SDK.Error.WrongDoorState)";
   if (!C.doorRefused(msg)) throw new Error("not known");
