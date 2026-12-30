@@ -1170,6 +1170,7 @@ async def ws_party_start(
         vol.Optional("step"): vol.Any(None, cv.string),
         vol.Optional("music", default=True): cv.boolean,
         vol.Optional("ai", default=True): cv.boolean,
+        vol.Optional("light", default=True): cv.boolean,
     }
 )
 @websocket_api.async_response
@@ -1179,7 +1180,7 @@ async def ws_party_preview(
 ) -> None:
     """Forhåndsvisning (0.89.0): run the party now, step by step, on the real lamps, speakers and screens."""
     _party_plan(connection, family, msg["plan"])
-    await family.party.async_preview(msg["plan"], msg["block"], msg.get("step"), msg["music"], msg["ai"])
+    await family.party.async_preview(msg["plan"], msg["block"], msg.get("step"), msg["music"], msg["ai"], msg["light"])
     connection.send_result(msg["id"], family.party.state())
 
 
@@ -1225,8 +1226,9 @@ async def ws_party_set(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
 ) -> None:
     """A step or scene chosen by hand, party mode, the party light, the Godnat check."""
-    # 0.91.1: Party on Musik works without a party too (the desk instead of the record player); only the mode
-    if set(msg) - {"id", "type", "mode"} or (family.party.data["active"] or family.party.data.get("ended")):
+    # 0.91.1: Party on Musik works without a party too (the desk instead of the record player); only the mode and
+    # (0.91.2) the party light
+    if set(msg) - {"id", "type", "mode", "light"} or (family.party.data["active"] or family.party.data.get("ended")):
         _running(connection, family)
     changes = {k: msg[k] for k in ("step", "scene", "mode", "light", "godnat") if k in msg}
     await family.party.async_set(**changes)

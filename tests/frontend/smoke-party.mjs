@@ -153,8 +153,15 @@ const PLAN = `(async () => { ${READY} ${SEED(false)}
   // 0.89.0: Forhåndsvisning: step through the party on the lamps, speakers and screens, and end it
   const pvs = () => calls.filter((c) => c.type === 'hverdagsro/party/preview');
   root.querySelector('.pn-party .pp [data-act=pv-go]').click(); await wait(500);
+  // 0.91.2: a popup first: light, music and AI, each can be left out
+  if (pvs().length || !sh() || sh().querySelectorAll('[data-act=pv-ch]').length !== 3) throw new Error('no choice before the preview');
+  sh().querySelector('[data-act=pv-ch][data-f=light]').click(); await wait(300);
+  if (sh().querySelector('[data-act=pv-ch][data-f=light]').getAttribute('aria-pressed') !== 'false') throw new Error('Lys did not turn off');
+  sh().querySelector('[data-act=pv-start]').click(); await wait(500);
   const bar = () => root.querySelector('.pn-party .pp-pv');
   if (!bar() || !pvs().length) throw new Error('the preview did not start');
+  if (pvs().at(-1).light !== false || pvs().at(-1).music !== true) throw new Error('the choices were not sent: ' + JSON.stringify(pvs().at(-1)));
+  if (bar().querySelector('[data-act=pv-opt][data-f=light]').classList.contains('on')) throw new Error('Lys shows on in the bar');
   const first = pvs().at(-1).step; if (!first || root.querySelector('.pn-party .pp-st.pv-on')?.dataset.sid !== first) throw new Error('the first step is not shown: ' + first);
   bar().querySelector('[data-act=pv-step][data-d="1"]').click(); await wait(400);
   const second = pvs().at(-1).step; if (second === first || root.querySelector('.pn-party .pp-st.pv-on')?.dataset.sid !== second) throw new Error('Næste did not step');

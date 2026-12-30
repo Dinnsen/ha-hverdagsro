@@ -1,6 +1,12 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-30 (0.91.1).
+Last updated: 2026-12-30 (0.91.2).
+
+## 0.91.2
+- `party/preview` takes `light` (default true); without it `apply_scene(with_light=False)` and no party light; turning
+  it off mid-preview restores the preview snapshot. The preview starts from a sheet (kind "pv" in hv-party-plan.js).
+- `party/set` with only `mode`/`light` works without a party; `_lamps()` then uses settings.party.lights. Party
+  switched on by hand sets the light to "fra".
 
 ## 0.91.1
 - `party/set` with only `mode` works without a running party (Party on Musik); anything else still needs one.

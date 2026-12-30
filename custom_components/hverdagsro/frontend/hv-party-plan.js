@@ -20,7 +20,7 @@ const T = (ctx, s, v) => ctx.t(s, v);
 const nid = (p) => `${p}${Math.random().toString(36).slice(2, 10)}`;
 const PP = { plQ: "", plHits: [], menuBusy: false, murl: "", cnew: false };
 /* Forhåndsvisning (0.89.0): with or without music and the AI's speech (the lamps always) */
-const PV = { music: true, ai: true, busy: false };
+const PV = { music: true, ai: true, light: true, busy: false };
 /* A request from the block's link: Planlægger opens on this tab (read by hv-plans). */
 export const GO = { tab: null };
 /* The open sheet: a step, a dish, the menu's AI or a scene in the settings. */
@@ -143,13 +143,13 @@ function pvBar(ctx, P, st, edit) {
   const c = (cfgOf(ctx, P).scenes || {})[scene] || {};
   const pv = st.preview || {};
   const what = [
-    `${svg("sun")}${esc(c.look ? t("{n} rum tændt", { n: litRooms(ctx, c.look) }) : c.scene ? ctx.name(c.scene) : t("Lyset røres ikke"))}`,
+    `${svg("sun")}${esc(pv.light === false ? t("Uden lys") : c.look ? t("{n} rum tændt", { n: litRooms(ctx, c.look) }) : c.scene ? ctx.name(c.scene) : t("Lyset røres ikke"))}`,
     s.pause ? `${svg("pause")}${esc(t("Musikken holder pause"))}` : `${svg("music")}${esc(pv.music === false ? t("Uden musik") : [c.name || t("Ingen playlist"), c.vol != null ? `${c.vol} %` : ""].filter(Boolean).join(" · "))}`,
     s.say ? `<em>✦</em>${esc(pv.ai === false ? t("AI'en er slået fra") : t("AI'en siger noget"))}` : "",
   ].filter(Boolean).map((x) => `<span>${x}</span>`).join("");
   const opt = (f, ic, n) => `<button class="pp-chip${pv[f] !== false ? " on" : ""}" data-act="pv-opt" data-f="${f}" aria-pressed="${pv[f] !== false}">${svg(ic)}${esc(t(n))}</button>`;
   return `<div class="pp-pv" style="--a:${sc.c1};--b:${sc.c2}">
-    <div class="pp-pvh"><i class="pp-pvdot"></i><b>${esc(t("Forhåndsvisning"))}</b>${opt("music", "music", "Musik")}${opt("ai", "sparkle", "AI")}<button class="pp-pvend" data-act="pv-end">${esc(t("Afslut"))}</button></div>
+    <div class="pp-pvh"><i class="pp-pvdot"></i><b>${esc(t("Forhåndsvisning"))}</b>${opt("light", "sun", "Lys")}${opt("music", "music", "Musik")}${opt("ai", "sparkle", "AI")}<button class="pp-pvend" data-act="pv-end">${esc(t("Afslut"))}</button></div>
     <div class="pp-pvs"><button class="pp-pvb" data-act="pv-step" data-d="-1" aria-label="${esc(t("Forrige punkt"))}"${i ? "" : " disabled"}>${svg("back")}</button>
       <div class="pp-pvc"><time class="num">${esc(dot(s.t))}</time><b>${esc(s.title || t("Punkt"))}</b><u>${esc(t(sc.n))}</u><small class="num">${i + 1}/${steps.length}</small></div>
       <button class="pp-pvb" data-act="pv-step" data-d="1" aria-label="${esc(t("Næste punkt"))}"${i < steps.length - 1 ? "" : " disabled"}>${svg("go")}</button></div>
@@ -166,7 +166,7 @@ async function pvCall(ctx, el, payload) {
   const [pid, bid] = at(el);
   PV.busy = true;
   try {
-    const r = await ctx.ws("party/preview", { plan: pid, block: bid, music: PV.music, ai: PV.ai, ...payload });
+    const r = await ctx.ws("party/preview", { plan: pid, block: bid, music: PV.music, ai: PV.ai, light: PV.light, ...payload });
     if (r && ctx.data) ctx.data.party = r;
   } catch (e) {
     ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: e?.message || e }));
@@ -229,6 +229,13 @@ function paintSheet(ctx) {
         <div class="pp-k">${esc(t("Serveres som"))}</div><div class="pp-chips">${coursesOf(P).map((c) => chip(d.course === c, "pp-dcourse", `data-c="${esc(c)}"`, esc(t(c)))).join("")}${newCourse(ctx)}</div>
         <div class="pp-chips pp-more"><button class="pp-chip" data-act="pp-dart">${esc(t("Anden tegning"))}</button><button class="pp-chip" data-act="pp-dpic">${svg("camera")}${esc(t("Eget billede"))}</button></div>
         <div class="pp-save"><button class="pp-b2" data-act="pp-ddel">${svg("trash")}${esc(t("Slet"))}</button><button class="pp-b1" data-close>${esc(t("Gem"))}</button></div></div>`;
+    } else if (SH.kind === "pv") {
+      // 0.91.2: Forhåndsvis asks first what the preview may use: the lamps, the music, the AI
+      const c = (k, ic, n, sub) => tog(PV[k], "pv-ch", `data-f="${k}"`, `${svg(ic)} ${esc(t(n))}`, esc(t(sub)));
+      html = `<div class="pp-shw" ${ids}>${head(ctx, t("Forhåndsvis"))}
+        <p class="pp-p">${esc(t("Gå selskabet igennem nu, punkt for punkt. Vælg, hvad det må styre."))}</p>
+        <div class="pp-tgs">${c("light", "sun", "Lys", "Scenernes lys på lamperne")}${c("music", "music", "Musik", "Playlisterne på højttalerne")}${c("ai", "sparkle", "AI", "Det AI'en siger")}</div>
+        <div class="pp-save"><button class="pp-b2" data-close>${esc(t("Annullér"))}</button><button class="pp-b1" data-act="pv-start">${svg("eye")}${esc(t("Start forhåndsvisning"))}</button></div></div>`;
     } else if (SH.kind === "mai") {
       html = `<div class="pp-shw" ${ids}>${head(ctx, `✦ ${t("Lav menuen med AI")}`)}
         <p class="pp-p">${esc(t("Fra et link til menuen eller et billede eller en PDF af den. Den nuværende menu bliver erstattet."))}</p>
@@ -431,9 +438,17 @@ export const acts = {
     save(ctx, pid, bid, (P) => (P[el.dataset.f] = !P[el.dataset.f]));
   },
   "pv-go": (el, ev, ctx) => {
+    const [pid, bid] = at(el);
+    PV.music = PV.ai = PV.light = true;
+    openSheet(ctx, "pv", { pid, bid });
+  },
+  "pv-ch": (el, ev, ctx) => {
+    PV[el.dataset.f] = !PV[el.dataset.f];
+    paintSheet(ctx);
+  },
+  "pv-start": (el, ev, ctx) => {
     const P = partyAt(ctx, el);
-    PV.music = true;
-    PV.ai = true;
+    SH?.s?.close();
     pvCall(ctx, el, { step: P ? ordered(P)[0]?.id : null });
   },
   "pv-jump": (el, ev, ctx) => pvCall(ctx, el, { step: el.dataset.sid }),
@@ -447,6 +462,7 @@ export const acts = {
     const pv = ctx.data?.party?.preview || {};
     PV.music = pv.music !== false;
     PV.ai = pv.ai !== false;
+    PV.light = pv.light !== false;
     PV[el.dataset.f] = !PV[el.dataset.f];
     pvCall(ctx, el, {});
   },

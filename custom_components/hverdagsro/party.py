@@ -374,7 +374,9 @@ class Party:
             "speak": speak,
             "ended": d.get("ended"),
             "preview": (
-                {"music": pv.get("music", True), "ai": pv.get("ai", True)} if (pv := d.get("preview")) else None
+                {"music": pv.get("music", True), "ai": pv.get("ai", True), "light": pv.get("light", True)}
+                if (pv := d.get("preview"))
+                else None
             ),
         }
 
@@ -455,11 +457,12 @@ class Party:
         party = block["party"]
         pv = self.data.get("preview") or {}
         music = pv.get("music", True)
+        light = pv.get("light", True)
         if step.get("pause"):
             if music:
                 await self._call("media_player", "media_pause", {"entity_id": party.get("music") or []})
         elif previous is None or previous.get("pause") or previous.get("scene") != step.get("scene"):
-            await self.apply_scene(party, step.get("scene", "Hygge"), with_music=music)
+            await self.apply_scene(party, step.get("scene", "Hygge"), with_music=music, with_light=light)
         if step.get("say") and pv and not pv.get("ai", True):
             pass
         elif step.get("say") and step["id"] not in self.data["said"]:
@@ -469,12 +472,16 @@ class Party:
             dishes = dishes_for(step, menu)
             await self.async_say(kind_for(step, menu), dishes[0]["id"] if dishes else None)
 
-    async def apply_scene(self, party: dict[str, Any], scene: str, with_music: bool = True) -> None:
+    async def apply_scene(
+        self, party: dict[str, Any], scene: str, with_music: bool = True, with_light: bool = True
+    ) -> None:
         """The scene's light scene, and its playlist on the party's speakers at its volume.
         0.89.0: a playlist that already plays (the step before had the same one, or the step before paused it) goes on
         where it is; it is not started from the beginning again."""
         cfg = (party.get("scenes") or {}).get(scene) or {}
-        if cfg.get("look"):
+        if not with_light:
+            pass
+        elif cfg.get("look"):
             await self.async_look(cfg["look"])
         elif cfg.get("scene"):
             await self._call("scene", "turn_on", {"entity_id": cfg["scene"]})
@@ -583,14 +590,14 @@ class Party:
         return sorted(x for x in lamps if self._usable(x))
 
     async def async_preview(
-        self, plan_id: str, block_id: str, step: str | None, music: bool = True, ai: bool = True
+        self, plan_id: str, block_id: str, step: str | None, music: bool = True, ai: bool = True, light: bool = True
     ) -> None:
         """Forhåndsvisning (0.89.0): the party runs now, step by step by hand, on the real lamps and speakers and
         screens. It is not counted as started, and the lamps come back as they were when it ends."""
         d = self.data
         if d["active"] and not d.get("preview"):
             raise HomeAssistantError("a party is running")
-        options = {"music": music, "ai": ai, "at": self._now().isoformat()}
+        options = {"music": music, "ai": ai, "light": light, "at": self._now().isoformat()}
         if not d["active"] or d["plan"] != plan_id or d["block"] != block_id:
             if d["active"]:
                 await self.async_end(sleep=True)
@@ -601,8 +608,14 @@ class Party:
             await self._call(
                 "media_player", "media_pause", {"entity_id": found[1]["party"].get("music") or [] if found else []}
             )
+        light_off = d["preview"].get("light", True) and not light
         d["preview"] = options
         self._save()
+        if light_off:
+            # 0.91.2: the light was taken out of the preview: the lamps go back as they were
+            await self._stop_light()
+            if self.hass.states.get(f"scene.{PREVIEW_SNAP}"):
+                await self._call("scene", "turn_on", {"entity_id": f"scene.{PREVIEW_SNAP}", "transition": 2})
         if step:
             d["said"] = []
             await self.async_set(step=step)
@@ -648,12 +661,22 @@ class Party:
             d["override"] = None
         if "scene" in changes and cur:
             d["override"] = {"scene": changes["scene"], "step": cur[2]["id"]}
+        was = self.party_on()
         for key in ("mode", "light", "godnat"):
             if key in changes:
                 d[key] = changes[key]
+        # 0.91.2: Party switched on by hand starts with the party light off; it lights only when a light is chosen
+        if "mode" in changes and "light" not in changes and not was and self.party_on():
+            d["light"] = "fra"
         self._save()
         if "scene" in changes and cur:
-            await self.apply_scene(cur[1]["party"], changes["scene"])
+            pv = d.get("preview") or {}
+            await self.apply_scene(
+                cur[1]["party"],
+                changes["scene"],
+                with_music=pv.get("music", True),
+                with_light=pv.get("light", True),
+            )
         if "step" in changes:
             await self._step()
         await self._sync_light()
@@ -814,8 +837,12 @@ class Party:
 
     # -------------------------------------------------------------------------------- the party light
     def _lamps(self) -> list[str]:
-        found = self._find(self.data["plan"], self.data["block"])
-        lamps = found[1]["party"].get("lights") or [] if found else []
+        found = self._find(self.data["plan"], self.data["block"]) if self.data["active"] else None
+        if found:
+            lamps = found[1]["party"].get("lights") or []
+        else:
+            # 0.91.2: Party on Musik without a party uses the shared party lamps (Planlægger, Selskab)
+            lamps = (self.family.data.get("settings", {}).get("party") or {}).get("lights") or []
         return [x for x in lamps if self._usable(x)]
 
     def _colour(self, entity_id: str) -> bool:
@@ -825,7 +852,8 @@ class Party:
 
     async def _sync_light(self) -> None:
         mode = self.data["light"]
-        want = mode if (self.data["active"] and mode in LIGHT_PACE and self.party_on() and self._lamps()) else None
+        no_light = (self.data.get("preview") or {}).get("light", True) is False
+        want = mode if (mode in LIGHT_PACE and not no_light and self.party_on() and self._lamps()) else None
         if want == self._light_on:
             return
         await self._stop_light()
