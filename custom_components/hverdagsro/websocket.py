@@ -187,6 +187,9 @@ def ws_client_log(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     if msg["data"].startswith("sky "):
         # 0.90.1: the kitchen screen tells once how its living sky draws (the sky's own numbers, no names)
         _LOGGER.info("Hverdagsro sky on a screen: %s", msg["data"][4:])
+    elif msg["data"].startswith("pic "):
+        # 0.90.2: the kitchen screen hid a picture that could not be fetched (its path without query, its place)
+        _LOGGER.warning("Hverdagsro hid a broken picture on a screen: %s", msg["data"][4:])
     elif _any_debug(hass):
         _LOGGER.warning("Hverdagsro touch: %s", msg["data"])
     connection.send_result(msg["id"])

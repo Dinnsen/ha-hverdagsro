@@ -405,7 +405,16 @@ const SPQ = `(async () => { ${OPEN}
   return hits.length + ' hits in Spotify';
 })()`;
 
+/* 0.90.2: a picture that cannot be fetched is hidden on the kitchen screen (no broken-picture icon) */
+const BROKEN = `(async () => { ${OPEN}
+  const im = document.createElement('img'); im.src = '/nope/missing.png'; im.alt = 'x'; im.style.cssText = 'position:absolute;left:0;top:0;width:40px;height:40px';
+  kk.appendChild(im); await wait(800);
+  if (im.style.display !== 'none' || im.dataset.kkBroken !== '1') throw new Error('the broken picture was not hidden');
+  return 'broken picture hidden';
+})()`;
+
 export const runs = [
+  ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", BROKEN],
   ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", SPQ],
   ["--mock", "appl", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", APPL],
   ["--mock", "appl", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", DISH],

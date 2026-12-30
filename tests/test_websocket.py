@@ -601,3 +601,15 @@ async def test_client_log(
     msg = await _ws(client, 3, type="hverdagsro/client_log", data='{"on":"div.pn-row"}')
     assert msg["success"]
     assert 'Hverdagsro touch: {"on":"div.pn-row"}' in caplog.text
+
+
+async def test_client_log_broken_picture(
+    hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator, caplog: Any
+) -> None:
+    """0.90.2: a screen that hid a broken picture says so in the log, also without debug_touch."""
+    client = await hass_ws_client(hass)
+    data = 'pic {"broken":[{"src":"/local/x.png","at":[0,0,20,20],"in":"kk-ui"}],"corner":["img.x"]}'
+    msg = await _ws(client, 1, type="hverdagsro/client_log", data=data)
+    assert msg["success"]
+    assert 'Hverdagsro hid a broken picture on a screen: {"broken"' in caplog.text
+    assert "Hverdagsro touch" not in caplog.text

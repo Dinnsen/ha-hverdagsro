@@ -1,6 +1,14 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-30 (0.90.1).
+Last updated: 2026-12-30 (0.90.2).
+
+## 0.90.2
+- Køkkenskærmen hides a picture that cannot be fetched (`picWatch` in hv-kokken.js: capture listener for `error` on the
+  panel's root and the document) and sends `client_log` "pic {broken, corner}" once after 20 s → WARNING
+  "Hverdagsro hid a broken picture on a screen". Read it to find what showed the icon in the kitchen tablet's corner.
+- The tablet's grey sky: not a GPU bug. Its chip cannot run Cinema (no float colour buffer), so it runs Høj, which
+  is a flat grey-lavender under a closed deck (rendered side by side in a test browser). Open: make Høj's overcast
+  look more like Cinema, or let Cinema run with an 8-bit history on such chips.
 
 ## 0.90.1
 - Kitchen sky: `K.skyFail` when `headerSky` returns false → no cut, the picture's sky again. `skyReport` sends
