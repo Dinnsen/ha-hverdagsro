@@ -1225,7 +1225,9 @@ async def ws_party_set(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
 ) -> None:
     """A step or scene chosen by hand, party mode, the party light, the Godnat check."""
-    _running(connection, family)
+    # 0.91.1: Party on Musik works without a party too (the desk instead of the record player); only the mode
+    if set(msg) - {"id", "type", "mode"} or (family.party.data["active"] or family.party.data.get("ended")):
+        _running(connection, family)
     changes = {k: msg[k] for k in ("step", "scene", "mode", "light", "godnat") if k in msg}
     await family.party.async_set(**changes)
     connection.send_result(msg["id"], family.party.state())

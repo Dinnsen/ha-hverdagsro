@@ -542,3 +542,18 @@ def test_courses() -> None:
     with pytest.raises(vol.Invalid):
         validate_section("planner", {"plans": [plan]})
     assert party_mod.parse_menu('[{"course": "kaffe og kage", "name": "Lagkage"}]')[0]["course"] == "Kaffe og kage"
+
+
+async def test_party_mode_without_a_party(
+    hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    """0.91.1: Party on Musik switches the desk on and off without a party; nothing else can be set then."""
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": "hverdagsro/party/set", "mode": "on"})
+    msg = await ws.receive_json()
+    assert msg["success"], msg
+    assert msg["result"]["party"] is True and msg["result"]["active"] is False
+    await ws.send_json({"id": 2, "type": "hverdagsro/party/set", "mode": "auto"})
+    assert (await ws.receive_json())["result"]["party"] is False
+    await ws.send_json({"id": 3, "type": "hverdagsro/party/set", "mode": "on", "scene": "Fest"})
+    assert not (await ws.receive_json())["success"]

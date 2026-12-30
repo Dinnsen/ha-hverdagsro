@@ -182,7 +182,7 @@ export function musicCard(ctx, lead, html) {
   if (!ctx.on("lists") || !html || !html.startsWith('<section class="dk-card')) return html;
   const ps = ctx.data?.party || {}, on = deskOn(ctx);
   const label = on ? (ps.mode === "auto" ? T(ctx, "Party · auto") : T(ctx, "Party til")) : T(ctx, "Party");
-  const btn = `<button class="ph-party${on ? " on" : ""}" data-act="py-phparty" aria-pressed="${on}">${esc(label)}</button>`;
+  const btn = `<button class="ph-party${on ? " on" : ""}" data-act="py-phparty" aria-pressed="${on}">${svg("disco")}<span>${esc(label)}</span></button>`;
   const end = html.indexOf(">");
   let out = `<section class="dk-card py-phc${on ? " sx-party" : ""}${html.slice('<section class="dk-card'.length, end + 1)}${btn}${html.slice(end + 1)}`;
   if (on) out = out.replace('<div class="dk-stage">', `<div class="dk-stage"><div class="py-phdesk">${deskHtml(ctx, lead, "phone")}</div>`);
@@ -350,8 +350,9 @@ export const css = `
 
 /* ------------------------------------------------ Musik: Party on the record player (ph-party) */
 .dk-card.py-phc { position: relative; }
-.ph-party { position: absolute; top: 12px; right: 12px; z-index: 5; height: 32px; padding: 0 12px; border: 0; border-radius: 16px; font: 800 12.5px var(--font-body); color: #E6E2F8; background: rgba(255,255,255,.12); cursor: pointer; }
-.ph-party.on { color: #fff; background: linear-gradient(135deg, #FF4FD8, #6E4AFF); box-shadow: 0 0 14px rgba(255,79,216,.5); }
+.ph-party { position: absolute; top: 14px; left: 14px; z-index: 20; display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px 0 12px; border: 1.5px solid rgba(255,255,255,.55); border-radius: 20px; font: 800 14px var(--font-body); color: #fff; background: rgba(17,14,32,.82); box-shadow: 0 4px 14px rgba(0,0,0,.35); cursor: pointer; }
+.ph-party .ic { width: 18px; height: 18px; }
+.ph-party.on { border-color: transparent; background: linear-gradient(135deg, #FF4FD8, #6E4AFF); box-shadow: 0 0 16px rgba(255,79,216,.55); }
 .dk-card.sx-party { box-shadow: 0 0 0 1.5px rgba(255,79,216,.55), 0 10px 30px rgba(110,74,255,.25); }
 .dk-card.sx-party .dk-stage { height: auto; aspect-ratio: auto; background: none; }
 .dk-card.sx-party .dk-stage > .dk { display: none; }
