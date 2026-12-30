@@ -4,16 +4,18 @@ import { acts as planActs, inputs as planInputs } from "./hv-party-plan.js";
 import { css as baseCss } from "./hv-style-party.js";
 import { css as sceneCss } from "./hv-party-scene.js";
 import { css as popCss, acts as popActs, inputs as popInputs, en as popEn } from "./hv-party-pop.js";
+import { acts as phoneActs, css as phoneCss, en as phoneEn } from "./hv-party-phone.js";
 
-const css = baseCss + sceneCss + popCss;
+const css = baseCss + sceneCss + popCss + phoneCss;
 
 export default {
   id: "party",
-  acts: { ...acts, ...planActs, ...popActs },
+  acts: { ...acts, ...planActs, ...popActs, ...phoneActs },
   inputs: { ...inputs, ...planInputs, ...popInputs },
   css,
   en: {
     ...popEn,
+    ...phoneEn,
     "Appetizer": "Appetizer",
     "Mellemret": "Intermediate course",
     "Kaffe og kage": "Coffee and cake",
