@@ -512,8 +512,9 @@ function render(ctx) {
     .join("")}</div>`;
 
   // 0.86.0: in party mode the DJ desk stands where the record player is (hv-party.js)
-  const desk = Party.partyMode(ctx) && !tv.tv ? `<section class="card s12 py-mucard">${Party.deskHtml(ctx, lead, "page")}</section>` : "";
-  const hero = desk || (tv.tv ? tv.html : (active ? playerCard(ctx, lead, { group }) : idleCard(ctx, { zs, cur, lead, group })) + tv.html);
+  // 0.91.0: while a party runs the player card has Party, and in party mode the desk is in it (hv-party-dj.js)
+  const desk = !tv.tv && (active || Party.partyMode(ctx)) ? Party.musicHero(ctx, lead, () => playerCard(ctx, lead, { group })) : "";
+  const hero = desk ? desk + tv.html : tv.tv ? tv.html : (active ? playerCard(ctx, lead, { group }) : idleCard(ctx, { zs, cur, lead, group })) + tv.html;
   const under = active && !tv.tv ? toolPanel(ctx, lead, { group }) : "";
 
   // Speakers: presets ("Hele huset" and every area with more than one speaker), then each speaker

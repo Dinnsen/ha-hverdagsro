@@ -68,7 +68,7 @@ const KITCHEN = `(async () => { ${READY} ${SEED(true, true, true)}
   if (root.querySelector('.kk-c').dataset.kk !== 'selskab') throw new Error('Selskab is not the first card');
   if (!card('selskab').querySelector('.kl-art img, .kl-art .py-kic')) throw new Error('no Let face');
   if (!root.querySelector('.kk-clock .py-kl')) throw new Error('no line under the date');
-  if (!card('musik').querySelector('.py-desk.mini')) throw new Error('no desk on the music card');
+  if (!card('musik').querySelector('.dj5.ms5')) throw new Error('no desk on the music card');
   const fx = root.querySelector('#py-kfx'); if (!fx.querySelector('.py-ball') || !fx.querySelector('.py-ny')) throw new Error('no light in the house');
   const z = (el) => +getComputedStyle(el).zIndex || 0;
   const ui = root.querySelector('#kk-ui'); if (fx.compareDocumentPosition(ui) & Node.DOCUMENT_POSITION_PRECEDING) throw new Error('the light is above the cards');
@@ -76,8 +76,8 @@ const KITCHEN = `(async () => { ${READY} ${SEED(true, true, true)}
   if (!card('selskab').querySelector('.py-kbig .py-sel')) throw new Error('no big card');
   root.querySelector('.py-kl').click(); await wait(1200);
   const pop = root.querySelector('.py-pop'); if (!pop) throw new Error('no popup');
-  if (!pop.querySelector('.py-tl') || !pop.querySelector('.py-desk.page') || !pop.querySelector('.py-lights')) throw new Error('the popup lacks a part');
-  pop.querySelector('.py-lights [data-v=beat]').click(); await wait(300);
+  if (!pop.querySelector('.py-tl') || !pop.querySelector('.dj5.dj3') || !pop.querySelector('.dj5 .djm-pl')) throw new Error('the popup lacks a part');
+  pop.querySelector('.djm-pl [data-v=beat]').click(); await wait(300);
   if (!calls.some((c) => c.type === 'hverdagsro/party/set' && c.light === 'beat')) throw new Error('the party light did not send');
   return 'kitchen: card, line, popup, desk, light';
 })()`;
@@ -85,7 +85,7 @@ const KITCHEN = `(async () => { ${READY} ${SEED(true, true, true)}
 /* Musik in party mode: the DJ desk where the record player is. */
 const MUSIK = `(async () => { ${READY} ${SEED(true, true)}
   ctx.go('musik'); await wait(900);
-  if (!root.querySelector('.py-mucard .py-desk.page')) throw new Error('no DJ desk on Musik');
+  if (!root.querySelector('.dk-card.sx-party .dj5.p5')) throw new Error('no DJ desk on Musik');
   return 'desk on Musik';
 })()`;
 

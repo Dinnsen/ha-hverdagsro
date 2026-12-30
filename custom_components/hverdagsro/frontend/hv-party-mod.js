@@ -3,15 +3,17 @@ import { acts, inputs, startTicker } from "./hv-party.js";
 import { acts as planActs, inputs as planInputs } from "./hv-party-plan.js";
 import { css as baseCss } from "./hv-style-party.js";
 import { css as sceneCss } from "./hv-party-scene.js";
+import { css as djCss, inputs as djInputs, en as djEn } from "./hv-party-dj.js";
 
-const css = baseCss + sceneCss;
+const css = baseCss + sceneCss + djCss;
 
 export default {
   id: "party",
   acts: { ...acts, ...planActs },
-  inputs: { ...inputs, ...planInputs },
+  inputs: { ...inputs, ...planInputs, ...djInputs },
   css,
   en: {
+    ...djEn,
     "Appetizer": "Appetizer",
     "Mellemret": "Intermediate course",
     "Kaffe og kage": "Coffee and cake",
