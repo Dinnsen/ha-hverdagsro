@@ -2,6 +2,12 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.91.1
+
+### Fixed
+- Musik: Party could not be switched on without a running party ("no party"). Party mode can now be switched on and off any time; the rest of a party's controls still need a party.
+- Musik: the Party button on the record player was hard to see and sat under the tonearm. It is now a solid button with an icon in the card's top-left corner.
+
 ## 0.91.0
 
 ### Changed

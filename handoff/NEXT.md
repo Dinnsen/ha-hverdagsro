@@ -1,6 +1,10 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-30 (0.91.0).
+Last updated: 2026-12-30 (0.91.1).
+
+## 0.91.1
+- `party/set` with only `mode` works without a running party (Party on Musik); anything else still needs one.
+- The Party pill (`.ph-party`) is solid, 40 px, with the disco icon, top-left on the record player.
 
 ## 0.91.0
 - Selskab 1:1 with prototype 5 (Design artifact "Hverdagsro – Selskab (Late Night)", Selskab5Kokken/Telefon/PC), built by
