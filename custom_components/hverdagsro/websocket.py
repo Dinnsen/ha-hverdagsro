@@ -1153,6 +1153,27 @@ async def ws_party_start(
 
 
 @websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/party/preview",
+        vol.Required("plan"): cv.string,
+        vol.Required("block"): cv.string,
+        vol.Optional("step"): vol.Any(None, cv.string),
+        vol.Optional("music", default=True): cv.boolean,
+        vol.Optional("ai", default=True): cv.boolean,
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_party_preview(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """Forhåndsvisning (0.89.0): run the party now, step by step, on the real lamps, speakers and screens."""
+    _party_plan(connection, family, msg["plan"])
+    await family.party.async_preview(msg["plan"], msg["block"], msg.get("step"), msg["music"], msg["ai"])
+    connection.send_result(msg["id"], family.party.state())
+
+
+@websocket_api.websocket_command(
     {vol.Required("type"): "hverdagsro/party/stop", vol.Optional("sleep", default=False): cv.boolean}
 )
 @websocket_api.async_response
@@ -1351,6 +1372,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_planner_places,
         ws_planner_link,
         ws_party_start,
+        ws_party_preview,
         ws_party_stop,
         ws_party_resume,
         ws_party_set,

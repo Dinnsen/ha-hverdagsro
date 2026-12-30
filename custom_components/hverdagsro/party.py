@@ -51,6 +51,10 @@ UNDO = timedelta(seconds=60)
 # A party is over this long after its last step, if nobody stopped it.
 TAIL = timedelta(hours=3)
 AI_TIMEOUT = 25
+# Forhåndsvisning (0.89.0): the lamps as they were before it, and how long it may stand still before it ends by itself
+PREVIEW_SNAP = "hverdagsro_party_preview"
+PREVIEW_IDLE = timedelta(minutes=30)
+PLAYING_STATES = ("playing", "paused", "buffering")
 # A menu to read (a picture or a PDF) is at most this big. It lies in the media folder only while the AI reads it.
 MAX_MENU_FILE = 6_000_000
 MENU_DIR = "hverdagsro-menu"
@@ -78,6 +82,10 @@ DEFAULT: dict[str, Any] = {
     "ended": None,
     "started": {},
     "speak": None,
+    # 0.89.0: the playlist the party started last (it is not started again by a step with the same playlist)
+    "playing": None,
+    # 0.89.0: Forhåndsvisning {music, ai, at}: the party runs now, step by step, by hand
+    "preview": None,
 }
 
 
@@ -311,6 +319,9 @@ class Party:
             if when <= now:
                 by_time = i
         manual = self.data.get("manual")
+        if self.data.get("preview"):
+            mi = next((i for i, (_w, s) in enumerate(times) if s["id"] == manual), 0)
+            return max(0, mi)
         if manual:
             mi = next((i for i, (_w, s) in enumerate(times) if s["id"] == manual), -1)
             if mi >= 0 and by_time <= mi:
@@ -362,6 +373,9 @@ class Party:
             "godnat": bool(d.get("godnat")),
             "speak": speak,
             "ended": d.get("ended"),
+            "preview": (
+                {"music": pv.get("music", True), "ai": pv.get("ai", True)} if (pv := d.get("preview")) else None
+            ),
         }
 
     # -------------------------------------------------------------------------------- running
@@ -420,7 +434,11 @@ class Party:
             await self.async_end(sleep=False)
             return
         _plan, block, times = sched
-        if self._now() > times[-1][0] + TAIL:
+        pv = d.get("preview")
+        if pv and self._now() - datetime.fromisoformat(pv["at"]) > PREVIEW_IDLE:
+            await self.async_end(sleep=True)
+            return
+        if not pv and self._now() > times[-1][0] + TAIL:
             await self.async_end(sleep=False)
             return
         i = self._index(times)
@@ -435,28 +453,47 @@ class Party:
 
     async def _apply(self, block: dict[str, Any], step: dict[str, Any], previous: dict[str, Any] | None) -> None:
         party = block["party"]
+        pv = self.data.get("preview") or {}
+        music = pv.get("music", True)
         if step.get("pause"):
-            await self._call("media_player", "media_pause", {"entity_id": party.get("music") or []})
+            if music:
+                await self._call("media_player", "media_pause", {"entity_id": party.get("music") or []})
         elif previous is None or previous.get("pause") or previous.get("scene") != step.get("scene"):
-            await self.apply_scene(party, step.get("scene", "Hygge"))
-        if step.get("say") and step["id"] not in self.data["said"]:
+            await self.apply_scene(party, step.get("scene", "Hygge"), with_music=music)
+        if step.get("say") and pv and not pv.get("ai", True):
+            pass
+        elif step.get("say") and step["id"] not in self.data["said"]:
             self.data["said"].append(step["id"])
             self._save()
             menu = party.get("menu") or []
             dishes = dishes_for(step, menu)
             await self.async_say(kind_for(step, menu), dishes[0]["id"] if dishes else None)
 
-    async def apply_scene(self, party: dict[str, Any], scene: str) -> None:
-        """The scene's light scene, and its playlist on the party's speakers at its volume."""
+    async def apply_scene(self, party: dict[str, Any], scene: str, with_music: bool = True) -> None:
+        """The scene's light scene, and its playlist on the party's speakers at its volume.
+        0.89.0: a playlist that already plays (the step before had the same one, or the step before paused it) goes on
+        where it is; it is not started from the beginning again."""
         cfg = (party.get("scenes") or {}).get(scene) or {}
         if cfg.get("look"):
             await self.async_look(cfg["look"])
         elif cfg.get("scene"):
             await self._call("scene", "turn_on", {"entity_id": cfg["scene"]})
         players = [p for p in party.get("music") or [] if self._usable(p)]
-        if not players:
+        if not players or not with_music:
             return
-        if cfg.get("uri"):
+        playing = self.data.get("playing") or {}
+        lead = self.hass.states.get(players[0])
+        going = bool(
+            cfg.get("uri")
+            and playing.get("uri") == cfg["uri"]
+            and playing.get("leader") == players[0]
+            and lead
+            and lead.state in PLAYING_STATES
+        )
+        if going:
+            if lead and lead.state != "playing":
+                await self._call("media_player", "media_play", {"entity_id": players})
+        elif cfg.get("uri"):
             from .music import music
 
             account = cfg.get("account") or await self._account()
@@ -466,6 +503,8 @@ class Party:
             if account:
                 try:
                     await music(self.hass).play(account, leader, cfg["uri"], "stop")
+                    self.data["playing"] = {"uri": cfg["uri"], "leader": leader}
+                    self._save()
                 except (HomeAssistantError, TimeoutError) as err:
                     _LOGGER.warning("Selskab: the playlist could not start: %s", err)
         else:
@@ -498,31 +537,75 @@ class Party:
             _LOGGER.warning("Selskab: %s.%s failed: %s", domain, service, err)
 
     # -------------------------------------------------------------------------------- from the screens
-    async def async_begin(self, plan_id: str, block_id: str) -> None:
+    async def async_begin(self, plan_id: str, block_id: str, preview: dict[str, Any] | None = None) -> None:
         found = self._find(plan_id, block_id)
         if not found:
             raise HomeAssistantError("no such party")
-        _plan, _block, day = found
+        _plan, block, day = found
         d = self.data
         await self._stop_light()
+        if preview is not None:
+            # the lamps the party can touch, as they are now, so they come back when the preview ends
+            lamps = self._party_lamps(block["party"])
+            if lamps:
+                await self._call("scene", "create", {"scene_id": PREVIEW_SNAP, "snapshot_entities": lamps})
+        first = preview.pop("step", None) if preview else None
         d.update(
             active=True,
             plan=plan_id,
             block=block_id,
             since=self._now().isoformat(),
-            manual=None,
+            manual=first,
             override=None,
             applied=None,
             said=[],
             godnat=False,
             ended=None,
             speak=None,
+            playing=None,
+            preview=preview,
         )
-        d["started"][f"{plan_id}:{block_id}:{day.isoformat()}"] = self._now().date().isoformat()
-        # only the last 20 starts are remembered
-        d["started"] = dict(list(d["started"].items())[-20:])
+        if preview is None:
+            d["started"][f"{plan_id}:{block_id}:{day.isoformat()}"] = self._now().date().isoformat()
+            # only the last 20 starts are remembered
+            d["started"] = dict(list(d["started"].items())[-20:])
         self._save()
         await self._step()
+
+    def _party_lamps(self, party: dict[str, Any]) -> list[str]:
+        """Every lamp the party's scenes and party light can change."""
+        lamps: set[str] = set(party.get("lights") or [])
+        for cfg in (party.get("scenes") or {}).values():
+            lamps.update((cfg or {}).get("look") or {})
+            sc = self.hass.states.get(str((cfg or {}).get("scene") or ""))
+            if sc:
+                lamps.update(x for x in sc.attributes.get("entity_id") or [] if str(x).startswith("light."))
+        return sorted(x for x in lamps if self._usable(x))
+
+    async def async_preview(
+        self, plan_id: str, block_id: str, step: str | None, music: bool = True, ai: bool = True
+    ) -> None:
+        """Forhåndsvisning (0.89.0): the party runs now, step by step by hand, on the real lamps and speakers and
+        screens. It is not counted as started, and the lamps come back as they were when it ends."""
+        d = self.data
+        if d["active"] and not d.get("preview"):
+            raise HomeAssistantError("a party is running")
+        options = {"music": music, "ai": ai, "at": self._now().isoformat()}
+        if not d["active"] or d["plan"] != plan_id or d["block"] != block_id:
+            if d["active"]:
+                await self.async_end(sleep=True)
+            await self.async_begin(plan_id, block_id, {**options, "step": step})
+            return
+        if d["preview"].get("music", True) and not music:
+            found = self._find(plan_id, block_id)
+            await self._call(
+                "media_player", "media_pause", {"entity_id": found[1]["party"].get("music") or [] if found else []}
+            )
+        d["preview"] = options
+        self._save()
+        if step:
+            d["said"] = []
+            await self.async_set(step=step)
 
     async def async_end(self, sleep: bool) -> None:
         d = self.data
@@ -532,10 +615,16 @@ class Party:
         found = self._find(d["plan"], d["block"])
         if found:
             players = found[1]["party"].get("music") or []
-        d.update(active=False, ended=self._now().isoformat(), godnat=False, speak=None)
+        preview = d.get("preview")
+        d.update(
+            active=False, ended=None if preview else self._now().isoformat(), godnat=False, speak=None, preview=None
+        )
+        d["playing"] = None
         self._save()
         await self._stop_light()
-        if sleep:
+        if preview and self.hass.states.get(f"scene.{PREVIEW_SNAP}"):
+            await self._call("scene", "turn_on", {"entity_id": f"scene.{PREVIEW_SNAP}", "transition": 2})
+        if sleep or (preview and preview.get("music", True)):
             await self._call("media_player", "media_pause", {"entity_id": players})
 
     async def async_resume(self) -> bool:

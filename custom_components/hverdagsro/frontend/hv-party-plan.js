@@ -19,6 +19,8 @@ import { rooms as houseRooms, budLook, nowLook, offLook, builderHtml, houseSvg, 
 const T = (ctx, s, v) => ctx.t(s, v);
 const nid = (p) => `${p}${Math.random().toString(36).slice(2, 10)}`;
 const PP = { plQ: "", plHits: [], menuBusy: false, murl: "", cnew: false };
+/* Forhåndsvisning (0.89.0): with or without music and the AI's speech (the lamps always) */
+const PV = { music: true, ai: true, busy: false };
 /* A request from the block's link: Planlægger opens on this tab (read by hv-plans). */
 export const GO = { tab: null };
 /* The open sheet: a step, a dish, the menu's AI or a scene in the settings. */
@@ -93,8 +95,14 @@ export function partyPlanHtml(ctx, p, b, edit) {
     : P.auto
       ? t("Starter kl. {t} af sig selv · {d}", { t: dot(P.start), d: when })
       : t("Starter kl. {t}, når I trykker Start nu · {d}", { t: dot(P.start), d: when });
+  const st = ctx.data?.party || {};
+  const live = !!st.active && !st.preview;
+  const here = !!st.active && !!st.preview && st.plan === p.id && st.block === b.id;
+  const pvGo = ctx.isParent && (P.steps || []).length && !live && !here
+    ? `<button class="pp-go pp-pvgo" data-act="pv-go" aria-label="${esc(t("Forhåndsvis"))}">${svg("eye")}<span>${esc(t("Forhåndsvis"))}</span></button>`
+    : "";
   const head = `<div class="pp-h" style="--a:${k.c1};--b:${k.c2}"><span class="pp-ic">${svg(k.ic)}</span><b>${esc(t(k.n))}</b>
-    ${day?.date ? `<button class="pp-go" data-act="py-start" data-plan="${esc(p.id)}" data-blk="${esc(b.id)}">${svg("play")}${esc(t("Start nu"))}</button>` : ""}<small>${esc(sub)}</small></div>`;
+    <span class="pp-gos">${pvGo}${day?.date && !here ? `<button class="pp-go" data-act="py-start" data-plan="${esc(p.id)}" data-blk="${esc(b.id)}">${svg("play")}${esc(t("Start nu"))}</button>` : ""}</span><small>${esc(sub)}</small></div>`;
   const A = cfgOf(ctx, P).ai || {};
   const tone = TONES.find(([v]) => v === A.tone)?.[1] || "Hjertelig", len = LENGTHS.find(([v]) => v === A.len)?.[1] || "Mellem";
   const meta = `<div class="pp-meta"><label class="pp-mt">${svg("clock")}<input type="time" value="${esc(P.start)}" data-in="pp-f" data-f="start" aria-label="${esc(t("Start"))}"${ro}></label>
@@ -105,6 +113,7 @@ export function partyPlanHtml(ctx, p, b, edit) {
     const sc = SCN[s.scene] || SCN.Hygge;
     const flags = `${s.say ? `<em>✦</em>` : ""}${s.pause ? svg("pause") : ""}${(s.courses || []).length ? svg("food") : ""}${s.check ? svg("moon") : ""}`;
     const inner = `<time class="num">${esc(dot(s.t))}</time><i class="pp-d"></i><span class="pp-sn">${esc(s.title || t("Punkt"))}${(s.courses || []).length ? `<small>${esc(lower((s.courses || []).map((c) => t(c))))}</small>` : ""}</span><span class="pp-fl">${flags}</span><u>${esc(t(sc.n))}</u>`;
+    if (here) return `<button class="pp-st${st.step === s.id ? " pv-on" : ""}" data-act="pv-jump" data-sid="${esc(s.id)}" style="--a:${sc.c1};--b:${sc.c2}" aria-current="${st.step === s.id}">${inner}</button>`;
     return edit
       ? `<button class="pp-st" data-act="pp-step" data-sid="${esc(s.id)}" style="--a:${sc.c1};--b:${sc.c2}">${inner}</button>`
       : `<div class="pp-st" style="--a:${sc.c1};--b:${sc.c2}">${inner}</div>`;
@@ -123,7 +132,48 @@ export function partyPlanHtml(ctx, p, b, edit) {
   const set = ctx.isParent
     ? `<button class="pp-set" data-act="pp-set">${svg("gear")}<span><b>${esc(t("Scener, højttalere, lys og AI"))}</b><small>${esc(t("Fælles for alle selskaber · Planlægger › Selskab"))}</small></span>${svg("chev")}</button>`
     : "";
-  return `<div class="pp" data-pblk="${esc(b.id)}" data-plan="${esc(p.id)}">${head}${meta}${tid}${menu}${set}</div>`;
+  return `<div class="pp" data-pblk="${esc(b.id)}" data-plan="${esc(p.id)}">${head}${here ? pvBar(ctx, P, st, edit) : ""}${meta}${tid}${menu}${set}</div>`;
+}
+
+/* Forhåndsvisning (0.89.0): the party runs now, step by step by hand, on the lamps, speakers and screens. */
+function pvBar(ctx, P, st, edit) {
+  const t = (s, v) => T(ctx, s, v);
+  const steps = ordered(P), i = Math.max(0, steps.findIndex((x) => x.id === st.step)), s = steps[i] || {};
+  const scene = st.scene || s.scene || "Hygge", sc = SCN[scene] || SCN.Hygge;
+  const c = (cfgOf(ctx, P).scenes || {})[scene] || {};
+  const pv = st.preview || {};
+  const what = [
+    `${svg("sun")}${esc(c.look ? t("{n} rum tændt", { n: litRooms(ctx, c.look) }) : c.scene ? ctx.name(c.scene) : t("Lyset røres ikke"))}`,
+    s.pause ? `${svg("pause")}${esc(t("Musikken holder pause"))}` : `${svg("music")}${esc(pv.music === false ? t("Uden musik") : [c.name || t("Ingen playlist"), c.vol != null ? `${c.vol} %` : ""].filter(Boolean).join(" · "))}`,
+    s.say ? `<em>✦</em>${esc(pv.ai === false ? t("AI'en er slået fra") : t("AI'en siger noget"))}` : "",
+  ].filter(Boolean).map((x) => `<span>${x}</span>`).join("");
+  const opt = (f, ic, n) => `<button class="pp-chip${pv[f] !== false ? " on" : ""}" data-act="pv-opt" data-f="${f}" aria-pressed="${pv[f] !== false}">${svg(ic)}${esc(t(n))}</button>`;
+  return `<div class="pp-pv" style="--a:${sc.c1};--b:${sc.c2}">
+    <div class="pp-pvh"><i class="pp-pvdot"></i><b>${esc(t("Forhåndsvisning"))}</b>${opt("music", "music", "Musik")}${opt("ai", "sparkle", "AI")}<button class="pp-pvend" data-act="pv-end">${esc(t("Afslut"))}</button></div>
+    <div class="pp-pvs"><button class="pp-pvb" data-act="pv-step" data-d="-1" aria-label="${esc(t("Forrige punkt"))}"${i ? "" : " disabled"}>${svg("back")}</button>
+      <div class="pp-pvc"><time class="num">${esc(dot(s.t))}</time><b>${esc(s.title || t("Punkt"))}</b><u>${esc(t(sc.n))}</u><small class="num">${i + 1}/${steps.length}</small></div>
+      <button class="pp-pvb" data-act="pv-step" data-d="1" aria-label="${esc(t("Næste punkt"))}"${i < steps.length - 1 ? "" : " disabled"}>${svg("go")}</button></div>
+    <div class="pp-pvw">${what}</div>
+    ${edit || ctx.isParent ? `<div class="pp-pva">${edit ? `<button class="pp-chip" data-act="pp-step" data-sid="${esc(s.id)}">${svg("edit")}${esc(t("Ret punktet"))}</button>` : ""}${ctx.isParent ? `<button class="pp-chip" data-act="ps-scene" data-scn="${esc(scene)}">${svg("sun")}${esc(t("Ret scenen"))}</button>` : ""}</div>` : ""}
+  </div>`;
+}
+const partyAt = (ctx, el) => {
+  const [pid, bid] = at(el);
+  return find(ctx, pid, bid).b?.party || null;
+};
+async function pvCall(ctx, el, payload) {
+  if (PV.busy) return;
+  const [pid, bid] = at(el);
+  PV.busy = true;
+  try {
+    const r = await ctx.ws("party/preview", { plan: pid, block: bid, music: PV.music, ai: PV.ai, ...payload });
+    if (r && ctx.data) ctx.data.party = r;
+  } catch (e) {
+    ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: e?.message || e }));
+  } finally {
+    PV.busy = false;
+    ctx.render(true);
+  }
 }
 
 /* ---------------------------------------------------------------- the sheets */
@@ -265,7 +315,8 @@ export function partySettingsHtml(ctx) {
     <div class="pp-k">${esc(t("Tone"))}</div><div class="pp-chips">${TONES.map(([v, n]) => chip(A.tone === v, "ps-ai", `data-f="tone" data-v="${v}"`, esc(t(n)))).join("")}</div>
     <div class="pp-k">${esc(t("Længde"))}</div><div class="pp-chips">${LENGTHS.map(([v, n, d]) => chip(A.len === v, "ps-ai", `data-f="len" data-v="${v}" title="${esc(t(d))}"`, esc(t(n)))).join("")}</div>
     <div class="pp-k">${esc(t("Stemme"))}</div><div class="pp-sel"><select data-in="ps-ai" data-f="tts" aria-label="${esc(t("Stemme"))}">${ttsList.map((id) => `<option value="${esc(id)}"${id === eng ? " selected" : ""}>${esc(ctx.name(id))}</option>`).join("") || `<option value="">${esc(t("Ingen tekst-til-tale"))}</option>`}</select>${vs.length ? `<select data-in="ps-ai" data-f="voice" aria-label="${esc(t("Stemme"))}"><option value="">${esc(t("Standardstemme"))}</option>${vs.map((v) => `<option value="${esc(v.id)}"${A.voice === v.id ? " selected" : ""}>${esc(v.name)}</option>`).join("")}</select>` : ""}</div>
-    <div class="pp-k">${esc(t("Siges i"))}</div><div class="pp-chips">${[["kok", "Køkken"], ["stue", "Stue + køkken"], ["alle", "Hele huset"]].map(([v, n]) => chip(A.where === v, "ps-where", `data-v="${v}"`, esc(t(n)))).join("")}<button class="pp-hear" data-act="ps-hear">${svg("play")}${esc(t("Hør den"))}</button></div></section>`;
+    <div class="pp-k">${esc(t("Siges i"))}</div><div class="pp-chips">${sp.map((id) => chip((A.speakers || []).includes(id), "ps-aisp", `data-id="${esc(id)}"`, esc(ctx.name(id)))).join("") || `<small class="pp-none">${esc(t("Ingen højttalere"))}</small>`}</div>
+    ${(A.speakers || []).length ? "" : `<small class="pp-none">${esc(t("Ingen valgt: siges hvor musikken spiller"))}</small>`}<button class="pp-hear" data-act="ps-hear">${svg("play")}${esc(t("Hør den"))}</button></section>`;
   const files = ctx.load("pp-wifi-files", () => ctx.ws("party/wifi").then((r) => r?.files || []).catch(() => []), 600e3) || [];
   const src = wifiUrl(ctx, C.wifi);
   const local = String(C.wifi || "").startsWith("/local/");
@@ -378,6 +429,35 @@ export const acts = {
   "pp-tog": (el, ev, ctx) => {
     const [pid, bid] = at(el);
     save(ctx, pid, bid, (P) => (P[el.dataset.f] = !P[el.dataset.f]));
+  },
+  "pv-go": (el, ev, ctx) => {
+    const P = partyAt(ctx, el);
+    PV.music = true;
+    PV.ai = true;
+    pvCall(ctx, el, { step: P ? ordered(P)[0]?.id : null });
+  },
+  "pv-jump": (el, ev, ctx) => pvCall(ctx, el, { step: el.dataset.sid }),
+  "pv-step": (el, ev, ctx) => {
+    const P = partyAt(ctx, el), steps = P ? ordered(P) : [];
+    const i = steps.findIndex((x) => x.id === ctx.data?.party?.step);
+    const next = steps[Math.max(0, Math.min(steps.length - 1, i + +el.dataset.d))];
+    if (next) pvCall(ctx, el, { step: next.id });
+  },
+  "pv-opt": (el, ev, ctx) => {
+    const pv = ctx.data?.party?.preview || {};
+    PV.music = pv.music !== false;
+    PV.ai = pv.ai !== false;
+    PV[el.dataset.f] = !PV[el.dataset.f];
+    pvCall(ctx, el, {});
+  },
+  "pv-end": async (el, ev, ctx) => {
+    try {
+      const r = await ctx.ws("party/stop", { sleep: false });
+      if (r && ctx.data) ctx.data.party = r;
+    } catch (e) {
+      ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: e?.message || e }));
+    }
+    ctx.render(true);
   },
   "pp-step": (el, ev, ctx) => {
     const [pid, bid] = at(el);
@@ -614,6 +694,14 @@ export const acts = {
   },
   "ps-white": (el, ev, ctx) => setC(ctx, (C) => (C.white_off = !C.white_off)),
   "ps-ai": (el, ev, ctx) => setC(ctx, (C) => (C.ai = { ...C.ai, [el.dataset.f]: el.dataset.v })),
+  // 0.89.0: the AI speaks on one or more of the house's speakers
+  "ps-aisp": (el, ev, ctx) => {
+    setC(ctx, (C) => {
+      const s = new Set(C.ai?.speakers || []);
+      s.has(el.dataset.id) ? s.delete(el.dataset.id) : s.add(el.dataset.id);
+      C.ai = { ...C.ai, speakers: [...s] };
+    });
+  },
   "ps-where": (el, ev, ctx) => setC(ctx, (C) => (C.ai = { ...C.ai, where: el.dataset.v, speakers: where(ctx, el.dataset.v) })),
   "ps-hear": async (el, ev, ctx) => {
     const s = seed(ctx);

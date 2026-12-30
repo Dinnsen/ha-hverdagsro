@@ -121,6 +121,22 @@ const PLAN = `(async () => { ${READY} ${SEED(false)}
   sh().querySelector('[data-act=pp-dart]').click(); await wait(400);
   if (ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party.menu[0].art !== 4) throw new Error('the plate did not change');
   sh().querySelector('[data-close]').click(); await wait(400);
+  // 0.89.0: Forhåndsvisning: step through the party on the lamps, speakers and screens, and end it
+  const pvs = () => calls.filter((c) => c.type === 'hverdagsro/party/preview');
+  root.querySelector('.pn-party .pp [data-act=pv-go]').click(); await wait(500);
+  const bar = () => root.querySelector('.pn-party .pp-pv');
+  if (!bar() || !pvs().length) throw new Error('the preview did not start');
+  const first = pvs().at(-1).step; if (!first || root.querySelector('.pn-party .pp-st.pv-on')?.dataset.sid !== first) throw new Error('the first step is not shown: ' + first);
+  bar().querySelector('[data-act=pv-step][data-d="1"]').click(); await wait(400);
+  const second = pvs().at(-1).step; if (second === first || root.querySelector('.pn-party .pp-st.pv-on')?.dataset.sid !== second) throw new Error('Næste did not step');
+  const rows = root.querySelectorAll('.pn-party .pp-st[data-act=pv-jump]'); rows[rows.length - 1].click(); await wait(400);
+  if (pvs().at(-1).step !== rows[rows.length - 1].dataset.sid) throw new Error('a row did not jump');
+  bar().querySelector('[data-act=pv-opt][data-f=music]').click(); await wait(400);
+  if (pvs().at(-1).music !== false || bar().querySelector('[data-act=pv-opt][data-f=music]').classList.contains('on')) throw new Error('Musik did not turn off');
+  if (!bar().querySelector('[data-act=ps-scene]')) throw new Error('no Ret scenen');
+  const bw = bar().getBoundingClientRect(); if (bw.right > innerWidth + 1) throw new Error('the bar sticks out');
+  bar().querySelector('[data-act=pv-end]').click(); await wait(400);
+  if (bar() || !calls.some((c) => c.type === 'hverdagsro/party/stop')) throw new Error('the preview did not end');
   // a new, empty Selskab block offers the templates; Juleaften fills it
   const pl = ctx.data.planner.plans.find((x) => x.id === 'pfest');
   const nbq = { id: 'bq', type: 'party', day: 'd1', title: '', text: '', items: [], lists: [], party: null };
@@ -146,6 +162,13 @@ const SETTINGS = `(async () => { ${READY} ${SEED(false)}
   if (JSON.stringify(s.music) !== JSON.stringify(['media_player.stue'])) throw new Error('the speakers changed: ' + JSON.stringify(s.music));
   root.querySelector('.pp-setp [data-act=ps-wifi]').click(); await wait(500);
   if (ctx.data.settings.party.wifi !== '/local/billeder/wifi-gaester.png') throw new Error('the wifi picture was not used');
+  // 0.89.0: the AI speaks on one or more of the house's speakers
+  if (root.querySelector('.pp-setp [data-act=ps-where]')) throw new Error('the old Siges i choice is still there');
+  const aisp = [...root.querySelectorAll('.pp-setp [data-act=ps-aisp]')]; if (aisp.length < 2) throw new Error('no speakers for the AI');
+  const was = ctx.data.settings.party?.ai?.speakers || [];
+  for (const x of aisp.slice(0, 2)) { root.querySelector('.pp-setp [data-act=ps-aisp][data-id="' + x.dataset.id + '"]').click(); await wait(400); }
+  const now = ctx.data.settings.party.ai.speakers;
+  for (const x of aisp.slice(0, 2)) if (now.includes(x.dataset.id) === was.includes(x.dataset.id)) throw new Error('the AI speakers did not change: ' + JSON.stringify(now));
   root.querySelector('.pp-setp [data-act=ps-scene][data-scn=Fest]').click(); await wait(500);
   const sh = root.querySelector('.sheet.pp-sh'); if (!sh || !sh.querySelector('[data-in=ps-plq]')) throw new Error('no scene sheet');
   const vol = sh.querySelector('[data-in=ps-sc][data-f=vol]'); vol.value = '42'; vol.dispatchEvent(new Event('change', { bubbles: true })); await wait(500);
