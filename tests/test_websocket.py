@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -613,3 +614,15 @@ async def test_client_log_broken_picture(
     assert msg["success"]
     assert 'Hverdagsro hid a broken picture on a screen: {"broken"' in caplog.text
     assert "Hverdagsro touch" not in caplog.text
+
+
+async def test_client_log_screen_corner(
+    hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator, caplog: Any
+) -> None:
+    """0.90.3: a screen without broken pictures tells what lies in its corner at info level only."""
+    caplog.set_level(logging.INFO, logger="custom_components.hverdagsro")
+    client = await hass_ws_client(hass)
+    msg = await _ws(client, 1, type="hverdagsro/client_log", data='pic {"broken":[],"corner":["div.kk-ui"]}')
+    assert msg["success"]
+    assert 'Hverdagsro screen corner: {"broken":[]' in caplog.text
+    assert "broken picture" not in caplog.text

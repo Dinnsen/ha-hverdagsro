@@ -378,12 +378,15 @@ function skyReport(ctx, how) {
 const PIC = { on: false, seen: [], sent: false };
 const picPath = (src) => String(src || "").replace(/[?#].*$/, "").replace(/^https?:\/\/[^/]+/, "").slice(-120);
 function picHide(img) {
-  if (!img || img.tagName !== "IMG" || img.dataset.kkBroken) return;
+  // 0.90.3: an SVG <image> too (a room drawing's TV picture)
+  const svgImg = img?.tagName?.toLowerCase() === "image" && img.namespaceURI === "http://www.w3.org/2000/svg";
+  if (!img || (img.tagName !== "IMG" && !svgImg) || img.dataset?.kkBroken) return;
   img.dataset.kkBroken = "1";
-  img.style.display = "none";
+  if (svgImg) img.setAttribute("visibility", "hidden");
+  else img.style.display = "none";
   if (PIC.seen.length < 8) {
     const b = img.getBoundingClientRect();
-    PIC.seen.push({ src: picPath(img.currentSrc || img.getAttribute("src")), at: [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)], in: String(img.parentElement?.className || img.parentElement?.tagName || "").slice(0, 60) });
+    PIC.seen.push({ src: picPath(img.currentSrc || img.getAttribute("src") || img.getAttribute("href")), at: [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)], in: String(img.parentElement?.className || img.parentElement?.tagName || "").slice(0, 60) });
   }
 }
 function picScan(ctx) {
@@ -400,16 +403,35 @@ function picWatch(ctx) {
   picScan(ctx);
   setTimeout(() => {
     picScan(ctx);
-    if (PIC.sent || !PIC.seen.length) return;
+    if (PIC.sent) return;
     PIC.sent = true;
-    const cls = (e) => `${e.tagName.toLowerCase()}${e.id ? "#" + e.id : ""}.${String(e.className?.baseVal ?? e.className ?? "").split(/\s+/).slice(0, 2).join(".")}`;
-    let corner = [];
+    const cls = (e) => `${e.tagName.toLowerCase()}${e.id ? "#" + e.id : ""}.${String(e.className?.baseVal ?? e.className ?? "").split(/\s+/).filter(Boolean).slice(0, 2).join(".")}`;
+    // 0.90.3: what lies in the top corner, also inside shadow roots, and every picture-like element whose box covers it
+    let corner = [], boxes = [];
     try {
-      corner = [...document.elementsFromPoint(10, 10), ...(ctx.root.elementsFromPoint?.(10, 10) || [])].slice(0, 8).map(cls);
+      const seen = new Set();
+      const deep = (r) => {
+        for (const e of r.elementsFromPoint?.(12, 12) || []) {
+          if (seen.has(e)) continue;
+          seen.add(e);
+          corner.push(cls(e));
+          if (e.shadowRoot) deep(e.shadowRoot);
+        }
+      };
+      deep(document);
+      const walk = (r) => {
+        for (const e of r.querySelectorAll("img,image,svg,canvas,video,audio,iframe,object,embed,input,picture")) {
+          const b = e.getBoundingClientRect();
+          if (b.left <= 24 && b.top <= 24 && b.right >= 4 && b.bottom >= 4 && b.width < 300) boxes.push(`${cls(e)} ${Math.round(b.left)},${Math.round(b.top)} ${Math.round(b.width)}x${Math.round(b.height)}`);
+        }
+        for (const e of r.querySelectorAll("*")) if (e.shadowRoot) walk(e.shadowRoot);
+      };
+      walk(document);
     } catch (e) {
-      corner = [];
+      corner.push("error");
     }
-    ctx.ws("client_log", { data: "pic " + JSON.stringify({ broken: PIC.seen, corner }).slice(0, 1500) }).catch(() => {});
+    const data = "pic " + JSON.stringify({ broken: PIC.seen, corner: corner.slice(0, 14), boxes: boxes.slice(0, 10), ua: navigator.userAgent.replace(/\s*\(.*?\)/g, "").slice(0, 120) });
+    ctx.ws("client_log", { data: data.slice(0, 2000) }).catch(() => {});
   }, 20000);
 }
 

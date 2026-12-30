@@ -1,6 +1,11 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-30 (0.90.2).
+Last updated: 2026-12-30 (0.90.3).
+
+## 0.90.3
+- 0.90.2 found no broken <img> on the kitchen tablet, but the sad-face icon stayed. `picWatch` now also hides SVG
+  <image> errors and always sends one "pic" report (corner stack through shadow roots, small picture-like boxes over
+  the corner, user agent) → INFO "Hverdagsro screen corner". Set the integration's log level to info to read it.
 
 ## 0.90.2
 - Køkkenskærmen hides a picture that cannot be fetched (`picWatch` in hv-kokken.js: capture listener for `error` on the

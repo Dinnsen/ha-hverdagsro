@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.90.3
+
+### Fixed
+- Køkkenskærmen: a picture in a room drawing (SVG) that cannot be fetched is hidden too. The screen tells Home Assistant's log once what lies in its top corner (element classes only, at info level), to find an icon seen there on a tablet.
+
 ## 0.90.2
 
 ### Fixed
