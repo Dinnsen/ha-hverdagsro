@@ -572,9 +572,7 @@ function cMusik(ctx) {
 /* 0.86.0: Selskab – the party's step now (hv-party.js); only on the day of a party. Its popup is a wide Let popup. */
 function cSelskab(ctx) {
   Party.setPopup(popWide);
-  const c = Party.kitchenCard(ctx);
-  if (c && !K.full) c.let = () => lf(c.face.art, c.face.val, c.face.sub);
-  return c;
+  return Party.kitchenCard(ctx); // prototype 5: its own small card (hv-party-kk.js), in Let and Fuld
 }
 
 function cBiler(ctx) {
@@ -1000,7 +998,7 @@ function html(ctx) {
   const row = L.map((c, i) => {
     const big = i === fo;
     const lt = !K.full && c.let;
-    return `<div class="kk-c${big ? " big" : ""}" data-kk="${c.k}" style="--c:${(!K.full && c.lc) || C[c.k]}">
+    return `<div class="kk-c${big ? " big" : ""}" data-kk="${c.k}" style="--c:${(!K.full && c.lc) || C[c.k]}${c.style ? `;${c.style}` : ""}">
       <button class="kk-hit" data-act="kk-focus" data-k="${c.k}" aria-label="${esc(c.label)}" ${big ? "hidden" : ""}></button>
       <span class="kk-h">${head(c.k, c.icon, c.label.toUpperCase())}</span>
       <span class="kk-acts">${big ? `<button class="kk-pin${K.pin === c.k ? " on" : ""}" data-act="kk-pin" data-k="${c.k}" aria-pressed="${K.pin === c.k}" aria-label="${esc(t(K.pin === c.k ? "Fastgjort: lukker ikke af sig selv" : "Fastgør, så den ikke lukker af sig selv"))}">${PIN}</button>` : ""}${c.open ? `<button class="kk-open" data-act="kk-open" data-k="${c.k}" tabindex="${big ? 0 : -1}">${esc(t("Åbn"))}${svg("chev")}</button>` : ""}</span>

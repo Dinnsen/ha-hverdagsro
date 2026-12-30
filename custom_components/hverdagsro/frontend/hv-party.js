@@ -13,6 +13,7 @@ import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { plateUri, plateFor } from "./hv-party-art.js";
 import { IMAGES, loadImage } from "./hv-plan-blocks.js";
+import * as KK from "./hv-party-kk.js";
 
 /* ---------------------------------------------------------------- what a party is made of */
 export const SCN = {
@@ -355,33 +356,16 @@ export function homeCard(ctx) {
 }
 
 /* ---------------------------------------------------------------- Køkkenskærmen */
-/* The card in the kitchen's row (hv-kokken.js MAKERS). */
+/* The card in the kitchen's row (hv-kokken.js MAKERS) and the line under the date: drawn by hv-party-kk.js
+   (prototype 5's small and big card and the line). */
 export function kitchenCard(ctx) {
   const M = model(ctx);
   if (!M) return null;
-  const t = (s, v) => T(ctx, s, v);
-  const s = M.step, dl = dishes(M, s);
-  const pic = dl[0] ? `<img class="py-kimg" src="${esc(imgUrl(ctx, dl[0]))}" alt="">` : `<span class="py-kic" style="${sceneStyle(s?.scene)}">${svg((SCN[s?.scene] || SCN.Hygge).ic)}</span>`;
-  const small = `${pic}<b class="kk-v t">${esc(s ? s.title : t("Kl. {t}", { t: dot(M.steps[0]?.t) }))}</b><small class="py-ksub">${esc(s ? dot(s.t) : t(M.k.n))}</small>`;
-  const big = () => {
-    const sel = selStep(M);
-    const more = dishes(M, sel).length
-      ? ""
-      : `<div class="py-kmore">${M.next ? `<div class="py-knext"><small>${esc(t("Næste"))}</small><b>${esc(M.next.title)}</b><span class="num">${esc(dot(M.next.t))}</span></div>` : ""}${countdownHtml(ctx, M, "sm")}${M.live ? `<div class="py-scs sm">${SCENES.map((k) => `<button class="py-scb${M.scene === k ? " on" : ""}" data-act="py-scene" data-v="${k}" style="${sceneStyle(k)}"><span>${svg(SCN[k].ic)}</span>${esc(t(SCN[k].n))}</button>`).join("")}</div>` : ""}</div>`;
-    return `<div class="py-kbig">${stepPanel(ctx, M, { big: true })}${more}</div>`;
-  };
-  // Let's face (hv-kokken.js wraps it with lf): the drawing, the value and one short line
-  const face = { art: dl[0] ? `<img class="py-kart" src="${esc(imgUrl(ctx, dl[0]))}" alt="">` : `<span class="py-kic big" style="${sceneStyle(s?.scene || M.steps[0]?.scene)}">${svg(M.live ? (SCN[s?.scene] || SCN.Hygge).ic : M.k.ic)}</span>`, val: esc(s ? s.title : t(M.k.n)), sub: s ? dot(s.t) : t("Kl. {t}", { t: dot(M.steps[0]?.t) }) };
-  return { k: "selskab", label: t("Selskab"), icon: "party", lc: M.k.c1, small, big, face, open: (c) => openPopup(c) };
+  return { k: "selskab", label: T(ctx, "Selskab"), icon: "party", lc: KK.cardColour(ctx, M), style: KK.cardStyle(ctx, M), small: KK.small(ctx, M), big: () => KK.big(ctx, M), open: (c) => openPopup(c) };
 }
-/* The line under the date and the occasion on the kitchen's front. */
 export function kitchenLine(ctx) {
   const M = model(ctx);
-  if (!M) return "";
-  const t = (s, v) => T(ctx, s, v);
-  const s = M.step, span = M.steps.length > 1 ? M.steps[M.steps.length - 1].at - M.steps[0].at : 1;
-  const prog = M.live ? Math.max(0, Math.min(100, ((Date.now() - M.steps[0].at) / span) * 100)) : 0;
-  return `<button class="py-kl${M.ny ? " ny" : ""}" data-act="py-open" style="--k1:${M.k.c1};--k2:${M.k.c2}"><span class="py-kli">${svg(M.k.ic)}</span><span class="py-klt"><small>${esc(M.live ? t("Selskab · nu") : t("Selskab i dag"))}</small><b>${esc(M.live && s ? s.title : M.p.title || t(M.k.n))}</b><span>${esc(M.live ? (M.next ? t("Næste: {n} kl. {t}", { n: M.next.title, t: dot(M.next.t) }) : t("Sidste punkt")) : t("Starter kl. {t}", { t: dot(M.steps[0]?.t) }))}</span></span>${M.live ? `<i class="py-klp"><i style="width:${prog.toFixed(1)}%"></i></i>` : ""}</button>`;
+  return M ? KK.line(ctx, M) : "";
 }
 export function kitchenTop(ctx) {
   const M = model(ctx);

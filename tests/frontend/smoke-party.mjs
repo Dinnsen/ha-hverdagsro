@@ -66,15 +66,15 @@ const KITCHEN = `(async () => { ${READY} ${SEED(true, true, true)}
   ${SEED(true, true, true)} await wait(600);
   const card = (k) => root.querySelector('.kk-c[data-kk=' + k + ']');
   if (root.querySelector('.kk-c').dataset.kk !== 'selskab') throw new Error('Selskab is not the first card');
-  if (!card('selskab').querySelector('.kl-art img, .kl-art .py-kic')) throw new Error('no Let face');
-  if (!root.querySelector('.kk-clock .py-kl')) throw new Error('no line under the date');
+  if (!card('selskab').querySelector('.kkp-sm .kkp-img img, .kkp-sm .kkp-ic')) throw new Error('no small Selskab face');
+  if (!root.querySelector('.kk-clock .kkp-l')) throw new Error('no line under the date');
   if (!card('musik').querySelector('.py-desk.mini')) throw new Error('no desk on the music card');
   const fx = root.querySelector('#py-kfx'); if (!fx.querySelector('.py-ball') || !fx.querySelector('.py-ny')) throw new Error('no light in the house');
   const z = (el) => +getComputedStyle(el).zIndex || 0;
   const ui = root.querySelector('#kk-ui'); if (fx.compareDocumentPosition(ui) & Node.DOCUMENT_POSITION_PRECEDING) throw new Error('the light is above the cards');
   card('selskab').querySelector('.kk-hit').click(); await wait(1200);
-  if (!card('selskab').querySelector('.py-kbig .py-sel')) throw new Error('no big card');
-  root.querySelector('.py-kl').click(); await wait(1200);
+  if (!card('selskab').querySelector('.kkp-big .kkp-h')) throw new Error('no big card');
+  card('selskab').querySelector('.kk-open').click(); await wait(1200);
   const pop = root.querySelector('.py-pop'); if (!pop) throw new Error('no popup');
   if (!pop.querySelector('.py-tl') || !pop.querySelector('.py-desk.page') || !pop.querySelector('.py-lights')) throw new Error('the popup lacks a part');
   pop.querySelector('.py-lights [data-v=beat]').click(); await wait(300);
@@ -215,6 +215,51 @@ const STARTERS = `(async () => { ${READY}
   return 'templates';
 })()`;
 
+/* Selskab5Kokken: the kitchen's Selskab cards and line as in prototype 5 (hv-party-kk.js): the small card in the scene's
+   colours with the dish, aligned with the other cards; the line under the date opens the big card; the big card has
+   the step, the scene, Præsentér, the dishes being served big, and what comes next with its bar; a step without
+   dishes shows what comes next and the scenes. Nothing overlaps and nothing sticks out of the card. */
+const KK5 = `(async () => { ${READY} ${SEED(true)}
+  p.setAttribute('screen', 'koekken'); p._kkStarted = false; p.requestRender(true); await wait(1400);
+  ${SEED(true)} await wait(600);
+  const card = () => root.querySelector('.kk-c[data-kk=selskab]');
+  const R = (el) => el.getBoundingClientRect();
+  const inside = (el, box) => { const r = R(el); return r.width > 0 && r.left >= box.left - 0.5 && r.right <= box.right + 0.5 && r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5; };
+  const apart = (a, b) => { const x = R(a), y = R(b); return x.right <= y.left + 0.5 || y.right <= x.left + 0.5 || x.bottom <= y.top + 0.5 || y.bottom <= x.top + 0.5; };
+  const sm = card().querySelector('.kkp-sm'); if (!sm) throw new Error('no small Selskab card');
+  if (!/gradient/.test(getComputedStyle(card()).backgroundImage)) throw new Error('the small card is not in the scene colours');
+  if (!sm.querySelector('.kkp-img img') || !/Middagen/.test(sm.querySelector('.kkp-f b').textContent)) throw new Error('the small card lacks the dish or the step');
+  const cs = [...root.querySelectorAll('.kk-c')].map(R);
+  if (Math.abs(cs[0].bottom - cs[1].bottom) > 1 || Math.abs(cs[0].height - cs[1].height) > 1 || Math.abs(cs[0].width - cs[1].width) > 1) throw new Error('the small card is not aligned with the others');
+  for (const el of sm.querySelectorAll('.kkp-eb, .kkp-img, .kkp-f')) if (!inside(el, R(card()))) throw new Error('outside the small card: ' + el.className);
+  if (!apart(sm.querySelector('.kkp-img'), sm.querySelector('.kkp-f'))) throw new Error('the small card overlaps');
+  const ln = root.querySelector('.kk-clock .kkp-l'); if (!ln || !/Middagen/.test(ln.textContent) || !ln.querySelector('.kkp-lp i')) throw new Error('the line under the date');
+  ln.click(); await wait(1200);
+  if (!card().classList.contains('big')) throw new Error('the line did not open the big card');
+  const b = card().querySelector('.kkp-big'), box = R(card());
+  if (!/Nytårsaften/.test(b.querySelector('.kkp-ebb').textContent)) throw new Error('no party name on the big card');
+  const h = b.querySelector('.kkp-h'); if (!/\\d\\d\\.\\d\\d/.test(h.querySelector('em').textContent) || !h.querySelector('.kkp-sc').textContent.trim() || !h.querySelector('[data-act=py-say]')) throw new Error('the big card head');
+  const parts = [h.querySelector('em'), h.querySelector('.kkp-t'), h.querySelector('.kkp-sc'), h.querySelector('.kkp-ai')];
+  for (let i = 0; i < parts.length; i++) { if (!inside(parts[i], box)) throw new Error('outside the big card: ' + parts[i].className); for (let j = i + 1; j < parts.length; j++) if (!apart(parts[i], parts[j])) throw new Error('the head overlaps'); }
+  if (!apart(b.querySelector('.kkp-ebb'), card().querySelector('.kk-acts'))) throw new Error('the eyebrow runs into Åbn');
+  const ds = [...b.querySelectorAll('.kkp-dish')]; if (ds.length !== 2) throw new Error('the dishes being served: ' + ds.length);
+  for (const d of ds) { if (R(d.querySelector('.kkp-di')).height < 80) throw new Error('the dish picture is small'); if (!inside(d, box)) throw new Error('a dish sticks out'); }
+  const ft = b.querySelector('.kkp-ft'); if (!/Dessert/.test(ft.textContent) || !ft.querySelector('.kkp-pr i') || !inside(ft, box) || !apart(ft, ds[0])) throw new Error('the next step at the bottom');
+  b.querySelector('.kkp-ai').click(); await wait(300);
+  if (!calls.some((c) => c.type === 'hverdagsro/party/say')) throw new Error('Præsentér did not send');
+  ctx.data.party.step = 'e'; ctx.data.party.scene = 'Fest'; ctx.render(true); await wait(900);
+  const b2 = card().querySelector('.kkp-big');
+  if (b2.querySelector('.kkp-dish') || !/Afrunding/.test(b2.querySelector('.kkp-next').textContent)) throw new Error('a step without dishes: the next');
+  const sc = [...b2.querySelectorAll('.kkp-s')]; if (sc.length !== 4 || b2.querySelector('.kkp-s.on')?.dataset.v !== 'Fest') throw new Error('the scenes');
+  if (b2.querySelector('.kkp-cd') && !/^\\d+:\\d\\d/.test(b2.querySelector('.kkp-cd b').textContent)) throw new Error('the countdown');
+  for (const s of sc) if (!inside(s, R(card()))) throw new Error('a scene sticks out');
+  b2.querySelector('.kkp-s[data-v=Hygge]').click(); await wait(300);
+  if (!calls.some((c) => c.type === 'hverdagsro/party/set' && c.scene === 'Hygge')) throw new Error('the scene did not send');
+  root.querySelector('[data-act=kk-unfocus]').click(); await wait(900);
+  if (!card().querySelector('.kkp-sm .kkp-ic svg')) throw new Error('the small card without a dish');
+  return 'kitchen Selskab: small, line, big with dishes, big without';
+})()`;
+
 const phone = ["--narrow", "--width", "390", "--height", "844"];
 export const runs = [
   ["--view", "hjem", ...phone, "--eval", HOME(true)],
@@ -222,6 +267,8 @@ export const runs = [
   ["--view", "hjem", ...phone, "--lang", "en", "--eval", GODNAT],
   ["--view", "hjem", "--width", "834", "--eval", BEFORE],
   ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", KITCHEN],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", KK5],
+  ["--view", "hjem", "--width", "1366", "--height", "768", "--user", "tablet", "--lang", "en", "--eval", KK5],
   ["--view", "hjem", ...phone, "--eval", MUSIK],
   ["--view", "planer", "--width", "1280", "--eval", PLAN],
   ["--view", "planer", ...phone, "--dark", "--eval", PLAN],
