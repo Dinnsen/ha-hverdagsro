@@ -211,6 +211,19 @@ export function model(ctx) {
   return { p, b, P, iso, steps, idx, step, next: steps[idx + 1] || null, live, ps, scene, kind: P.kind, ny: P.kind === "nytar", k: KINDS[P.kind] || KINDS.egen };
 }
 export const dishes = (M, step) => (step ? (M.P.menu || []).filter((d) => (step.courses || []).includes(d.course)) : []);
+/* 0.91.4: the food shown for a chosen step: its own dishes ("Serveres nu"); for a step without food, what is still to
+   be served later in the evening ("Senere i aften"); after the last food nothing. A menu that no step serves is shown
+   whole ("Menuen i aften"). */
+export function foodFor(M, step) {
+  const own = dishes(M, step);
+  if (own.length) return { list: own, kind: "own" };
+  const i = M.steps.indexOf(step);
+  const later = [];
+  for (const x of M.steps.slice(i + 1)) for (const d of dishes(M, x)) if (!later.includes(d)) later.push(d);
+  if (later.length) return { list: later, kind: "later" };
+  const served = M.steps.some((x) => dishes(M, x).length);
+  return served ? { list: [], kind: "none" } : { list: M.P.menu || [], kind: "menu" };
+}
 export const isOn = (ctx) => !!model(ctx)?.live;
 export const partyMode = (ctx) => !!(ctx.data?.party?.active && ctx.data.party.party);
 

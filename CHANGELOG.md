@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.91.4
+
+### Changed
+- Selskab: a chosen step without food (for example "Klar til nytår") no longer shows the whole menu. Before the meal it shows what is still to be served ("Senere i aften"); after the last food nothing. A menu that no step serves is shown whole as before. On the phone's Selskab card and in the popup.
+
 ## 0.91.3
 
 ### Changed

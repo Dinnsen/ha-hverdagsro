@@ -9,7 +9,7 @@
    Markup and CSS are ported from the prototype (sx-, ph-party). The model and the actions are hv-party.js's. */
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
-import { SCN, UI, model, dishes, imgUrl, dot, sayKind, speaking, deskHtml } from "./hv-party.js";
+import { SCN, UI, model, dishes, foodFor, imgUrl, dot, sayKind, speaking, deskHtml } from "./hv-party.js";
 import { litRooms } from "./hv-party-scene.js";
 
 const T = (ctx, s, v) => ctx.t(s, v);
@@ -144,8 +144,8 @@ function selPanel(ctx, M) {
   if (!s) return "";
   const t = (x, v) => T(ctx, x, v);
   const here = M.steps.indexOf(s) === M.idx;
-  const own = dishes(M, s), list = own.length ? own : M.P.menu || [];
-  const head = own.length ? (here ? t("Serveres nu") : t("Serveres")) : t("Menuen i aften");
+  const { list, kind } = foodFor(M, s);
+  const head = kind === "own" ? (here ? t("Serveres nu") : t("Serveres")) : kind === "later" ? t("Senere i aften") : t("Menuen i aften");
   const food = list.length
     ? `<h4>${esc(head)}</h4><div class="pps-d">${list
         .map((d) => `<div class="ppd"><span class="ppd-i"><img src="${esc(imgUrl(ctx, d))}" alt="" loading="lazy"></span><span class="ppd-t"><small>${esc(t(d.course))}</small><b>${esc(d.name)}</b>${d.desc ? `<em>${esc(d.desc)}</em>` : ""}</span><button class="ai-b" data-act="py-say" data-k="ret" data-dish="${esc(d.id)}" aria-label="${esc(t("Præsentér med AI: {n}", { n: d.name }))}">${AI_SVG}</button></div>`)
@@ -243,6 +243,7 @@ export const en = {
   "Præsentér med AI: {n}": "Present with AI: {n}",
   "Serveres nu": "Served now",
   "Menuen i aften": "Tonight's menu",
+  "Senere i aften": "Later tonight",
   "Afspil eller pause": "Play or pause",
   "Næste nummer": "Next song",
   "På pause": "Paused",
