@@ -37,6 +37,7 @@ import { deck } from "./hv-deck.js";
 import { dishArt } from "./hv-dish.js";
 import { dinnerOn, mealsFor } from "./hv-lists.js";
 import * as Party from "./hv-party.js";
+import { KINDS as AB_KINDS, applButtons, applPress, css as abCss, en as abEn } from "./hv-applbtns.js";
 import { faces, fullActs, fullInputs, fullCss, paintEv, fullPaint, musicTick, openMusic, openCars, openMeals, plate, mealDays } from "./hv-kokken-fuld.js";
 import { openCarsLet, openSikLet, sikLeft, openRoomsLet, openApplLet, openShopLet, applLite, lApplList, roomsBig, roomsLite, letPaint, popWide, letActs, letInputs, letCss, lf, lBars, lAppl, lDeck, lDish, lCars, lShield, lRooms, lWx, lBins } from "./hv-kokken-let.js";
 
@@ -422,7 +423,7 @@ function cAppl(ctx) {
     k: "appl", label: t(!K.full && (applLite(ctx)?.active.length || 0) > 1 ? "Apparater" : SHORT[(K.focus === "appl" ? big : a).kind] || "Apparater"), icon: (K.focus === "appl" ? big : a).kind,
     let: K.full ? null : letFace,
     small: `<span class="kk-sart">${svg(a.kind)}</span><b class="kk-v t">${esc(s.txt.length > 11 ? s.txt.split(" ").slice(-1)[0] : s.txt)}</b>`,
-    big: `<div class="kk-appl">${bigHero || `<div class="kk-applf">${svg(big.kind)}<b>${esc(bs.txt)}</b></div>`}</div>${big.kind === "dish" && !(bs.key in ACTIVE) ? dishButtons(ctx, big) : big.kind === "coffee" ? coffeeButtons(ctx, big) : ""}${others ? `<div class="kk-minis">${others}</div>` : ""}`,
+    big: `<div class="kk-appl">${bigHero || `<div class="kk-applf">${svg(big.kind)}<b>${esc(bs.txt)}</b></div>`}</div>${big.kind === "dish" && !(bs.key in ACTIVE) ? dishButtons(ctx, big) : big.kind === "coffee" ? coffeeButtons(ctx, big) : AB_KINDS.has(big.kind) ? applButtons(ctx, big, bs) : ""}${others ? `<div class="kk-minis">${others}</div>` : ""}`,
     open: (c) => (K.full ? openBoard(c, a.id) : openApplLet(c, big.id)),
   };
 }
@@ -1416,6 +1417,10 @@ const acts = {
     else ctx.toast(t("{name} ville ikke starte", { name: nm }));
     paint(ctx);
   },
+  "kk-ab": async (el, ev, ctx) => {
+    await applPress(ctx, el);
+    paint(ctx);
+  },
   "kk-coffee": async (el, ev, ctx) => {
     const a = (ctx.data.appliances || []).find((x) => x.id === el.dataset.id);
     const C = a && coffeeKit(ctx, a);
@@ -1612,7 +1617,7 @@ const css = `
 .kk-applf svg { width: 64px; height: 64px; }
 .kk-minis { display: flex; gap: 8px; margin-top: 10px; }
 .kk-dbtns { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
-.kk-appl:has(+ .kk-dbtns) { height: 132px; }
+.kk-appl:has(+ .kk-dbtns), .kk-appl:has(+ .kk-dnote) { height: 132px; }
 .kk-db { position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; min-height: 56px; padding: 8px 10px; border: 0; border-radius: 16px; background: rgba(255,255,255,.08); color: #fff; text-align: left; font: inherit; cursor: pointer; }
 .kk-db .ic { position: absolute; top: 9px; right: 9px; width: 16px; height: 16px; color: var(--c, #62B6FF); }
 .kk-db b { font-size: 14.5px; padding-right: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1859,4 +1864,4 @@ const en = {
   "Sådan": "How", "Uge {n}": "Week {n}", "billigst {from}": "cheapest {from}", "klar kl. {t}": "ready at {t}", "nattens pris": "tonight's price", "nu": "now", "{name} lader nu.": "{name} is charging now.", "{name} lader {from}–{to}.": "{name} charges {from}–{to}.", "{name} skal ikke lade i nat.": "{name} doesn't need to charge tonight.",
 };
 
-export default { id: "kokken", views: {}, acts, inputs, css: css + fullCss + letCss, en };
+export default { id: "kokken", views: {}, acts, inputs, css: css + fullCss + letCss + abCss, en: { ...abEn, ...en } };

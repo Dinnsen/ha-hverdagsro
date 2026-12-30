@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 import logging
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_HOME, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -87,6 +87,12 @@ class Planner:
             mode = plan.get("mode")
             if mode == "hc":
                 changed |= self._watch_hc(appliance_id, appliance, plan, now)
+            elif mode == "leave":
+                # 0.90.0: Når I går: the robot vacuum starts once nobody is home, and the plan is done
+                if not self._someone_home():
+                    plans.pop(appliance_id, None)
+                    changed = True
+                    await self._async_vacuum(appliance, plan)
             elif start <= now and not plan.get("done"):
                 plan["done"] = True
                 changed = True
@@ -223,6 +229,28 @@ class Planner:
             if device_class == "outlet" or (state is not None and state.attributes.get("device_class") == "outlet"):
                 return other.entity_id
         return None
+
+    def _someone_home(self) -> bool:
+        """Is anybody home? The people Home Assistant follows; without anybody to follow, always yes."""
+        people = self.hass.states.async_all("person")
+        if not people:
+            return True
+        return any(p.state == STATE_HOME for p in people)
+
+    async def _async_vacuum(self, appliance: dict[str, Any], plan: dict[str, Any]) -> None:
+        entity_id = str(appliance.get("entity") or "")
+        if not entity_id.startswith("vacuum."):
+            return
+        program = str(plan.get("program") or "")
+        try:
+            if program.startswith("fav:") and self.hass.services.has_service("roomba_plus", "run_favorite"):
+                await self.hass.services.async_call(
+                    "roomba_plus", "run_favorite", {"entity_id": entity_id, "favorite_id": program[4:]}, blocking=True
+                )
+            else:
+                await self.hass.services.async_call("vacuum", "start", {"entity_id": entity_id}, blocking=True)
+        except HomeAssistantError as err:
+            _LOGGER.warning("Hverdagsro could not start %s when you left: %s", entity_id, err)
 
     async def _async_plug_on(self, appliance: dict[str, Any]) -> None:
         plug = self.plug_of(appliance)

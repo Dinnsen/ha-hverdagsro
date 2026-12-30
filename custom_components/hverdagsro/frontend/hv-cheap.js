@@ -407,8 +407,11 @@ const TK = {
   stop: [["stop_program"], /_stop(_program)?$/],
   pause: [["pause_program"], /_pause(_program)?$/],
   resume: [["resume_program"], /_resume(_program)?$/],
+  // 0.90.0: the oven's temperature and the timer (oven, hob)
+  setpoint: [["setpoint_temperature"], /_setpoint_temperature$/],
+  alarm: [["alarm_clock"], /_alarm_clock$/],
 };
-const DOM = { remote: "binary_sensor", power: "switch", startIn: "number", finishIn: "number", selected: "select", active: "select", state: "sensor", finish: "sensor", progress: "sensor", stop: "button", pause: "button", resume: "button" };
+const DOM = { remote: "binary_sensor", power: "switch", startIn: "number", finishIn: "number", selected: "select", active: "select", state: "sensor", finish: "sensor", progress: "sensor", stop: "button", pause: "button", resume: "button", setpoint: "number", alarm: "number" };
 const OWN_RE = { dish: /opvask|dish/i, washer: /vaske|washer|washing/i, dryer: /tørre|torre|dryer|tumbler/i };
 
 function deviceEntities(ctx, a) {
@@ -486,6 +489,8 @@ export function startCapability(ctx, a) {
 export const planOf = (ctx, a, now = Date.now()) => {
   const p = a && ctx?.data?.plans?.[a.id];
   if (!p || !(Date.parse(p.end) > +new Date(now))) return null;
+  // 0.90.0: "Når I går" (the robot vacuum) is no planned time; it is shown on the robot's own card only
+  if (p.mode === "leave") return null;
   // A Home Connect plan lives on the machine: when the machine neither runs nor waits for its delayed start (stopped,
   // started and finished, or the start never took), the stored plan is over – a short grace for the machine to answer.
   if (p.mode === "hc" && +new Date(now) - Date.parse(p.created || p.start) > PLAN_GRACE) {
@@ -553,11 +558,12 @@ async function remember(ctx, a, start, end, program, mode, label = "") {
   }
 }
 /* Home Connect's answer when the door is not closed (SDK.Error.WrongDoorState). */
+export { svc as callSvc, remember as rememberPlan };
 export const doorRefused = (err) => /WrongDoorState|door is not closed/i.test(String(err || ""));
 export const DOOR_TEXT = "Lågen er ikke lukket ordentligt. Luk den, og prøv igen.";
 /* Start a at `start` (Date/ms; now or earlier = start now) with `program` for about `minutes`.
    → { ok, mode, reason?: "remote" | "program" | "none" | "door" | "failed", err?, sent?: the Home Connect data } */
-export async function planStart(ctx, a, { program = null, start = Date.now(), minutes = null, label = "" } = {}) {
+export async function planStart(ctx, a, { program = null, start = Date.now(), minutes = null, label = "", options = null } = {}) {
   const cap = startCapability(ctx, a);
   const now = Date.now();
   const prog = program || cap.selected || cap.active || null;
@@ -576,7 +582,8 @@ export async function planStart(ctx, a, { program = null, start = Date.now(), mi
       await new Promise((r) => setTimeout(r, STOP_WAIT));
     }
     const step = cap.step || 60;
-    const data = { device_id: cap.device_id, affects_to: "active_program", program: prog };
+    // 0.90.0: the programme's own options (the washer's temperature, the dryer's target, the oven's temperature)
+    const data = { device_id: cap.device_id, affects_to: "active_program", program: prog, ...(options || {}) };
     let opt = null, secs = 0;
     if (cap.option === "finish_in") {
       secs = Math.ceil((end - now) / 1000 / step) * step;
@@ -593,6 +600,11 @@ export async function planStart(ctx, a, { program = null, start = Date.now(), mi
     if (!r.ok && doorRefused(r.err)) return { ok: false, mode: "hc", reason: "door", err: r.err, sent: data };
     if (!r.ok && secs === 0 && opt in data) {
       delete data[opt];
+      r = await svc(ctx, "home_connect", "set_program_and_options", data);
+    }
+    // a machine that refuses one of the options starts the programme with its own
+    if (!r.ok && options && Object.keys(options).length) {
+      for (const k of Object.keys(options)) delete data[k];
       r = await svc(ctx, "home_connect", "set_program_and_options", data);
     }
     if (!r.ok && cap.option === "finish_in" && secs > 0) {
