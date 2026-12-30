@@ -1,6 +1,14 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-30 (0.89.0).
+Last updated: 2026-12-30 (0.89.1).
+
+## 0.89.1
+- Køkkenskærmen's living sky: `#kk-live` canvas in `.kk-sky`; `paintHouse` cuts the picture's sky (`housePicture(..., {cut})`,
+  which now returns `low`) and calls `headerSky` (the one sky, as Hjem) with the horizon at the picture's lowest sky
+  row; `.kk.live` turns the CSS rain/snow off. Per screen: `hv-himmel.kitchenLive()` (localStorage `hv-kk-live`, on
+  unless "0"), switch `sky-kk` in Mine indstillinger › Himlen på Hjem. A trial on the kitchen tablet: if it is too
+  slow, turn it off by default.
+- Fireworks: `.hfx-fw span i` has `animation-delay: inherit` (the sparks' ::before inherited 0s from the `i`).
 
 ## 0.89.0
 - Forhåndsvisning: `party/preview {plan, block, step?, music, ai}` → `Party.async_preview`: `async_begin(..., preview)` with

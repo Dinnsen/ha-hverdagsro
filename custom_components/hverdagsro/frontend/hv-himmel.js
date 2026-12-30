@@ -217,6 +217,22 @@ export function sunMoonHtml(ctx) {
 const PREV = { cv: null, sky: null };
 let help = false;
 const HOUSE = `<svg aria-hidden="true" viewBox="0 0 358 150" preserveAspectRatio="xMidYMax slice"><path d="M-20 150 L-20 112 L179 84 L378 112 L378 150 Z" fill="#3A3443"/><path d="M-30 116 L179 78 L388 116 L388 106 L179 68 L-30 106 Z" fill="#F4F6FA"/><rect x="24" y="124" width="40" height="22" rx="3" fill="#FFD98A"/><rect x="250" y="122" width="84" height="28" rx="3" fill="#5D5670"/></svg>`;
+/* 0.89.1: the living sky on Køkkenskærmen too, a choice for this screen (on unless it was turned off) */
+const KK = "hv-kk-live";
+export function kitchenLive() {
+  try {
+    return localStorage.getItem(KK) !== "0";
+  } catch (e) {
+    return true;
+  }
+}
+function setKitchenLive(on) {
+  try {
+    localStorage.setItem(KK, on ? "1" : "0");
+  } catch (e) {
+    /* private mode */
+  }
+}
 export function skyCard(ctx) {
   const top = ctx.data?.settings?.show?.top, pics = ctx.data?.husfront;
   if ((top && top !== "front") || !pics || !(pics.day || pics.night)) return "";
@@ -227,7 +243,8 @@ export function skyCard(ctx) {
     ${help ? `<p class="hv-skyhelp">${esc(t("Himlen bag huset følger vejret, solen og månen. Cinema har flest detaljer og bruger mest strøm. Stille er ét billede, der skifter hvert minut. Valget gælder kun den skærm, du sidder ved. Skru ned af sig selv: kan skærmen ikke følge med, går himlen et trin ned."))}</p>` : ""}
     ${gl ? `<div class="hv-skyprev"><canvas id="hv-skyprev" aria-hidden="true"></canvas>${HOUSE}</div>` : `<p class="t-sub">${esc(t("Denne skærm kan ikke vise den levende himmel."))}</p>`}
     <div class="hv-skyqs" role="radiogroup" aria-label="${esc(t("Kvalitet"))}">${rows}</div>
-    <div class="hv-skyauto"><span id="hv-skyauto-l">${esc(t("Skru ned af sig selv"))}</span><button class="hv-skysw" role="switch" aria-checked="${p.auto}" aria-labelledby="hv-skyauto-l" data-act="sky-auto" ${gl ? "" : "disabled"}></button></div></section>`;
+    <div class="hv-skyauto"><span id="hv-skyauto-l">${esc(t("Skru ned af sig selv"))}</span><button class="hv-skysw" role="switch" aria-checked="${p.auto}" aria-labelledby="hv-skyauto-l" data-act="sky-auto" ${gl ? "" : "disabled"}></button></div>
+    <div class="hv-skyauto"><span id="hv-skykk-l">${esc(t("Også på Køkkenskærmen"))}</span><button class="hv-skysw" role="switch" aria-checked="${kitchenLive()}" aria-labelledby="hv-skykk-l" data-act="sky-kk" ${gl ? "" : "disabled"}></button></div></section>`;
 }
 function preview(ctx, tries) {
   // the page may be put in place (or swapped for its finished copy) a little after it is drawn: look again for a
@@ -244,6 +261,10 @@ function preview(ctx, tries) {
 }
 
 const acts = {
+  "sky-kk": (el, ev, ctx) => {
+    setKitchenLive(!kitchenLive());
+    ctx.render();
+  },
   "sky-q": (el, ev, ctx) => {
     savePrefs({ ...prefs(), q: el.dataset.q });
     ctx.render();
@@ -288,6 +309,7 @@ const en = {
   Cinema: "Cinema", "Høj": "High", Mellem: "Medium", Lav: "Low", Stille: "Still", Standard: "Default",
   "Himlen på Hjem": "The sky on Home", "Denne skærm": "This screen", "Hvad betyder det?": "What does it mean?", Kvalitet: "Quality",
   "Skru ned af sig selv": "Turn down by itself",
+  "Også på Køkkenskærmen": "On the kitchen screen too",
   "Himlen bag huset følger vejret, solen og månen. Cinema har flest detaljer og bruger mest strøm. Stille er ét billede, der skifter hvert minut. Valget gælder kun den skærm, du sidder ved. Skru ned af sig selv: kan skærmen ikke følge med, går himlen et trin ned.":
     "The sky behind the house follows the weather, the sun and the moon. Cinema has the most detail and uses the most power. Still is one picture that changes every minute. The choice is for the screen you are using only. Turn down by itself: if the screen can't keep up, the sky goes a step down.",
   "Denne skærm kan ikke vise den levende himmel.": "This screen can't show the living sky.",

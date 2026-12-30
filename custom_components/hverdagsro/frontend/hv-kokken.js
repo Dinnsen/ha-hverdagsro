@@ -22,6 +22,7 @@ import { own } from "./hv-text.js";
 import { weatherKind } from "./hv-sky.js";
 import { housePicture, paintInto } from "./hv-husfront.js";
 import { skyDeco } from "./hv-husfront-sky.js";
+import { headerSky, kitchenLive } from "./hv-himmel.js";
 import { priceSlots, hourly, levelOf, priceUnit, startCapability, cheapestWindow, nextDeadline, progInfo, planStart, DOOR_TEXT } from "./hv-cheap.js";
 import { openElpriser, elprisHero } from "./hv-elpris.js";
 import { evCars, carSheet, priceColor } from "./hv-energy.js";
@@ -919,7 +920,7 @@ function shell(ctx) {
   const el = document.createElement("div");
   el.className = "kk";
   el.id = "kk";
-  el.innerHTML = `<div class="kk-sky" id="kk-sky"></div><div class="kk-occ" id="kk-occ" aria-hidden="true"></div><div class="kk-house"><div class="kk-frame" id="kk-frame"><canvas id="kk-cv" width="2" height="2"></canvas><div class="kk-deco" id="kk-deco"></div></div></div><div class="kk-fx" id="kk-fx" aria-hidden="true"></div><div class="py-kfx" id="py-kfx" aria-hidden="true"></div><div class="kk-shade"></div><div class="kk-ui" id="kk-ui"></div>`;
+  el.innerHTML = `<div class="kk-sky" id="kk-sky"><canvas class="kk-live" id="kk-live" aria-hidden="true"></canvas></div><div class="kk-occ" id="kk-occ" aria-hidden="true"></div><div class="kk-house"><div class="kk-frame" id="kk-frame"><canvas id="kk-cv" width="2" height="2"></canvas><div class="kk-deco" id="kk-deco"></div></div></div><div class="kk-fx" id="kk-fx" aria-hidden="true"></div><div class="py-kfx" id="py-kfx" aria-hidden="true"></div><div class="kk-shade"></div><div class="kk-ui" id="kk-ui"></div>`;
   ctx.root.appendChild(el);
   K.el = el;
   // a swipe along the row: the next page of cards, or the next card when one is big
@@ -999,15 +1000,18 @@ const ui0 = (el) => {
 };
 function paintHouse(ctx) {
   // 0.84.1: on an occasion the picture's sky is cut away, so its figures fly in the sky behind the house
-  const P = housePicture(ctx, { cut: !!(ctx.panel?._decor?.() || []).length, done: () => K.open && paint(ctx) });
+  // 0.89.1: the living sky from Hjem behind the house, when this screen has it on (Mine indstillinger › Himlen på Hjem)
+  const liveOn = kitchenLive();
+  const P = housePicture(ctx, { cut: liveOn || !!(ctx.panel?._decor?.() || []).length, done: () => K.open && paint(ctx) });
   const el = K.el, frame = el.querySelector("#kk-frame");
   el.classList.toggle("nohouse", !P);
   const sky = P?.sky || ["#1B2440", "#2D3A5E", "#3C4A6E"];
   el.style.setProperty("--kk-sky", `linear-gradient(180deg, ${sky[0]}, ${sky[1]} 55%, ${sky[2]})`);
   const S = P?.S;
-  el.classList.toggle("rain", !!S && S.kind === "rain");
-  el.classList.toggle("snow", !!S && S.kind === "snow");
-  if (!P) return;
+  if (!P) {
+    el.classList.remove("rain", "snow", "live");
+    return;
+  }
   // 0.78.1: the whole house is shown: the whole picture fits the screen, stands on the bottom edge, and the sky above
   // it is the screen's own sky
   // 0.79.0: Let on a screen lying down: the house in the whole width, 82 px down on a 800 px screen (Christian's
@@ -1018,6 +1022,15 @@ function paintHouse(ctx) {
   const l = (Wd - w * k) / 2, tp = wide ? Math.min(Math.round((Hd * 82) / 800), Hd - h * k) : Hd - h * k;
   const tf = `width:${w}px;height:${h}px;transform:translate(${l.toFixed(1)}px,${tp.toFixed(1)}px) scale(${k.toFixed(5)})`;
   if (frame.style.cssText !== tf) frame.style.cssText = tf;
+  // the sky's horizon is the picture's lowest sky row; the sky draws only once the picture has been read
+  let live = false;
+  if (liveOn && P.low != null) {
+    const hz = Math.max(0.25, Math.min(0.97, (tp + P.low * h * k) / Hd));
+    live = headerSky(el.querySelector("#kk-live"), ctx, hz);
+  }
+  el.classList.toggle("live", live);
+  el.classList.toggle("rain", !live && S.kind === "rain");
+  el.classList.toggle("snow", !live && S.kind === "snow");
   const deco = el.querySelector("#kk-deco");
   if (deco._h !== P.deco) {
     deco._h = P.deco;
@@ -1441,6 +1454,7 @@ const css = `
 .kk *, .kk-sheet * { box-sizing: border-box; }
 .kk button { font: inherit; color: inherit; }
 .kk-sky { position: absolute; inset: 0; background: var(--kk-sky, #1B2440); }
+.kk-live { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .kk-house { position: absolute; inset: 0; pointer-events: none; }
 .kk-frame { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .kk-frame canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .8s ease; }
