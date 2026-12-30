@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.91.3
+
+### Changed
+- Hjem: a dinner named as the day's occasion (for example "Nytårsaften" on New Year's Eve) is no longer a chip of its own next to the occasion's chip. The occasion's chip takes the dinner's name ("Nytårsaften i morgen").
+
 ## 0.91.2
 
 ### Added

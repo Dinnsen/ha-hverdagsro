@@ -264,7 +264,21 @@ const DAG = ev(`
   root.querySelector('.rd-sky').click(); await wait(900); must(root.querySelector('.rd-badge.rd-live'), 'did not come back to now');
   return 'dag ok: ' + cap;`);
 
+/* 0.91.3: a dinner named as the day's occasion ("Nytårsaften" on New Year's Eve) is one chip: the occasion's, with the
+   dinner's name; another dinner keeps its own chip. */
+const OCCDIN = `(async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms)); for (let i = 0; i < 80 && !window.__panel?.ctx?.data; i++) await wait(100);
+  const p = window.__panel; const D = await import('/custom_components/hverdagsro/frontend/hv-decor.js');
+  const occ = D.occasions(p.ctx.data.settings, p.ctx.data.family).find((o) => /nyt/i.test(o[1])); if (!occ) throw new Error('no New Year occasion');
+  p._decor = () => [{ key: occ[0], d0: 1 }];
+  p._dinner = () => ({ ev: { title: 'Nytårsaften', start: new Date() }, late: true, d0: 1, short: 'Nytårsaften' });
+  if (p._dinnerChip() !== '' || !/Nytårsaften/.test(p._decorChip())) throw new Error('not merged: ' + p._decorChip() + ' | ' + p._dinnerChip());
+  p._dinner = () => ({ ev: { title: 'Lasagne', start: new Date() }, late: true, d0: 1, short: 'Lasagne' });
+  if (!/Lasagne/.test(p._dinnerChip()) || /Lasagne/.test(p._decorChip())) throw new Error('an ordinary dinner was merged');
+  return 'occasion and dinner chips';
+})()`;
+
 export const runs = [
+  ["--view", "hjem", "--narrow", "--width", "390", "--eval", OCCDIN],
   ["--view", "hjem", "--eval", TAB],
   ["--view", "hjem", "--narrow", "--width", "390", "--eval", TAB],
   // children don't get the list or the wheel (no tab, and the rum view without a room sends them home)
