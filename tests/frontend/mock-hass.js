@@ -419,6 +419,15 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
     if (answers.length === 1) return answers[0];
     if (answers.length > 1) return answers.every(Array.isArray) ? answers.flat() : answers.every((a) => a && typeof a === "object" && !Array.isArray(a)) ? Object.assign({}, ...answers) : answers[0];
     if (t === "hverdagsro/state") return panelState();
+    // Forhåndsvisning (0.89.0): the party runs by hand, step by step
+    if (t === "hverdagsro/party/preview") {
+      store.party = { ...(store.party || {}), active: true, plan: msg.plan, block: msg.block, step: msg.step || store.party?.step || null, scene: null, preview: { music: msg.music !== false, ai: msg.ai !== false } };
+      return { ...store.party };
+    }
+    if (t === "hverdagsro/party/stop" && store.party?.preview) {
+      store.party = { ...store.party, active: false, step: null, preview: null };
+      return { ...store.party };
+    }
     // Selskab (0.86.0): Home Assistant carries out the party; here every command just answers
     if (t.startsWith("hverdagsro/party/")) return t === "hverdagsro/party/menu" ? { dishes: [{ course: "Hovedret", name: "Lasagne", desc: "Med salat" }] } : t === "hverdagsro/party/say" ? { text: "Velkommen til aftenen." } : t === "hverdagsro/party/wifi" ? { files: ["/local/billeder/wifi-gaester.png"] } : { ok: true, ...(store.party || {}) };
     if (t === "middagsro/state") return middagsroState();

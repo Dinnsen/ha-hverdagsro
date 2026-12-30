@@ -228,6 +228,17 @@ export default {
     "Festen": "The party",
     "Køb fyrværkeri": "Buy fireworks",
     "Champagne på køl": "Champagne on ice",
+    "Forhåndsvis": "Preview",
+    "Forhåndsvisning · {n}": "Preview · {n}",
+    "Forhåndsvisning": "Preview",
+    "Forrige punkt": "Previous step",
+    "Næste punkt": "Next step",
+    "Lyset røres ikke": "The lights are left alone",
+    "Uden musik": "Without music",
+    "AI'en er slået fra": "The AI is off",
+    "AI'en siger noget": "The AI says something",
+    "Ret scenen": "Edit the scene",
+    "Ingen valgt: siges hvor musikken spiller": "None chosen: said where the music plays",
     "Træk en lampe rundt på hjulet: ydre ring farver, indre ring hvidt lys": "Drag a lamp round the wheel: outer ring colours, inner ring white light"
   },
   init(ctx) {

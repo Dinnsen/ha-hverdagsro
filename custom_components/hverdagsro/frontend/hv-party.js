@@ -425,6 +425,7 @@ function openPopup(ctx) {
 function popSub(ctx) {
   const M = model(ctx);
   if (!M) return "";
+  if (M.live && ctx.data?.party?.preview) return T(ctx, "Forhåndsvisning · {n}", { n: M.step?.title || "" });
   return M.live ? T(ctx, "Nu: {n}", { n: M.step?.title || "" }) : T(ctx, "Starter kl. {t}", { t: dot(M.steps[0]?.t) });
 }
 function popBody(ctx) {

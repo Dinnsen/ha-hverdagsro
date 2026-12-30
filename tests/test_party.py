@@ -419,6 +419,115 @@ async def test_wheel_colours(hass: HomeAssistant) -> None:
         party_look({"light.farve": {"on": True, "k": 900}})
 
 
+async def test_the_preview(
+    hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    """0.89.0: Forhåndsvisning runs the party now, step by step, and puts the lamps back when it ends."""
+    calls: list[ServiceCall] = []
+
+    async def record(call: ServiceCall) -> None:
+        calls.append(call)
+
+    for service in ("turn_on", "create", "apply"):
+        hass.services.async_register("scene", service, record)
+    for service in ("media_pause", "media_play", "volume_set", "play_media"):
+        hass.services.async_register("media_player", service, record)
+    hass.states.async_set("media_player.stue", "idle")
+    hass.states.async_set("light.lampe", "on", {"supported_color_modes": ["hs"]})
+    family = init_integration.runtime_data
+    tomorrow = (dt_util.now().date() + timedelta(days=1)).isoformat()
+    await family.async_save_section("planner", {"plans": [_plan(tomorrow)]})
+    ws = await hass_ws_client(hass)
+    await ws.send_json(
+        {"id": 1, "type": "hverdagsro/party/preview", "plan": "nyt", "block": "s1", "step": "b", "ai": False}
+    )
+    msg = await ws.receive_json()
+    assert msg["success"], msg
+    state = msg["result"]
+    assert state["active"] and state["step"] == "b" and state["preview"] == {"music": True, "ai": False}
+    # it is not counted as the party's start, and the lamps were saved first
+    assert family.party.data["started"] == {}
+    assert any(
+        c.service == "create"
+        and c.data["scene_id"] == party_mod.PREVIEW_SNAP
+        and "light.lampe" in c.data["snapshot_entities"]
+        for c in calls
+    )
+    assert any(c.data.get("entity_id") == "scene.middag" for c in calls)
+    # back to an earlier step: the step chosen by hand always counts in a preview
+    await ws.send_json({"id": 2, "type": "hverdagsro/party/preview", "plan": "nyt", "block": "s1", "step": "a"})
+    assert (await ws.receive_json())["result"]["step"] == "a"
+    assert any(c.data.get("entity_id") == "scene.hygge" for c in calls)
+    # a real party cannot start a preview over it... and the end puts the lamps back and pauses the music
+    hass.states.async_set(f"scene.{party_mod.PREVIEW_SNAP}", "scening")
+    calls.clear()
+    await ws.send_json({"id": 3, "type": "hverdagsro/party/stop"})
+    msg = await ws.receive_json()
+    assert msg["result"]["active"] is False and msg["result"]["preview"] is None and msg["result"]["ended"] is None
+    assert any(c.data.get("entity_id") == f"scene.{party_mod.PREVIEW_SNAP}" for c in calls)
+    assert any(c.service == "media_pause" for c in calls)
+    await family.party.async_begin("nyt", "s1")
+    await ws.send_json({"id": 4, "type": "hverdagsro/party/preview", "plan": "nyt", "block": "s1"})
+    assert not (await ws.receive_json())["success"]
+    await family.party.async_end(sleep=False)
+    family.party.async_stop()
+
+
+async def test_the_music_goes_on(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """0.89.0: a step with the same playlist (also after a pause) lets the music go on; it does not start it again."""
+    calls: list[ServiceCall] = []
+
+    async def record(call: ServiceCall) -> None:
+        calls.append(call)
+
+    for service in ("media_pause", "media_play", "volume_set", "join"):
+        hass.services.async_register("media_player", service, record)
+    hass.services.async_register("scene", "turn_on", record)
+    hass.states.async_set("media_player.stue", "idle")
+    started: list[str] = []
+
+    class FakeMusic:
+        async def play(self, _account: str, _player: str, uri: str, _mode: str) -> None:
+            started.append(uri)
+            hass.states.async_set("media_player.stue", "playing")
+
+    family = init_integration.runtime_data
+    party = family.party
+    fest = {"uri": "spotify:playlist:fest", "account": "acc", "vol": 40}
+    block = {
+        "party": {
+            "music": ["media_player.stue"],
+            "scenes": {
+                "Fest": fest,
+                "Nytar": {**fest, "vol": 60},
+                "Hygge": {"uri": "spotify:playlist:hygge", "account": "acc"},
+            },
+        }
+    }
+    a = {"id": "a", "scene": "Fest"}
+    pause = {"id": "b", "scene": "Fest", "pause": True}
+    c = {"id": "c", "scene": "Fest"}
+    d = {"id": "d", "scene": "Nytar"}
+    e = {"id": "e", "scene": "Hygge"}
+    with patch("custom_components.hverdagsro.music.music", lambda _hass: FakeMusic()):
+        await party._apply(block, a, None)
+        assert started == ["spotify:playlist:fest"]
+        await party._apply(block, pause, a)
+        hass.states.async_set("media_player.stue", "paused")
+        calls.clear()
+        await party._apply(block, c, pause)
+        assert started == ["spotify:playlist:fest"]
+        assert any(x.service == "media_play" for x in calls)
+        hass.states.async_set("media_player.stue", "playing")
+        # another scene with the same playlist: only the volume changes
+        await party._apply(block, d, c)
+        assert started == ["spotify:playlist:fest"]
+        assert any(x.service == "volume_set" and x.data["volume_level"] == 0.6 for x in calls)
+        # another playlist starts
+        await party._apply(block, e, d)
+        assert started == ["spotify:playlist:fest", "spotify:playlist:hygge"]
+
+
 def test_courses() -> None:
     """0.88.1: Appetizer, Mellemret and Kaffe og kage, and a party's own courses."""
     plan = _plan("2026-12-31")

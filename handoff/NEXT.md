@@ -1,6 +1,17 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-29 (0.88.3).
+Last updated: 2026-12-30 (0.89.0).
+
+## 0.89.0
+- Forhåndsvisning: `party/preview {plan, block, step?, music, ai}` → `Party.async_preview`: `async_begin(..., preview)` with
+  `data.preview = {music, ai, at}`; not put in `started`; `scene.create` of `_party_lamps()` as `PREVIEW_SNAP` first.
+  In a preview `_index` always uses `manual`; `_apply` skips music/AI when they are off; `_step` ends it after
+  `PREVIEW_IDLE` (30 min) since the last call. `async_end` restores `PREVIEW_SNAP`, pauses the music, sets no `ended`
+  (no Fortryd). `state().preview` = {music, ai}. Frontend: `pvBar`/`pvCall` and acts `pv-*` in hv-party-plan.js
+  (sticky bar in the block; steps become `pv-jump`); hv-party.js popup says "Forhåndsvisning · …".
+- Music goes on: `data.playing = {uri, leader}` when a playlist is started; `apply_scene` does not start the same uri
+  again while the leader is playing/paused/buffering (it resumes a paused one). Reset in begin/end.
+- AI "Siges i": chips of the house's speakers (`settings.media`), act `ps-aisp` → `ai.speakers`; `where` stays stored.
 
 ## 0.88.3
 - `BUD` values may give a list of colours: `budLook` spreads it over the colour lamps (a counter across the house);

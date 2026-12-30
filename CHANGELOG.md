@@ -2,6 +2,15 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.89.0
+
+### Added
+- Selskab: Forhåndsvis. Run the party now, step by step by hand, on the real lamps, speakers and screens: back and forth with the arrows or by tapping a step, with or without music and the AI's speech, and "Ret punktet" / "Ret scenen" right there. It does not count as the party's start, and when it ends the lamps go back to how they were and the music pauses. It ends by itself after 30 minutes without a step.
+- Planlægger › Selskab › AI: "Siges i" is now the house's speakers (the ones chosen in Hverdagsro); pick one or more. With none picked, the AI speaks where the music plays.
+
+### Fixed
+- Selskab: when the schedule moves to a step with the same playlist (the same scene, another scene with the same playlist, or the step after a pause), the music goes on where it is instead of starting the playlist from the beginning.
+
 ## 0.88.3
 
 ### Added
