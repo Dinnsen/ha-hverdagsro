@@ -2,6 +2,17 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.91.2
+
+### Added
+- Planlægger › Selskab: Forhåndsvis first asks what the preview may control: the light, the music and the AI, each on or off. Light can also be switched off in the preview bar; the lamps then go back as they were.
+
+### Changed
+- Musik: Party switched on starts with the party light off; the lamps follow the music only when a party light is chosen.
+
+### Fixed
+- Musik: choosing a party light on the desk without a running party failed with "no party". It now uses the shared party lamps from Planlægger › Selskab.
+
 ## 0.91.1
 
 ### Fixed

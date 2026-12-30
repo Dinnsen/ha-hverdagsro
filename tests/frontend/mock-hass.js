@@ -421,7 +421,7 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
     if (t === "hverdagsro/state") return panelState();
     // Forhåndsvisning (0.89.0): the party runs by hand, step by step
     if (t === "hverdagsro/party/preview") {
-      store.party = { ...(store.party || {}), active: true, plan: msg.plan, block: msg.block, step: msg.step || store.party?.step || null, scene: null, preview: { music: msg.music !== false, ai: msg.ai !== false } };
+      store.party = { ...(store.party || {}), active: true, plan: msg.plan, block: msg.block, step: msg.step || store.party?.step || null, scene: null, preview: { music: msg.music !== false, ai: msg.ai !== false, light: msg.light !== false } };
       return { ...store.party };
     }
     if (t === "hverdagsro/party/stop" && store.party?.preview) {

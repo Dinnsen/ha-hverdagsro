@@ -444,7 +444,8 @@ async def test_the_preview(
     msg = await ws.receive_json()
     assert msg["success"], msg
     state = msg["result"]
-    assert state["active"] and state["step"] == "b" and state["preview"] == {"music": True, "ai": False}
+    assert state["active"] and state["step"] == "b"
+    assert state["preview"] == {"music": True, "ai": False, "light": True}
     # it is not counted as the party's start, and the lamps were saved first
     assert family.party.data["started"] == {}
     assert any(
@@ -466,6 +467,20 @@ async def test_the_preview(
     assert msg["result"]["active"] is False and msg["result"]["preview"] is None and msg["result"]["ended"] is None
     assert any(c.data.get("entity_id") == f"scene.{party_mod.PREVIEW_SNAP}" for c in calls)
     assert any(c.service == "media_pause" for c in calls)
+    # 0.91.2: a preview without light leaves the lamps alone
+    calls.clear()
+    await ws.send_json(
+        {"id": 5, "type": "hverdagsro/party/preview", "plan": "nyt", "block": "s1", "step": "b", "light": False}
+    )
+    msg = await ws.receive_json()
+    assert msg["success"], msg
+    assert msg["result"]["preview"]["light"] is False
+    assert not any(c.data.get("entity_id") in ("scene.middag", "scene.hygge") for c in calls)
+    await ws.send_json({"id": 6, "type": "hverdagsro/party/set", "scene": "Hygge"})
+    assert (await ws.receive_json())["success"]
+    assert not any(c.data.get("entity_id") == "scene.hygge" for c in calls)
+    await ws.send_json({"id": 7, "type": "hverdagsro/party/stop"})
+    await ws.receive_json()
     await family.party.async_begin("nyt", "s1")
     await ws.send_json({"id": 4, "type": "hverdagsro/party/preview", "plan": "nyt", "block": "s1"})
     assert not (await ws.receive_json())["success"]
@@ -553,6 +568,12 @@ async def test_party_mode_without_a_party(
     msg = await ws.receive_json()
     assert msg["success"], msg
     assert msg["result"]["party"] is True and msg["result"]["active"] is False
+    # 0.91.2: Party on starts with the party light off; a light can be chosen without a party
+    assert msg["result"]["light"] == "fra"
+    await ws.send_json({"id": 9, "type": "hverdagsro/party/set", "light": "puls"})
+    msg = await ws.receive_json()
+    assert msg["success"], msg
+    assert msg["result"]["light"] == "puls"
     await ws.send_json({"id": 2, "type": "hverdagsro/party/set", "mode": "auto"})
     assert (await ws.receive_json())["result"]["party"] is False
     await ws.send_json({"id": 3, "type": "hverdagsro/party/set", "mode": "on", "scene": "Fest"})
