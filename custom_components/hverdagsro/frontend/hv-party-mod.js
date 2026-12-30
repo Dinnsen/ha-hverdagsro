@@ -5,8 +5,9 @@ import { css as baseCss } from "./hv-style-party.js";
 import { css as sceneCss } from "./hv-party-scene.js";
 import { css as popCss, acts as popActs, inputs as popInputs, en as popEn } from "./hv-party-pop.js";
 import { acts as phoneActs, css as phoneCss, en as phoneEn } from "./hv-party-phone.js";
+import { css as kkCss, en as kkEn } from "./hv-party-kk.js";
 
-const css = baseCss + sceneCss + popCss + phoneCss;
+const css = baseCss + sceneCss + popCss + phoneCss + kkCss;
 
 export default {
   id: "party",
@@ -16,6 +17,7 @@ export default {
   en: {
     ...popEn,
     ...phoneEn,
+    ...kkEn,
     "Appetizer": "Appetizer",
     "Mellemret": "Intermediate course",
     "Kaffe og kage": "Coffee and cake",
