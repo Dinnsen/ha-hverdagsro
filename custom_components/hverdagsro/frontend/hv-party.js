@@ -13,6 +13,7 @@ import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { plateUri, plateFor } from "./hv-party-art.js";
 import { IMAGES, loadImage } from "./hv-plan-blocks.js";
+import { openPop } from "./hv-party-pop.js";
 
 /* ---------------------------------------------------------------- what a party is made of */
 export const SCN = {
@@ -411,7 +412,7 @@ export function houseFx(key) {
   return h;
 }
 
-/* The popup: the timeline and the chosen step on the left, the desk, Spotify and the scenes on the right. */
+/* The popup (hv-party-pop.js): the evening on the left, the desk, the playlist and the scenes on the right. */
 let POP = null;
 export function setPopup(fn) {
   POP = fn;
@@ -419,30 +420,13 @@ export function setPopup(fn) {
 function openPopup(ctx) {
   const M = model(ctx);
   if (!M || !POP) return;
-  UI.sel = null;
-  POP(ctx, "selskab", "party", M.k.c1, M.p.title || T(ctx, M.k.n), popSub, popBody);
+  openPop(ctx, POP, M.p.title || T(ctx, M.k.n), popSub); // 0.91.0: hv-party-pop.js
 }
 function popSub(ctx) {
   const M = model(ctx);
   if (!M) return "";
   if (M.live && ctx.data?.party?.preview) return T(ctx, "Forhåndsvisning · {n}", { n: M.step?.title || "" });
   return M.live ? T(ctx, "Nu: {n}", { n: M.step?.title || "" }) : T(ctx, "Starter kl. {t}", { t: dot(M.steps[0]?.t) });
-}
-function popBody(ctx) {
-  const M = model(ctx);
-  if (!M) return `<p class="t-sub">${esc(T(ctx, "Selskabet er slut"))}</p>`;
-  const t = (s, v) => T(ctx, s, v);
-  const wifi = M.P.wifi ? `<button class="py-wifi" data-act="py-wifi">${svg("wifi")}${esc(t("Gæste-wifi"))}</button>` : "";
-  const start = M.live ? "" : `<button class="py-btn" data-act="py-start" data-plan="${esc(M.p.id)}" data-blk="${esc(M.b.id)}">${svg("play")}${esc(t("Start nu"))}</button>`;
-  const hits = UI.hits.length
-    ? `<div class="py-hits">${UI.hits.map((h) => `<button class="py-hit" data-act="py-play" data-uri="${esc(h.uri)}" data-acc="${esc(h.account || "")}">${h.image ? `<img src="${esc(h.image)}" alt="" loading="lazy">` : `<span>${svg("music")}</span>`}<b>${esc(h.name)}</b><small>${esc(h.sub || "")}</small>${svg("play")}</button>`).join("")}</div>`
-    : "";
-  const left = `<div class="py-pl"><div class="py-plh">${wifi}${start}</div>${speaking(ctx)}${timeline(ctx, M, { max: 300 })}${stepPanel(ctx, M, { big: true })}</div>`;
-  const right = `<div class="py-pr">${countdownHtml(ctx, M, "sm")}${M.live ? deskHtml(ctx, null, "page") : ""}
-    <label class="py-q">${svg("search")}<input type="search" value="${esc(UI.q)}" placeholder="${esc(t("Søg i Spotify …"))}" data-in="py-q" enterkeyhint="search" aria-label="${esc(t("Søg i Spotify"))}"></label>${hits}
-    ${M.live ? `<div class="py-scs">${SCENES.map((k) => `<button class="py-scb${M.scene === k ? " on" : ""}" data-act="py-scene" data-v="${k}" style="${sceneStyle(k)}"><span>${svg(SCN[k].ic)}</span>${esc(t(SCN[k].n))}</button>`).join("")}</div>` : ""}</div>`;
-  const qr = UI.wifi && M.P.wifi ? `<div class="py-qr"><img src="${esc(wifiUrl(ctx, M.P.wifi))}" alt="${esc(t("Gæste-wifi"))}"><small>${esc(t("Scan for at komme på wifi"))}</small></div>` : "";
-  return `<div class="py-pop${M.ny ? " ny" : ""}">${qr}${left}${right}</div>`;
 }
 
 /* ---------------------------------------------------------------- actions */

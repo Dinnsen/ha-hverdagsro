@@ -75,8 +75,8 @@ const KITCHEN = `(async () => { ${READY} ${SEED(true, true, true)}
   card('selskab').querySelector('.kk-hit').click(); await wait(1200);
   if (!card('selskab').querySelector('.py-kbig .py-sel')) throw new Error('no big card');
   root.querySelector('.py-kl').click(); await wait(1200);
-  const pop = root.querySelector('.py-pop'); if (!pop) throw new Error('no popup');
-  if (!pop.querySelector('.py-tl') || !pop.querySelector('.py-desk.page') || !pop.querySelector('.py-lights')) throw new Error('the popup lacks a part');
+  const pop = root.querySelector('.spp'); if (!pop) throw new Error('no popup');
+  if (!pop.querySelector('.stl') || !pop.querySelector('.spp-dj .py-desk') || !pop.querySelector('.py-lights')) throw new Error('the popup lacks a part');
   pop.querySelector('.py-lights [data-v=beat]').click(); await wait(300);
   if (!calls.some((c) => c.type === 'hverdagsro/party/set' && c.light === 'beat')) throw new Error('the party light did not send');
   return 'kitchen: card, line, popup, desk, light';
@@ -215,6 +215,51 @@ const STARTERS = `(async () => { ${READY}
   return 'templates';
 })()`;
 
+/* 0.91.0: the Selskab popup (hv-party-pop.js) as prototype 5: over the whole kitchen screen, moving (not standing still);
+   the top (the scene's icon, the name, the step now, Præsentér, the guest wifi, ×), Aftenen with the step now lit, the
+   chosen step with its dishes, the desk, the playlist with Spotify search, the scenes, and what the AI says. */
+const POPUP = (lang = "da") => `(async () => { ${READY} ${SEED(true, true, true)}
+  p.setAttribute('screen', 'koekken'); p._kkStarted = false; p.requestRender(true); await wait(1400);
+  ${SEED(true, true, true)}
+  ctx.data.planner.plans[0].blocks[0].party.wifi = '/local/hverdagsro-art/aeble.svg'; ctx.render(true); await wait(600);
+  root.querySelector('.py-kl').click(); await wait(1200);
+  const sh = root.querySelector('.sheet.spp-sheet'), pop = root.querySelector('.spp'); if (!sh || !pop) throw new Error('no Selskab popup');
+  if (sh.classList.contains('kl-still')) throw new Error('the popup stands still');
+  const r = sh.getBoundingClientRect(); if (r.left > 1 || r.top > 1 || r.right < innerWidth - 1 || r.bottom < innerHeight - 1) throw new Error('not over the whole screen: ' + [r.left, r.top, r.right, r.bottom]);
+  if (getComputedStyle(sh.querySelector('.kk-shh')).display !== 'none') throw new Error('the kitchen top of the popup shows');
+  const h = pop.querySelector('.spp-h'); if (!h.querySelector('.spp-ic .ic') || !/Nytårsaften/.test(h.querySelector('h2').textContent)) throw new Error('the top');
+  if (!/Middagen/.test(h.querySelector('.spp-now b').textContent) || !h.querySelector('.ai-pill[data-act=py-say]') || !h.querySelector('.spp-wq img') || !h.querySelector('.spp-x[data-close]')) throw new Error('the top lacks a part');
+  const rows = pop.querySelectorAll('.stl-r'); if (rows.length !== 6 || pop.querySelector('.stl-r.now')?.dataset.sid !== 'c' || pop.querySelectorAll('.stl-r.done').length !== 2) throw new Error('Aftenen');
+  if (!pop.querySelector('.stl-r.now .stl-sc') || pop.querySelectorAll('.stl-r .ai-b').length !== 6 || !pop.querySelector('.stl-r[data-sid=a].aiauto')) throw new Error('the rows of Aftenen');
+  if (pop.querySelectorAll('.spp-sel .ppd').length !== 2 || !pop.querySelector('.spp-sel .ppd-i img')) throw new Error('the dishes now');
+  if (!pop.querySelector('.spp-dj .py-desk') || !pop.querySelector('.spp-q .q-s input') || pop.querySelectorAll('.spp-scenes .spp-sc').length !== 4 || pop.querySelector('.spp-sc[data-v=Jul]') || !pop.querySelector('.spp-sc.on[data-v=Middag]')) throw new Error('the right side');
+  if (!pop.querySelector('.ais .ais-t small')) throw new Error('what the AI says');
+  // a later step: its state, Start nu, Tilbage til nu, its dish
+  pop.querySelector('.stl-r[data-sid=d] .stl-b').click(); await wait(500);
+  const sel = root.querySelector('.spp .spp-sel'); if (!/Dessert/.test(sel.querySelector('.pps-t b').textContent) || !sel.querySelector('[data-act=py-step][data-id=d]') || sel.querySelectorAll('.ppd').length !== 1) throw new Error('the chosen step');
+  if (!root.querySelector('.spp .stl-r[data-sid=d].sel')) throw new Error('the chosen row');
+  sel.querySelector('.pps-bk').click(); await wait(400);
+  if (!root.querySelector('.spp .stl-r[data-sid=c].sel')) throw new Error('Tilbage til nu');
+  // ✦ on a dish, a scene, the wifi
+  root.querySelector('.spp .ppd .ai-b').click(); await wait(300);
+  root.querySelector('.spp .spp-sc[data-v=Fest]').click(); await wait(300);
+  if (!calls.some((c) => c.type === 'hverdagsro/party/say' && c.kind === 'ret' && c.dish === 'm1')) throw new Error('✦ on the dish did not send');
+  if (!calls.some((c) => c.type === 'hverdagsro/party/set' && c.scene === 'Fest')) throw new Error('the scene did not send');
+  root.querySelector('.spp .spp-wq').click(); await wait(400);
+  if (!root.querySelector('.spp .spp-big img')) throw new Error('no big wifi code');
+  root.querySelector('.spp .spp-big').click(); await wait(400);
+  // Spotify: a hit, Næste
+  const inp = root.querySelector('.spp [data-in=spp-q]'); inp.value = 'Abba'; inp.dispatchEvent(new Event('input', { bubbles: true, composed: true })); await wait(1200);
+  const hit = root.querySelector('.spp .q-hit [data-act=spp-add][data-v=next]'); if (!hit) throw new Error('no search hit');
+  hit.click(); await wait(500);
+  if (!calls.some((c) => c.service === 'play_media' && c.data?.enqueue === 'next')) throw new Error('Næste did not queue: ' + JSON.stringify(calls.filter((c) => c.service).slice(-3)));
+  // nothing sticks out; × closes
+  for (const el of root.querySelectorAll('.spp .spp-box, .spp .spp-scenes, .spp .spp-h > *')) { const b = el.getBoundingClientRect(); if (b.right > innerWidth + 1) throw new Error('sticks out: ' + el.className); }
+  root.querySelector('.spp .spp-x').click(); await wait(500);
+  if (root.querySelector('.spp')) throw new Error('× did not close');
+  return 'Selskab popup: top, Aftenen, chosen step, dishes, desk, playlist, scenes, AI';
+})()`;
+
 const phone = ["--narrow", "--width", "390", "--height", "844"];
 export const runs = [
   ["--view", "hjem", ...phone, "--eval", HOME(true)],
@@ -222,6 +267,8 @@ export const runs = [
   ["--view", "hjem", ...phone, "--lang", "en", "--eval", GODNAT],
   ["--view", "hjem", "--width", "834", "--eval", BEFORE],
   ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", KITCHEN],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", POPUP()],
+  ["--view", "hjem", ...phone, "--user", "tablet", "--lang", "en", "--eval", POPUP()],
   ["--view", "hjem", ...phone, "--eval", MUSIK],
   ["--view", "planer", "--width", "1280", "--eval", PLAN],
   ["--view", "planer", ...phone, "--dark", "--eval", PLAN],
