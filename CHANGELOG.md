@@ -2,6 +2,21 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.91.0
+
+### Changed
+- Selskab as the approved prototype 5:
+  - Køkkenskærmen's small and big Selskab cards and the line under the clock: the step now, the dishes being served in large pictures, Præsentér and what comes next.
+  - The full-screen Selskab popup: the evening, the chosen step with its dishes, the playlist with Spotify search, and the scene bar.
+  - The DJ desk is animated: the playing deck spins, the next track waits on the other deck, and at a new track both spin while the crossfader moves, then the sides swap.
+  - The phone's Selskab card shows the dishes as picture cards with one Præsentér.
+  - Party mode can be switched on Musik (the Party button on the player card).
+- Køkkenskærmen's living sky can draw Cinema on screens without float colour buffers (a lighter Cinema with an 8-bit history).
+
+### Fixed
+- Køkkenskærmen: Hjem's sky, hidden under the kitchen screen, took the living sky every 30 seconds and killed the kitchen's sky canvas. The kitchen then showed a flat grey sky and the browser's sad-face icon in the top corner.
+- The Selskab popup stood still, so the desk never moved.
+
 ## 0.90.3
 
 ### Fixed
