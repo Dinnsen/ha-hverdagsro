@@ -1,6 +1,11 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-30 (0.90.0).
+Last updated: 2026-12-30 (0.90.1).
+
+## 0.90.1
+- Kitchen sky: `K.skyFail` when `headerSky` returns false → no cut, the picture's sky again. `skyReport` sends
+  `client_log` "sky {...}" once (failed, or running after 20 s) with `skyInfo()` and the WebGL renderer; the backend
+  logs it at INFO ("Hverdagsro sky on a screen"). The owner's Lenovo tablet showed a pale sky with 0.89.1.
 
 ## 0.90.0
 - `hv-applbtns.js`: `applButtons(ctx, a, status)` / `applPress(ctx, el)` (act `kk-ab` in hv-kokken.js) for vacuum,
