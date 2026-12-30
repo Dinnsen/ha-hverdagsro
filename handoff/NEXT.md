@@ -1,6 +1,22 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-30 (0.90.3).
+Last updated: 2026-12-30 (0.91.0).
+
+## 0.91.0
+- Selskab 1:1 with prototype 5 (Design artifact "Hverdagsro – Selskab (Late Night)", Selskab5Kokken/Telefon/PC), built by
+  five agents in their own files:
+  - hv-party-kk.js: the kitchen cards and the line under the clock (`kkp-`);
+  - hv-party-pop.js: the popup (`spp-`; pp- was taken by Planlægger);
+  - hv-party-dj.js: the desk (`dj5`; sizes page/pop/card/mini/phone; state per player in DJS, CSS animations);
+  - hv-party-phone.js: the Hjem card and the Party pill on Musik (`sx-card`, `ph-party`).
+  - hv-party.js forwards to them.
+  - Old `.py-desk`, `.py-kl`, `.py-kbig`, `.py-pop`, `.py-card` CSS in hv-style-party.js is now unused (can go).
+- The kitchen's grey sky and sad-face icon: `_header()` runs every 30 s and its headerSky() disposed the kitchen's sky
+  (loseContext). headerSky(…, front) now lets the kitchen keep it while shown. cielo: no loseContext while the canvas is
+  in the page; a lost context hides the canvas; `cinemaLite` + HIST8 for GPUs without float colour buffers. The next
+  "sky on a screen" log line tells whether the tablet has float buffers (`float`, `lost`).
+- Releases: from now on, merge when pytest/ruff/validate are green and the related smoke groups pass locally; the full
+  smoke run in CI follows as a safety net (it takes 40–50 min).
 
 ## 0.90.3
 - 0.90.2 found no broken <img> on the kitchen tablet, but the sad-face icon stayed. `picWatch` now also hides SVG

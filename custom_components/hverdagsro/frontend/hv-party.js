@@ -4,7 +4,7 @@
    light scene and a playlist), the menu, the AI's settings, the speakers and the lamps. Home Assistant carries out the
    evening (party.py): at a step's time its scene goes on, ✦ steps are spoken by the AI, Godnat ends it. This module draws
    the party on the screens, from panel_state.party and the plan:
-     Hjem (phone, PC)   homeCard: the scenes, the timeline, the step chosen in it, Præsentér, Godnat with Fortryd
+     Hjem (phone, PC)   homeCard (hv-party-phone.js): the step now, the scenes, the timeline, the step chosen in it
      Køkkenskærmen      kitchenCard (small and big card), kitchenLine (under the date), the countdown, the popup with
                         the timeline and the DJ desk, and the house's light (disco ball, spots, lasers, fireworks)
      Musik              deskHtml: the DJ desk instead of the record player while party mode is on
@@ -13,6 +13,9 @@ import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { plateUri, plateFor } from "./hv-party-art.js";
 import { IMAGES, loadImage } from "./hv-plan-blocks.js";
+import { openPop } from "./hv-party-pop.js";
+import * as KK from "./hv-party-kk.js";
+import { deskHtml, musicHero, musicPop, partyButton } from "./hv-party-dj.js";
 
 /* ---------------------------------------------------------------- what a party is made of */
 export const SCN = {
@@ -304,84 +307,27 @@ export function countdownHtml(ctx, M, cls = "") {
     <i class="py-cdbar"><i style="width:${eve.toFixed(1)}%"></i></i><span class="py-spk"><i></i><i></i><i></i></span></div>`;
 }
 
-/* ---------------------------------------------------------------- the DJ desk */
+/* ---------------------------------------------------------------- the DJ desk (hv-party-dj.js) */
 const deskPlayer = (ctx, M, fallback) => {
   const ids = (M?.P.music || []).filter((id) => ctx.hass?.states[id]);
   return ids[0] || fallback || null;
 };
-const fmtT = (sec) => (sec == null || !isFinite(sec) ? "" : `${Math.floor(sec / 60)}:${pad(Math.floor(sec % 60))}`);
-function jog(play, cls = "") {
-  return `<span class="py-jog${play ? " spin" : ""} ${cls}"><i class="py-ring"></i><i class="py-plat"></i><i class="py-hub"></i></span>`;
-}
-function vu(play, n = 2) {
-  return `<span class="py-vu${play ? " on" : ""}">${"<i><b></b></i>".repeat(n)}</span>`;
-}
-/* size: "mini" (the small kitchen card), "card" (the big kitchen card), "page" (Musik and the popup), "phone" */
-export function deskHtml(ctx, id, size = "page") {
-  const M = model(ctx);
-  id = deskPlayer(ctx, M, id);
-  const s = id ? ctx.hass.states[id] : null, a = s?.attributes || {};
-  const play = s?.state === "playing";
-  const vol = a.volume_level != null ? Math.round(a.volume_level * 100) : null;
-  if (size === "mini") return `<span class="py-desk mini${play ? "" : " paused"}">${jog(play)}${vu(play)}${jog(play, "b")}<i class="py-xf"><b style="left:${vol ?? 50}%"></b></i></span>`;
-  const next = M?.next;
-  const pos = a.media_position != null && a.media_position_updated_at ? a.media_position + (play ? (Date.now() - new Date(a.media_position_updated_at)) / 1000 : 0) : null;
-  const deckA = `<div class="py-dk live"><div class="py-scr"><span class="py-tag2">A · ${esc(T(ctx, play ? "Spiller" : "Pause"))}</span><b>${esc(a.media_title || T(ctx, "Intet spiller"))}</b><small>${esc(a.media_artist || ctx.name?.(id) || "")}</small><em class="num">${esc(fmtT(pos))}${a.media_duration ? ` / ${esc(fmtT(a.media_duration))}` : ""}</em><i class="py-wv${play ? " run" : ""}"></i></div>${jog(play)}</div>`;
-  const deckB = `<div class="py-dk"><div class="py-scr"><span class="py-tag2 in">B · ${esc(T(ctx, "Næste"))}</span><b>${esc(next ? next.title : T(ctx, "Musikken fortsætter"))}</b><small>${esc(next ? `${dot(next.t)} · ${T(ctx, (SCN[next.scene] || SCN.Hygge).n)}` : "")}</small><i class="py-wv"></i></div>${jog(play, "b")}</div>`;
-  const mixer = `<div class="py-mx">${vu(play, 2)}<div class="py-pp">${id ? `<button data-act="py-media" data-id="${esc(id)}" data-s="media_previous_track" aria-label="${esc(T(ctx, "Forrige"))}">${svg("prev")}</button><button class="pp" data-act="py-media" data-id="${esc(id)}" data-s="media_play_pause" aria-label="${esc(T(ctx, play ? "Pause" : "Afspil"))}">${svg(play ? "pause" : "play")}</button><button data-act="py-media" data-id="${esc(id)}" data-s="media_next_track" aria-label="${esc(T(ctx, "Næste"))}">${svg("next")}</button>` : ""}</div></div>`;
-  const fader = id && vol != null ? `<label class="py-fader"><small>${esc(T(ctx, "Lydstyrke"))}</small><input type="range" min="0" max="100" value="${vol}" data-in="py-vol" data-id="${esc(id)}" aria-label="${esc(T(ctx, "Lydstyrke"))}" style="--v:${vol}%"><b class="num">${vol}</b></label>` : "";
-  const ps = ctx.data?.party || {};
-  const lights = ps.active ? `<div class="py-lights"><small>${esc(T(ctx, "Partylys"))}</small><div>${LIGHTS.map(([k, n]) => `<button class="${ps.light === k ? "on" : ""}" data-act="py-light" data-v="${k}" aria-pressed="${ps.light === k}">${esc(T(ctx, n))}</button>`).join("")}</div></div>` : "";
-  return `<div class="py-desk ${size}${play ? "" : " paused"}"><div class="py-dks">${deckA}${mixer}${deckB}</div>${fader}${lights}</div>`;
-}
+export { deskHtml, musicHero, musicPop, partyButton };
 
-/* ---------------------------------------------------------------- Hjem: the Selskab card */
-export function homeCard(ctx) {
-  const M = model(ctx);
-  if (!M) return null;
-  const t = (s, v) => T(ctx, s, v);
-  const s = M.step;
-  const head = M.live
-    ? `<small>${esc(t("Selskab · {n}", { n: M.p.title || t(M.k.n) }))}</small><b>${esc(s ? s.title : t("Starter snart"))}</b><span>${esc(s ? `${dot(s.t)}${M.next ? ` · ${t("Næste: {n} kl. {t}", { n: M.next.title, t: dot(M.next.t) })}` : ""}` : "")}</span>`
-    : `<small>${esc(t("I dag · Selskab"))}</small><b>${esc(M.p.title || t(M.k.n))}</b><span>${esc(t("Starter kl. {t}", { t: dot(M.steps[0]?.t) }))}${M.P.auto ? ` · ${esc(t("af sig selv"))}` : ""}</span>`;
-  const scenes = M.live ? `<div class="py-scs">${SCENES.map((k) => `<button class="py-scb${M.scene === k ? " on" : ""}" data-act="py-scene" data-v="${k}" style="${sceneStyle(k)}" aria-pressed="${M.scene === k}"><span>${svg(SCN[k].ic)}</span>${esc(t(SCN[k].n))}</button>`).join("")}</div>` : "";
-  const godnat = M.live && s?.check && UI.notYet !== s.id ? `<div class="py-gn"><span>${svg("moon")}</span><div><b>${esc(t("Godnat-tjek"))}</b><small>${esc(t("Musikken stopper, og selskabet slutter"))}</small></div><button class="py-btn" data-act="py-stop" data-sleep="1">${esc(t("Godnat"))}</button><button class="py-btn ghost" data-act="py-notyet" data-id="${esc(s.id)}">${esc(t("Ikke endnu"))}</button></div>` : "";
-  const foot = M.live
-    ? `<div class="py-foot"><button class="py-btn ai" data-act="py-say" data-k="${esc(sayKind(M, s))}">✦ ${esc(t("Præsentér"))}</button><button class="py-btn ghost${M.ps.party ? " on" : ""}" data-act="py-mode" aria-pressed="${!!M.ps.party}">${svg("disco")}${esc(t("Party mode"))}</button><button class="py-btn ghost" data-act="py-stop">${svg("moon")}${esc(t("Afslut"))}</button></div>`
-    : `<div class="py-foot"><button class="py-btn" data-act="py-start" data-plan="${esc(M.p.id)}" data-blk="${esc(M.b.id)}">${svg("play")}${esc(t("Start nu"))}</button><button class="py-btn ghost" data-go="planer:${esc(M.p.id)}">${svg("note")}${esc(t("Planen"))}</button></div>`;
-  return `<section class="card s12 py-card${M.ny ? " ny" : ""}" style="${sceneStyle(M.scene || M.steps[0]?.scene)};--k1:${M.k.c1};--k2:${M.k.c2}">${M.ny ? nyFx(10) : ""}
-    <div class="py-hd"><span class="py-ic">${svg(M.k.ic)}</span><div class="py-hdt">${head}</div>${countdownHtml(ctx, M, "sm")}</div>
-    ${speaking(ctx)}${godnat}${scenes}${timeline(ctx, M, { max: 300 })}${stepPanel(ctx, M)}${foot}</section>`;
-}
+/* ---------------------------------------------------------------- Hjem: the Selskab card (hv-party-phone.js) */
+export { homeCard } from "./hv-party-phone.js";
 
 /* ---------------------------------------------------------------- Køkkenskærmen */
-/* The card in the kitchen's row (hv-kokken.js MAKERS). */
+/* The card in the kitchen's row (hv-kokken.js MAKERS) and the line under the date: drawn by hv-party-kk.js
+   (prototype 5's small and big card and the line). */
 export function kitchenCard(ctx) {
   const M = model(ctx);
   if (!M) return null;
-  const t = (s, v) => T(ctx, s, v);
-  const s = M.step, dl = dishes(M, s);
-  const pic = dl[0] ? `<img class="py-kimg" src="${esc(imgUrl(ctx, dl[0]))}" alt="">` : `<span class="py-kic" style="${sceneStyle(s?.scene)}">${svg((SCN[s?.scene] || SCN.Hygge).ic)}</span>`;
-  const small = `${pic}<b class="kk-v t">${esc(s ? s.title : t("Kl. {t}", { t: dot(M.steps[0]?.t) }))}</b><small class="py-ksub">${esc(s ? dot(s.t) : t(M.k.n))}</small>`;
-  const big = () => {
-    const sel = selStep(M);
-    const more = dishes(M, sel).length
-      ? ""
-      : `<div class="py-kmore">${M.next ? `<div class="py-knext"><small>${esc(t("Næste"))}</small><b>${esc(M.next.title)}</b><span class="num">${esc(dot(M.next.t))}</span></div>` : ""}${countdownHtml(ctx, M, "sm")}${M.live ? `<div class="py-scs sm">${SCENES.map((k) => `<button class="py-scb${M.scene === k ? " on" : ""}" data-act="py-scene" data-v="${k}" style="${sceneStyle(k)}"><span>${svg(SCN[k].ic)}</span>${esc(t(SCN[k].n))}</button>`).join("")}</div>` : ""}</div>`;
-    return `<div class="py-kbig">${stepPanel(ctx, M, { big: true })}${more}</div>`;
-  };
-  // Let's face (hv-kokken.js wraps it with lf): the drawing, the value and one short line
-  const face = { art: dl[0] ? `<img class="py-kart" src="${esc(imgUrl(ctx, dl[0]))}" alt="">` : `<span class="py-kic big" style="${sceneStyle(s?.scene || M.steps[0]?.scene)}">${svg(M.live ? (SCN[s?.scene] || SCN.Hygge).ic : M.k.ic)}</span>`, val: esc(s ? s.title : t(M.k.n)), sub: s ? dot(s.t) : t("Kl. {t}", { t: dot(M.steps[0]?.t) }) };
-  return { k: "selskab", label: t("Selskab"), icon: "party", lc: M.k.c1, small, big, face, open: (c) => openPopup(c) };
+  return { k: "selskab", label: T(ctx, "Selskab"), icon: "party", lc: KK.cardColour(ctx, M), style: KK.cardStyle(ctx, M), small: KK.small(ctx, M), big: () => KK.big(ctx, M), open: (c) => openPopup(c) };
 }
-/* The line under the date and the occasion on the kitchen's front. */
 export function kitchenLine(ctx) {
   const M = model(ctx);
-  if (!M) return "";
-  const t = (s, v) => T(ctx, s, v);
-  const s = M.step, span = M.steps.length > 1 ? M.steps[M.steps.length - 1].at - M.steps[0].at : 1;
-  const prog = M.live ? Math.max(0, Math.min(100, ((Date.now() - M.steps[0].at) / span) * 100)) : 0;
-  return `<button class="py-kl${M.ny ? " ny" : ""}" data-act="py-open" style="--k1:${M.k.c1};--k2:${M.k.c2}"><span class="py-kli">${svg(M.k.ic)}</span><span class="py-klt"><small>${esc(M.live ? t("Selskab · nu") : t("Selskab i dag"))}</small><b>${esc(M.live && s ? s.title : M.p.title || t(M.k.n))}</b><span>${esc(M.live ? (M.next ? t("Næste: {n} kl. {t}", { n: M.next.title, t: dot(M.next.t) }) : t("Sidste punkt")) : t("Starter kl. {t}", { t: dot(M.steps[0]?.t) }))}</span></span>${M.live ? `<i class="py-klp"><i style="width:${prog.toFixed(1)}%"></i></i>` : ""}</button>`;
+  return M ? KK.line(ctx, M) : "";
 }
 export function kitchenTop(ctx) {
   const M = model(ctx);
@@ -411,7 +357,7 @@ export function houseFx(key) {
   return h;
 }
 
-/* The popup: the timeline and the chosen step on the left, the desk, Spotify and the scenes on the right. */
+/* The popup (hv-party-pop.js): the evening on the left, the desk, the playlist and the scenes on the right. */
 let POP = null;
 export function setPopup(fn) {
   POP = fn;
@@ -419,30 +365,13 @@ export function setPopup(fn) {
 function openPopup(ctx) {
   const M = model(ctx);
   if (!M || !POP) return;
-  UI.sel = null;
-  POP(ctx, "selskab", "party", M.k.c1, M.p.title || T(ctx, M.k.n), popSub, popBody);
+  openPop(ctx, POP, M.p.title || T(ctx, M.k.n), popSub); // 0.91.0: hv-party-pop.js
 }
 function popSub(ctx) {
   const M = model(ctx);
   if (!M) return "";
   if (M.live && ctx.data?.party?.preview) return T(ctx, "Forhåndsvisning · {n}", { n: M.step?.title || "" });
   return M.live ? T(ctx, "Nu: {n}", { n: M.step?.title || "" }) : T(ctx, "Starter kl. {t}", { t: dot(M.steps[0]?.t) });
-}
-function popBody(ctx) {
-  const M = model(ctx);
-  if (!M) return `<p class="t-sub">${esc(T(ctx, "Selskabet er slut"))}</p>`;
-  const t = (s, v) => T(ctx, s, v);
-  const wifi = M.P.wifi ? `<button class="py-wifi" data-act="py-wifi">${svg("wifi")}${esc(t("Gæste-wifi"))}</button>` : "";
-  const start = M.live ? "" : `<button class="py-btn" data-act="py-start" data-plan="${esc(M.p.id)}" data-blk="${esc(M.b.id)}">${svg("play")}${esc(t("Start nu"))}</button>`;
-  const hits = UI.hits.length
-    ? `<div class="py-hits">${UI.hits.map((h) => `<button class="py-hit" data-act="py-play" data-uri="${esc(h.uri)}" data-acc="${esc(h.account || "")}">${h.image ? `<img src="${esc(h.image)}" alt="" loading="lazy">` : `<span>${svg("music")}</span>`}<b>${esc(h.name)}</b><small>${esc(h.sub || "")}</small>${svg("play")}</button>`).join("")}</div>`
-    : "";
-  const left = `<div class="py-pl"><div class="py-plh">${wifi}${start}</div>${speaking(ctx)}${timeline(ctx, M, { max: 300 })}${stepPanel(ctx, M, { big: true })}</div>`;
-  const right = `<div class="py-pr">${countdownHtml(ctx, M, "sm")}${M.live ? deskHtml(ctx, null, "page") : ""}
-    <label class="py-q">${svg("search")}<input type="search" value="${esc(UI.q)}" placeholder="${esc(t("Søg i Spotify …"))}" data-in="py-q" enterkeyhint="search" aria-label="${esc(t("Søg i Spotify"))}"></label>${hits}
-    ${M.live ? `<div class="py-scs">${SCENES.map((k) => `<button class="py-scb${M.scene === k ? " on" : ""}" data-act="py-scene" data-v="${k}" style="${sceneStyle(k)}"><span>${svg(SCN[k].ic)}</span>${esc(t(SCN[k].n))}</button>`).join("")}</div>` : ""}</div>`;
-  const qr = UI.wifi && M.P.wifi ? `<div class="py-qr"><img src="${esc(wifiUrl(ctx, M.P.wifi))}" alt="${esc(t("Gæste-wifi"))}"><small>${esc(t("Scan for at komme på wifi"))}</small></div>` : "";
-  return `<div class="py-pop${M.ny ? " ny" : ""}">${qr}${left}${right}</div>`;
 }
 
 /* ---------------------------------------------------------------- actions */

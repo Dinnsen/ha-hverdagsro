@@ -6,7 +6,8 @@
    a phone and a tablet on the wall can differ. Nothing here knows a household.
 
    Exports
-     headerSky(canvas, ctx, horizon) → true while the live sky draws (else the painted sky stays)
+     headerSky(canvas, ctx, horizon, front) → true while the live sky draws (else the painted sky stays); front: a
+                        layer over the page (the kitchen screen), whose sky the page's own header under it leaves alone
      skyline(url, done) → { mask, low, high } | null    the picture's sky cut away (mask null: it is transparent
                                                   already); low: the lowest sky row (0–1); high: the roof's top (0–1)
      skylineOf(px, w, h) → [rows per column] | null   (pure, for the unit tests)
@@ -74,17 +75,28 @@ function weatherOf(ctx) {
 }
 
 /* ------------------------------------------------------------------ the sky at the top of Hjem */
-const HEAD = { cv: null, sky: null, failed: false, wsig: "", hz: -1 };
-export function headerSky(canvas, ctx, horizon) {
+const HEAD = { cv: null, sky: null, failed: false, wsig: "", hz: -1, front: false };
+const shown = (cv) => !!cv && cv.isConnected && cv.getClientRects().length > 0;
+export function headerSky(canvas, ctx, horizon, front = false) {
   if (PREV.cv && !PREV.cv.isConnected) {
     // Mine indstillinger was left: its little sky goes
     PREV.sky?.destroy();
     PREV.cv = PREV.sky = null;
   }
   if (!canvas) return false;
+  // One sky draws at a time. While the kitchen screen is shown, Hjem's header under it (drawn every 30 s) used
+  // to take the sky from it and back again; each time the other canvas lost its WebGL context for good, and the
+  // tablet showed Chromium's "sad canvas" in the sky's corner. Now the sky in front keeps it while it is shown.
+  if (HEAD.cv && HEAD.cv !== canvas && HEAD.front && !front && shown(HEAD.cv)) return false;
   if (HEAD.cv !== canvas) {
     HEAD.sky?.destroy();
-    Object.assign(HEAD, { cv: canvas, sky: null, failed: false, wsig: "", hz: -1 });
+    Object.assign(HEAD, { cv: canvas, sky: null, failed: false, wsig: "", hz: -1, front: !!front });
+  }
+  // a sky whose context was lost and not given back: the painted sky again
+  if (HEAD.sky && !HEAD.sky.info().ok) {
+    HEAD.sky.destroy();
+    Object.assign(HEAD, { sky: null, failed: true });
+    return false;
   }
   if (!HEAD.sky) {
     if (HEAD.failed || !glOK()) return false;

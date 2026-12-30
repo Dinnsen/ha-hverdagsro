@@ -19,6 +19,8 @@ import { status as applStatus, kindName } from "./hv-appliances.js";
 import { boardModel, heroHtml, primaryButtons } from "./hv-appboard.js";
 import { quickSpeakers, quickZone, kitchenSpeakers, kitchenJoin, kitchenSources, kitchenBrowse, kitchenPlay, kitchenThumb, kitchenQueue, kitchenSetZone, kitchenGroup, quickPlay, cover, speakerImg } from "./hv-music.js";
 import { deck, position, mmss as dkTime } from "./hv-deck.js";
+import { musicPop, partyButton } from "./hv-party-dj.js";
+import { partyMode } from "./hv-party.js";
 import { dinnerOn, mealsFor } from "./hv-lists.js";
 import { quickFor, qaVisible, routineName } from "./hv-quick.js";
 import { kitchenSecurity } from "./hv-security.js";
@@ -721,7 +723,7 @@ export function openMusic(ctx, zone = null) {
       const z = popLead(ctx), a = z ? ctx.hass.states[z.id]?.attributes || {} : {};
       return [z?.name, a.media_artist || a.media_album_name || a.media_channel].filter(Boolean).join(" · ");
     },
-    tabs: () => PM.map(([k, l, i]) => `<button data-act="kf-pm" data-v="${k}" aria-pressed="${F.pm === k}">${svg(i)}${esc(t(l))}</button>`).join(""),
+    tabs: () => PM.map(([k, l, i]) => `<button data-act="kf-pm" data-v="${k}" aria-pressed="${F.pm === k}">${svg(i)}${esc(t(l))}</button>`).join("") + partyButton(ctx, "kf-party"),
     body: () => {
       const z = popLead(ctx);
       if (!z) return `<p class="kf-pnone">${esc(t("Ingen højttalere"))}</p>`;
@@ -753,6 +755,8 @@ function popPlayer(ctx, z) {
     q = [];
   }
   const qh = q === null ? Array.from({ length: 4 }, () => `<span class="kf-qi skel"></span>`).join("") : (q || []).map((x) => `<button class="kf-qi" ${x.sonos && x.pos != null ? `data-act="mu-qplay" data-id="${x.pos}"` : "data-act=\"mu-next\""} ${L}><span class="kf-qc">${x.cover}</span><span><b>${esc(x.title)}</b><small>${esc(x.artist)}</small></span></button>`).join("");
+  // 0.91.0: party mode: the DJ desk and the queue under it (hv-party-dj.js)
+  if (partyMode(ctx)) return musicPop(ctx, z.id, qh);
   // 0.82.0: the speaker to control is picked at the top; the record player and its controls below, the queue under them
   return `<div class="kfm2"><div class="kfm-zs kf-zs" role="group" aria-label="${esc(t("Højttalere"))}">${zb}${all}</div>
     <div class="kfm-main"><div class="kfm-deck">${deck(ctx, z.id, active ? picOf(ctx, z.id) : null)}</div><div class="kfm-side">

@@ -9,7 +9,7 @@
      - Spotify (Spotify Connect): sources = Connect devices, shuffle/repeat, browse playlists
      - Apple TV / AirPlay: power, transport, volume, artwork
    Inspired by the Sonos card (maxi media player), Mediocre Media Player, Mini Media Player and Mushroom. */
-import * as Party from "./hv-party.js";
+import * as PartyPhone from "./hv-party-phone.js";
 import { esc, hashStr, prng } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { deck, knob, mmss, position, speakerPic } from "./hv-deck.js";
@@ -511,9 +511,8 @@ function render(ctx) {
     })
     .join("")}</div>`;
 
-  // 0.86.0: in party mode the DJ desk stands where the record player is (hv-party.js)
-  const desk = Party.partyMode(ctx) && !tv.tv ? `<section class="card s12 py-mucard">${Party.deskHtml(ctx, lead, "page")}</section>` : "";
-  const hero = desk || (tv.tv ? tv.html : (active ? playerCard(ctx, lead, { group }) : idleCard(ctx, { zs, cur, lead, group })) + tv.html);
+  // Party on the player's card; in party mode the DJ desk stands where the record player is (hv-party-phone.js)
+  const hero = tv.tv ? tv.html : PartyPhone.musicCard(ctx, lead, active ? playerCard(ctx, lead, { group }) : idleCard(ctx, { zs, cur, lead, group })) + tv.html;
   const under = active && !tv.tv ? toolPanel(ctx, lead, { group }) : "";
 
   // Speakers: presets ("Hele huset" and every area with more than one speaker), then each speaker
