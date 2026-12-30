@@ -288,6 +288,8 @@ const POPUP = (lang = "da") => `(async () => { ${READY} ${SEED(true, true, true)
   root.querySelector('.spp .spp-x').click(); await wait(500);
   if (root.querySelector('.spp')) throw new Error('× did not close');
   return 'Selskab popup: top, Aftenen, chosen step, dishes, desk, playlist, scenes, AI';
+})()`;
+
 /* Selskab5Kokken: the kitchen's Selskab cards and line as in prototype 5 (hv-party-kk.js): the small card in the scene's
    colours with the dish, aligned with the other cards; the line under the date opens the big card; the big card has
    the step, the scene, Præsentér, the dishes being served big, and what comes next with its bar; a step without
