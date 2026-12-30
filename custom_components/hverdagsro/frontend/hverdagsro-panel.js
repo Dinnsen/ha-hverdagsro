@@ -833,17 +833,39 @@ class HverdagsroPanel extends HTMLElement {
   }
 
   /* Tonight's dinner (before 18.30) or tomorrow's, for the chip in the greeting. */
-  _dinnerChip() {
+  /* The dinner shown on Hjem: tonight's, or tomorrow's in the evening. */
+  _dinner() {
     const ctx = this.ctx;
     const id = ctx.data.settings.meals_calendar;
-    if (!id || !ctx.on("meals")) return "";
+    if (!id || !ctx.on("meals")) return null;
     const s = startOfDay(new Date());
     const evs = ctx.events([id], s, addDays(s, 2));
     const late = this._sky.hour >= 18.5;
     const day = late ? addDays(s, 1) : s;
     const ev = evs.find((e) => startOfDay(e.start).getTime() === day.getTime());
-    if (!ev) return "";
-    const short = shortDish(ev.title);
+    return ev ? { ev, late, d0: late ? 1 : 0, short: shortDish(ev.title) } : null;
+  }
+
+  /* 0.91.3: a dinner that is the day's occasion ("Nytårsaften" on New Year's Eve) is not a chip of its own: the
+     occasion's chip says it ("Nytårsaften i morgen"). Matched when one name holds the other's first word. */
+  _dinnerIsOccasion() {
+    const dn = this._dinner();
+    const e = this._decor()[0];
+    if (!dn || !e || e.d0 !== dn.d0 || e.key === "fodselsdag" || e.key === "bryllup" || e.key === "aarsdag") return null;
+    const o = occasions(this.ctx.data.settings, this.ctx.data.family).find((x) => x[0] === e.key);
+    if (!o) return null;
+    const norm = (x) => String(x || "").toLowerCase().replace(/[^a-zæøåäöü0-9 ]/g, " ").trim();
+    const a = norm(dn.short), b = norm(this.ctx.t(o[1])), c = norm(o[1]);
+    const first = (x) => x.split(/\s+/)[0] || "";
+    const hit = (x, y) => x && y && first(y).length >= 4 && x.includes(first(y));
+    return hit(a, b) || hit(b, a) || hit(a, c) || hit(c, a) ? dn : null;
+  }
+
+  _dinnerChip() {
+    const ctx = this.ctx;
+    const dn = this._dinner();
+    if (!dn || this._dinnerIsOccasion()) return "";
+    const { ev, late, short } = dn;
     const txt = late ? ctx.t("{dish} i morgen", { dish: short }) : ev.allDay ? ctx.t("{dish} i aften", { dish: short }) : ctx.t("{dish} kl. {t}", { dish: short, t: ctx.fmt.time(ev.start) });
     return `<span class="hl">${svg("food")}${esc(txt)}</span>`;
   }
@@ -1104,7 +1126,12 @@ class HverdagsroPanel extends HTMLElement {
       const yrs = String(e.who).replace(".5", "½");
       const nm = e.key === "bryllup" && ctx.lang() === "da" ? `, ${wedName(e.who)}` : "";
       txt = e.d0 > 1 ? `${name} ${ctx.t("om {n} dage", { n: e.d0 })} · ${yrs} ${ctx.t("år")}${nm}` : e.d0 === 1 ? `${name} ${ctx.t("i morgen")} · ${yrs} ${ctx.t("år")}${nm}` : `${ctx.t(o[6])} · ${yrs} ${ctx.t("år")}`;
-    } else txt = e.d0 > 1 ? `${name} ${ctx.t("om {n} dage", { n: e.d0 })}` : e.d0 === 1 ? `${name} ${ctx.t("i morgen")}` : ctx.t(o[6]);
+    } else {
+      // 0.91.3: the dinner with the occasion's name gives the chip its name ("Nytårsaften i morgen")
+      const dn = this._dinnerIsOccasion();
+      const nm = dn ? dn.short : name;
+      txt = e.d0 > 1 ? `${nm} ${ctx.t("om {n} dage", { n: e.d0 })}` : e.d0 === 1 ? `${nm} ${ctx.t("i morgen")}` : dn ? `${ctx.t(o[6])} · ${dn.short}` : ctx.t(o[6]);
+    }
     return `<button class="hl dchip" data-decor="1" style="--dc:${o[3]}"><span class="dem">${o[2]}</span><span>${esc(txt)}</span></button>`;
   }
 

@@ -1,6 +1,10 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-30 (0.91.2).
+Last updated: 2026-12-30 (0.91.3).
+
+## 0.91.3
+- hverdagsro-panel.js: `_dinner()`, `_dinnerIsOccasion()` (same day, one name holds the other's first word of 4+
+  letters; not birthdays/weddings); `_dinnerChip()` is empty then and `_decorChip()` uses the dinner's name.
 
 ## 0.91.2
 - `party/preview` takes `light` (default true); without it `apply_scene(with_light=False)` and no party light; turning
