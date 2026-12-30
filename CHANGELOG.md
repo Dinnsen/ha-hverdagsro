@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.91.6
+
+### Changed
+- Køkkenskærmen: no party effects over the house any more (the disco ball, lasers, coloured spots and the party's own fireworks). They were too heavy for a kitchen tablet, and the occasion already has its fireworks.
+
 ## 0.91.5
 
 ### Fixed

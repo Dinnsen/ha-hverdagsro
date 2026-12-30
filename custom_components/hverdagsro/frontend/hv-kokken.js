@@ -1019,7 +1019,7 @@ function shell(ctx) {
   const el = document.createElement("div");
   el.className = "kk";
   el.id = "kk";
-  el.innerHTML = `<div class="kk-sky" id="kk-sky"><canvas class="kk-live" id="kk-live" aria-hidden="true"></canvas></div><div class="kk-occ" id="kk-occ" aria-hidden="true"></div><div class="kk-house"><div class="kk-frame" id="kk-frame"><canvas id="kk-cv" width="2" height="2"></canvas><div class="kk-deco" id="kk-deco"></div></div></div><div class="kk-fx" id="kk-fx" aria-hidden="true"></div><div class="py-kfx" id="py-kfx" aria-hidden="true"></div><div class="kk-shade"></div><div class="kk-ui" id="kk-ui"></div>`;
+  el.innerHTML = `<div class="kk-sky" id="kk-sky"><canvas class="kk-live" id="kk-live" aria-hidden="true"></canvas></div><div class="kk-occ" id="kk-occ" aria-hidden="true"></div><div class="kk-house"><div class="kk-frame" id="kk-frame"><canvas id="kk-cv" width="2" height="2"></canvas><div class="kk-deco" id="kk-deco"></div></div></div><div class="kk-fx" id="kk-fx" aria-hidden="true"></div><div class="kk-shade"></div><div class="kk-ui" id="kk-ui"></div>`;
   ctx.root.appendChild(el);
   K.el = el;
   picWatch(ctx);
@@ -1175,13 +1175,8 @@ function paint(ctx) {
     console.error("Hverdagsro:", e);
   }
   fx();
-  // 0.86.0: the party's light in the house (drawn again only when it changes)
-  const pfx = el.querySelector("#py-kfx"), pk = Party.houseFxKey(ctx);
-  if (pfx && pfx._k !== pk) {
-    pfx._k = pk;
-    pfx.className = `py-kfx ${pk}`;
-    pfx.innerHTML = Party.houseFx(pk);
-  }
+  // 0.91.6: no party effects (disco ball, lasers, spots, the party's own fireworks) over the house on the kitchen
+  // screen: too heavy for a kitchen tablet, and the occasion already has its fireworks
   const ui = el.querySelector("#kk-ui"), h = own("kokken", html)(ctx);
   if (ui._h !== h) {
     ui._h = h;
