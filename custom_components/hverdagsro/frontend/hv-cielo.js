@@ -818,6 +818,22 @@ vec3 skyColor(vec3 rd, float sharp) {
   if (rd.y < 0.0) c = mix(uHorizon, uHorizon * 0.55, clamp(-rd.y * 5.0, 0.0, 1.0));
   return c;
 }
+
+#ifdef HIST8
+// Hverdagsro: the cinema cloud history in RGBA8, for screens without a float colour buffer. Radiance is packed with a
+// Reinhard curve and a square root (more steps in the dark), alpha as it is; a dither that changes every frame rounds
+// the 8 bits up or down at random, so the history's blend (0.86) never sticks on a step and no bands form.
+vec4 histDec(vec4 e) {
+  vec3 r = min(e.rgb * e.rgb, vec3(0.996));
+  return vec4(r / (1.0 - r), e.a);
+}
+vec4 histEnc(vec4 c, vec2 px, float frame) {
+  vec3 x = max(c.rgb, vec3(0.0));
+  vec4 e = vec4(sqrt(x / (1.0 + x)), clamp(c.a, 0.0, 1.0));
+  float n = hash12(px + frame * vec2(7.13, 3.71)) - 0.5;
+  return clamp(e + n / 255.0, 0.0, 1.0);
+}
+#endif
 `;
 
 const SKY_FRAG =
@@ -1083,6 +1099,9 @@ void main() {
   // Cinema: clouds arrive shaded and hazed from the cloud pass. Lightning lights them
   // here, so the accumulated layer stays steady while the flash stays instant.
   vec4 cl = texture2D(uClouds, uv);
+#ifdef HIST8
+  cl = histDec(cl);
+#endif
   cl.rgb += vec3(0.8, 0.85, 1.0) * uFlash * exp(-abs(az - uFlashAz) * 3.2) * 0.8 * cl.a;
   col = col * (1.0 - cl.a) + cl.rgb;
   col += shafts(uv, rd, jit, cl.a, hh);
@@ -1370,10 +1389,17 @@ void main() {
   vec4 outC = cur;
   if (w > 0.001) {
     vec4 hist = texture(uHistory, prev);
+#ifdef HIST8
+    hist = histDec(hist);
+#endif
     // Reject corrupted history samples (NaN/Inf) so an artifact can never persist across frames.
     if (!any(isnan(hist)) && !any(isinf(hist))) outC = mix(cur, hist, w);
   }
+#ifdef HIST8
+  outColor = histEnc(outC, gl_FragCoord.xy, uFrame);
+#else
   outColor = outC;
+#endif
 }
 `;
 
@@ -1484,6 +1510,10 @@ const QUALITY = {
   high: { scale: 0.72, steps: 40, light: 4, fps: 60 },
   // cloud: cloud pass pixels per CSS pixel, whatever the screen density, up to maxCloudPx.
   cinema: { scale: 1, steps: 48, light: 5, fps: 30, dpr: 1.5, cloud: 0.75, maxCloudPx: 520000 },
+  // Hverdagsro: Cinema for a weak graphics chip (a screen without a float colour buffer starts here, and Cinema steps
+  // down to it before High): the same clouds, the sky drawn at one pixel per CSS pixel and the cloud pass at half,
+  // with a little fewer steps. Its history is RGBA8 where floats can't be drawn (HIST8).
+  cinemaLite: { scale: 1, steps: 40, light: 4, fps: 30, dpr: 1, cloud: 0.5, maxCloudPx: 260000 },
 };
 
 // Temporal blend factor for cinema cloud history (0.86 corresponds to ~7-frame exponential decay).
@@ -1514,10 +1544,15 @@ class SkyRenderer {
     this._onLost = (ev) => {
       ev.preventDefault();
       this.lost = true;
+      this.lostAt = performance.now();
+      // Hverdagsro: a canvas whose context is lost is drawn by Chromium as a "sad canvas" (a sad face in its corner):
+      // hidden until the context is back
+      this._show(false);
       this._onLostCb?.();
     };
     this._onRestored = () => {
       this.lost = false;
+      this._show(true);
       this._setup();
       const q = this.requested;
       this.quality = null;
@@ -1562,14 +1597,20 @@ class SkyRenderer {
       const name = String((info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || "");
       this.software = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
     }
-    if (!gl) {
+    // Hverdagsro: a canvas keeps its context; one lost for good (another sky's dispose, a GPU reset that was not
+    // undone) can't draw again, and Chromium shows a sad face in its place
+    if (!gl || gl.isContextLost()) {
       this.failed = true;
+      this._show(false);
       return;
     }
+    this._show(true);
     this.gl = gl;
     this.gl2 = typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext;
-    // Cinema renders its history in RGBA16F, which needs a float/half-float color buffer extension.
-    this.cinemaOK = this.gl2 && !this.software && !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
+    // Cinema renders its history in RGBA16F, which needs a float/half-float color buffer extension. Hverdagsro:
+    // without one it keeps the history in RGBA8 (HIST8) instead of giving Cinema up.
+    this.floatOK = this.gl2 && !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
+    this.cinemaOK = this.gl2 && !this.software && !gl.isContextLost();
     this.program = null;
     this.cloud = null;
     this.shapeTex = this.detailTex = null;
@@ -1582,6 +1623,11 @@ class SkyRenderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     this.texture = this._noiseTexture(gl);
+  }
+
+  _show(on) {
+    const st = this.canvas.style;
+    if (st && st.visibility !== (on ? "" : "hidden")) st.visibility = on ? "" : "hidden";
   }
 
   // Packs two z-shifted copies of deterministic 256x256 noise into R and G so the
@@ -1617,7 +1663,9 @@ class SkyRenderer {
   setQuality(name) {
     if (this.failed) return;
     this.requested = name;
-    if (name === "cinema" && !this.cinemaOK) name = "high";
+    if ((name === "cinema" || name === "cinemaLite") && !this.cinemaOK) name = "high";
+    // a screen without a float colour buffer is a small graphics chip: its Cinema is the lighter one
+    if (name === "cinema" && !this.floatOK) name = "cinemaLite";
     if (this.quality === name) return;
     this.quality = name;
     this._compile(name);
@@ -1628,7 +1676,7 @@ class SkyRenderer {
     if (!gl || gl.isContextLost()) return;
     const q = QUALITY[name] || QUALITY.medium;
     let defines = `#define STEPS ${q.steps}\n#define LSTEPS ${q.light}\n`;
-    if (q.cloud) defines += "#define CLOUD_TEX\n#define SHAFT_STEPS 16\n";
+    if (q.cloud) defines += "#define CLOUD_TEX\n#define SHAFT_STEPS 16\n" + (this.floatOK ? "" : "#define HIST8\n");
     const main = this._program(SKY_VERT, defines + SKY_FRAG);
     let cloud = null;
     if (main && q.cloud) {
@@ -1751,7 +1799,7 @@ class SkyRenderer {
     return true;
   }
 
-  // Allocates ping-pong RGBA16F history targets at cloud pass resolution.
+  // Allocates ping-pong RGBA16F history targets at cloud pass resolution (RGBA8 without a float colour buffer).
   _sizeClouds(w, h) {
     if (this.hist && this.histW === w && this.histH === h) return true;
     const gl = this.gl;
@@ -1759,7 +1807,7 @@ class SkyRenderer {
     const make = () => {
       const tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, w, h);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, this.floatOK ? gl.RGBA16F : gl.RGBA8, w, h);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -1768,7 +1816,7 @@ class SkyRenderer {
     };
     this.hist = [make(), make()];
     this.fbo = gl.createFramebuffer();
-    // Explicitly zero both RGBA16F ping-pong targets to prevent driver-dependent garbage.
+    // Explicitly zero both ping-pong targets to prevent driver-dependent garbage.
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
     gl.viewport(0, 0, w, h);
     gl.clearColor(0, 0, 0, 0);
@@ -1962,7 +2010,10 @@ class SkyRenderer {
       if (this.detailTex) gl.deleteTexture(this.detailTex);
       this._dropHistory();
       if (this.buffer) gl.deleteBuffer(this.buffer);
-      gl.getExtension("WEBGL_lose_context")?.loseContext();
+      // Hverdagsro: only a canvas that has left the page gives its context up. One still on the page (Hjem's sky
+      // under the kitchen screen, a canvas that gets a new sky) would otherwise show Chromium's sad canvas and could
+      // never draw again: a canvas has one context for good.
+      if (!this.canvas.isConnected) gl.getExtension("WEBGL_lose_context")?.loseContext();
     }
     this.gl = null;
     this.failed = true;
@@ -2005,7 +2056,8 @@ function hvOvercast(t) {
   t.sunset *= 1 - 0.85 * k;
   return t;
 }
-var HV_STEP = { cinema: "high", high: "medium", medium: "low", low: "still" };
+// cinemaLite: Cinema for a smaller graphics chip (hv-cielo QUALITY), the step between Cinema and High
+var HV_STEP = { cinema: "cinemaLite", cinemaLite: "high", high: "medium", medium: "low", low: "still" };
 function hvMount(canvas, opts) {
   opts = opts || {};
   var o = {
@@ -2025,7 +2077,7 @@ function hvMount(canvas, opts) {
   function open() {
     r = new SkyRenderer(canvas, { webgl2: true });
     if (r.failed) return;
-    if (opts.allowSoftware && r.gl2) r.cinemaOK = !!(r.gl.getExtension("EXT_color_buffer_float") || r.gl.getExtension("EXT_color_buffer_half_float"));
+    if (opts.allowSoftware && r.gl2) r.cinemaOK = !r.gl.isContextLost();
     r.setQuality(engineQ());
   }
   function engineQ() {
@@ -2207,8 +2259,9 @@ function hvMount(canvas, opts) {
     },
     info: function () {
       return {
-        ok: !!(r && !r.failed), quality: o.quality, running: stepped || o.quality, engine: r && r.quality,
-        cinemaOK: !!(r && r.cinemaOK), software: !!(r && r.software),
+        // a context lost for more than a few seconds (and not given back) counts as not drawing
+        ok: !!(r && !r.failed && !(r.lost && performance.now() - r.lostAt > 4000)), quality: o.quality, running: stepped || o.quality,
+        engine: r && r.quality, cinemaOK: !!(r && r.cinemaOK), float: !!(r && r.floatOK), lost: !!(r && r.lost), software: !!(r && r.software),
         sun: target && target.altDeg, moon: target && { vis: target.moonVis, frac: target.moonFrac },
       };
     },
