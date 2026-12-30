@@ -22,7 +22,7 @@ import { own } from "./hv-text.js";
 import { weatherKind } from "./hv-sky.js";
 import { housePicture, paintInto } from "./hv-husfront.js";
 import { skyDeco } from "./hv-husfront-sky.js";
-import { headerSky, kitchenLive } from "./hv-himmel.js";
+import { headerSky, kitchenLive, skyInfo } from "./hv-himmel.js";
 import { priceSlots, hourly, levelOf, priceUnit, startCapability, cheapestWindow, nextDeadline, progInfo, planStart, DOOR_TEXT } from "./hv-cheap.js";
 import { openElpriser, elprisHero } from "./hv-elpris.js";
 import { evCars, carSheet, priceColor } from "./hv-energy.js";
@@ -349,6 +349,29 @@ function dishButtons(ctx, a) {
   const b = (v, icon, label, sub, pri = false) => `<button class="kk-db${pri ? " pri" : ""}" data-act="kk-dish" data-v="${v}" data-id="${esc(a.id)}">${svg(icon)}<b>${esc(label)}</b><small>${esc(sub)}</small></button>`;
   return `<div class="kk-dbtns">${D.eco ? b("now", "play", t("Start nu"), t("Eco"), true) : ""}${D.eco && c ? b("cheap", "bolt", t("Start billigst"), c - Date.now() > 15 * 60e3 ? t("Eco kl. {t}", { t: ctx.fmt.time(c) }) : t("Eco nu")) : ""}${D.quick ? b("quick", "clock", t("Quick"), t("Hurtig 45° nu")) : ""}</div>`;
 }
+/* 0.90.1: what the living sky does on this screen, once, to Home Assistant's log (no names, only the sky's own
+   numbers: quality, engine, whether the screen draws it in hardware) */
+function skyReport(ctx, how) {
+  if (K.skyReported === how) return;
+  K.skyReported = how;
+  let info = {};
+  try {
+    info = skyInfo();
+  } catch (e) {
+    info = { error: String(e?.message || e) };
+  }
+  const gl = (() => {
+    try {
+      const c = document.createElement("canvas"), g = c.getContext("webgl2") || c.getContext("webgl");
+      const d = g && g.getExtension("WEBGL_debug_renderer_info");
+      return g ? String((d && g.getParameter(d.UNMASKED_RENDERER_WEBGL)) || g.getParameter(g.RENDERER) || "") : "none";
+    } catch (e) {
+      return "error";
+    }
+  })();
+  ctx.ws("client_log", { data: "sky " + JSON.stringify({ how, gl, size: [innerWidth, innerHeight, devicePixelRatio], ...info }).slice(0, 1500) }).catch(() => {});
+}
+
 /* 0.89.2: the coffee machine's big card: off → Tænd; on → Latte, Kaffe, Sluk (Home Connect) */
 function coffeeKit(ctx, a) {
   const cap = startCapability(ctx, a);
@@ -1016,7 +1039,9 @@ const ui0 = (el) => {
 function paintHouse(ctx) {
   // 0.84.1: on an occasion the picture's sky is cut away, so its figures fly in the sky behind the house
   // 0.89.1: the living sky from Hjem behind the house, when this screen has it on (Mine indstillinger › Himlen på Hjem)
-  const liveOn = kitchenLive();
+  // 0.90.1: a screen where the living sky cannot draw keeps the picture's own sky (it was cut away and a pale
+  // gradient stood in its place)
+  const liveOn = kitchenLive() && !K.skyFail;
   const P = housePicture(ctx, { cut: liveOn || !!(ctx.panel?._decor?.() || []).length, done: () => K.open && paint(ctx) });
   const el = K.el, frame = el.querySelector("#kk-frame");
   el.classList.toggle("nohouse", !P);
@@ -1042,6 +1067,14 @@ function paintHouse(ctx) {
   if (liveOn && P.low != null) {
     const hz = Math.max(0.25, Math.min(0.97, (tp + P.low * h * k) / Hd));
     live = headerSky(el.querySelector("#kk-live"), ctx, hz);
+    if (!live) {
+      K.skyFail = true;
+      skyReport(ctx, "failed");
+      requestAnimationFrame(() => K.open && paint(ctx));
+    } else if (!K.skyTold) {
+      K.skyTold = true;
+      setTimeout(() => skyReport(ctx, "running"), 20000);
+    }
   }
   el.classList.toggle("live", live);
   el.classList.toggle("rain", !live && S.kind === "rain");

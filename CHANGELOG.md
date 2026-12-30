@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.90.1
+
+### Fixed
+- Køkkenskærmen: on a screen where the living sky cannot draw, the house picture keeps its own sky (it was cut away and a pale grey gradient stood in its place). The screen tells Home Assistant's log once how its sky draws (quality and graphics, no names), so a tablet's sky can be looked into.
+
 ## 0.90.0
 
 ### Added
