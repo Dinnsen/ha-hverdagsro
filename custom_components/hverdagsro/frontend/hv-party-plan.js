@@ -13,7 +13,7 @@ import { svg } from "./hv-icons.js";
 import * as L from "./hv-plan-live.js";
 import { IMAGES, loadImage } from "./hv-plan-blocks.js";
 import { plateUri, plateFor, PLATES } from "./hv-party-art.js";
-import { SCN, SCENES, KINDS, KIND_ORDER, coursesOf, TONES, LENGTHS, newParty, dot, cfgOf, wifiUrl } from "./hv-party.js";
+import { SCN, SCENES, KINDS, KIND_ORDER, coursesOf, TONES, LENGTHS, newParty, dot, cfgOf, wifiUrl, errText } from "./hv-party.js";
 import { rooms as houseRooms, budLook, nowLook, offLook, builderHtml, houseSvg, litRooms, shown, bindWheel, keyOf } from "./hv-party-scene.js";
 
 const T = (ctx, s, v) => ctx.t(s, v);
@@ -169,7 +169,7 @@ async function pvCall(ctx, el, payload) {
     const r = await ctx.ws("party/preview", { plan: pid, block: bid, music: PV.music, ai: PV.ai, light: PV.light, ...payload });
     if (r && ctx.data) ctx.data.party = r;
   } catch (e) {
-    ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: e?.message || e }));
+    ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: errText(ctx, e) }));
   } finally {
     PV.busy = false;
     ctx.render(true);
@@ -471,7 +471,7 @@ export const acts = {
       const r = await ctx.ws("party/stop", { sleep: false });
       if (r && ctx.data) ctx.data.party = r;
     } catch (e) {
-      ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: e?.message || e }));
+      ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: errText(ctx, e) }));
     }
     ctx.render(true);
   },
@@ -559,7 +559,7 @@ export const acts = {
           if (d) d.img = id;
         });
       } catch (e) {
-        ctx.toast(T(ctx, "Billedet kom ikke med: {e}", { e: e?.message || e }));
+        ctx.toast(T(ctx, "Billedet kom ikke med: {e}", { e: errText(ctx, e) }));
       }
     });
   },
@@ -589,7 +589,7 @@ export const acts = {
       const r = await ctx.ws("party/menu", { plan: pid, url });
       addDishes(ctx, pid, bid, r?.dishes);
     } catch (e) {
-      ctx.toast(T(ctx, "Menuen kunne ikke læses: {e}", { e: e?.message || e }));
+      ctx.toast(T(ctx, "Menuen kunne ikke læses: {e}", { e: errText(ctx, e) }));
     } finally {
       PP.menuBusy = false;
       paintSheet(ctx);
@@ -607,7 +607,7 @@ export const acts = {
         const r = await ctx.ws("party/menu", { plan: pid, data: await b64(blob), mime: pdf ? "application/pdf" : "image/jpeg" });
         addDishes(ctx, pid, bid, r?.dishes);
       } catch (e) {
-        ctx.toast(T(ctx, "Menuen kunne ikke læses: {e}", { e: e?.message || e }));
+        ctx.toast(T(ctx, "Menuen kunne ikke læses: {e}", { e: errText(ctx, e) }));
       } finally {
         PP.menuBusy = false;
         paintSheet(ctx);
@@ -671,7 +671,7 @@ export const acts = {
       await ctx.ws("party/try", { look: SH.look });
       ctx.toast(T(ctx, "Scenen er tændt"));
     } catch (e) {
-      ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: e?.message || e }));
+      ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: errText(ctx, e) }));
     }
   },
   "ps-save": (el, ev, ctx) => {
@@ -727,7 +727,7 @@ export const acts = {
       const r = await ctx.ws("party/say", { kind: "velkomst", plan: s.p.id, block: s.b.id });
       if (r?.text) ctx.toast(`✦ ${r.text}`);
     } catch (e) {
-      ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: e?.message || e }));
+      ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: errText(ctx, e) }));
     }
   },
   "ps-wifi": (el, ev, ctx) => setC(ctx, (C) => (C.wifi = el.dataset.v || null)),
@@ -737,7 +737,7 @@ export const acts = {
         const id = await upload(ctx, f);
         setC(ctx, (C) => (C.wifi = id));
       } catch (e) {
-        ctx.toast(T(ctx, "Billedet kom ikke med: {e}", { e: e?.message || e }));
+        ctx.toast(T(ctx, "Billedet kom ikke med: {e}", { e: errText(ctx, e) }));
       }
     });
   },

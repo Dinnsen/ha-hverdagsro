@@ -210,6 +210,14 @@ export function model(ctx) {
   const scene = live ? ps.scene || step?.scene : null;
   return { p, b, P, iso, steps, idx, step, next: steps[idx + 1] || null, live, ps, scene, kind: P.kind, ny: P.kind === "nytar", k: KINDS[P.kind] || KINDS.egen };
 }
+/* 0.91.5: an error in words. The websocket library rejects with a bare number when the connection is gone (1: cannot
+   connect, 3: connection lost, as while Home Assistant restarts); that was shown as "Det lykkedes ikke: 3". */
+export function errText(ctx, e) {
+  const code = typeof e === "number" ? e : null;
+  if (code === 1 || code === 3) return ctx.t("Ingen forbindelse til Home Assistant lige nu. Prøv igen om lidt.");
+  if (code === 2) return ctx.t("Du er ikke logget ind i Home Assistant.");
+  return String(e?.message || e || ctx.t("ukendt fejl"));
+}
 export const dishes = (M, step) => (step ? (M.P.menu || []).filter((d) => (step.courses || []).includes(d.course)) : []);
 /* 0.91.4: the food shown for a chosen step: its own dishes ("Serveres nu"); for a step without food, what is still to
    be served later in the evening ("Senere i aften"); after the last food nothing. A menu that no step serves is shown
@@ -395,7 +403,7 @@ async function call(ctx, type, payload = {}, ok = "") {
     if (ok) ctx.toast(ok);
     return r;
   } catch (e) {
-    ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: e?.message || e }));
+    ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: errText(ctx, e) }));
     return null;
   }
 }
