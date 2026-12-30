@@ -1,6 +1,9 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-30 (0.91.5).
+Last updated: 2026-12-30 (0.91.6).
+
+## 0.91.6
+- The kitchen no longer draws `Party.houseFx` (#py-kfx is gone). houseFx/houseFxKey in hv-party.js are now unused.
 
 ## 0.91.5
 - `errText(ctx, e)` in hv-party.js: HAWS rejects with a bare number (1 cannot connect, 2 auth, 3 connection lost).

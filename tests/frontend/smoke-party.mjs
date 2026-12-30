@@ -81,9 +81,9 @@ const KITCHEN = `(async () => { ${READY} ${SEED(true, true, true)}
   if (!card('selskab').querySelector('.kkp-sm .kkp-img img, .kkp-sm .kkp-ic')) throw new Error('no small Selskab face');
   if (!root.querySelector('.kk-clock .kkp-l')) throw new Error('no line under the date');
   if (!card('musik').querySelector('.dj5.ms5')) throw new Error('no desk on the music card');
-  const fx = root.querySelector('#py-kfx'); if (!fx.querySelector('.py-ball') || !fx.querySelector('.py-ny')) throw new Error('no light in the house');
+  if (root.querySelector('#py-kfx, .py-ball, .py-lasers')) throw new Error('party effects over the house on the kitchen screen');
   const z = (el) => +getComputedStyle(el).zIndex || 0;
-  const ui = root.querySelector('#kk-ui'); if (fx.compareDocumentPosition(ui) & Node.DOCUMENT_POSITION_PRECEDING) throw new Error('the light is above the cards');
+  const ui = root.querySelector('#kk-ui'); if (!ui) throw new Error('no kitchen cards');
   card('selskab').querySelector('.kk-hit').click(); await wait(1200);
   if (!card('selskab').querySelector('.kkp-big .kkp-h')) throw new Error('no big card');
   card('selskab').querySelector('.kk-open').click(); await wait(1200);
