@@ -1,6 +1,15 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-30 (0.89.2).
+Last updated: 2026-12-30 (0.90.0).
+
+## 0.90.0
+- `hv-applbtns.js`: `applButtons(ctx, a, status)` / `applPress(ctx, el)` (act `kk-ab` in hv-kokken.js) for vacuum,
+  washer, dryer, oven, hob, charger; css and English merged into the kokken module. The owner agreed to all the
+  proposals; built without a new prototype because the buttons are the approved dishwasher/coffee buttons.
+- `planStart(..., {options})` adds Home Connect options and retries without them; TK has `setpoint` and `alarm`.
+- "Når I går": plan mode `leave` (validation `PLAN_MODES`); `planner.async_run` starts the robot (`fav:<id>` →
+  `roomba_plus.run_favorite`, else `vacuum.start`) once no `person.*` is home, then drops the plan. `planOf` ignores
+  `leave` plans (they are no planned time). A plan lasts 24 hours.
 
 ## 0.89.2
 - Kitchen big Apparater card, coffee machine: `coffeeKit`/`coffeeButtons`, act `kk-coffee` in hv-kokken.js. Off →

@@ -195,3 +195,38 @@ async def test_learning_how_long_a_programme_takes(
     hass.states.async_set("sensor.opvask_operation_state", "finished")
     await hass.async_block_till_done()
     assert family.data["appl_learn"]["opvask"]["dishcare_dishwasher_program_eco_50"]["n"] == 2
+
+
+async def test_the_robot_vacuum_starts_when_the_last_one_leaves(
+    hass: HomeAssistant, init_integration: MockConfigEntry, hass_admin_user: MockUser
+) -> None:
+    """0.90.0: Når I går: the robot vacuum starts once nobody is home (its favourite for the whole house), once."""
+    started: list[ServiceCall] = []
+
+    async def record(call: ServiceCall) -> None:
+        started.append(call)
+
+    hass.services.async_register("vacuum", "start", record)
+    hass.services.async_register("roomba_plus", "run_favorite", record)
+    family = init_integration.runtime_data
+    robot = {"id": "robot", "entity": "vacuum.robot", "name": "Robot", "kind": "vacuum"}
+    await family.async_save_section("appliances", [*APPLIANCES, robot])
+    hass.states.async_set("vacuum.robot", "docked")
+    hass.states.async_set("person.anna", "home")
+    hass.states.async_set("person.bo", "not_home")
+    now = dt_util.utcnow()
+    await family.async_plan(hass_admin_user, "robot", now, now + timedelta(hours=24), program="fav:abc", mode="leave")
+    planner = family.planner
+    await planner.async_run(now + timedelta(minutes=1))
+    assert started == [] and "robot" in family.plans
+    for person in hass.states.async_all("person"):
+        hass.states.async_set(person.entity_id, "not_home")
+    await planner.async_run(now + timedelta(minutes=2))
+    assert [(c.domain, c.service, c.data["favorite_id"]) for c in started] == [("roomba_plus", "run_favorite", "abc")]
+    assert "robot" not in family.plans
+    await planner.async_run(now + timedelta(minutes=3))
+    assert len(started) == 1
+    # without a favourite: the robot's own start
+    await family.async_plan(hass_admin_user, "robot", now, now + timedelta(hours=24), mode="leave")
+    await planner.async_run(now + timedelta(minutes=4))
+    assert started[-1].domain == "vacuum" and started[-1].data["entity_id"] == "vacuum.robot"

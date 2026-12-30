@@ -329,6 +329,40 @@ const COFFEE = `(async () => { ${OPEN}
   if (vs() !== 'on') throw new Error('coffee buttons when off: ' + vs());
   return 'coffee: ok';
 })()`;
+// 0.90.0: the other appliances' buttons on the big card (robot vacuum, washer, dryer, oven, hob, EV charger)
+const ABTN = `(async () => { ${READY}
+  const B = await import('${FE}hv-applbtns.js'), A = await import('${FE}hv-appliances.js'), ctx = p.ctx;
+  const ap = (id) => ctx.data.appliances.find((x) => x.id === id);
+  const set = (id, state, attrs) => { p.hass.states[id] = { ...(p.hass.states[id] || { entity_id: id, attributes: {} }), state, attributes: { ...(p.hass.states[id]?.attributes || {}), ...(attrs || {}) } }; p.hass = { ...p.hass }; };
+  const box = document.createElement('div');
+  const html = (id) => { box.innerHTML = B.applButtons(ctx, ap(id), A.status(ctx, ap(id))); return box; };
+  const vs = (id) => [...html(id).querySelectorAll('[data-act=kk-ab]')].map((b) => b.dataset.v).join(',');
+  const press = async (id, v) => { const b = [...html(id).querySelectorAll('[data-act=kk-ab]')].find((x) => x.dataset.v === v); if (!b) throw new Error(id + ': no ' + v); const n = calls.length; await B.applPress(ctx, b); await wait(200); return calls.slice(n); };
+  // the robot vacuum: its favourites, the kitchen by default, and Når I går
+  set('vacuum.robotstovsuger', 'docked', { favorites: [{ id: 'f1', name: 'Støvsug overalt' }, { id: 'f2', name: 'Køkken' }, { id: 'f3', name: 'Elmer' }] });
+  if (vs('robot') !== 'vall,vroom,vleave') throw new Error('robot: ' + vs('robot'));
+  if (!/Køkken nu/.test(html('robot').textContent)) throw new Error('the room is not the kitchen');
+  let c = await press('robot', 'vall'); if (!c.some((x) => x.domain === 'roomba_plus' && x.service === 'run_favorite' && x.data.favorite_id === 'f1')) throw new Error('Hele huset did not run the favourite: ' + JSON.stringify(c));
+  c = await press('robot', 'vleave'); if (!c.some((x) => x.type === 'hverdagsro/appliance/plan' && x.mode === 'leave' && x.program === 'fav:f1')) throw new Error('Når I går was not stored: ' + JSON.stringify(c));
+  if (!/vleave-off/.test(vs('robot'))) throw new Error('Når I går is not shown as waiting');
+  await press('robot', 'vleave-off'); if (/vleave-off/.test(vs('robot'))) throw new Error('Når I går was not cancelled');
+  set('vacuum.robotstovsuger', 'cleaning'); if (vs('robot') !== 'vpause,vhome') throw new Error('robot running: ' + vs('robot'));
+  set('vacuum.robotstovsuger', 'docked', { bin_full: true }); if (vs('robot') !== 'vleave' || !html('robot').querySelector('.kk-dnote')) throw new Error('a full bin: ' + vs('robot'));
+  // the dryer runs: Pause and Stop
+  if (!/^pause/.test(vs('torre')) || !/stop/.test(vs('torre'))) throw new Error('dryer running: ' + vs('torre'));
+  c = await press('torre', 'pause'); if (!c.some((x) => x.domain === 'button' && x.service === 'press' && /pause/.test(x.data.entity_id))) throw new Error('Pause did nothing');
+  // the dryer stands still with remote start: cupboard dry now, iron dry
+  set('sensor.torretumbler_operation_state', 'ready'); set('binary_sensor.torretumbler_remote_start', 'on');
+  if (!/^now/.test(vs('torre')) || !/alt$/.test(vs('torre'))) throw new Error('dryer idle: ' + vs('torre'));
+  c = await press('torre', 'alt'); const d = c.find((x) => x.domain === 'home_connect');
+  if (!d || !/iron_dry/.test(d.data.laundry_care_dryer_option_drying_target || '')) throw new Error('Strygetørt did not send iron dry: ' + JSON.stringify(d));
+  // the oven: remote start off says so; on: hot air 180°
+  if (vs('ovn') !== '' || !html('ovn').querySelector('.kk-dnote')) throw new Error('oven without remote start: ' + vs('ovn'));
+  set('binary_sensor.ovn_remote_start', 'on'); if (!/o180/.test(vs('ovn'))) throw new Error('oven: ' + vs('ovn'));
+  c = await press('ovn', 'o180'); const o = c.find((x) => x.domain === 'home_connect');
+  if (!o || o.data.cooking_oven_option_setpoint_temperature !== 180 || !/hot_air/.test(o.data.program)) throw new Error('Varmluft 180° sent: ' + JSON.stringify(o));
+  return 'buttons: ok';
+})()`;
 
 // 0.85.0: Apparater on the kitchen screen: the big card shows the one picked below (active ones first), the popup has
 // all of the board on its left (no Mere, no other popup), and the coffee machine keeps its body in the small card
@@ -376,6 +410,7 @@ export const runs = [
   ["--mock", "appl", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", APPL],
   ["--mock", "appl", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", DISH],
   ["--mock", "appl", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", COFFEE],
+  ["--mock", "appl", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", ABTN],
   ["--mock", "husfront", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", OCC],
   ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", PIN],
   ["--mock", "middagsro", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", FULLPOP],

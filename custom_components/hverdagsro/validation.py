@@ -1665,7 +1665,8 @@ def validate_section(section: str, value: Any) -> Any:
 
 # ---------------------------------------------------------------------- planned starts (Kør billigst, 0.32.0)
 # How a planned start is carried out: Home Connect's own delayed start, Hverdagsro switching the plug on, or a message.
-PLAN_MODES = ("hc", "plug", "remind")
+# 0.90.0: "leave" = the robot vacuum starts when the last one has left the house
+PLAN_MODES = ("hc", "plug", "remind", "leave")
 # A plan is never further ahead than this (the prices reach tomorrow night at the most).
 PLAN_HORIZON_HOURS = 36
 MAX_PLANS = 40

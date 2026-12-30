@@ -2,6 +2,17 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.90.0
+
+### Added
+- Køkkenskærmen › Apparater, the big card: buttons with the essentials for more machines, as the dishwasher and the coffee machine have them.
+  - Robot vacuum: Hele huset, the screen's room (from the robot's own favourites, the kitchen as a start) and Når I går (the whole house once the last one has left). Running: Pause and Kør hjem. With a full bin it says so.
+  - Washer: Start nu (cotton 40°), Start billigst and Hurtig. Dryer: Start nu (cupboard dry), Start billigst and Strygetørt. Running: Pause and Stop; a planned start can be cancelled.
+  - Oven: hot air 180° or 220° and pizza; running: Sluk, +10° and a 10-minute timer. Without remote start it says so.
+  - Hob (it cannot be switched on from here): a 5 or 10-minute timer, turn the timer off, and Sluk.
+  - EV charger: Lad nu, Lad billigst and Lad til 80 % for the car on it; charging: Pause, Stop and Billigst i stedet.
+- A planned start can carry the programme's own options (the washer's temperature, the dryer's target, the oven's temperature).
+
 ## 0.89.2
 
 ### Added
