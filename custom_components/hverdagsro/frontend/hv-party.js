@@ -460,6 +460,7 @@ export const acts = {
   "py-open": (el, ev, ctx) => openPopup(ctx),
   "py-wifi": (el, ev, ctx) => {
     UI.wifi = !UI.wifi;
+    if (UI.wifi) UI.menu = false;
     ctx.render(true);
   },
   "py-media": (el, ev, ctx) => ctx.call("media_player", el.dataset.s, { entity_id: el.dataset.id }),

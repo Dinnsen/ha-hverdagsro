@@ -48,8 +48,26 @@ function head(ctx, M) {
   <div class="spp-tt"><small>${esc(M.live ? t("Selskab · siden {t}", { t: since }) : t("Selskab i dag"))}</small><h2>${esc(partyName((c, s) => t(s), ctx, M))}</h2></div>
   ${now}
   ${cd ? `<div class="spp-cd" data-spp-cd="${cd.to.getTime()}"><small>${esc(t("Til {y}", { y: cd.year }))}</small><b class="num">${cdText(cd.left)}</b></div>` : ""}
+  ${menuStrip(ctx, M)}
   ${wifi ? `<button class="spp-wq" data-act="py-wifi" aria-pressed="${!!UI.wifi}" aria-label="${esc(t("Gæste-wifi"))}"><span class="spp-qr"><img src="${esc(wifi)}" alt=""></span><small>${t("Gæste-<br>wifi")}</small></button>` : ""}<button class="spp-x" data-close aria-label="${esc(t("Luk"))}">${svg("x")}</button>
 </header>`;
+}
+
+/* 0.91.8: the menu in the top next to the guest wifi, as small pictures; a tap shows the whole menu */
+function menuStrip(ctx, M) {
+  const menu = M.P.menu || [];
+  if (!menu.length) return "";
+  const pics = menu.slice(0, 4).map((d) => `<i><img src="${esc(imgUrl(ctx, d))}" alt=""></i>`).join("");
+  const more = menu.length > 4 ? `<em>+${menu.length - 4}</em>` : "";
+  return `<button class="spp-mn" data-act="spp-menu" aria-pressed="${!!UI.menu}" aria-label="${esc(ctx.t("Menuen"))}"><span class="spp-mp">${pics}${more}</span><small>${esc(ctx.t("Menu"))}</small></button>`;
+}
+function menuBig(ctx, M) {
+  if (!UI.menu || !(M.P.menu || []).length) return "";
+  const now = new Set((M.live && M.step ? M.step.courses : []) || []);
+  const rows = M.P.menu
+    .map((d) => `<div class="spp-md${now.has(d.course) ? " now" : ""}"><i><img src="${esc(imgUrl(ctx, d))}" alt=""></i><span><small>${esc(ctx.t(d.course))}</small><b>${esc(d.name)}</b>${d.desc ? `<em>${esc(d.desc)}</em>` : ""}</span></div>`)
+    .join("");
+  return `<button class="spp-mbig" data-act="spp-menu" aria-label="${esc(ctx.t("Luk"))}"><b class="spp-mh">${esc(ctx.t("Menuen"))}</b>${rows}</button>`;
 }
 
 function evening(ctx, M, sel) {
@@ -146,7 +164,7 @@ ${head(ctx, M)}
 <div class="spp-body">
 <div class="spp-left">${evening(ctx, M, sel)}${chosen(ctx, M, sel)}</div>
 <div class="spp-right">${M.live ? `<div class="spp-dj">${deskHtml(ctx, id, "pop")}</div>` : ""}${playlist(ctx, M)}${M.live ? scenes(ctx, M) : ""}</div>
-</div>${qr}${speaking(ctx)}</div>`;
+</div>${qr}${menuBig(ctx, M)}${speaking(ctx)}</div>`;
 }
 export const popBody = (ctx) => own("party", body)(ctx);
 
@@ -191,6 +209,11 @@ export function openPop(ctx, POP, title, sub) {
 /* ------------------------------------------------------------------ actions */
 let searchT = 0;
 export const acts = {
+  "spp-menu": (el, ev, ctx) => {
+    UI.menu = !UI.menu;
+    if (UI.menu) UI.wifi = false;
+    ctx.render(true);
+  },
   /* a song or list from the search: Næste (plays after this one) or Bagerst (at the end of the queue) */
   "spp-add": async (el, ev, ctx) => {
     const h = Q.hits[+el.dataset.i], M = model(ctx), id = player(ctx, M);
@@ -263,7 +286,26 @@ export const css = `
 .spp .spp-cd { margin-left: auto; padding: 8px 16px; border-radius: 16px; background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); text-align: right; flex: none; }
 .spp .spp-cd b { font-family: var(--font-display, inherit); font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; color: #FFE6A8; }
 .spp .spp-wq { display: flex; align-items: center; gap: 8px; margin-left: auto; padding: 6px 10px 6px 6px; border: 0; border-radius: 16px; background: rgba(255,255,255,.08); text-align: left; flex: none; }
-.spp .spp-cd + .spp-wq { margin-left: 12px; }
+.spp .spp-cd + .spp-wq, .spp .spp-mn + .spp-wq, .spp .spp-cd + .spp-mn { margin-left: 12px; }
+/* 0.91.8: the menu as small pictures in the top, and the whole menu over the popup */
+.spp .spp-mn { display: flex; align-items: center; gap: 8px; margin-left: auto; padding: 6px 12px 6px 6px; border: 0; border-radius: 16px; background: rgba(255,255,255,.08); color: #fff; flex: none; }
+.spp .spp-mn[aria-pressed=true] { background: rgba(255,255,255,.2); }
+.spp .spp-mp { display: flex; align-items: center; }
+.spp .spp-mp i { width: 44px; height: 44px; border-radius: 12px; overflow: hidden; background: #F3EEE6; box-shadow: 0 0 0 2px rgba(22,19,43,.85); flex: none; }
+.spp .spp-mp i + i { margin-left: -10px; }
+.spp .spp-mp img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.spp .spp-mp em { margin-left: 6px; font: 800 12px var(--font-body, inherit); font-style: normal; color: #C8C2E6; }
+.spp .spp-mn small { font-size: 11px; font-weight: 800; color: #C8C2E6; }
+.spp .spp-mbig { position: absolute; right: 170px; top: 96px; z-index: 5; width: 380px; max-height: calc(100% - 120px); overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 0; border-radius: 22px; background: #fff; color: #16132B; text-align: left; font: inherit; box-shadow: 0 24px 50px rgba(0,0,0,.5); }
+.spp .spp-mh { font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #6B6585; padding: 2px 4px; }
+.spp .spp-md { display: flex; align-items: center; gap: 12px; padding: 6px; border-radius: 14px; }
+.spp .spp-md.now { background: color-mix(in srgb, var(--c1) 16%, transparent); }
+.spp .spp-md i { width: 64px; height: 64px; border-radius: 12px; overflow: hidden; background: #F3EEE6; flex: none; }
+.spp .spp-md img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.spp .spp-md span { display: flex; flex-direction: column; min-width: 0; }
+.spp .spp-md small { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #8A84A3; }
+.spp .spp-md b { font-size: 16px; font-weight: 800; }
+.spp .spp-md em { font-size: 13px; font-style: normal; color: #5E587A; }
 .spp .spp-qr { display: block; line-height: 0; padding: 4px; border-radius: 9px; background: #fff; }
 .spp .spp-qr img { width: 50px; height: 50px; object-fit: contain; display: block; }
 .spp .spp-wq small { font-size: 11px; font-weight: 800; color: #C8C2E6; line-height: 1.2; }
@@ -382,7 +424,9 @@ export const css = `
   .spp .spp-now { order: 9; flex: 1 1 100%; margin-left: 0; padding-left: 0; border-left: 0; }
   .spp .ai-pill.dark { order: 10; margin: 0; }
   .spp .spp-cd { order: 11; margin-left: auto; }
-  .spp .spp-wq small { display: none; }
+  .spp .spp-wq small, .spp .spp-mn small { display: none; }
+  .spp .spp-mn { order: 11; }
+  .spp .spp-mbig { left: 50%; right: auto; top: 80px; transform: translateX(-50%); width: min(380px, calc(100% - 24px)); }
   .spp .spp-x { width: 48px; height: 48px; margin-left: 0; }
   .spp .spp-body { display: flex; flex-direction: column; flex: none; }
   .spp .spp-sel, .spp .spp-q { flex: none; }
@@ -399,6 +443,8 @@ export const css = `
 
 /* ------------------------------------------------------------------ texts */
 export const en = {
+  Menu: "Menu",
+  Menuen: "The menu",
   "Selskab · siden {t}": "Party · since {t}",
   "Nu · {t}": "Now · {t}",
   "Scene: {s}": "Scene: {s}",

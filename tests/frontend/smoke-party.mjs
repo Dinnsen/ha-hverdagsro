@@ -273,6 +273,12 @@ const POPUP = (lang = "da") => `(async () => { ${READY} ${SEED(true, true, true)
   if (getComputedStyle(sh.querySelector('.kk-shh')).display !== 'none') throw new Error('the kitchen top of the popup shows');
   const h = pop.querySelector('.spp-h'); if (!h.querySelector('.spp-ic .ic') || !/Nytårsaften|New Year/.test(h.querySelector('h2').textContent)) throw new Error('the top');
   if (!/Middagen/.test(h.querySelector('.spp-now b').textContent) || !h.querySelector('.ai-pill[data-act=py-say]') || !h.querySelector('.spp-wq img') || !h.querySelector('.spp-x[data-close]')) throw new Error('the top lacks a part');
+  /* 0.91.8: the menu as small pictures next to the wifi; a tap shows the whole menu */
+  const mn = h.querySelector('.spp-mn'); if (!mn || mn.querySelectorAll('.spp-mp img').length !== 3) throw new Error('no menu pictures in the top');
+  mn.click(); await wait(400);
+  const mb = root.querySelector('.spp .spp-mbig'); if (!mb || mb.querySelectorAll('.spp-md').length !== 3 || !mb.querySelector('.spp-md.now')) throw new Error('the whole menu');
+  { const r = mb.getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) throw new Error('the menu sticks out'); }
+  mb.click(); await wait(400); if (root.querySelector('.spp .spp-mbig')) throw new Error('the menu did not close');
   const rows = pop.querySelectorAll('.stl-r'); if (rows.length !== 6 || pop.querySelector('.stl-r.now')?.dataset.sid !== 'c' || pop.querySelectorAll('.stl-r.done').length !== 2) throw new Error('Aftenen');
   if (!pop.querySelector('.stl-r.now .stl-sc') || pop.querySelectorAll('.stl-r .ai-b').length !== 6 || !pop.querySelector('.stl-r[data-sid=a].aiauto')) throw new Error('the rows of Aftenen');
   if (pop.querySelectorAll('.spp-sel .ppd').length !== 2 || !pop.querySelector('.spp-sel .ppd-i img')) throw new Error('the dishes now');
