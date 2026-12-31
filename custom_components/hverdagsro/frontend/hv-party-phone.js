@@ -9,7 +9,7 @@
    Markup and CSS are ported from the prototype (sx-, ph-party). The model and the actions are hv-party.js's. */
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
-import { SCN, UI, model, dishes, foodFor, imgUrl, dot, startT, sayKind, speaking, deskHtml, errText } from "./hv-party.js";
+import { SCN, UI, model, dishes, foodFor, imgUrl, dot, startT, partyName, sayKind, speaking, deskHtml, errText } from "./hv-party.js";
 import { litRooms } from "./hv-party-scene.js";
 
 const T = (ctx, s, v) => ctx.t(s, v);
@@ -98,7 +98,7 @@ export function homeCard(ctx) {
   const M = model(ctx);
   if (!M) return null;
   const t = (s, v) => T(ctx, s, v);
-  const name = M.p.title || t(M.k.n);
+  const name = partyName(T, ctx, M);
   const scene = M.live ? M.scene || M.step?.scene : M.steps[0]?.scene;
   const S = sc(scene);
   const top = `<div class="sx-eb"><span class="dot"></span>${esc(M.live ? t("Selskab · siden {t}", { t: dot(M.P.start || M.steps[0]?.t) }) : t("I dag · Selskab"))}</div>

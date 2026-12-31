@@ -12,7 +12,7 @@
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { own } from "./hv-text.js";
-import { model, dishes, foodFor, imgUrl, SCN, SCENES, UI, dot, startT, sayKind, countdown, wifiUrl, deskHtml } from "./hv-party.js";
+import { model, dishes, foodFor, imgUrl, SCN, SCENES, UI, dot, startT, partyName, sayKind, countdown, wifiUrl, deskHtml } from "./hv-party.js";
 import { kitchenQueue } from "./hv-music.js";
 
 /* The prototype's AI star (✦). */
@@ -45,7 +45,7 @@ function head(ctx, M) {
     : `<div class="spp-now"><small>${esc(t("Starter kl. {t}", { t: dot(startT(M)) }))}</small><b>${esc(M.steps[0]?.title || "")}</b><span>${esc(t("Scene: {s}", { s: t(sc.n) }))}</span></div><button class="ai-pill dark" data-act="py-start" data-plan="${esc(M.p.id)}" data-blk="${esc(M.b.id)}">${svg("play")}${esc(t("Start nu"))}</button>`;
   return `<header class="spp-h">
   <div class="spp-ic">${svg(M.live ? sc.ic : M.k.ic)}</div>
-  <div class="spp-tt"><small>${esc(M.live ? t("Selskab · siden {t}", { t: since }) : t("Selskab i dag"))}</small><h2>${esc(M.p.title || t(M.k.n))}</h2></div>
+  <div class="spp-tt"><small>${esc(M.live ? t("Selskab · siden {t}", { t: since }) : t("Selskab i dag"))}</small><h2>${esc(partyName((c, s) => t(s), ctx, M))}</h2></div>
   ${now}
   ${cd ? `<div class="spp-cd" data-spp-cd="${cd.to.getTime()}"><small>${esc(t("Til {y}", { y: cd.year }))}</small><b class="num">${cdText(cd.left)}</b></div>` : ""}
   ${wifi ? `<button class="spp-wq" data-act="py-wifi" aria-pressed="${!!UI.wifi}" aria-label="${esc(t("Gæste-wifi"))}"><span class="spp-qr"><img src="${esc(wifi)}" alt=""></span><small>${t("Gæste-<br>wifi")}</small></button>` : ""}<button class="spp-x" data-close aria-label="${esc(t("Luk"))}">${svg("x")}</button>

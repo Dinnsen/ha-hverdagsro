@@ -213,6 +213,9 @@ export function model(ctx) {
 /* 0.91.7: when the party starts. The server starts it at its start time (a step before the start is after midnight),
    so the cards say that and not the first step's time. */
 export const startT = (M) => M?.P?.start || M?.steps?.[0]?.t;
+/* 0.91.8: the party's name on the cards is its kind's, as in the plan ("Nytårsaften"), not the plan's ("Jul og
+   nytår"); an own party (Selskab) keeps the plan's title */
+export const partyName = (T, ctx, M) => (M.P.kind && M.P.kind !== "egen" ? T(ctx, M.k.n) : M.p.title || T(ctx, M.k.n));
 /* 0.91.5: an error in words. The websocket library rejects with a bare number when the connection is gone (1: cannot
    connect, 3: connection lost, as while Home Assistant restarts); that was shown as "Det lykkedes ikke: 3". */
 export function errText(ctx, e) {
@@ -389,7 +392,7 @@ export function setPopup(fn) {
 function openPopup(ctx) {
   const M = model(ctx);
   if (!M || !POP) return;
-  openPop(ctx, POP, M.p.title || T(ctx, M.k.n), popSub); // 0.91.0: hv-party-pop.js
+  openPop(ctx, POP, partyName(T, ctx, M), popSub); // 0.91.0: hv-party-pop.js
 }
 function popSub(ctx) {
   const M = model(ctx);

@@ -71,7 +71,8 @@ const BEFORE = `(async () => { ${READY} ${SEED(false)}
   /* 0.91.7: a party that starts half an hour before its first step says its own start time */
   const pa = ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party, st0 = pa.steps[0].t;
   const m0 = +st0.slice(0, 2) * 60 + +st0.slice(3, 5) - 30, hm0 = String(Math.floor(((m0 + 1440) % 1440) / 60)).padStart(2, '0') + ':' + String((m0 + 1440) % 60).padStart(2, '0');
-  pa.start = hm0; ctx.render(true); await wait(500);
+  pa.start = hm0; ctx.data.planner.plans.find((x) => x.id === 'pfest').title = 'Jul og fest'; ctx.render(true); await wait(500);
+  if (!/Nytårsaften/.test(root.querySelector('.sx-card').textContent) || /Jul og fest/.test(root.querySelector('.sx-card').textContent)) throw new Error('the card does not say the party\'s name');
   const said = root.querySelector('.sx-card .sx-nowln small')?.textContent || '';
   if (!said.includes(hm0.replace(':', '.'))) throw new Error('the card says ' + said + ', not the start ' + hm0);
   return 'before the start';

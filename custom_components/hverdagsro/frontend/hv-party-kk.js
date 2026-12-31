@@ -5,7 +5,7 @@
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { withModule } from "./hv-text.js";
-import { SCN, KINDS, dot, startT, dishes, imgUrl, sayKind } from "./hv-party.js";
+import { SCN, KINDS, dot, startT, partyName, dishes, imgUrl, sayKind } from "./hv-party.js";
 
 /* the party's own words win (its "Middag" is Dinner) also when the kitchen draws the card */
 const T = (ctx, s, v) => withModule("party", () => ctx.t(s, v));
@@ -47,7 +47,7 @@ function facts(ctx, M) {
   }
   return {
     live, s, S, sceneName, next, nextIn, prog, dl, cd,
-    name: M.p.title || T(ctx, M.k.n),
+    name: partyName(T, ctx, M),
     since: dot(M.P.start || M.steps[0]?.t),
     state: M.ps?.manual ? T(ctx, "Valgt") : T(ctx, "Nu"),
     nextText: next ? `${dot(next.t)} · ${next.title}` : T(ctx, "Sidste punkt i aften"),

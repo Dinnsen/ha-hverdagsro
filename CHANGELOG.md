@@ -2,6 +2,12 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.91.8
+
+### Changed
+- Køkkenskærmen: the sky behind the house stands still by default. It is one picture in Cinema quality, as on the phone, and a new one each minute, so the sky follows the time of day and the weather without moving. The occasion's fireworks stay. Mine indstillinger › Himlen på Hjem has *Bevæger sig på Køkkenskærmen* for a screen that can carry the moving sky.
+- Selskab's cards say the party's own name (Nytårsaften), as the plan does, not the plan's title. An own party (Selskab) keeps the plan's title.
+
 ## 0.91.7
 
 ### Fixed

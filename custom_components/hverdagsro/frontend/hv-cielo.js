@@ -2029,6 +2029,7 @@ class SkyRenderer {
 //   weather: { cond, cloud (0–100), windMs, bearing, tempC, precip }
 //   quality: "cinema" | "high" | "medium" | "low" | "still" (one picture, no movement)
 //   auto:    steps down when the screen can't keep up (cinema → high → medium → low → still)
+//   stillQ:  the quality a still sky's picture is drawn in (default high; a snapshot averages eight passes)
 // The view faces south (north on the southern half) and squeezes the sky's width so the sun's whole way fits
 // (Cielo). On a narrow phone the moon can stand outside that; at night the squeeze also takes the moon in, so a
 // moon that is up is seen.
@@ -2066,6 +2067,8 @@ function hvMount(canvas, opts) {
     horizon: opts.horizon != null ? opts.horizon : 0.55,
     quality: opts.quality || "cinema",
     auto: opts.auto !== false,
+    // 0.91.8: the quality a still sky draws its one picture in (Køkkenskærmen: Cinema, as on the phone, but still)
+    stillQ: opts.stillQ || null,
     time: null,
   };
   var weather = { cond: "partlycloudy" };
@@ -2082,7 +2085,7 @@ function hvMount(canvas, opts) {
   }
   function engineQ() {
     var q = stepped || o.quality;
-    return q === "still" ? (o.quality === "still" ? "high" : "medium") : q;
+    return q === "still" ? (o.quality === "still" ? o.stillQ || "high" : "medium") : q;
   }
   // a computer without a graphics chip (software WebGL) gets one picture a minute, as Cielo does
   function still() {

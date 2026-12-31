@@ -22,7 +22,7 @@ import { own } from "./hv-text.js";
 import { weatherKind } from "./hv-sky.js";
 import { housePicture, paintInto } from "./hv-husfront.js";
 import { skyDeco } from "./hv-husfront-sky.js";
-import { headerSky, kitchenLive, skyInfo } from "./hv-himmel.js";
+import { headerSky, kitchenLive, kitchenStill, skyInfo } from "./hv-himmel.js";
 import { priceSlots, hourly, levelOf, priceUnit, startCapability, cheapestWindow, nextDeadline, progInfo, planStart, DOOR_TEXT } from "./hv-cheap.js";
 import { openElpriser, elprisHero } from "./hv-elpris.js";
 import { evCars, carSheet, priceColor } from "./hv-energy.js";
@@ -1128,7 +1128,7 @@ function paintHouse(ctx) {
   let live = false;
   if (liveOn && P.low != null) {
     const hz = Math.max(0.25, Math.min(0.97, (tp + P.low * h * k) / Hd));
-    live = headerSky(el.querySelector("#kk-live"), ctx, hz, true);
+    live = headerSky(el.querySelector("#kk-live"), ctx, hz, true, kitchenStill());
     if (!live) {
       K.skyFail = true;
       skyReport(ctx, "failed");
