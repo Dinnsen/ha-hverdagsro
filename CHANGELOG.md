@@ -8,7 +8,7 @@ All notable changes to Hverdagsro. The version is the one in `custom_components/
 - Køkkenskærmen: the sky behind the house stands still by default. It is one picture in Cinema quality, as on the phone, and a new one each minute, so the sky follows the time of day and the weather without moving. The occasion's fireworks stay. Mine indstillinger › Himlen på Hjem has *Bevæger sig på Køkkenskærmen* for a screen that can carry the moving sky.
 - Selskab's cards say the party's own name (Nytårsaften), as the plan does, not the plan's title. An own party (Selskab) keeps the plan's title.
 - Køkkenskærmen: before the party starts, the big Selskab card shows its first step with the food it serves, and the time left counts to the party's start.
-- The countdown step (New Year's Nedtælling) is a big countdown on the kitchen's big card, in the popup and on Hjem's card. In preview it runs the step's own length, so you can see it.
+- Køkkenskærmen at New Year, as in the approved design: a "Til 2027" countdown at the top centre all evening (hours, minutes, seconds and the evening's bar; bigger in the last 10 minutes), the last 60 seconds as a big number over the screen, and "Godt nytår 2027" for three minutes at midnight. In preview the countdown follows the previewed step's time, so Nedtælling shows the last minute.
 - The Selskab popup has the menu as small pictures at the top next to the guest wifi; a tap shows the whole menu.
 
 ### Fixed
