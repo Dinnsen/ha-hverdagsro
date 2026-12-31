@@ -12,7 +12,7 @@
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { own } from "./hv-text.js";
-import { model, dishes, foodFor, imgUrl, SCN, SCENES, UI, dot, startT, partyName, sayKind, countdown, wifiUrl, deskHtml } from "./hv-party.js";
+import { model, dishes, foodFor, imgUrl, SCN, SCENES, UI, dot, startT, partyName, sayKind, countdown, wifiUrl, deskHtml, stepCd, stepCdHtml } from "./hv-party.js";
 import { kitchenQueue } from "./hv-music.js";
 
 /* The prototype's AI star (✦). */
@@ -38,7 +38,8 @@ const cdText = (left) => {
 function head(ctx, M) {
   const t = ctx.t, s = M.step, sc = scn(M.live ? M.scene || s?.scene : M.steps[0]?.scene);
   const since = dot(M.P.start || M.steps[0]?.t);
-  const cd = countdown(M);
+  // the countdown step shows its own big countdown in the step's box (chosen), not this small one
+  const cd = stepCd(M) ? null : countdown(M);
   const wifi = M.P.wifi ? wifiUrl(ctx, M.P.wifi) : "";
   const now = M.live
     ? `<div class="spp-now"><small>${esc(t("Nu · {t}", { t: dot(s?.t) }))}</small><b>${esc(s?.title || "")}</b><span>${esc(t("Scene: {s}", { s: t(sc.n) }))}</span></div><button class="ai-pill dark" data-act="py-say" data-k="${esc(sayKind(M, s))}">${AI}${esc(t("Præsentér"))}</button>`
@@ -75,7 +76,7 @@ function chosen(ctx, M, sel) {
   const dish = (d) => `<div class="ppd"><span class="ppd-i"><img src="${esc(imgUrl(ctx, d))}" alt="" loading="lazy"></span><span class="ppd-t"><small>${esc(t(d.course))}</small><b>${esc(d.name)}</b>${d.desc ? `<em>${esc(d.desc)}</em>` : ""}</span>${M.live ? `<button class="ai-b" data-act="py-say" data-k="ret" data-dish="${esc(d.id)}" aria-label="${esc(t("Præsentér {n}", { n: d.name }))}">${AI}</button>` : ""}</div>`;
   return `<section class="spp-box spp-sel" style="${scStyle(sel.scene)}"><div class="pps-h"><em class="num">${esc(dot(sel.t))}</em><div class="pps-t"><small>${esc(state)}</small><b>${esc(sel.title)}</b>${sel.line ? `<span>${esc(sel.line)}</span>` : ""}</div>
 <span class="stl-sc" style="${scStyle(sel.scene)}">${esc(t(scn(sel.scene).n))}</span>${M.live ? `<button class="ai-pill dark" data-act="py-say" data-k="${esc(sayKind(M, sel))}">${AI}${esc(t("Præsentér"))}</button>` : ""}</div>
-${acts}${list.length ? `<h4>${esc(menuH)}</h4><div class="pps-d">${list.map(dish).join("")}</div>` : ""}</section>`;
+${here ? stepCdHtml(ctx, M, stepCd(M), "scd-pop") : ""}${acts}${list.length ? `<h4>${esc(menuH)}</h4><div class="pps-d">${list.map(dish).join("")}</div>` : ""}</section>`;
 }
 
 /* The playlist: the next songs in the speaker's queue (hv-music.js), or what a Spotify search found. */

@@ -5,7 +5,7 @@
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { withModule } from "./hv-text.js";
-import { SCN, KINDS, dot, startT, partyName, dishes, imgUrl, sayKind } from "./hv-party.js";
+import { SCN, KINDS, dot, startT, partyName, dishes, imgUrl, sayKind, stepCd, stepCdHtml } from "./hv-party.js";
 
 /* the party's own words win (its "Middag" is Dinner) also when the kitchen draws the card */
 const T = (ctx, s, v) => withModule("party", () => ctx.t(s, v));
@@ -104,7 +104,9 @@ export function big(ctx, M) {
     head = `<div class="kkp-h"><em>${esc(dot(startT(M)))}</em><div class="kkp-t"><small>${esc(T(ctx, "I dag"))}</small><b>${esc(F.name)}</b><span>${esc(M.P.auto ? T(ctx, "Starter af sig selv") : T(ctx, "Starter, når I trykker Start nu"))}</span></div>${scChip}${M.live ? "" : `<button class="kkp-ai" data-act="py-start" data-plan="${esc(M.p.id)}" data-blk="${esc(M.b.id)}">${ic("play", 14)}${esc(T(ctx, "Start nu"))}</button>`}</div>`;
   }
   let mid;
-  if (F.dl.length) {
+  const SC = stepCd(M);
+  if (SC) mid = stepCdHtml(ctx, M, SC, "scd-kk");
+  else if (F.dl.length) {
     mid = `<h4>${esc(T(ctx, "Serveres nu"))}</h4><div class="kkp-d">${F.dl
       .map((d) => `<div class="kkp-dish"><span class="kkp-di"><img src="${esc(imgUrl(ctx, d))}" alt=""></span><span class="kkp-dt"><small>${esc(T(ctx, d.course))}</small><b>${esc(d.name)}</b></span><button class="kkp-aib" data-act="py-say" data-k="ret" data-dish="${esc(d.id)}" aria-label="${esc(T(ctx, "Præsentér {n}", { n: d.name }))}">${ic("spark", 14)}</button></div>`)
       .join("")}</div>`;

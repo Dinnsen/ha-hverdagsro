@@ -349,6 +349,49 @@ const KK5 = `(async () => { ${READY} ${SEED(true)}
   return 'kitchen Selskab: small, line, big with dishes, big without';
 })()`;
 
+/* 0.91.8: the countdown step (New Year's Nedtælling). Live: the kitchen's big card is the countdown (big digits, to the
+   next step), and the popup and Hjem's card show it too. Preview: the countdown runs the step's own length in the plan
+   (one minute here) from when the preview reached it, and goes down. */
+const CDSTEP = (preview, hjem = false) => `(async () => { ${READY} const hjem = ${hjem}; ${SEED(true)}
+  const setCd = async () => {
+    const pa = ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party, c = pa.steps.find((x) => x.id === 'c'), d = pa.steps.find((x) => x.id === 'd');
+    c.title = 'Nedtælling'; c.courses = [];
+    const m = +c.t.slice(0, 2) * 60 + +c.t.slice(3, 5) + (${preview} ? 1 : 35);
+    d.t = String(Math.floor((m % 1440) / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+    if (${preview}) ctx.data.party.preview = { music: true, ai: true, light: true };
+    ctx.render(true); await wait(500);
+  };
+  await setCd();
+  if (hjem) {
+    const ph = root.querySelector('.sx-card .py-scd.scd-ph'); if (!ph) throw new Error('no countdown on the Hjem card');
+    const f = parseFloat(getComputedStyle(ph.querySelector('.py-scd-v')).fontSize), c = root.querySelector('.sx-card').getBoundingClientRect(), r0 = ph.getBoundingClientRect();
+    if (f < 40 || r0.right > c.right + 0.5) throw new Error('the Hjem countdown: ' + f);
+    return 'Hjem countdown step: ' + ph.querySelector('.py-scd-v').textContent;
+  }
+  p.setAttribute('screen', 'koekken'); p._kkStarted = false; p.requestRender(true); await wait(1400);
+  ${SEED(true)} await setCd(); await wait(300);
+  const card = () => root.querySelector('.kk-c[data-kk=selskab]');
+  card().querySelector('.kk-hit').click(); await wait(1200);
+  const el = () => card().querySelector('.kkp-big .py-scd.scd-kk');
+  if (!el()) throw new Error('no big countdown on the kitchen card');
+  if (card().querySelector('.kkp-big .kkp-cd, .kkp-big .kkp-scs')) throw new Error('the small countdown or the scenes are still there');
+  const secs = (t) => { const a = t.trim().split(':').map(Number); return a.length === 3 ? a[0] * 3600 + a[1] * 60 + a[2] : a.length === 2 ? a[0] * 60 + a[1] : a[0]; };
+  const v1 = el().querySelector('.py-scd-v').textContent;
+  if (!/^\\d{1,2}(:\\d\\d){1,2}$/.test(v1)) throw new Error('not digits: ' + v1);
+  const big = parseFloat(getComputedStyle(el().querySelector('.py-scd-v')).fontSize); if (big < 56) throw new Error('the digits are small: ' + big);
+  const r = el().getBoundingClientRect(), box = card().getBoundingClientRect();
+  if (r.height < box.height * 0.35 || r.bottom > box.bottom + 0.5 || r.right > box.right + 0.5) throw new Error('the countdown does not fill the card body');
+  if (${preview}) { if (secs(v1) > 60 || !/Forhånds/.test(el().textContent)) throw new Error('the preview countdown is not the step length: ' + v1); }
+  else if (secs(v1) < 23 * 60 || secs(v1) > 25 * 60) throw new Error('the live countdown is not to the next step: ' + v1);
+  await wait(2300);
+  const v2 = el().querySelector('.py-scd-v').textContent;
+  if (!(secs(v2) < secs(v1))) throw new Error('the countdown does not go down: ' + v1 + ' → ' + v2);
+  card().querySelector('.kk-open').click(); await wait(1200);
+  if (!root.querySelector('.spp .spp-sel .py-scd.scd-pop')) throw new Error('no countdown in the popup');
+  if (root.querySelector('.spp .spp-cd')) throw new Error('two countdowns in the popup');
+  return 'countdown step' + (${preview} ? ' (preview)' : '') + ': ' + v1 + ' → ' + v2;
+})()`;
+
 const phone = ["--narrow", "--width", "390", "--height", "844"];
 export const runs = [
   ["--view", "hjem", ...phone, "--eval", HOME(true)],
@@ -364,6 +407,9 @@ export const runs = [
   ["--view", "hjem", "--width", "1440", "--height", "900", "--eval", HOME(false)],
   ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", KK5],
   ["--view", "hjem", "--width", "1366", "--height", "768", "--user", "tablet", "--lang", "en", "--eval", KK5],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", CDSTEP(false)],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", CDSTEP(true)],
+  ["--view", "hjem", ...phone, "--eval", CDSTEP(true, true)],
   ["--view", "planer", "--width", "1280", "--eval", PLAN],
   ["--view", "planer", ...phone, "--dark", "--eval", PLAN],
   ["--view", "planer", ...phone, "--eval", SETTINGS],
