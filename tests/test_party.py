@@ -583,20 +583,19 @@ async def test_party_mode_without_a_party(
 async def test_a_spoken_message(
     hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """0.91.9: the + sheet's "sig ..." says a message on the chosen speakers as an announcement."""
-    from pytest_homeassistant_custom_component.common import async_mock_service
+    """0.91.9: the + sheet's "sig ..." says a message on the chosen speakers that answer, with the parties' voice."""
+    from unittest.mock import AsyncMock
 
-    played = async_mock_service(hass, "media_player", "play_media")
     hass.states.async_set("media_player.kokken", "idle")
     hass.states.async_set("media_player.borte", "unavailable")
     ws = await hass_ws_client(hass)
-    await ws.send_json(
-        {"id": 1, "type": "hverdagsro/say", "text": "Far kommer snart", "speakers": ["media_player.kokken"]}
-    )
-    msg = await ws.receive_json()
-    assert not msg["success"]  # no text-to-speech engine yet
-    hass.states.async_set("tts.stemme", "idle")
-    with patch("homeassistant.components.tts.generate_media_source_id", return_value="media-source://tts/x") as gen:
+    with patch.object(party_mod.Party, "_speak", new=AsyncMock()) as speak:
+        await ws.send_json(
+            {"id": 1, "type": "hverdagsro/say", "text": "Far kommer snart", "speakers": ["media_player.kokken"]}
+        )
+        msg = await ws.receive_json()
+        assert not msg["success"]  # no text-to-speech engine yet
+        hass.states.async_set("tts.stemme", "idle")
         await ws.send_json(
             {
                 "id": 2,
@@ -606,10 +605,8 @@ async def test_a_spoken_message(
             }
         )
         msg = await ws.receive_json()
-        await hass.async_block_till_done()
-    assert msg["success"], msg
-    assert msg["result"]["speakers"] == ["media_player.kokken"]
-    assert gen.call_args.args[1] == "Far kommer snart"
-    assert played and played[-1].data["entity_id"] == ["media_player.kokken"] and played[-1].data["announce"] is True
-    await ws.send_json({"id": 3, "type": "hverdagsro/say", "text": "Hej", "speakers": ["media_player.borte"]})
-    assert not (await ws.receive_json())["success"]
+        assert msg["success"], msg
+        assert msg["result"]["speakers"] == ["media_player.kokken"]
+        assert speak.call_args.args == ("tts.stemme", "", "Far kommer snart", ["media_player.kokken"])
+        await ws.send_json({"id": 3, "type": "hverdagsro/say", "text": "Hej", "speakers": ["media_player.borte"]})
+        assert not (await ws.receive_json())["success"]
