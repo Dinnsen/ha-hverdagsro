@@ -138,6 +138,17 @@ const SKYQ = ev(`
   for (const el of $$('.hv-skyq, .hv-skysw, .hv-skyh')) must(box(el).height >= 31.5, 'a small target');
   P.ctx.go('hjem'); must(await until(() => $('#hf.live')), 'no sky on Hjem'); must(m.skyInfo().quality === 'low', 'Hjem did not take Lav');
   localStorage.removeItem('hv-sky'); return 'sky quality ok';`);
+/* 0.91.8: Køkkenskærmen's sky stands still by default (one Cinema picture a minute); Bevæger sig makes it move. */
+const KKSKY = ev(`
+  localStorage.removeItem('hv-kk-live'); const m = await import('/custom_components/hverdagsro/frontend/hv-himmel.js');
+  P.setAttribute('screen', 'koekken'); P._kkStarted = false; P.requestRender(true);
+  must(await until(() => m.skyInfo().ok, 8000), 'no sky on the kitchen screen: ' + JSON.stringify(m.skyInfo()));
+  must(m.skyInfo().quality === 'still' && (m.skyInfo().engine === 'cinema' || !m.skyInfo().cinemaOK), 'the kitchen sky is not still in Cinema: ' + JSON.stringify(m.skyInfo()));
+  P.removeAttribute('screen'); P.requestRender(true); await wait(600); P.ctx.go('mig');
+  const sw = await until(() => $('[data-act=sky-kkm]')); must(sw && sw.getAttribute('aria-checked') === 'false', 'no Bevæger sig switch, off');
+  sw.click(); must(await until(() => localStorage.getItem('hv-kk-live') === '1'), 'Bevæger sig was not kept');
+  $('[data-act=sky-kk]').click(); must(await until(() => localStorage.getItem('hv-kk-live') === '0' && !$('[data-act=sky-kkm]')), 'the kitchen sky was not turned off');
+  localStorage.removeItem('hv-kk-live'); return 'kitchen sky still';`);
 /* 0.74.3: going from a page's small top to Hjem, the decorations layer moves with the house (it stood still before). */
 const PYNTMOVE = `(async () => { ${H} const Q = window.__panel, r = Q.shadowRoot; Q.ctx.go('kalender'); await wait(1500); Q.ctx.go('hjem'); const d = []; for (let i = 0; i < 5; i++) { await wait(70); const h = r.querySelector('.hf-house').getBoundingClientRect(), p = r.querySelector('.hf-pynt').getBoundingClientRect(); d.push(Math.abs(h.top - p.top) + Math.abs(h.height - p.height)); } if (Math.max(...d) > 3) throw new Error('the decorations do not follow the house: ' + d.join(',')); return 'decorations follow the house'; })()`;
 const CABLE = `(async () => { const m = await import('/custom_components/hverdagsro/frontend/hv-husfront.js'); const a = m.softCable('M10 10 L12 20 L11 30 L20 40 L30 41 L40 50'); if (!/C/.test(a) || /L/.test(a)) throw new Error('a drawn cable is not smoothed: ' + a); const b = 'M0 0 C10 0 20 10 30 30'; if (m.softCable(b) !== b) throw new Error('a curved cable was changed'); return 'cables soft'; })()`;
@@ -156,6 +167,7 @@ export const runs = [
   ["--view", "hjem", ...K, ...phone, "--eval", LIVE],
   ["--view", "hjem", ...K, ...phone, "--eval", SKYQ],
   ["--view", "hjem", ...K, ...tablet, "--dark", "--lang", "en", "--eval", SKYQ],
+  ["--view", "hjem", ...K, ...tablet, "--eval", KKSKY],
   ["--view", "hjem", ...K, ...tablet, "--eval", TAP],
   ["--view", "hjem", ...K, ...phone, "--dark", "--eval", TAP],
   ["--view", "hjem", ...K, ...phone, "--eval", SLIDE],

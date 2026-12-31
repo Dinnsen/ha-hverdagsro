@@ -71,7 +71,8 @@ const BEFORE = `(async () => { ${READY} ${SEED(false)}
   /* 0.91.7: a party that starts half an hour before its first step says its own start time */
   const pa = ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party, st0 = pa.steps[0].t;
   const m0 = +st0.slice(0, 2) * 60 + +st0.slice(3, 5) - 30, hm0 = String(Math.floor(((m0 + 1440) % 1440) / 60)).padStart(2, '0') + ':' + String((m0 + 1440) % 60).padStart(2, '0');
-  pa.start = hm0; ctx.render(true); await wait(500);
+  pa.start = hm0; ctx.data.planner.plans.find((x) => x.id === 'pfest').title = 'Jul og fest'; ctx.render(true); await wait(500);
+  if (!/Nytårsaften|New Year/.test(root.querySelector('.sx-card').textContent) || /Jul og fest/.test(root.querySelector('.sx-card').textContent)) throw new Error('the card does not say the name of the party');
   const said = root.querySelector('.sx-card .sx-nowln small')?.textContent || '';
   if (!said.includes(hm0.replace(':', '.'))) throw new Error('the card says ' + said + ', not the start ' + hm0);
   return 'before the start';
@@ -270,8 +271,14 @@ const POPUP = (lang = "da") => `(async () => { ${READY} ${SEED(true, true, true)
   if (sh.classList.contains('kl-still')) throw new Error('the popup stands still');
   const r = sh.getBoundingClientRect(); if (r.left > 1 || r.top > 1 || r.right < innerWidth - 1 || r.bottom < innerHeight - 1) throw new Error('not over the whole screen: ' + [r.left, r.top, r.right, r.bottom]);
   if (getComputedStyle(sh.querySelector('.kk-shh')).display !== 'none') throw new Error('the kitchen top of the popup shows');
-  const h = pop.querySelector('.spp-h'); if (!h.querySelector('.spp-ic .ic') || !/Nytårsaften/.test(h.querySelector('h2').textContent)) throw new Error('the top');
+  const h = pop.querySelector('.spp-h'); if (!h.querySelector('.spp-ic .ic') || !/Nytårsaften|New Year/.test(h.querySelector('h2').textContent)) throw new Error('the top');
   if (!/Middagen/.test(h.querySelector('.spp-now b').textContent) || !h.querySelector('.ai-pill[data-act=py-say]') || !h.querySelector('.spp-wq img') || !h.querySelector('.spp-x[data-close]')) throw new Error('the top lacks a part');
+  /* 0.91.8: the menu as small pictures next to the wifi; a tap shows the whole menu */
+  const mn = h.querySelector('.spp-mn'); if (!mn || mn.querySelectorAll('.spp-mp img').length !== 3) throw new Error('no menu pictures in the top');
+  mn.click(); await wait(400);
+  const mb = root.querySelector('.spp .spp-mbig'); if (!mb || mb.querySelectorAll('.spp-md').length !== 3 || !mb.querySelector('.spp-md.now')) throw new Error('the whole menu');
+  { const r = mb.getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) throw new Error('the menu sticks out'); }
+  mb.click(); await wait(400); if (root.querySelector('.spp .spp-mbig')) throw new Error('the menu did not close');
   const rows = pop.querySelectorAll('.stl-r'); if (rows.length !== 6 || pop.querySelector('.stl-r.now')?.dataset.sid !== 'c' || pop.querySelectorAll('.stl-r.done').length !== 2) throw new Error('Aftenen');
   if (!pop.querySelector('.stl-r.now .stl-sc') || pop.querySelectorAll('.stl-r .ai-b').length !== 6 || !pop.querySelector('.stl-r[data-sid=a].aiauto')) throw new Error('the rows of Aftenen');
   if (pop.querySelectorAll('.spp-sel .ppd').length !== 2 || !pop.querySelector('.spp-sel .ppd-i img')) throw new Error('the dishes now');
@@ -325,7 +332,7 @@ const KK5 = `(async () => { ${READY} ${SEED(true)}
   ln.click(); await wait(1200);
   if (!card().classList.contains('big')) throw new Error('the line did not open the big card');
   const b = card().querySelector('.kkp-big'), box = R(card());
-  if (!/Nytårsaften/.test(b.querySelector('.kkp-ebb').textContent)) throw new Error('no party name on the big card');
+  if (!/Nytårsaften|New Year/.test(b.querySelector('.kkp-ebb').textContent)) throw new Error('no party name on the big card');
   const h = b.querySelector('.kkp-h'); if (!/\\d\\d\\.\\d\\d/.test(h.querySelector('em').textContent) || !h.querySelector('.kkp-sc').textContent.trim() || !h.querySelector('[data-act=py-say]')) throw new Error('the big card head');
   const parts = [h.querySelector('em'), h.querySelector('.kkp-t'), h.querySelector('.kkp-sc'), h.querySelector('.kkp-ai')];
   for (let i = 0; i < parts.length; i++) { if (!inside(parts[i], box)) throw new Error('outside the big card: ' + parts[i].className); for (let j = i + 1; j < parts.length; j++) if (!apart(parts[i], parts[j])) throw new Error('the head overlaps'); }
@@ -348,6 +355,93 @@ const KK5 = `(async () => { ${READY} ${SEED(true)}
   return 'kitchen Selskab: small, line, big with dishes, big without';
 })()`;
 
+/* Køkkenskærmen before the start: the big card shows the first step (its time, title and line) and the food it serves
+   ("Serveres", not "Serveres nu"), with Start nu; the dish picture and its caption are centred in the card, the same
+   width, inside the card's padding. */
+const KKBEFORE = `(async () => { ${READY} ${SEED(false)}
+  const seedFirst = async () => { const pa = ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party; pa.steps[0].courses = ['Forret']; ctx.render(true); await wait(400); };
+  await seedFirst();
+  p.setAttribute('screen', 'koekken'); p._kkStarted = false; p.requestRender(true); await wait(1400);
+  ${SEED(false)} await seedFirst(); await wait(600);
+  const card = () => root.querySelector('.kk-c[data-kk=selskab]');
+  card().querySelector('.kk-hit').click(); await wait(1200);
+  /*checks*/
+  const R = (el) => el.getBoundingClientRect();
+  const b = card().querySelector('.kkp-big'); if (!b) throw new Error('no big card before the start');
+  const h = b.querySelector('.kkp-h');
+  if (!/Velkomst/.test(h.querySelector('.kkp-t').textContent) || !/en linje om velkomst/i.test(h.querySelector('.kkp-t').textContent)) throw new Error('the first step is not in the head: ' + h.textContent);
+  if (!h.querySelector('[data-act=py-start]')) throw new Error('no Start nu');
+  if (!/Starter kl\\.|Starter af sig selv/.test(b.textContent)) throw new Error('no start info: ' + b.textContent);
+  const h4 = b.querySelector('h4'); if (!h4 || h4.textContent.trim() !== 'Serveres') throw new Error('the food label: ' + (h4 && h4.textContent));
+  const ds = [...b.querySelectorAll('.kkp-dish')]; if (ds.length !== 1 || !/Suppe/.test(ds[0].textContent)) throw new Error('the first step\\'s dish: ' + ds.length);
+  const box = R(card()), inner = R(b.querySelector('.kkp-b'));
+  const pic = R(ds[0].querySelector('.kkp-di')), cap = R(ds[0].querySelector('.kkp-dt'));
+  if (pic.height < 80) throw new Error('the dish picture is small: ' + pic.height);
+  if (inner.left <= box.left || inner.right >= box.right) throw new Error('the card has no padding');
+  if (pic.left < inner.left - 0.5 || pic.right > inner.right + 0.5) throw new Error('the picture is outside the card padding: ' + [pic.left, pic.right, inner.left, inner.right]);
+  const mid = (r) => (r.left + r.right) / 2;
+  if (Math.abs(mid(pic) - mid(box)) > 2) throw new Error('the picture is not centred: ' + [mid(pic), mid(box)]);
+  if (Math.abs(pic.left - cap.left) > 2 || Math.abs(pic.right - cap.right) > 2) throw new Error('the picture and its caption are not the same width');
+  return 'kitchen before the start: first step with its dish, centred';
+})()`;
+
+/* 0.91.8: the New Year's countdown on the kitchen screen as in prototype 5. far: a live New Year party shows the pill at
+   the top centre ("Til 2027", hours, minutes and seconds, the evening's bar), apart from the clock and the weather, and
+   no countdown in the big card or on Hjem's card. near/count/godt: the preview runs the party's clock from the previewed
+   step's time: 23.55 brings the pill down (near), Nedtælling (23.59) shows the last minute's number over the house,
+   counting down from 60, and Godt nytår (00.00) shows Godt nytår and the year. */
+const CDNY = (mode) => `(async () => { ${READY} ${SEED(true)}
+  const mode = '${mode}';
+  const setNy = async () => {
+    const pa = ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party, st = (id) => pa.steps.find((x) => x.id === id);
+    Object.assign(st('d'), { t: '23:55', title: 'Klar til nytår', courses: [] });
+    Object.assign(st('e'), { t: '23:59', title: 'Nedtælling', courses: [] });
+    Object.assign(st('f'), { t: '00:00', title: 'Godt nytår', scene: 'Nytar', check: false });
+    if (mode !== 'far') Object.assign(ctx.data.party, { preview: { music: true, ai: true, light: true }, step: { near: 'd', count: 'e', godt: 'f' }[mode] });
+    ctx.render(true); await wait(400);
+  };
+  await setNy();
+  if (mode === 'far' && root.querySelector('.sx-card .kk-cd5, .sx-card .py-scd, .sx-card .sx-ov')) throw new Error('a countdown on the Hjem card');
+  p.setAttribute('screen', 'koekken'); p._kkStarted = false; p.requestRender(true); await wait(1400);
+  ${SEED(true)} await setNy(); await wait(600);
+  const R = (el) => el.getBoundingClientRect(), apart = (a, b) => { const x = R(a), y = R(b); return x.right <= y.left || y.right <= x.left || x.bottom <= y.top || y.bottom <= x.top; };
+  const pill = () => root.querySelector('.kk-top .kk-cd5'), ov = () => root.querySelector('.kk .sx-ov');
+  if (mode === 'far' || mode === 'near') {
+    const c = pill(); if (!c) throw new Error('no countdown at the top');
+    if (!/2027|20\\d\\d/.test(c.querySelector('small').textContent)) throw new Error('no year: ' + c.textContent);
+    const us = [...c.querySelectorAll('.cd5-u')].map((u) => u.querySelector('i').textContent.trim());
+    if (mode === 'far' && us.join() !== 'timer,min,sek') throw new Error('the boxes: ' + us);
+    if (mode === 'near' && (us.join() !== 'min,sek' || !c.classList.contains('near'))) throw new Error('not near: ' + us + ' ' + c.className);
+    if (!c.querySelector('.cd5-bar i')) throw new Error('no evening bar');
+    if (ov()) throw new Error('an overlay before the last minute');
+    await wait(1700);
+    const s1 = c.querySelector('[data-u=s]').textContent; await wait(1100);
+    if (c.querySelector('[data-u=s]').textContent === s1) throw new Error('the seconds do not move');
+    if (mode === 'near') { const r = +c.querySelector('[data-u=m]').textContent * 60 + +c.querySelector('[data-u=s]').textContent; if (r > 300 || r < 290) throw new Error('the preview clock: ' + r); }
+    await wait(900); // the near pill's move
+    const ck = root.querySelector('.kk-clock > b'), wx = [...root.querySelectorAll('.kk-wx .kk-wxn, .kk-wx .kk-wxs, .kk-wx .kk-wxh')];
+    if (!apart(c, ck) || wx.some((w) => !apart(c, w))) throw new Error('the countdown runs into the clock or the weather: ' + JSON.stringify([R(c), ...wx.map(R)].map((r) => [r.left, r.top, r.right, r.bottom].map(Math.round))));
+    const box = R(c); if (box.left < 0 || box.right > innerWidth) throw new Error('outside the screen');
+    if (mode === 'far') {
+      const card = root.querySelector('.kk-c[data-kk=selskab]'); card.querySelector('.kk-hit').click(); await wait(1200);
+      if (card.querySelector('.py-scd, .kk-cd5, .sx-ov') || !card.querySelector('.kkp-big .kkp-h')) throw new Error('a countdown in the big card');
+    }
+    return 'countdown pill ' + mode + ': ' + c.querySelector('.cd5-t').textContent.replace(/\\s+/g, ' ');
+  }
+  if (pill()) throw new Error('the pill in the last minute');
+  const o = ov(); if (!o) throw new Error('no overlay');
+  if (getComputedStyle(o).pointerEvents !== 'none') throw new Error('the overlay takes the taps');
+  if (mode === 'count') {
+    const n1 = +o.querySelector('.n').textContent; if (!(n1 <= 60 && n1 >= 50)) throw new Error('the last minute starts at ' + n1);
+    if (!/til/i.test(o.querySelector('.l').textContent)) throw new Error('no "til 2027"');
+    await wait(2200);
+    const n2 = +ov().querySelector('.n').textContent; if (!(n2 < n1)) throw new Error('the number does not go down: ' + n1 + ' → ' + n2);
+    return 'last minute: ' + n1 + ' → ' + n2;
+  }
+  if (!/Godt nytår|Happy New Year/.test(o.querySelector('.g').textContent) || !/20\\d\\d/.test(o.querySelector('.y').textContent)) throw new Error('not Godt nytår: ' + o.textContent);
+  return 'Godt nytår over the house';
+})()`;
+
 const phone = ["--narrow", "--width", "390", "--height", "844"];
 export const runs = [
   ["--view", "hjem", ...phone, "--eval", HOME(true)],
@@ -362,7 +456,13 @@ export const runs = [
   ["--view", "hjem", "--width", "1440", "--eval", MUSIK(true)],
   ["--view", "hjem", "--width", "1440", "--height", "900", "--eval", HOME(false)],
   ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", KK5],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", KKBEFORE],
   ["--view", "hjem", "--width", "1366", "--height", "768", "--user", "tablet", "--lang", "en", "--eval", KK5],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", CDNY("far")],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", CDNY("near")],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", CDNY("count")],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--lang", "en", "--eval", CDNY("godt")],
+  ["--view", "hjem", ...phone, "--eval", CDNY("far").replace("p.setAttribute('screen', 'koekken')", "return 'Hjem: no countdown'; p.setAttribute('screen', 'koekken')")],
   ["--view", "planer", "--width", "1280", "--eval", PLAN],
   ["--view", "planer", ...phone, "--dark", "--eval", PLAN],
   ["--view", "planer", ...phone, "--eval", SETTINGS],

@@ -213,6 +213,9 @@ export function model(ctx) {
 /* 0.91.7: when the party starts. The server starts it at its start time (a step before the start is after midnight),
    so the cards say that and not the first step's time. */
 export const startT = (M) => M?.P?.start || M?.steps?.[0]?.t;
+/* 0.91.8: the party's name on the cards is its kind's, as in the plan ("Nytårsaften"), not the plan's ("Jul og
+   nytår"); an own party (Selskab) keeps the plan's title */
+export const partyName = (T, ctx, M) => (M.P.kind && M.P.kind !== "egen" ? T(ctx, M.k.n) : M.p.title || T(ctx, M.k.n));
 /* 0.91.5: an error in words. The websocket library rejects with a bare number when the connection is gone (1: cannot
    connect, 3: connection lost, as while Home Assistant restarts); that was shown as "Det lykkedes ikke: 3". */
 export function errText(ctx, e) {
@@ -238,12 +241,25 @@ export function foodFor(M, step) {
 export const isOn = (ctx) => !!model(ctx)?.live;
 export const partyMode = (ctx) => !!(ctx.data?.party?.active && ctx.data.party.party);
 
-/* The New Year's countdown: to midnight after the party's day, shown from three hours before. */
+/* The New Year's countdown (prototype 5): the time left to midnight after the party's day, while the party runs.
+   to = the real time at which the party's midnight comes, start = the party's start, both in real milliseconds. In the
+   preview midnight is hours away, so the party's clock is the previewed step's planned time plus the time since this
+   screen first showed that step: previewing Nedtælling (23.59) counts the last minute, Godt nytår (00.00) is midnight. */
+const NYM = { key: "", at: 0 };
 export function countdown(M) {
-  if (!M?.ny || !M.iso) return null;
-  const to = new Date(dayDate(M.iso).getTime() + 864e5), left = to - Date.now();
-  if (left <= 0 || left > 3 * 3600e3) return null;
-  return { to, left, year: to.getFullYear() };
+  if (!M?.live || !M.ny || !M.iso) return null;
+  const d0 = dayDate(M.iso).getTime(), mid = d0 + 864e5;
+  let off = 0; // the party's time = real time + off
+  if (M.ps?.preview && M.step) {
+    const key = `${M.b.id}|${M.step.id}`;
+    if (NYM.key !== key) Object.assign(NYM, { key, at: Date.now() });
+    off = M.step.at.getTime() - NYM.at;
+  } else NYM.key = "";
+  const first = M.steps[0]?.at.getTime() ?? mid - 6 * 3600e3;
+  let s0 = d0 + toMin(startT(M)) * 60000;
+  if (s0 > first) s0 = first;
+  const to = mid - off, left = to - Date.now();
+  return { to: new Date(to), start: s0 - off, left, year: new Date(mid).getFullYear(), pv: !!off };
 }
 
 /* ---------------------------------------------------------------- UI state (per screen) */
@@ -319,18 +335,6 @@ export function nyFx(n = 14) {
     .join("");
   return `<div class="py-ny" aria-hidden="true"><div class="py-stars">${h}</div>${bursts}</div>`;
 }
-export function countdownHtml(ctx, M, cls = "") {
-  const cd = countdown(M);
-  if (!cd) return "";
-  const near = cd.left <= 600e3, last = cd.left <= 60e3;
-  const s = Math.floor(cd.left / 1000);
-  const parts = [[Math.floor(s / 3600), "timer"], [Math.floor(s / 60) % 60, "min"], [s % 60, "sek"]];
-  const eve = Math.max(0, Math.min(100, (1 - cd.left / (3 * 3600e3)) * 100));
-  return `<div class="py-cd ${cls}${near ? " near" : ""}${last ? " last" : ""}" data-py-cd="${cd.to.getTime()}" role="timer"><small>${esc(T(ctx, "Til {y}", { y: cd.year }))}</small>
-    ${last ? `<b class="py-cdbig num" data-u="s">${s}</b>` : `<div class="py-cdt">${parts.map(([v, u], i) => (i === 0 && !v ? "" : `<span><b class="num" data-u="${u}">${pad(v)}</b><em>${esc(T(ctx, u))}</em></span>`)).join("")}</div>`}
-    <i class="py-cdbar"><i style="width:${eve.toFixed(1)}%"></i></i><span class="py-spk"><i></i><i></i><i></i></span></div>`;
-}
-
 /* ---------------------------------------------------------------- the DJ desk (hv-party-dj.js) */
 const deskPlayer = (ctx, M, fallback) => {
   const ids = (M?.P.music || []).filter((id) => ctx.hass?.states[id]);
@@ -353,9 +357,14 @@ export function kitchenLine(ctx) {
   const M = model(ctx);
   return M ? KK.line(ctx, M) : "";
 }
+/* the New Year's countdown at the top of the kitchen screen, and its big number over the house in the last minute */
 export function kitchenTop(ctx) {
   const M = model(ctx);
-  return M ? countdownHtml(ctx, M, "kk") : "";
+  return M ? KK.top(ctx, M) : "";
+}
+export function kitchenOver(ctx) {
+  const M = model(ctx);
+  return M ? KK.over(ctx, M) : "";
 }
 /* The house's light while the party runs: lasers and the disco ball in party mode, stars and fireworks at New Year. */
 export function houseFxKey(ctx) {
@@ -389,7 +398,7 @@ export function setPopup(fn) {
 function openPopup(ctx) {
   const M = model(ctx);
   if (!M || !POP) return;
-  openPop(ctx, POP, M.p.title || T(ctx, M.k.n), popSub); // 0.91.0: hv-party-pop.js
+  openPop(ctx, POP, partyName(T, ctx, M), popSub); // 0.91.0: hv-party-pop.js
 }
 function popSub(ctx) {
   const M = model(ctx);
@@ -457,6 +466,7 @@ export const acts = {
   "py-open": (el, ev, ctx) => openPopup(ctx),
   "py-wifi": (el, ev, ctx) => {
     UI.wifi = !UI.wifi;
+    if (UI.wifi) UI.menu = false;
     ctx.render(true);
   },
   "py-media": (el, ev, ctx) => ctx.call("media_player", el.dataset.s, { entity_id: el.dataset.id }),
@@ -499,23 +509,3 @@ export const inputs = {
   },
 };
 
-/* The countdown's numbers change every second without drawing the page again. */
-let CDT = null;
-export function startTicker(root) {
-  if (CDT) return;
-  CDT = setInterval(() => {
-    for (const el of root.querySelectorAll("[data-py-cd]")) {
-      const left = Math.max(0, +el.dataset.pyCd - Date.now()), s = Math.floor(left / 1000);
-      const set = (u, v) => {
-        const b = el.querySelector(`[data-u="${u}"]`);
-        if (b && b.textContent !== v) b.textContent = v;
-      };
-      if (el.classList.contains("last")) set("s", String(s));
-      else {
-        set("timer", pad(Math.floor(s / 3600)));
-        set("min", pad(Math.floor(s / 60) % 60));
-        set("sek", pad(s % 60));
-      }
-    }
-  }, 1000);
-}

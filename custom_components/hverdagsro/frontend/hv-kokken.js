@@ -22,7 +22,7 @@ import { own } from "./hv-text.js";
 import { weatherKind } from "./hv-sky.js";
 import { housePicture, paintInto } from "./hv-husfront.js";
 import { skyDeco } from "./hv-husfront-sky.js";
-import { headerSky, kitchenLive, skyInfo } from "./hv-himmel.js";
+import { headerSky, kitchenLive, kitchenStill, skyInfo } from "./hv-himmel.js";
 import { priceSlots, hourly, levelOf, priceUnit, startCapability, cheapestWindow, nextDeadline, progInfo, planStart, DOOR_TEXT } from "./hv-cheap.js";
 import { openElpriser, elprisHero } from "./hv-elpris.js";
 import { evCars, carSheet, priceColor } from "./hv-energy.js";
@@ -1007,7 +1007,7 @@ function html(ctx) {
   }).join("");
   const tip = fo < 0 ? t("Tryk på et kort · swipe for flere") : t("Swipe til næste · tryk på huset for at gøre det lille igen");
   return `<button class="kk-bg" data-act="kk-unfocus" aria-label="${esc(t("Gør kortet lille"))}" tabindex="-1"></button>
-    <div class="kk-top">${topHtml(ctx)}</div>
+    ${Party.kitchenOver(ctx)}<div class="kk-top">${topHtml(ctx)}</div>
     <div class="kk-tip">${esc(tip)}</div>
     ${K.full ? "" : '<div class="kl-hz" aria-hidden="true"></div>'}
     <div class="kk-row" id="kk-row"><div class="kk-trk" style="transform:translateX(${left.toFixed(0)}px);--kk-sm:${K.sm}px;--kk-smh:${K.full ? K.sm : Math.round((K.sm * LSMH) / LSM)}px;--kl-k:${K.full ? 1 : (K.sm / LSM).toFixed(4)}">${row}</div></div>
@@ -1128,7 +1128,7 @@ function paintHouse(ctx) {
   let live = false;
   if (liveOn && P.low != null) {
     const hz = Math.max(0.25, Math.min(0.97, (tp + P.low * h * k) / Hd));
-    live = headerSky(el.querySelector("#kk-live"), ctx, hz, true);
+    live = headerSky(el.querySelector("#kk-live"), ctx, hz, true, kitchenStill());
     if (!live) {
       K.skyFail = true;
       skyReport(ctx, "failed");
@@ -1139,8 +1139,10 @@ function paintHouse(ctx) {
     }
   }
   el.classList.toggle("live", live);
-  el.classList.toggle("rain", !live && S.kind === "rain");
-  el.classList.toggle("snow", !live && S.kind === "snow");
+  // 0.91.8: a still sky (one picture a minute) keeps the moving rain and snow over it; only the sky stands still
+  const drops = !live || kitchenStill();
+  el.classList.toggle("rain", drops && S.kind === "rain");
+  el.classList.toggle("snow", drops && S.kind === "snow");
   const deco = el.querySelector("#kk-deco");
   if (deco._h !== P.deco) {
     deco._h = P.deco;

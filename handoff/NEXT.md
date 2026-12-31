@@ -1,6 +1,13 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-31 (0.91.7).
+Last updated: 2026-12-31 (0.91.8).
+
+## 0.91.8
+- Kitchen sky: localStorage `hv-kk-live` "0" off, "s" still (default, also when missing), "1" moving. `headerSky(..., front, still)` mounts Cielo with `quality: "still", stillQ: "cinema", auto: false`; Cielo's `stillQ` is the engine quality of the still picture (a snapshot averages eight jittered passes). Mine indstillinger has *Bevæger sig på Køkkenskærmen* (`sky-kkm`).
+- `partyName(T, ctx, M)` in hv-party.js: the kind's name, the plan's title only for kind "egen".
+- New Year countdown (prototype 5): `top()`/`kitchenTop()` draw the `kk-cd5` pill in `.kk-top`, `over()`/`Party.kitchenOver(ctx)` the `sx-ov` overlays (last 60 s, Godt nytår 00:00–00:03). `countdown(M)` in hv-party.js uses a preview clock: the previewed step's time + time since this screen first showed it. Not built: closing popups during the last minute.
+- Kitchen big card before the start: first step's head and dishes (`fd` in `big`). Popup menu strip: `menuStrip`/`menuBig`, act `spp-menu`, `UI.menu`.
+- Kitchen still sky: Cielo draws no rain/snow (weather cond → cloudy), the kitchen's CSS drops (`.kk.rain/.snow .kk-fx`) go over it.
 
 ## 0.91.7
 - `startT(M)` in hv-party.js = the party's start (`P.start`), else the first step. Every "Starter kl." on the cards uses it; the server (party.py `_due`) starts at min(start, first step), and step times before the start are after midnight, so the start is the earliest.
