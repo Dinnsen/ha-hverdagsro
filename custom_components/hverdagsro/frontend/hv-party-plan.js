@@ -144,7 +144,7 @@ function pvBar(ctx, P, st, edit) {
   const pv = st.preview || {};
   const what = [
     `${svg("sun")}${esc(pv.light === false ? t("Uden lys") : c.look ? t("{n} rum tændt", { n: litRooms(ctx, c.look) }) : c.scene ? ctx.name(c.scene) : t("Lyset røres ikke"))}`,
-    s.pause ? `${svg("pause")}${esc(t("Musikken holder pause"))}` : `${svg("music")}${esc(pv.music === false ? t("Uden musik") : [c.name || t("Ingen playlist"), c.vol != null ? `${c.vol} %` : ""].filter(Boolean).join(" · "))}`,
+    s.pause ? `${svg("pause")}${esc(t("Musikken holder pause"))}` : `${svg("music")}${esc(pv.music === false ? t("Uden musik") : [c.name || t("Ingen playlist"), volText(c)].filter(Boolean).join(" · "))}`,
     s.say ? `<em>✦</em>${esc(pv.ai === false ? t("AI'en er slået fra") : t("AI'en siger noget"))}` : "",
   ].filter(Boolean).map((x) => `<span>${x}</span>`).join("");
   const opt = (f, ic, n) => `<button class="pp-chip${pv[f] !== false ? " on" : ""}" data-act="pv-opt" data-f="${f}" aria-pressed="${pv[f] !== false}">${svg(ic)}${esc(t(n))}</button>`;
@@ -294,7 +294,7 @@ function lampRooms(ctx) {
 }
 function sceneLine(ctx, c) {
   const t = (s) => T(ctx, s);
-  return [c.scene ? ctx.name(c.scene) : t("Byg scenen"), c.name || t("Ingen playlist"), c.vol != null ? `${c.vol} %` : ""].filter(Boolean).join(" · ");
+  return [c.scene ? ctx.name(c.scene) : t("Byg scenen"), c.name || t("Ingen playlist"), volText(c)].filter(Boolean).join(" · ");
 }
 export function partySettingsHtml(ctx) {
   const t = (s, v) => T(ctx, s, v);
@@ -304,7 +304,7 @@ export function partySettingsHtml(ctx) {
     ${SCENES.map((k) => {
       const c = C.scenes[k] || {};
       return c.look
-        ? `<button class="pp-srow ps-r" data-act="ps-scene" data-scn="${k}" style="--a:${SCN[k].c1};--b:${SCN[k].c2}">${houseSvg(ctx, c.look, 96)}<span><b>${esc(t(SCN[k].n))}</b><small>${esc([t("{n} rum tændt", { n: litRooms(ctx, c.look) }), c.name || "", c.vol != null ? `${c.vol} %` : ""].filter(Boolean).join(" · "))}</small></span>${svg("chev")}</button>`
+        ? `<button class="pp-srow ps-r" data-act="ps-scene" data-scn="${k}" style="--a:${SCN[k].c1};--b:${SCN[k].c2}">${houseSvg(ctx, c.look, 96)}<span><b>${esc(t(SCN[k].n))}</b><small>${esc([t("{n} rum tændt", { n: litRooms(ctx, c.look) }), c.name || "", volText(c)].filter(Boolean).join(" · "))}</small></span>${svg("chev")}</button>`
         : `<button class="pp-srow" data-act="ps-scene" data-scn="${k}" style="--a:${SCN[k].c1};--b:${SCN[k].c2}"><span class="pp-si">${svg(SCN[k].ic)}</span><span><b>${esc(t(SCN[k].n))}</b><small>${esc(sceneLine(ctx, c))}</small></span>${svg("chev")}</button>`;
     }).join("")}</section>`;
   const sp = speakers(ctx);
@@ -347,9 +347,22 @@ function sceneSheet(ctx) {
     ${c.uri ? `<div class="pp-plc">${svg("music")}<b>${esc(c.name || t("Playliste"))}</b><button class="pp-chip" data-act="ps-plpick" data-uri="">${esc(t("Fjern"))}</button></div>` : ""}
     <label class="pp-url">${svg("search")}<input type="search" value="${esc(PP.plQ)}" data-in="ps-plq" placeholder="${esc(t("Søg i Spotify …"))}" enterkeyhint="search"></label>
     <div class="pp-hits">${hitsHtml()}</div>
-    <div class="pp-k">${esc(t("Lydstyrke"))}</div><label class="pp-vol">${svg("speaker")}<input type="range" min="0" max="100" value="${c.vol ?? 20}" data-in="ps-sc" data-f="vol" aria-label="${esc(t("Lydstyrke"))}"><b class="num">${c.vol ?? "–"}</b></label>
+    <div class="pp-k">${esc(t("Lydstyrke"))}</div>${volsHtml(ctx, c)}
     <div class="pp-save"><button class="pp-b2 ps-try" data-act="ps-try">${svg("play")}${esc(t("Prøv på lamperne"))}</button><button class="pp-b1" data-act="ps-save">${esc(t("Gem scenen"))}</button></div></div>`;
 }
+/* 0.91.12: the volume per speaker (room) in the scene; a speaker without its own uses the scene's one volume */
+function volsHtml(ctx, c) {
+  const t = (x, v) => T(ctx, x, v);
+  const sp = cur(ctx).music || [];
+  if (!sp.length) return `<label class="pp-vol">${svg("speaker")}<input type="range" min="0" max="100" value="${c.vol ?? 20}" data-in="ps-sc" data-f="vol" aria-label="${esc(t("Lydstyrke"))}"><b class="num">${c.vol ?? "–"}</b></label>`;
+  return `${sp.map((id) => { const v = c.vols?.[id] ?? c.vol; return `<label class="pp-vol ps-vr"><span>${esc(ctx.name(id))}</span><input type="range" min="0" max="100" value="${v ?? 20}" data-in="ps-vol" data-id="${esc(id)}" aria-label="${esc(t("Lydstyrke i {room}", { room: ctx.name(id) }))}"><b class="num">${v ?? "–"}</b></label>`; }).join("")}<button class="pp-chip ps-vnow" data-act="ps-volnow">${svg("speaker")}${esc(t("Som lydstyrken er nu"))}</button>`;
+}
+export const volText = (c) => {
+  const v = Object.values(c?.vols || {});
+  if (!v.length) return c?.vol != null ? `${c.vol} %` : "";
+  const lo = Math.min(...v), hi = Math.max(...v);
+  return lo === hi ? `${lo} %` : `${lo}–${hi} %`;
+};
 const hitsHtml = () => PP.plHits.map((h) => `<button class="pp-hit" data-act="ps-plpick" data-uri="${esc(h.uri)}" data-name="${esc(h.name)}" data-acc="${esc(h.account)}">${h.image ? `<img src="${esc(h.image)}" alt="">` : svg("music")}<b>${esc(h.name)}</b><small>${esc(h.sub || "")}</small></button>`).join("");
 
 /* ---------------------------------------------------------------- pictures */
@@ -674,6 +687,19 @@ export const acts = {
     SH.from = null;
     paintSheet(ctx);
   },
+  // 0.91.12: the scene's volume per speaker as the speakers play now
+  "ps-volnow": (el, ev, ctx) => {
+    const name = el.closest("[data-scn]").dataset.scn, vols = {};
+    for (const inp of el.closest("[data-scn]").querySelectorAll("[data-in=ps-vol]")) {
+      const lv = ctx.hass.states[inp.dataset.id]?.attributes?.volume_level;
+      if (typeof lv !== "number") continue;
+      vols[inp.dataset.id] = Math.round(lv * 100);
+      inp.value = vols[inp.dataset.id];
+      inp.nextElementSibling.textContent = vols[inp.dataset.id];
+    }
+    if (!Object.keys(vols).length) return ctx.toast(T(ctx, "Højttalerne siger ikke deres lydstyrke"));
+    setC(ctx, (C) => (C.scenes[name] = { ...(C.scenes[name] || {}), vols: { ...(C.scenes[name]?.vols || {}), ...vols } }), { sheet: false });
+  },
   "ps-try": async (el, ev, ctx) => {
     try {
       await ctx.ws("party/try", { look: SH.look });
@@ -813,6 +839,12 @@ export const inputs = {
     }
     const name = el.closest("[data-scn]").dataset.scn;
     setC(ctx, (C) => (C.scenes[name] = { ...(C.scenes[name] || {}), [el.dataset.f]: el.dataset.f === "vol" ? +el.value : el.value || null }), { sheet: false });
+  },
+  "ps-vol": (el, ev, ctx) => {
+    el.nextElementSibling.textContent = el.value;
+    if (ev.type !== "change") return;
+    const name = el.closest("[data-scn]").dataset.scn, id = el.dataset.id;
+    setC(ctx, (C) => (C.scenes[name] = { ...(C.scenes[name] || {}), vols: { ...(C.scenes[name]?.vols || {}), [id]: +el.value } }), { sheet: false });
   },
   "ps-rbri": (el, ev, ctx) => {
     const r = houseRooms(ctx).find((x) => x.key === el.dataset.room);

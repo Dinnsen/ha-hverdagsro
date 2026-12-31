@@ -214,8 +214,11 @@ const SETTINGS = `(async () => { ${READY} ${SEED(false)}
   for (const x of aisp.slice(0, 2)) if (now.includes(x.dataset.id) === was.includes(x.dataset.id)) throw new Error('the AI speakers did not change: ' + JSON.stringify(now));
   root.querySelector('.pp-setp [data-act=ps-scene][data-scn=Fest]').click(); await wait(500);
   const sh = root.querySelector('.sheet.pp-sh'); if (!sh || !sh.querySelector('[data-in=ps-plq]')) throw new Error('no scene sheet');
-  const vol = sh.querySelector('[data-in=ps-sc][data-f=vol]'); vol.value = '42'; vol.dispatchEvent(new Event('change', { bubbles: true })); await wait(500);
-  if (ctx.data.settings.party.scenes?.Fest?.vol !== 42) throw new Error('the volume was not saved');
+  // 0.91.12: a volume per speaker (room)
+  const vol = sh.querySelector('[data-in=ps-vol][data-id="media_player.stue"]'); if (!vol) throw new Error('no volume for the speaker');
+  vol.value = '42'; vol.dispatchEvent(new Event('change', { bubbles: true })); await wait(500);
+  if (ctx.data.settings.party.scenes?.Fest?.vols?.['media_player.stue'] !== 42) throw new Error('the volume was not saved: ' + JSON.stringify(ctx.data.settings.party.scenes?.Fest));
+  if (!sh.querySelector('[data-act=ps-volnow]')) throw new Error('no Som lydstyrken er nu');
   // 0.88.0: the scene is built of the rooms and lamps; Hverdagsro's suggestion, all off, try it, save it
   const S = () => root.querySelector('.sheet.pp-sh');
   if (!S().querySelector('.ps-hero svg') || !S().querySelectorAll('.ps-rm').length) throw new Error('no rooms in the scene');
@@ -255,7 +258,7 @@ const SETTINGS = `(async () => { ${READY} ${SEED(false)}
   S().querySelector('[data-act=ps-save]').click(); await wait(600);
   if (S()) throw new Error('the sheet did not close');
   const look = ctx.data.settings.party.scenes?.Fest?.look; if (!look || !Object.keys(look).length || Object.values(look).some((l) => l.on)) throw new Error('the scene was not saved: ' + JSON.stringify(look));
-  if (ctx.data.settings.party.scenes.Fest.vol !== 42) throw new Error('the volume was lost');
+  if (ctx.data.settings.party.scenes.Fest.vols?.['media_player.stue'] !== 42) throw new Error('the volume was lost');
   const row = root.querySelector('.pp-srow[data-scn=Fest]'); if (!row.querySelector('.ps-house') || !/42/.test(row.textContent)) throw new Error('the scene line');
   const w = root.querySelector('.pp-setp').getBoundingClientRect(); if (w.right > innerWidth + 1) throw new Error('the page sticks out');
   return 'Planlægger › Selskab: tone, wifi, scene';

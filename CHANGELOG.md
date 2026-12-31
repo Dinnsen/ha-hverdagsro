@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.91.12
+
+### Added
+- A party scene's volume is set per speaker (room). *Som lydstyrken er nu* copies the speakers' volume as they play now. A speaker without its own volume uses the scene's one volume, or is left as it is.
+
 ## 0.91.11
 
 ### Added

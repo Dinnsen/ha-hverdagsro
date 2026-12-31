@@ -516,8 +516,15 @@ class Party:
                     _LOGGER.warning("Selskab: the playlist could not start: %s", err)
         else:
             await self._call("media_player", "media_play", {"entity_id": players})
-        if cfg.get("vol") is not None:
-            await self._call("media_player", "volume_set", {"entity_id": players, "volume_level": cfg["vol"] / 100})
+        # 0.91.12: each speaker at its own volume (vols), else the scene's one volume (vol), else as it is
+        vols = cfg.get("vols") or {}
+        by: dict[int, list[str]] = {}
+        for p in players:
+            v = vols.get(p, cfg.get("vol"))
+            if v is not None:
+                by.setdefault(int(v), []).append(p)
+        for v, ids in by.items():
+            await self._call("media_player", "volume_set", {"entity_id": ids, "volume_level": v / 100})
 
     async def async_look(self, look: dict[str, Any]) -> None:
         """A built scene on the lamps now (a scene, and Prøv på lamperne)."""

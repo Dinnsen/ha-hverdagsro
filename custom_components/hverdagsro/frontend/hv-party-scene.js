@@ -336,6 +336,9 @@ export const css = `
 .ps-rmb { display: grid; grid-template-columns: 34px minmax(0,1fr); gap: 12px; align-items: center; padding: 10px 0 10px 12px; border: 0; background: none; color: var(--ink); text-align: left; font: inherit; cursor: pointer; min-width: 0; }
 .ps-rmb b { font-size: 15px; } .ps-rmb small { display: block; color: var(--muted); font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ps-rtg, .ps-ltg { width: auto; padding: 0 12px; border-top: 0 !important; }
+.ps-vr { display: grid; grid-template-columns: minmax(70px, 30%) minmax(0,1fr) auto; align-items: center; gap: 10px; }
+.ps-vr > span { font-size: 13px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-vnow { margin-top: 6px; }
 .ps-st { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--surface-2, rgba(127,127,127,.14)); justify-self: end; }
 .ps-stb { border: 0; background: none; padding: 5px 9px; border-radius: 999px; font: 700 12px var(--font-body, inherit); color: var(--muted, inherit); cursor: pointer; white-space: nowrap; }
 .ps-stb.on { background: var(--surface, #fff); color: var(--ink, inherit); box-shadow: 0 1px 3px rgba(0,0,0,.18); }
