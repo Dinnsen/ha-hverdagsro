@@ -207,35 +207,7 @@ export const css = `
 @keyframes pyFacets { to { background-position: -32px 0; } }
 .py-spots i { position: absolute; left: 0; width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle, var(--c), transparent 70%); opacity: .7; animation: pySpot 9s linear infinite; }
 @keyframes pySpot { from { transform: translateX(105vw); } to { transform: translateX(-10vw); } }
-/* the countdown step (0.91.8): big tabular digits in the card's own colours; the last ten seconds one number at a
-   time with a gentle scale (two keyframes taken in turn, so only a class changes), at 0 the year's greeting */
-.py-scd { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; padding: 12px 14px; border-radius: 18px; background: rgba(0,0,0,.22); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); color: #fff; text-align: center; overflow: hidden; }
-.py-scd-e { font-size: 11px; font-weight: 900; line-height: 16px; letter-spacing: .1em; text-transform: uppercase; color: rgba(255,255,255,.75); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.py-scd-v { display: block; font-family: var(--font-display, inherit); font-size: 44px; font-weight: 800; line-height: 1.05; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: #FFE6A8; white-space: nowrap; }
-.py-scd-u { font-size: 13px; font-weight: 700; line-height: 18px; color: rgba(255,255,255,.82); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.py-scd.last .py-scd-v { font-size: 1.7em; }
-.py-scd.last.t0 .py-scd-v { animation: pyScdA .9s ease-out both; }
-.py-scd.last.t1 .py-scd-v { animation: pyScdB .9s ease-out both; }
-.py-scd.done .py-scd-v { white-space: normal; font-size: 34px; letter-spacing: -.01em; }
-.py-scd.done .py-scd-u { visibility: hidden; }
-.py-scd.done .py-scd-e { display: none; }
-@keyframes pyScdA { from { transform: scale(1.35); opacity: .35; } 40% { opacity: 1; } to { transform: scale(1); opacity: 1; } }
-@keyframes pyScdB { from { transform: scale(1.35); opacity: .35; } 40% { opacity: 1; } to { transform: scale(1); opacity: 1; } }
-/* the kitchen's big card: the countdown fills the body between the head and the line at the bottom */
-.kkp-b > .py-scd.scd-kk { flex: 1; min-height: 0; gap: 6px; background: rgba(0,0,0,.2); }
-.py-scd.scd-kk { padding: 8px 12px; gap: 2px; }
-.py-scd.scd-kk:not(.pv) .py-scd-e { display: none; }
-.py-scd.scd-kk .py-scd-e { font-size: 12px; letter-spacing: .14em; }
-.py-scd.scd-kk .py-scd-v { font-size: clamp(48px, min(9vw, 13vh), 128px); color: #fff; text-shadow: 0 4px 24px color-mix(in srgb, var(--c1, #FFD66B) 55%, transparent); }
-.py-scd.scd-kk.last .py-scd-v { font-size: clamp(64px, min(13vw, 17vh), 170px); line-height: .9; }
-.py-scd.scd-kk.done .py-scd-v { font-size: clamp(34px, min(5vw, 8vh), 72px); line-height: 1.05; }
-.py-scd.scd-kk .py-scd-u { font-size: 16px; }
-/* the popup's step box and the phone's card */
-.py-scd.scd-pop { margin-top: 12px; }
-.py-scd.scd-pop .py-scd-v { font-size: 64px; }
-.py-scd.scd-ph { margin-top: 12px; }
-.py-scd.scd-ph .py-scd-v { font-size: 52px; }
-@media (prefers-reduced-motion: reduce) { .py-spots { display: none; } .py-ny > b, .py-lasers i, .py-bg i, .py-spots i, .py-jog.spin .py-plat, .py-vu.on b, .py-cdbig, .py-scd-v { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .py-spots { display: none; } .py-ny > b, .py-lasers i, .py-bg i, .py-spots i, .py-jog.spin .py-plat, .py-vu.on b, .py-cdbig { animation: none !important; } }
 /* the popup */
 .py-pop { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 16px; color: #F3F1FA; position: relative; }
 .py-pl, .py-pr { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
