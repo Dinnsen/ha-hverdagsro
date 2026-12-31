@@ -1007,7 +1007,7 @@ function html(ctx) {
   }).join("");
   const tip = fo < 0 ? t("Tryk på et kort · swipe for flere") : t("Swipe til næste · tryk på huset for at gøre det lille igen");
   return `<button class="kk-bg" data-act="kk-unfocus" aria-label="${esc(t("Gør kortet lille"))}" tabindex="-1"></button>
-    <div class="kk-top">${topHtml(ctx)}</div>
+    ${Party.kitchenOver(ctx)}<div class="kk-top">${topHtml(ctx)}</div>
     <div class="kk-tip">${esc(tip)}</div>
     ${K.full ? "" : '<div class="kl-hz" aria-hidden="true"></div>'}
     <div class="kk-row" id="kk-row"><div class="kk-trk" style="transform:translateX(${left.toFixed(0)}px);--kk-sm:${K.sm}px;--kk-smh:${K.full ? K.sm : Math.round((K.sm * LSMH) / LSM)}px;--kl-k:${K.full ? 1 : (K.sm / LSM).toFixed(4)}">${row}</div></div>

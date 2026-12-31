@@ -1,5 +1,5 @@
 /* Hverdagsro – Selskab's module (0.86.0): its actions and styles (hv-party.js, hv-party-plan.js, hv-style-party.js). */
-import { acts, inputs, startTicker } from "./hv-party.js";
+import { acts, inputs } from "./hv-party.js";
 import { acts as planActs, inputs as planInputs } from "./hv-party-plan.js";
 import { css as baseCss } from "./hv-style-party.js";
 import { css as sceneCss } from "./hv-party-scene.js";
@@ -258,8 +258,5 @@ export default {
     "Ret scenen": "Edit the scene",
     "Ingen valgt: siges hvor musikken spiller": "None chosen: said where the music plays",
     "Træk en lampe rundt på hjulet: ydre ring farver, indre ring hvidt lys": "Drag a lamp round the wheel: outer ring colours, inner ring white light"
-  },
-  init(ctx) {
-    startTicker(ctx.root);
   },
 };

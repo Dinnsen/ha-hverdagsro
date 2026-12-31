@@ -5,7 +5,7 @@
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { withModule } from "./hv-text.js";
-import { SCN, KINDS, dot, startT, partyName, dishes, imgUrl, sayKind } from "./hv-party.js";
+import { SCN, KINDS, dot, startT, partyName, dishes, imgUrl, sayKind, countdown } from "./hv-party.js";
 
 /* the party's own words win (its "Middag" is Dinner) also when the kitchen draws the card */
 const T = (ctx, s, v) => withModule("party", () => ctx.t(s, v));
@@ -42,11 +42,9 @@ function facts(ctx, M) {
   const prog = live && s && next ? Math.max(0, Math.min(100, ((now - s.at) / Math.max(1, next.at - s.at)) * 100)) : live ? 100 : 0;
   const dl = live && s ? dishes(M, s) : [];
   // New Year: the time left to midnight after the party's day (the prototype's "Til 2027")
-  let cd = null;
-  if (live && M.ny && M.iso) {
-    const to = new Date(`${M.iso}T00:00:00`).getTime() + 864e5, left = to - now;
-    if (left > 60e3 && left < 864e5) cd = { to, year: new Date(to).getFullYear() };
-  }
+  // (the party's clock: in the preview it runs from the previewed step's time, hv-party.js countdown)
+  const nc = countdown(M);
+  const cd = nc && nc.left > 60e3 && nc.left < 864e5 ? { to: nc.to.getTime(), year: nc.year } : null;
   return {
     live, s, S, sceneName, next, nextIn, prog, dl, cd,
     name: partyName(T, ctx, M),
@@ -129,6 +127,97 @@ export function big(ctx, M) {
   return `<div class="kkp-big"><span class="kkp-ebb">${ic("mark", 18)}${esc(T(ctx, "SELSKAB"))} · <i>${esc(F.name)}</i></span><div class="kkp-b">${head}${mid}${ft}</div></div>`;
 }
 
+/* ---------------------------------------------------------------- the New Year's countdown (prototype 5)
+   kk-cd5: the pill at the top centre of the kitchen screen while the New Year party runs, "Til 2027" with boxes for
+   hours (while there are any), minutes and seconds and the evening's bar (from the party's start to midnight); in the
+   last ten minutes it comes down and grows (near). sx-ov: the last minute's big number over the house, then from 00.00
+   to 00.03 "Godt nytår" and the year (the occasion's fireworks are the house's own). The numbers change once a second
+   without drawing the page again; the page is drawn again only when the countdown changes its form. */
+const nyLeft = (to, now = Date.now()) => (to - now) / 1000;
+/* the form the countdown has now: p1/p0 the pill (with or without hours), c the last minute, g Godt nytår */
+const nyForm = (r) => (r > 60 ? (r >= 3600 ? "p1" : "p0") : r > 0 ? "c" : r > -180 ? "g" : "");
+const nyBits = (r) => {
+  const x = Math.max(0, Math.floor(r));
+  return { h: Math.floor(x / 3600), m: pad(Math.floor((x % 3600) / 60)), s: pad(x % 60) };
+};
+const nyEve = (C, now = Date.now()) => Math.max(0, Math.min(100, ((now - C.start) / Math.max(1, C.to.getTime() - C.start)) * 100));
+export function top(ctx, M) {
+  const C = countdown(M);
+  if (!C) return "";
+  const r = nyLeft(C.to.getTime()), f = nyForm(r);
+  if (f !== "p0" && f !== "p1") return "";
+  nyTick(ctx);
+  const b = nyBits(r), y = T(ctx, "Til {y}", { y: C.year });
+  const u = (k, v, n, cls = "") => `<span class="cd5-u${cls}"><b class="num" data-u="${k}">${v}</b><i>${esc(T(ctx, n))}</i></span>`;
+  return `<div class="kk-cd5 ${r <= 600 ? "near" : "far"}" role="timer" aria-label="${esc(y)}" data-ny-to="${C.to.getTime()}" data-ny-s0="${C.start}" data-ny-f="${f}">
+<span class="cd5-glow"></span><span class="cd5-sp"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+<small>${esc(y)}</small>
+<div class="cd5-t">${b.h > 0 ? `${u("h", b.h, "timer")}<em>:</em>` : ""}${u("m", b.m, "min")}<em>:</em>${u("s", b.s, "sek", " s")}</div>
+<span class="cd5-bar"><i style="width:${nyEve(C).toFixed(1)}%"></i></span></div>`;
+}
+export function over(ctx, M) {
+  const C = countdown(M);
+  if (!C) return "";
+  const r = nyLeft(C.to.getTime()), f = nyForm(r);
+  if (f === "c") {
+    nyTick(ctx);
+    return `<div class="sx-ov kkp-ov t0" aria-live="off" data-ny-to="${C.to.getTime()}" data-ny-f="c"><div class="n num">${Math.ceil(r)}</div><div class="l">${esc(T(ctx, "til {y}", { y: C.year }))}</div></div>`;
+  }
+  if (f === "g") {
+    nyTick(ctx);
+    return `<div class="sx-ov kkp-ov" data-ny-to="${C.to.getTime()}" data-ny-f="g"><div class="g">${esc(T(ctx, "Godt nytår"))}</div><div class="y num">${C.year}</div></div>`;
+  }
+  return "";
+}
+/* one wake a second, at the turn of the party's second */
+const NYT = { t: 0, ctx: null, asked: "" };
+function nyTick(ctx) {
+  NYT.ctx = ctx;
+  if (NYT.t) return;
+  const step = () => {
+    NYT.t = 0;
+    const root = NYT.ctx?.root, els = root ? root.querySelectorAll("[data-ny-to]") : [];
+    if (!els.length) return;
+    const now = Date.now();
+    let to = 0, redraw = "";
+    for (const el of els) {
+      to = +el.dataset.nyTo;
+      const r = nyLeft(to, now), f = nyForm(r);
+      if (f !== el.dataset.nyF) {
+        redraw = `${to}|${f}`;
+        continue;
+      }
+      if (f === "c") {
+        const n = el.querySelector(".n"), v = String(Math.ceil(r));
+        if (n && n.textContent !== v) {
+          n.textContent = v;
+          const a = el.classList.contains("t0");
+          el.classList.toggle("t0", !a);
+          el.classList.toggle("t1", a);
+        }
+      } else if (f === "p0" || f === "p1") {
+        const b = nyBits(r);
+        for (const [k, v] of [["h", String(b.h)], ["m", b.m], ["s", b.s]]) {
+          const x = el.querySelector(`[data-u="${k}"]`);
+          if (x && x.textContent !== v) x.textContent = v;
+        }
+        el.classList.toggle("near", r <= 600);
+        el.classList.toggle("far", r > 600);
+        const bar = el.querySelector(".cd5-bar i");
+        if (bar && b.s.endsWith("0")) bar.style.width = `${nyEve({ start: +el.dataset.nyS0, to: new Date(to) }, now).toFixed(1)}%`;
+      }
+    }
+    // the countdown changes its form (no hours, the last minute, Godt nytår, gone): the kitchen is drawn again
+    if (redraw && redraw !== NYT.asked) {
+      NYT.asked = redraw;
+      NYT.ctx.render(true);
+    }
+    const ms = ((((to - Date.now()) % 1000) + 1000) % 1000) + 20;
+    NYT.t = setTimeout(step, ms);
+  };
+  NYT.t = setTimeout(step, 250);
+}
+
 /* The card's own colours on the card (hv-kokken.js puts c.style on it): the scene's, as in the prototype. */
 export function cardStyle(ctx, M) {
   const S = facts(ctx, M).S;
@@ -161,6 +250,11 @@ export const en = {
   "om lidt": "soon",
   "Sidste punkt i aften": "Tonight's last step",
   "Til {y}": "To {y}",
+  "til {y}": "to {y}",
+  "Godt nytår": "Happy New Year",
+  "timer": "hours",
+  "min": "min",
+  "sek": "sec",
   "Starter af sig selv": "Starts by itself",
   "Starter, når I trykker Start nu": "Starts when you press Start now",
   "Starter kl. {t}": "Starts at {t}",
@@ -234,6 +328,49 @@ export const css = `
 .kkp-pr { display: block; height: 5px; border-radius: 3px; background: rgba(255,255,255,.18); overflow: hidden; }
 .kkp-pr i { display: block; height: 100%; border-radius: 3px; background: #fff; }
 .kkp-scs + .kkp-ft { margin-top: 0; }
+/* the New Year's countdown (the prototype's kk-cd5 and sx-ov); kk-cd5 sits in .kk-top, centred over the house */
+.kk-cd5{position:absolute;left:50%;top:4px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 22px 14px;border-radius:26px;background:linear-gradient(160deg,rgba(40,30,80,.72),rgba(14,10,32,.72));box-shadow:inset 0 0 0 1px rgba(255,230,168,.35),0 18px 40px rgba(0,0,0,.35);color:#fff;overflow:hidden;transition:transform .8s cubic-bezier(.2,.8,.2,1),top .8s;text-shadow:none;font-family:var(--font-body, inherit)}
+.kk-cd5 small{position:relative;font-size:12px;font-weight:900;letter-spacing:.22em;text-transform:uppercase;color:#FFE6A8}
+.cd5-t{position:relative;display:flex;align-items:flex-start;gap:6px}
+.cd5-t em{font-style:normal;font-family:var(--font-display, inherit);font-size:38px;font-weight:800;line-height:58px;color:rgba(255,230,168,.7)}
+.cd5-u{display:flex;flex-direction:column;align-items:center;gap:3px}
+.cd5-u b{min-width:64px;height:58px;box-sizing:border-box;display:grid;place-items:center;padding:0 8px;border-radius:14px;font-family:var(--font-display, inherit);font-size:42px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-1px;background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.04));box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 -14px 20px rgba(0,0,0,.18);background-clip:padding-box;color:#FFF3D6;text-shadow:0 0 18px rgba(255,200,90,.55)}
+.cd5-u i{font-style:normal;font-size:10px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.6)}
+.cd5-u.s b{color:#FFD66B}
+.cd5-bar{position:relative;width:100%;height:4px;border-radius:2px;background:rgba(255,255,255,.14);overflow:hidden}
+.cd5-bar i{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,#FFD66B,#FF8FD8)}
+.cd5-glow{position:absolute;inset:-40%;background:conic-gradient(from 0deg,transparent 0 70%,rgba(255,214,107,.35) 80%,transparent 90%);opacity:.7}
+.cd5-sp{position:absolute;inset:0;pointer-events:none}
+.cd5-sp i{position:absolute;width:4px;height:4px;border-radius:50%;background:#FFE6A8;box-shadow:0 0 8px 2px rgba(255,214,107,.8);opacity:0}
+.cd5-sp i:nth-child(1){left:8%;top:30%}.cd5-sp i:nth-child(2){left:92%;top:24%}.cd5-sp i:nth-child(3){left:16%;top:82%}
+.cd5-sp i:nth-child(4){left:84%;top:80%}.cd5-sp i:nth-child(5){left:50%;top:8%}.cd5-sp i:nth-child(6){left:66%;top:92%}
+.kk-cd5.near{top:70px;transform:translateX(-50%) scale(var(--cd5-k,1.35));box-shadow:inset 0 0 0 1.5px rgba(255,214,107,.7),0 0 60px rgba(255,190,80,.35),0 18px 40px rgba(0,0,0,.4)}
+@media (prefers-reduced-motion: no-preference){
+  .cd5-glow{animation:cd5Spin 6s linear infinite}
+  .cd5-u.s b{animation:cd5Tick 1s ease-out infinite}
+  .cd5-sp i{animation:cd5Tw 2.4s ease-in-out infinite}
+  .cd5-sp i:nth-child(2){animation-delay:-.6s}.cd5-sp i:nth-child(3){animation-delay:-1.1s}.cd5-sp i:nth-child(4){animation-delay:-1.7s}.cd5-sp i:nth-child(5){animation-delay:-.3s}.cd5-sp i:nth-child(6){animation-delay:-1.4s}
+  .kk-cd5.near .cd5-glow{animation-duration:2.5s;opacity:1}
+  .kk-cd5.near .cd5-u b{animation:cd5Tick 1s ease-out infinite}
+  .sx-ov.t0 .n{animation:sxBeat 1s ease-out both}
+  .sx-ov.t1 .n{animation:sxBeat2 1s ease-out both}
+}
+@media (prefers-reduced-motion: reduce){ .kk-cd5{transition:none} }
+/* a tablet's 1280 px: the near pill stays clear of the weather's hours on the right */
+@media (max-width: 1440px){ .kk-cd5{--cd5-k:1.1;top:0;padding:10px 22px 12px} .kk-cd5.near{top:70px} }
+@media (max-width: 900px){ .kk-cd5{--cd5-k:1} .kk-cd5.near{top:4px} }
+@keyframes cd5Spin{to{transform:rotate(360deg)}}
+@keyframes cd5Tick{0%{transform:scale(1.08);text-shadow:0 0 26px rgba(255,214,107,.9)}35%{transform:scale(1)}100%{transform:scale(1)}}
+@keyframes cd5Tw{0%,100%{opacity:0;transform:scale(.4)}50%{opacity:1;transform:scale(1)}}
+/* the last minute and Godt nytår over the house (no filter on the big text: its glow is a text-shadow) */
+.sx-ov{position:absolute;inset:0 0 40% 0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#fff;z-index:3;pointer-events:none}
+.sx-ov .n{font-family:var(--font-display, inherit);font-weight:900;font-size:300px;line-height:.85;letter-spacing:-10px;color:#FFF4D6;font-variant-numeric:tabular-nums;text-shadow:0 0 60px rgba(242,176,30,.75),0 0 140px rgba(255,79,216,.35)}
+.sx-ov .l{font-size:30px;font-weight:800;letter-spacing:.04em;margin-top:12px;color:#FFE6A8;text-shadow:0 2px 16px rgba(0,0,0,.45)}
+.sx-ov .g{font-family:var(--font-display, inherit);font-weight:900;font-size:120px;line-height:.9;letter-spacing:-4px;color:#FFF4D6;text-shadow:0 0 50px rgba(242,176,30,.7)}
+.sx-ov .y{font-family:var(--font-display, inherit);font-weight:900;font-size:200px;line-height:.9;letter-spacing:-8px;color:#F6C445;text-shadow:0 2px 0 #C98A0A,0 0 30px rgba(242,176,30,.55)}
+@keyframes sxBeat{0%{transform:scale(1.12);opacity:.6}25%{transform:scale(1);opacity:1}100%{transform:scale(.98);opacity:.92}}
+@keyframes sxBeat2{0%{transform:scale(1.12);opacity:.6}25%{transform:scale(1);opacity:1}100%{transform:scale(.98);opacity:.92}}
+@media (max-width: 700px){ .sx-ov .n{font-size:180px;letter-spacing:-6px} .sx-ov .g{font-size:72px} .sx-ov .y{font-size:120px} }
 /* the line under the date (the clock's column) */
 .kk-clock .kkp-l { all: unset; box-sizing: border-box; position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 4px 12px; align-items: center; width: 340px; max-width: 100%; margin-top: 16px; padding: 12px 14px 12px 12px; border-radius: 20px; text-align: left; color: #F3F1FA; cursor: pointer; pointer-events: auto; text-shadow: none; font-family: var(--font-body, inherit); background: linear-gradient(135deg, color-mix(in srgb, var(--c1) 70%, rgba(20,16,40,.6)), color-mix(in srgb, var(--c2) 55%, rgba(20,16,40,.6))); box-shadow: 0 14px 34px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.18); transition: opacity .3s; }
 .kk-clock .kkp-l.ny { background: linear-gradient(135deg, rgba(31,42,107,.88), rgba(122,84,14,.85)); box-shadow: 0 14px 34px rgba(0,0,0,.4), inset 0 0 0 1.5px rgba(255,214,107,.55); }

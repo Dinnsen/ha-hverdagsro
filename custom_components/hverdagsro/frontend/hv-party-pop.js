@@ -38,7 +38,8 @@ const cdText = (left) => {
 function head(ctx, M) {
   const t = ctx.t, s = M.step, sc = scn(M.live ? M.scene || s?.scene : M.steps[0]?.scene);
   const since = dot(M.P.start || M.steps[0]?.t);
-  const cd = countdown(M);
+  // the prototype's pp-cd: the time to midnight while more than a minute is left (the kitchen shows the last minute)
+  const cd0 = countdown(M), cd = cd0 && cd0.left > 60e3 ? cd0 : null;
   const wifi = M.P.wifi ? wifiUrl(ctx, M.P.wifi) : "";
   const now = M.live
     ? `<div class="spp-now"><small>${esc(t("Nu · {t}", { t: dot(s?.t) }))}</small><b>${esc(s?.title || "")}</b><span>${esc(t("Scene: {s}", { s: t(sc.n) }))}</span></div><button class="ai-pill dark" data-act="py-say" data-k="${esc(sayKind(M, s))}">${AI}${esc(t("Præsentér"))}</button>`

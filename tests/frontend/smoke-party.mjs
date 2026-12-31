@@ -385,6 +385,63 @@ const KKBEFORE = `(async () => { ${READY} ${SEED(false)}
   return 'kitchen before the start: first step with its dish, centred';
 })()`;
 
+/* 0.91.8: the New Year's countdown on the kitchen screen as in prototype 5. far: a live New Year party shows the pill at
+   the top centre ("Til 2027", hours, minutes and seconds, the evening's bar), apart from the clock and the weather, and
+   no countdown in the big card or on Hjem's card. near/count/godt: the preview runs the party's clock from the previewed
+   step's time: 23.55 brings the pill down (near), Nedtælling (23.59) shows the last minute's number over the house,
+   counting down from 60, and Godt nytår (00.00) shows Godt nytår and the year. */
+const CDNY = (mode) => `(async () => { ${READY} ${SEED(true)}
+  const mode = '${mode}';
+  const setNy = async () => {
+    const pa = ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party, st = (id) => pa.steps.find((x) => x.id === id);
+    Object.assign(st('d'), { t: '23:55', title: 'Klar til nytår', courses: [] });
+    Object.assign(st('e'), { t: '23:59', title: 'Nedtælling', courses: [] });
+    Object.assign(st('f'), { t: '00:00', title: 'Godt nytår', scene: 'Nytar', check: false });
+    if (mode !== 'far') Object.assign(ctx.data.party, { preview: { music: true, ai: true, light: true }, step: { near: 'd', count: 'e', godt: 'f' }[mode] });
+    ctx.render(true); await wait(400);
+  };
+  await setNy();
+  if (mode === 'far' && root.querySelector('.sx-card .kk-cd5, .sx-card .py-scd, .sx-card .sx-ov')) throw new Error('a countdown on the Hjem card');
+  p.setAttribute('screen', 'koekken'); p._kkStarted = false; p.requestRender(true); await wait(1400);
+  ${SEED(true)} await setNy(); await wait(600);
+  const R = (el) => el.getBoundingClientRect(), apart = (a, b) => { const x = R(a), y = R(b); return x.right <= y.left || y.right <= x.left || x.bottom <= y.top || y.bottom <= x.top; };
+  const pill = () => root.querySelector('.kk-top .kk-cd5'), ov = () => root.querySelector('.kk .sx-ov');
+  if (mode === 'far' || mode === 'near') {
+    const c = pill(); if (!c) throw new Error('no countdown at the top');
+    if (!/2027|20\\d\\d/.test(c.querySelector('small').textContent)) throw new Error('no year: ' + c.textContent);
+    const us = [...c.querySelectorAll('.cd5-u')].map((u) => u.querySelector('i').textContent.trim());
+    if (mode === 'far' && us.join() !== 'timer,min,sek') throw new Error('the boxes: ' + us);
+    if (mode === 'near' && (us.join() !== 'min,sek' || !c.classList.contains('near'))) throw new Error('not near: ' + us + ' ' + c.className);
+    if (!c.querySelector('.cd5-bar i')) throw new Error('no evening bar');
+    if (ov()) throw new Error('an overlay before the last minute');
+    await wait(1700);
+    const s1 = c.querySelector('[data-u=s]').textContent; await wait(1100);
+    if (c.querySelector('[data-u=s]').textContent === s1) throw new Error('the seconds do not move');
+    if (mode === 'near') { const r = +c.querySelector('[data-u=m]').textContent * 60 + +c.querySelector('[data-u=s]').textContent; if (r > 300 || r < 290) throw new Error('the preview clock: ' + r); }
+    await wait(900); // the near pill's move
+    const ck = root.querySelector('.kk-clock > b'), wx = [...root.querySelectorAll('.kk-wx .kk-wxn, .kk-wx .kk-wxs, .kk-wx .kk-wxh')];
+    if (!apart(c, ck) || wx.some((w) => !apart(c, w))) throw new Error('the countdown runs into the clock or the weather: ' + JSON.stringify([R(c), ...wx.map(R)].map((r) => [r.left, r.top, r.right, r.bottom].map(Math.round))));
+    const box = R(c); if (box.left < 0 || box.right > innerWidth) throw new Error('outside the screen');
+    if (mode === 'far') {
+      const card = root.querySelector('.kk-c[data-kk=selskab]'); card.querySelector('.kk-hit').click(); await wait(1200);
+      if (card.querySelector('.py-scd, .kk-cd5, .sx-ov') || !card.querySelector('.kkp-big .kkp-h')) throw new Error('a countdown in the big card');
+    }
+    return 'countdown pill ' + mode + ': ' + c.querySelector('.cd5-t').textContent.replace(/\\s+/g, ' ');
+  }
+  if (pill()) throw new Error('the pill in the last minute');
+  const o = ov(); if (!o) throw new Error('no overlay');
+  if (getComputedStyle(o).pointerEvents !== 'none') throw new Error('the overlay takes the taps');
+  if (mode === 'count') {
+    const n1 = +o.querySelector('.n').textContent; if (!(n1 <= 60 && n1 >= 50)) throw new Error('the last minute starts at ' + n1);
+    if (!/til/i.test(o.querySelector('.l').textContent)) throw new Error('no "til 2027"');
+    await wait(2200);
+    const n2 = +ov().querySelector('.n').textContent; if (!(n2 < n1)) throw new Error('the number does not go down: ' + n1 + ' → ' + n2);
+    return 'last minute: ' + n1 + ' → ' + n2;
+  }
+  if (!/Godt nytår|Happy New Year/.test(o.querySelector('.g').textContent) || !/20\\d\\d/.test(o.querySelector('.y').textContent)) throw new Error('not Godt nytår: ' + o.textContent);
+  return 'Godt nytår over the house';
+})()`;
+
 const phone = ["--narrow", "--width", "390", "--height", "844"];
 export const runs = [
   ["--view", "hjem", ...phone, "--eval", HOME(true)],
@@ -401,6 +458,11 @@ export const runs = [
   ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", KK5],
   ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", KKBEFORE],
   ["--view", "hjem", "--width", "1366", "--height", "768", "--user", "tablet", "--lang", "en", "--eval", KK5],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", CDNY("far")],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", CDNY("near")],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", CDNY("count")],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--lang", "en", "--eval", CDNY("godt")],
+  ["--view", "hjem", ...phone, "--eval", CDNY("far").replace("p.setAttribute('screen', 'koekken')", "return 'Hjem: no countdown'; p.setAttribute('screen', 'koekken')")],
   ["--view", "planer", "--width", "1280", "--eval", PLAN],
   ["--view", "planer", ...phone, "--dark", "--eval", PLAN],
   ["--view", "planer", ...phone, "--eval", SETTINGS],
