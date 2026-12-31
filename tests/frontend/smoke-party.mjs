@@ -68,6 +68,12 @@ const GODNAT = `(async () => { ${READY} ${SEED(true)}
 const BEFORE = `(async () => { ${READY} ${SEED(false)}
   const card = root.querySelector('.sx-card'); if (!card) throw new Error('no card before the start');
   if (!card.querySelector('[data-act=py-start]')) throw new Error('no Start nu');
+  /* 0.91.7: a party that starts half an hour before its first step says its own start time */
+  const pa = ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party, st0 = pa.steps[0].t;
+  const m0 = +st0.slice(0, 2) * 60 + +st0.slice(3, 5) - 30, hm0 = String(Math.floor(((m0 + 1440) % 1440) / 60)).padStart(2, '0') + ':' + String((m0 + 1440) % 60).padStart(2, '0');
+  pa.start = hm0; ctx.render(true); await wait(500);
+  const said = root.querySelector('.sx-card .sx-nowln small')?.textContent || '';
+  if (!said.includes(hm0.replace(':', '.'))) throw new Error('the card says ' + said + ', not the start ' + hm0);
   return 'before the start';
 })()`;
 

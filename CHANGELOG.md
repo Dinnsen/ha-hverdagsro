@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.91.7
+
+### Fixed
+- Selskab's cards (Hjem, Køkkenskærmen and the popup) said the party starts at the first step's time, while the plan and Home Assistant start it at the party's own start time. They now say the start time.
+
 ## 0.91.6
 
 ### Changed

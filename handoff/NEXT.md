@@ -1,6 +1,9 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-30 (0.91.6).
+Last updated: 2026-12-31 (0.91.7).
+
+## 0.91.7
+- `startT(M)` in hv-party.js = the party's start (`P.start`), else the first step. Every "Starter kl." on the cards uses it; the server (party.py `_due`) starts at min(start, first step), and step times before the start are after midnight, so the start is the earliest.
 
 ## 0.91.6
 - The kitchen no longer draws `Party.houseFx` (#py-kfx is gone). houseFx/houseFxKey in hv-party.js are now unused.
