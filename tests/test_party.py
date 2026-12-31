@@ -643,7 +643,7 @@ async def test_a_message_on_sonos_pauses_the_music(hass: HomeAssistant) -> None:
     p = party_mod.Party(hass, MagicMock())
     calls: list[tuple[str, str, dict[str, Any]]] = []
 
-    async def call(domain: str, service: str, data: dict[str, Any], blocking: bool = True) -> None:
+    async def call(_self: Any, domain: str, service: str, data: dict[str, Any], blocking: bool = True) -> None:
         calls.append((domain, service, data))
         if service == "play_media":
             hass.states.async_set("media_player.a", "playing", {"group_members": ["media_player.a", "media_player.b"]})
