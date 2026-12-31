@@ -119,7 +119,7 @@ function wavePath(seed) {
   return d;
 }
 const wave = (seed, fill) => `<svg viewBox="0 0 400 60" preserveAspectRatio="none" aria-hidden="true"><path fill="${fill}" d="${wavePath(seed)}"/></svg>`;
-const VU = Array.from({ length: 10 }, (_, i) => `<i style="animation-delay:-${(((i * 13) % 79) / 100).toFixed(2)}s !important;animation-duration:${[0.55, 0.67, 0.79, 0.91][i % 4]}s !important"></i>`).join("");
+const VU = Array.from({ length: 10 }, (_, i) => `<i style="animation-delay:-${(((i * 13) % 79) / 100).toFixed(2)}s !important;animation-duration:${[1.1, 1.34, 1.58, 1.82][i % 4]}s !important"></i>`).join("");
 const vu = (on) => `<span class="vu${on ? " on" : ""}">${VU}</span>`;
 const kn = (lbl, cls = "", r = null) => `<div class="djm-k"><small>${lbl}</small><span class="kn${cls ? " " + cls : ""}"${r != null ? ` style="--r:${r}deg"` : ""}><i></i></span></div>`;
 const tint = (t) => {
@@ -398,7 +398,7 @@ export const css = `
 .dj5 button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
 .dj5 .vu { display: flex; flex-direction: column-reverse; gap: 2px; width: 12px; }
 .dj5 .vu i { height: 4px; border-radius: 2px; background: #2B2742; }
-.dj5 .vu.on i { animation: vuBar5 .6s ease-in-out infinite alternate; background: #5CE1A6; }
+.dj5 .vu.on i { animation: vuBar5 1.2s ease-in-out infinite alternate; background: #5CE1A6; }
 .dj5 .vu.on i:nth-child(n+6) { background: #F2B01E; } .dj5 .vu.on i:nth-child(n+9) { background: #FF5C7A; }
 @keyframes vuBar5 { from { opacity: .15; } to { opacity: 1; } }
 .dj5 .mx-xf { position: relative; width: 150px; height: 26px; }
@@ -437,7 +437,7 @@ export const css = `
 .dj5 .cdj-ring { position: absolute; inset: 3%; border-radius: 50%; background: repeating-conic-gradient(rgba(255,255,255,.12) 0 3deg, transparent 3deg 9deg); -webkit-mask: radial-gradient(circle, transparent 63%, #000 64% 71%, transparent 72%); mask: radial-gradient(circle, transparent 63%, #000 64% 71%, transparent 72%); }
 .dj5 .dlive .cdj-ring, .dj5 .din .cdj-ring { background: repeating-conic-gradient(#FFB020 0 3deg, transparent 3deg 9deg); }
 .dj5 .cdj-plat { position: absolute; inset: 20%; border-radius: 50%; background: radial-gradient(circle, #0F0F14 0 42%, #1C1B22 43%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
-.dj5 .dlive .cdj-plat, .dj5 .din .cdj-plat { animation: dj5Spin 1.8s linear infinite; }
+.dj5 .dlive .cdj-plat, .dj5 .din .cdj-plat { animation: dj5Spin 4.5s linear infinite; }
 @keyframes dj5Spin { to { transform: rotate(360deg); } }
 .dj5 .cdj-lab { position: absolute; inset: 25%; overflow: hidden; border-radius: 50%; background: #0F0F14; box-shadow: 0 0 0 3px #0A0A0E, 0 0 0 5px rgba(46,120,255,.7), 0 0 16px color-mix(in srgb, var(--a) 60%, transparent); }
 .dj5 .cdj-lab img, .dj5 .cdj-lab svg { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
@@ -493,16 +493,16 @@ export const css = `
 .dj5 .djm-lb.m1 i { background: #FF8A3D; } .dj5 .djm-lb.m2 i { background: #00E5FF; } .dj5 .djm-lb.m3 i { background: #FF00D4; } .dj5 .djm-lb.m4 i { background: #FFE600; } .dj5 .djm-lb.m5 i { background: #FF0040; }
 .dj5 .djm-lb.on { color: #fff; background: #2A2733; box-shadow: inset 0 0 0 1.5px #B9A6FF; }
 .dj5 .djm-lb.on i { box-shadow: 0 0 8px currentColor, 0 0 6px #fff; }
-.dj5 .djm-lb.on.m3 i, .dj5 .djm-lb.on.m4 i, .dj5 .djm-lb.on.m5 i { animation: padBeat5 var(--beat, .5s) steps(1, end) infinite; }
+.dj5 .djm-lb.on.m3 i, .dj5 .djm-lb.on.m4 i, .dj5 .djm-lb.on.m5 i { animation: padBeat5 calc(var(--beat, .5s) * 2) steps(1, end) infinite; }
 .dj5 .lock .djm-lb { opacity: .45; }
 .dj3 .djm-party { width: 100%; height: 26px; border: 0; border-radius: 6px; font: 900 10px var(--font-body); letter-spacing: .2em; color: #C8C2E6; background: #1A1920; box-shadow: inset 0 0 0 1.5px #3A3848; cursor: pointer; }
 .dj3 .djm-party.on { color: #fff; background: linear-gradient(135deg, #FF4FD8, #6E4AFF); box-shadow: 0 0 14px rgba(255,79,216,.55); }
 .dj3 .djm-pads { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .dj3 .djm-pads i { height: 15px; border-radius: 3px; background: var(--k); opacity: .28; box-shadow: inset 0 -2px 0 rgba(0,0,0,.25); }
-.dj3:not(.paused) .djm-pads i { animation: padBeat5 calc(var(--beat, .5s) * 4) steps(1, end) infinite; }
-.dj3 .djm-pads i:nth-child(4n+2) { animation-delay: calc(var(--beat, .5s) * -1) !important; }
-.dj3 .djm-pads i:nth-child(4n+3) { animation-delay: calc(var(--beat, .5s) * -2) !important; }
-.dj3 .djm-pads i:nth-child(4n+4) { animation-delay: calc(var(--beat, .5s) * -3) !important; }
+.dj3:not(.paused) .djm-pads i { animation: padBeat5 calc(var(--beat, .5s) * 8) steps(1, end) infinite; }
+.dj3 .djm-pads i:nth-child(4n+2) { animation-delay: calc(var(--beat, .5s) * -2) !important; }
+.dj3 .djm-pads i:nth-child(4n+3) { animation-delay: calc(var(--beat, .5s) * -4) !important; }
+.dj3 .djm-pads i:nth-child(4n+4) { animation-delay: calc(var(--beat, .5s) * -6) !important; }
 @keyframes padBeat5 { 0% { opacity: 1; box-shadow: 0 0 10px var(--k); } 25%, 100% { opacity: .3; box-shadow: none; } }
 .dj3 .djm-fd { display: flex; align-items: stretch; justify-content: center; gap: 10px; height: 62px; }
 .dj3 .djm-fd .vu { height: 62px; width: 10px; }
@@ -591,13 +591,13 @@ export const css = `
 @media (min-width: 900px) { .dk-card.sx-party .dk-stage.dj5-stage { padding-top: 40px; } }
 /* Let's popups stand still (hv-kokken-fuld.js .kl-still), but the desk moves, as the record does */
 @media (prefers-reduced-motion: no-preference) {
-  .kl-still .dj5 .dlive .cdj-plat, .kl-still .dj5 .din .cdj-plat { animation-name: dj5Spin !important; animation-duration: 1.8s !important; animation-timing-function: linear !important; animation-iteration-count: infinite !important; }
+  .kl-still .dj5 .dlive .cdj-plat, .kl-still .dj5 .din .cdj-plat { animation-name: dj5Spin !important; animation-duration: 4.5s !important; animation-timing-function: linear !important; animation-iteration-count: infinite !important; }
   .kl-still .dj5 .dlive .cdj-wv, .kl-still .dj5 .din .cdj-wv { animation-name: dj5Scroll !important; animation-timing-function: linear !important; animation-fill-mode: forwards !important; }
   .kl-still .dj5 .dlive .cdj-gold, .kl-still .dj5 .din .cdj-gold { animation-name: dj5Played !important; animation-duration: inherit !important; animation-timing-function: linear !important; animation-fill-mode: forwards !important; }
   .kl-still .dj5 .dlive .cdj-ovp, .kl-still .dj5 .din .cdj-ovp { animation-name: dj5Prog !important; animation-timing-function: linear !important; animation-fill-mode: forwards !important; }
   .kl-still .dj5 .vu.on i { animation-name: vuBar5 !important; animation-timing-function: ease-in-out !important; animation-iteration-count: infinite !important; animation-direction: alternate !important; }
-  .kl-still .dj3:not(.paused) .djm-pads i { animation-name: padBeat5 !important; animation-duration: calc(var(--beat, .5s) * 4) !important; animation-timing-function: steps(1, end) !important; animation-iteration-count: infinite !important; }
-  .kl-still .dj5 .djm-lb.on.m3 i, .kl-still .dj5 .djm-lb.on.m4 i, .kl-still .dj5 .djm-lb.on.m5 i { animation-name: padBeat5 !important; animation-duration: var(--beat, .5s) !important; animation-timing-function: steps(1, end) !important; animation-iteration-count: infinite !important; }
+  .kl-still .dj3:not(.paused) .djm-pads i { animation-name: padBeat5 !important; animation-duration: calc(var(--beat, .5s) * 8) !important; animation-timing-function: steps(1, end) !important; animation-iteration-count: infinite !important; }
+  .kl-still .dj5 .djm-lb.on.m3 i, .kl-still .dj5 .djm-lb.on.m4 i, .kl-still .dj5 .djm-lb.on.m5 i { animation-name: padBeat5 !important; animation-duration: calc(var(--beat, .5s) * 2) !important; animation-timing-function: steps(1, end) !important; animation-iteration-count: infinite !important; }
   .kl-still .dj5 .xf-k { transition: left 4.4s cubic-bezier(.45,0,.55,1) !important; }
   .kl-still .dj5 .chf b, .kl-still .dj5 .kn { transition: top 4.4s cubic-bezier(.45,0,.55,1), transform 4.4s cubic-bezier(.45,0,.55,1) !important; }
 }

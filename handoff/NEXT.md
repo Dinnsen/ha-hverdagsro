@@ -4,7 +4,8 @@ Last updated: 2026-12-31 (0.91.11).
 
 ## 0.91.11
 - Scene builder (hv-party-scene.js `builderHtml`): each lamp has `.ps-st` with Tændt/Slukket/Rør ikke (act `ps-lst` in hv-party-plan.js; Rør ikke = the lamp is not in the look). `Party.async_begin` sets `mode="auto"`. Smoke in smoke-party.mjs (SETTINGS run), pytest in test_party.py.
-- On his HA 2026-12-31: all party scenes got the lamps' brightness at 15:40, and every `on:false` lamp was removed (Rør ikke).
+- Lighter countdown (hv-party-kk.js: `.cd5-glow` static radial, three sparkles at 4.8 s, `cd5Tick` transform only, `.sx-ov .n` one text-shadow + will-change) and a slower DJ desk (hv-party-dj.js: platter 4.5 s, VU ×2, pads ×2).
+- On his HA 2026-12-31: every `on:false` lamp was removed (Rør ikke).
 
 ## 0.91.10
 - `skyDeco` (hv-husfront-sky.js): nytaar bursts when `dark > 0.4 || newYearsEve()`; by day `burst(..., day)` uses `COLS_DAY` and `.hfx-fw.day`. Smoke `NYFW`/`NYFWH` in smoke-kk.mjs.

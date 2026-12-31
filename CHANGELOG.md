@@ -7,6 +7,10 @@ All notable changes to Hverdagsro. The version is the one in `custom_components/
 ### Added
 - In a party's light scene (Planlægger › Selskab), each lamp can be set to Tændt, Slukket or Rør ikke. A lamp set to Rør ikke is left as it is when the scene starts.
 
+### Changed
+- The New Year countdown on Køkkenskærmen is lighter: the glow no longer turns, there are fewer sparkles and they are slower, and the big numbers of the last minute pulse more softly with less glow. It no longer stutters on a kitchen tablet.
+- The DJ desk moves more slowly: the platters, the level bars and the pads run at half speed.
+
 ### Fixed
 - Starting a party resets party mode to follow the party's scenes. Before, party mode stayed on if the Party button on Musik had been left on, and disco lights started with the party.
 
