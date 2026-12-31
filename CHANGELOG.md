@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.91.9
+
+### Added
+- The + sheet's field speaks: write "sig aftensmaden er klar" (or "meddel …"), and Hverdagsro says it on the speakers you choose. A room before or after the message picks that room's speakers ("på gæstebadeværelset sig far kommer snart", "sig maden er klar i køkkenet"), "på alle" picks every speaker, and the speakers can be chosen as chips under the message. It uses the parties' text-to-speech and voice, else Home Assistant's first text-to-speech.
+
 ## 0.91.8
 
 ### Changed

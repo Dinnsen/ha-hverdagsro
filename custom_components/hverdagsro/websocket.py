@@ -1259,6 +1259,23 @@ async def ws_party_say(
     connection.send_result(msg["id"], {"text": text})
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/say",
+        vol.Required("text"): vol.All(cv.string, vol.Strip, vol.Length(min=1, max=300)),
+        vol.Required("speakers"): vol.All(cv.ensure_list, [cv.entity_id], vol.Length(min=1, max=12)),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_say(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """0.91.9: a spoken message on chosen speakers, from the + sheet ("sig aftensmaden er klar i køkkenet")."""
+    used = await family.party.async_announce(msg["text"], msg["speakers"])
+    connection.send_result(msg["id"], {"speakers": used})
+
+
 @websocket_api.websocket_command({vol.Required("type"): "hverdagsro/party/hush"})
 @websocket_api.async_response
 @_with_family
@@ -1392,6 +1409,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_party_set,
         ws_party_say,
         ws_party_hush,
+        ws_say,
         ws_party_wifi,
         ws_party_try,
         ws_party_menu,

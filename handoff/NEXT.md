@@ -1,6 +1,9 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-31 (0.91.8).
+Last updated: 2026-12-31 (0.91.9).
+
+## 0.91.9
+- Quick sheet "sig …": `sayRows` in hv-qsheet.js (`SAY_RE`, chips in `S.say.sel`, reset in qsClosed), speakers from `ttsSpeakers` (hv-music.js, single players). Backend `hverdagsro/say` → `Party.async_announce` (settings.party.ai tts/voice, else the first tts entity) → `_speak` (announce).
 
 ## 0.91.8
 - Kitchen sky: localStorage `hv-kk-live` "0" off, "s" still (default, also when missing), "1" moving. `headerSky(..., front, still)` mounts Cielo with `quality: "still", stillQ: "cinema", auto: false`; Cielo's `stillQ` is the engine quality of the still picture (a snapshot averages eight jittered passes). Mine indstillinger has *Bevæger sig på Køkkenskærmen* (`sky-kkm`).
