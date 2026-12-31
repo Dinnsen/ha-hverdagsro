@@ -1,6 +1,10 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-31 (0.91.12).
+Last updated: 2026-12-31 (0.91.13).
+
+## 0.91.13
+- `partyAwake` in hv-kokken.js (called from the kitchen's card row while `ctx.data.party.active`): wake lock + Fully `turnScreenOn`/`stopScreensaver` every 30 s. Smoke KKAWAKE in smoke-party.mjs.
+- His tablet: Fully's screen-off timer was set to 0 on 2026-12-31 as a stop-gap; set it back to 120 s after 0.91.13 is in.
 
 ## 0.91.12
 - Party scenes have `vols` {media_player: 0-100} (validation `party_vols`), used before `vol` in `Party.async_scene` (volume_set grouped by value). Scene sheet: `volsHtml` (a slider per speaker in `C.music`, input `ps-vol`, act `ps-volnow`), `volText` for the summaries.

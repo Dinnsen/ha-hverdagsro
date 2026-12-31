@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.91.13
+
+### Fixed
+- Køkkenskærmen keeps the screen on while a party runs, as it does in cooking mode (the browser's wake lock, and Fully Kiosk Browser is asked to keep the screen on and the screensaver off).
+
 ## 0.91.12
 
 ### Added
