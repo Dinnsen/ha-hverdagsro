@@ -86,6 +86,8 @@ DEFAULT: dict[str, Any] = {
     "playing": None,
     # 0.89.0: Forhåndsvisning {music, ai, at}: the party runs now, step by step, by hand
     "preview": None,
+    # 0.91.15: Styr selv: the party stays on its step until the next is chosen by hand, and says nothing by itself
+    "hold": False,
 }
 
 
@@ -324,7 +326,7 @@ class Party:
             return max(0, mi)
         if manual:
             mi = next((i for i, (_w, s) in enumerate(times) if s["id"] == manual), -1)
-            if mi >= 0 and by_time <= mi:
+            if mi >= 0 and (by_time <= mi or self.data.get("hold")):
                 return mi
             # the schedule has passed the step chosen by hand
             self.data["manual"] = None
@@ -366,6 +368,7 @@ class Party:
             "since": d["since"],
             "step": cur[2]["id"] if cur else None,
             "manual": bool(d.get("manual")),
+            "hold": bool(d.get("hold")),
             "scene": cur[3] if cur else None,
             "mode": d["mode"],
             "party": self.party_on(),
@@ -465,6 +468,8 @@ class Party:
             await self.apply_scene(party, step.get("scene", "Hygge"), with_music=music, with_light=light)
         if step.get("say") and pv and not pv.get("ai", True):
             pass
+        elif step.get("say") and self.data.get("hold"):
+            pass  # 0.91.15: Styr selv: Præsentér is pressed by hand
         elif step.get("say") and step["id"] not in self.data["said"]:
             self.data["said"].append(step["id"])
             self._save()
@@ -668,6 +673,11 @@ class Party:
         if "step" in changes:
             d["manual"] = changes["step"] or None
             d["override"] = None
+        # 0.91.15: Styr selv holds the step now (chosen by hand from here on)
+        if "hold" in changes:
+            d["hold"] = bool(changes["hold"])
+            if d["hold"] and cur and not d.get("manual"):
+                d["manual"] = cur[2]["id"]
         if "scene" in changes and cur:
             d["override"] = {"scene": changes["scene"], "step": cur[2]["id"]}
         was = self.party_on()
@@ -752,10 +762,18 @@ class Party:
         }
         self._save()
         if engine and speakers:
-            await self._speak(engine, ai.get("voice") or "", text, speakers, ai.get("vol", 45))
+            await self._speak(engine, ai.get("voice") or "", text, speakers, ai.get("vol", 45), ai.get("vols"))
         return text
 
-    async def _speak(self, engine: str, voice: str, text: str, speakers: list[str], volume: int | None = None) -> None:
+    async def _speak(
+        self,
+        engine: str,
+        voice: str,
+        text: str,
+        speakers: list[str],
+        volume: int | None = None,
+        vols: dict[str, int] | None = None,
+    ) -> None:
         from homeassistant.components.tts import generate_media_source_id
 
         options = {"voice": voice} if voice else None
@@ -771,6 +789,15 @@ class Party:
         if media_id is None:
             _LOGGER.warning("Selskab: %s cannot speak Danish", engine)
             return
+        # 0.91.15: each speaker at its own voice volume (vols), else the voice's one volume
+        by: dict[int | None, list[str]] = {}
+        for p in speakers:
+            v = (vols or {}).get(p, volume)
+            by.setdefault(None if v is None else int(v), []).append(p)
+        for vol_, ids in by.items():
+            await self._say_on(ids, media_id, vol_)
+
+    async def _say_on(self, speakers: list[str], media_id: str, volume: int | None) -> None:
         await self._call(
             "media_player",
             "play_media",
@@ -845,7 +872,7 @@ class Party:
         usable = [p for p in speakers if p.startswith("media_player.") and self._usable(p)]
         if not usable:
             raise HomeAssistantError("no speakers")
-        await self._speak(engine, ai.get("voice") or "", text, usable, ai.get("vol", 45))
+        await self._speak(engine, ai.get("voice") or "", text, usable, ai.get("vol", 45), ai.get("vols"))
         return usable
 
     async def async_hush(self) -> None:

@@ -215,7 +215,7 @@ const SETTINGS = `(async () => { ${READY} ${SEED(false)}
   // 0.91.14: the voice's own volume
   const av = root.querySelector('.pp-setp [data-in=ps-aivol]'); if (!av) throw new Error('no volume for the voice');
   av.value = '55'; av.dispatchEvent(new Event('change', { bubbles: true })); await wait(500);
-  if (ctx.data.settings.party.ai.vol !== 55) throw new Error('the voice volume was not saved');
+  { const A = ctx.data.settings.party.ai, id = av.dataset.id; if ((id ? A.vols?.[id] : A.vol) !== 55) throw new Error('the voice volume was not saved'); }
   root.querySelector('.pp-setp [data-act=ps-scene][data-scn=Fest]').click(); await wait(500);
   const sh = root.querySelector('.sheet.pp-sh'); if (!sh || !sh.querySelector('[data-in=ps-plq]')) throw new Error('no scene sheet');
   // 0.91.12: a volume per speaker (room)
@@ -291,6 +291,14 @@ const POPUP = (lang = "da") => `(async () => { ${READY} ${SEED(true, true, true)
   if (getComputedStyle(sh.querySelector('.kk-shh')).display !== 'none') throw new Error('the kitchen top of the popup shows');
   const h = pop.querySelector('.spp-h'); if (!h.querySelector('.spp-ic .ic') || !/Nytårsaften|New Year/.test(h.querySelector('h2').textContent)) throw new Error('the top');
   if (!/Middagen/.test(h.querySelector('.spp-now b').textContent) || !h.querySelector('.ai-pill[data-act=py-say]') || !h.querySelector('.spp-wq img') || !h.querySelector('.spp-x[data-close]')) throw new Error('the top lacks a part');
+  /* 0.91.15: Styr selv in the top; when held, the next step is a button */
+  const hb = h.querySelector('[data-act=py-hold]'); if (!hb) throw new Error('no Styr selv');
+  const c0 = calls.length; hb.click(); await wait(400);
+  if (calls.slice(c0).find((c) => c.type === 'hverdagsro/party/set')?.hold !== true) throw new Error('Styr selv did not hold');
+  ctx.data.party = { ...ctx.data.party, hold: true }; ctx.render(true); await wait(500);
+  { const h2 = root.querySelector('.spp .spp-h'); if (!h2.querySelector('[data-act=py-hold][aria-pressed=true]') || !h2.querySelector('[data-act=py-step][data-id]')) throw new Error('held without Næste');
+    const r2 = h2.getBoundingClientRect(); if (r2.right > innerWidth + 1) throw new Error('the top sticks out when held'); }
+  ctx.data.party = { ...ctx.data.party, hold: false }; ctx.render(true); await wait(500);
   /* 0.91.8: the menu as small pictures next to the wifi; a tap shows the whole menu */
   const mn = h.querySelector('.spp-mn'); if (!mn || mn.querySelectorAll('.spp-mp img').length !== 3) throw new Error('no menu pictures in the top');
   mn.click(); await wait(400);

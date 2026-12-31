@@ -323,7 +323,7 @@ export function partySettingsHtml(ctx) {
     <div class="pp-k">${esc(t("Længde"))}</div><div class="pp-chips">${LENGTHS.map(([v, n, d]) => chip(A.len === v, "ps-ai", `data-f="len" data-v="${v}" title="${esc(t(d))}"`, esc(t(n)))).join("")}</div>
     <div class="pp-k">${esc(t("Stemme"))}</div><div class="pp-sel"><select data-in="ps-ai" data-f="tts" aria-label="${esc(t("Stemme"))}">${ttsList.map((id) => `<option value="${esc(id)}"${id === eng ? " selected" : ""}>${esc(ctx.name(id))}</option>`).join("") || `<option value="">${esc(t("Ingen tekst-til-tale"))}</option>`}</select>${vs.length ? `<select data-in="ps-ai" data-f="voice" aria-label="${esc(t("Stemme"))}"><option value="">${esc(t("Standardstemme"))}</option>${vs.map((v) => `<option value="${esc(v.id)}"${A.voice === v.id ? " selected" : ""}>${esc(v.name)}</option>`).join("")}</select>` : ""}</div>
     <div class="pp-k">${esc(t("Siges i"))}</div><div class="pp-chips">${sp.map((id) => chip((A.speakers || []).includes(id), "ps-aisp", `data-id="${esc(id)}"`, esc(ctx.name(id)))).join("") || `<small class="pp-none">${esc(t("Ingen højttalere"))}</small>`}</div>
-    ${(A.speakers || []).length ? "" : `<small class="pp-none">${esc(t("Ingen valgt: siges hvor musikken spiller"))}</small>`}<div class="pp-k">${esc(t("Stemmens lydstyrke"))}</div><label class="pp-vol">${svg("speaker")}<input type="range" min="0" max="100" value="${A.vol ?? 45}" data-in="ps-aivol" aria-label="${esc(t("Stemmens lydstyrke"))}"><b class="num">${A.vol ?? 45}</b></label><button class="pp-hear" data-act="ps-hear">${svg("play")}${esc(t("Hør den"))}</button></section>`;
+    ${(A.speakers || []).length ? "" : `<small class="pp-none">${esc(t("Ingen valgt: siges hvor musikken spiller"))}</small>`}<div class="pp-k">${esc(t("Stemmens lydstyrke"))}</div>${(A.speakers || []).length > 1 ? (A.speakers || []).map((id) => { const v = A.vols?.[id] ?? A.vol ?? 45; return `<label class="pp-vol ps-vr"><span>${esc(ctx.name(id))}</span><input type="range" min="0" max="100" value="${v}" data-in="ps-aivol" data-id="${esc(id)}" aria-label="${esc(t("Lydstyrke i {room}", { room: ctx.name(id) }))}"><b class="num">${v}</b></label>`; }).join("") : `<label class="pp-vol">${svg("speaker")}<input type="range" min="0" max="100" value="${A.vol ?? 45}" data-in="ps-aivol" aria-label="${esc(t("Stemmens lydstyrke"))}"><b class="num">${A.vol ?? 45}</b></label>`}<button class="pp-hear" data-act="ps-hear">${svg("play")}${esc(t("Hør den"))}</button></section>`;
   const files = ctx.load("pp-wifi-files", () => ctx.ws("party/wifi").then((r) => r?.files || []).catch(() => []), 600e3) || [];
   const src = wifiUrl(ctx, C.wifi);
   const local = String(C.wifi || "").startsWith("/local/");
@@ -843,7 +843,9 @@ export const inputs = {
   "ps-aivol": (el, ev, ctx) => {
     el.nextElementSibling.textContent = el.value;
     if (ev.type !== "change") return;
-    setC(ctx, (C) => (C.ai = { ...C.ai, vol: +el.value }), { sheet: false });
+    const id = el.dataset.id;
+    // 0.91.15: one volume per speaker when the voice speaks in more than one room
+    setC(ctx, (C) => (C.ai = id ? { ...C.ai, vols: { ...(C.ai?.vols || {}), [id]: +el.value } } : { ...C.ai, vol: +el.value }), { sheet: false });
   },
   "ps-vol": (el, ev, ctx) => {
     el.nextElementSibling.textContent = el.value;

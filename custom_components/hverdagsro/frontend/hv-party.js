@@ -436,6 +436,8 @@ export const acts = {
     UI.sel = el.dataset.id;
     ctx.render(true);
   },
+  // 0.91.15: Styr selv: the party stays on its step until the next is chosen, and says nothing by itself
+  "py-hold": (el, ev, ctx) => call(ctx, "set", { hold: el.getAttribute("aria-pressed") !== "true" }),
   "py-step": (el, ev, ctx) => {
     UI.sel = null;
     return call(ctx, "set", { step: el.dataset.id || null });

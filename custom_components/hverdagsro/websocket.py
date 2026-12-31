@@ -1218,6 +1218,7 @@ async def ws_party_resume(
         vol.Optional("mode"): vol.In(("auto", "on", "off")),
         vol.Optional("light"): vol.In(PARTY_LIGHTS),
         vol.Optional("godnat"): cv.boolean,
+        vol.Optional("hold"): cv.boolean,
     }
 )
 @websocket_api.async_response
@@ -1230,7 +1231,7 @@ async def ws_party_set(
     # (0.91.2) the party light
     if set(msg) - {"id", "type", "mode", "light"} or (family.party.data["active"] or family.party.data.get("ended")):
         _running(connection, family)
-    changes = {k: msg[k] for k in ("step", "scene", "mode", "light", "godnat") if k in msg}
+    changes = {k: msg[k] for k in ("step", "scene", "mode", "light", "godnat", "hold") if k in msg}
     await family.party.async_set(**changes)
     connection.send_result(msg["id"], family.party.state())
 

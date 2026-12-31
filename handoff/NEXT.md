@@ -1,6 +1,9 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-31 (0.91.14).
+Last updated: 2026-12-31 (0.91.15).
+
+## 0.91.15
+- Party `hold` (party/set `hold`): `_index` keeps the manual step even after its time, `_apply` skips ✦ steps. Popup `holdBtns` (act `py-hold`, Næste). `settings.party.ai.vols` (per speaker) → `_speak` groups speakers by volume, `_say_on` per group.
 
 ## 0.91.14
 - `settings.party.ai.vol` (0-100, default 45) → `Party._speak(..., volume)` sends `extra: {volume}` with the announce (Sonos plays an announcement at the room's volume without it). Slider `ps-aivol` in the AI card.
