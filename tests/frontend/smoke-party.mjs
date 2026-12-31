@@ -72,7 +72,7 @@ const BEFORE = `(async () => { ${READY} ${SEED(false)}
   const pa = ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party, st0 = pa.steps[0].t;
   const m0 = +st0.slice(0, 2) * 60 + +st0.slice(3, 5) - 30, hm0 = String(Math.floor(((m0 + 1440) % 1440) / 60)).padStart(2, '0') + ':' + String((m0 + 1440) % 60).padStart(2, '0');
   pa.start = hm0; ctx.data.planner.plans.find((x) => x.id === 'pfest').title = 'Jul og fest'; ctx.render(true); await wait(500);
-  if (!/Nytårsaften/.test(root.querySelector('.sx-card').textContent) || /Jul og fest/.test(root.querySelector('.sx-card').textContent)) throw new Error('the card does not say the party\'s name');
+  if (!/Nytårsaften/.test(root.querySelector('.sx-card').textContent) || /Jul og fest/.test(root.querySelector('.sx-card').textContent)) throw new Error('the card does not say the party name');
   const said = root.querySelector('.sx-card .sx-nowln small')?.textContent || '';
   if (!said.includes(hm0.replace(':', '.'))) throw new Error('the card says ' + said + ', not the start ' + hm0);
   return 'before the start';
@@ -349,6 +349,36 @@ const KK5 = `(async () => { ${READY} ${SEED(true)}
   return 'kitchen Selskab: small, line, big with dishes, big without';
 })()`;
 
+/* Køkkenskærmen before the start: the big card shows the first step (its time, title and line) and the food it serves
+   ("Serveres", not "Serveres nu"), with Start nu; the dish picture and its caption are centred in the card, the same
+   width, inside the card's padding. */
+const KKBEFORE = `(async () => { ${READY} ${SEED(false)}
+  const seedFirst = async () => { const pa = ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party; pa.steps[0].courses = ['Forret']; ctx.render(true); await wait(400); };
+  await seedFirst();
+  p.setAttribute('screen', 'koekken'); p._kkStarted = false; p.requestRender(true); await wait(1400);
+  ${SEED(false)} await seedFirst(); await wait(600);
+  const card = () => root.querySelector('.kk-c[data-kk=selskab]');
+  card().querySelector('.kk-hit').click(); await wait(1200);
+  /*checks*/
+  const R = (el) => el.getBoundingClientRect();
+  const b = card().querySelector('.kkp-big'); if (!b) throw new Error('no big card before the start');
+  const h = b.querySelector('.kkp-h');
+  if (!/Velkomst/.test(h.querySelector('.kkp-t').textContent) || !/en linje om velkomst/i.test(h.querySelector('.kkp-t').textContent)) throw new Error('the first step is not in the head: ' + h.textContent);
+  if (!h.querySelector('[data-act=py-start]')) throw new Error('no Start nu');
+  if (!/Starter kl\\.|Starter af sig selv/.test(b.textContent)) throw new Error('no start info: ' + b.textContent);
+  const h4 = b.querySelector('h4'); if (!h4 || h4.textContent.trim() !== 'Serveres') throw new Error('the food label: ' + (h4 && h4.textContent));
+  const ds = [...b.querySelectorAll('.kkp-dish')]; if (ds.length !== 1 || !/Suppe/.test(ds[0].textContent)) throw new Error('the first step\\'s dish: ' + ds.length);
+  const box = R(card()), inner = R(b.querySelector('.kkp-b'));
+  const pic = R(ds[0].querySelector('.kkp-di')), cap = R(ds[0].querySelector('.kkp-dt'));
+  if (pic.height < 80) throw new Error('the dish picture is small: ' + pic.height);
+  if (inner.left <= box.left || inner.right >= box.right) throw new Error('the card has no padding');
+  if (pic.left < inner.left - 0.5 || pic.right > inner.right + 0.5) throw new Error('the picture is outside the card padding: ' + [pic.left, pic.right, inner.left, inner.right]);
+  const mid = (r) => (r.left + r.right) / 2;
+  if (Math.abs(mid(pic) - mid(box)) > 2) throw new Error('the picture is not centred: ' + [mid(pic), mid(box)]);
+  if (Math.abs(pic.left - cap.left) > 2 || Math.abs(pic.right - cap.right) > 2) throw new Error('the picture and its caption are not the same width');
+  return 'kitchen before the start: first step with its dish, centred';
+})()`;
+
 const phone = ["--narrow", "--width", "390", "--height", "844"];
 export const runs = [
   ["--view", "hjem", ...phone, "--eval", HOME(true)],
@@ -363,6 +393,7 @@ export const runs = [
   ["--view", "hjem", "--width", "1440", "--eval", MUSIK(true)],
   ["--view", "hjem", "--width", "1440", "--height", "900", "--eval", HOME(false)],
   ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", KK5],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", KKBEFORE],
   ["--view", "hjem", "--width", "1366", "--height", "768", "--user", "tablet", "--lang", "en", "--eval", KK5],
   ["--view", "planer", "--width", "1280", "--eval", PLAN],
   ["--view", "planer", ...phone, "--dark", "--eval", PLAN],
