@@ -212,6 +212,10 @@ const SETTINGS = `(async () => { ${READY} ${SEED(false)}
   for (const x of aisp.slice(0, 2)) { root.querySelector('.pp-setp [data-act=ps-aisp][data-id="' + x.dataset.id + '"]').click(); await wait(400); }
   const now = ctx.data.settings.party.ai.speakers;
   for (const x of aisp.slice(0, 2)) if (now.includes(x.dataset.id) === was.includes(x.dataset.id)) throw new Error('the AI speakers did not change: ' + JSON.stringify(now));
+  // 0.91.14: the voice's own volume
+  const av = root.querySelector('.pp-setp [data-in=ps-aivol]'); if (!av) throw new Error('no volume for the voice');
+  av.value = '55'; av.dispatchEvent(new Event('change', { bubbles: true })); await wait(500);
+  if (ctx.data.settings.party.ai.vol !== 55) throw new Error('the voice volume was not saved');
   root.querySelector('.pp-setp [data-act=ps-scene][data-scn=Fest]').click(); await wait(500);
   const sh = root.querySelector('.sheet.pp-sh'); if (!sh || !sh.querySelector('[data-in=ps-plq]')) throw new Error('no scene sheet');
   // 0.91.12: a volume per speaker (room)

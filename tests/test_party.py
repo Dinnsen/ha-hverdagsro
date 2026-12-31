@@ -131,7 +131,7 @@ async def test_the_evening(
     await family.async_save_section("planner", {"plans": [_plan("2026-12-31")]})
     spoken: list[str] = []
 
-    async def speak(_self: Any, _engine: str, _voice: str, text: str, _speakers: list[str]) -> None:
+    async def speak(_self: Any, _engine: str, _voice: str, text: str, _speakers: list[str], *_rest: Any) -> None:
         spoken.append(text)
 
     with patch.object(party_mod.Party, "_speak", speak):
@@ -625,6 +625,7 @@ async def test_a_spoken_message(
         msg = await ws.receive_json()
         assert msg["success"], msg
         assert msg["result"]["speakers"] == ["media_player.kokken"]
-        assert speak.call_args.args == ("tts.stemme", "", "Far kommer snart", ["media_player.kokken"])
+        # 0.91.14: the voice's own volume goes with it (45 % unless set)
+        assert speak.call_args.args == ("tts.stemme", "", "Far kommer snart", ["media_player.kokken"], 45)
         await ws.send_json({"id": 3, "type": "hverdagsro/say", "text": "Hej", "speakers": ["media_player.borte"]})
         assert not (await ws.receive_json())["success"]

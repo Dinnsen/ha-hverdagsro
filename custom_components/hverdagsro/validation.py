@@ -1433,6 +1433,8 @@ def _party_ai(ai: dict[str, Any]) -> dict[str, Any]:
         "task": optional_entity(ai.get("task")),
         "where": vol.In(("kok", "stue", "alle"))(ai.get("where") or "stue"),
         "speakers": entity_list(ai.get("speakers") or []),
+        # 0.91.14: the voice's own volume (a Sonos says an announcement at the room's volume without it)
+        "vol": vol.All(vol.Coerce(int), vol.Range(min=0, max=100))(45 if ai.get("vol") is None else ai.get("vol")),
     }
 
 
