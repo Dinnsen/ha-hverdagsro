@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.91.16
+
+### Fixed
+- Præsentér and spoken messages are heard on Sonos: the music pauses, the voice plays at its volume, and then the music comes back where it was, at its own volume. Before, they were sent as a Sonos announcement, which a long AI text was not made in time for, so nothing was heard.
+
 ## 0.91.15
 
 ### Added

@@ -276,6 +276,7 @@ class Party:
         self._again = 0
         self._last_say: tuple[str, str | None] | None = None
         self._now: Callable[[], datetime] = dt_util.now
+        self._break: asyncio.Task[None] | None = None
 
     # -------------------------------------------------------------------------------- state
     @property
@@ -789,6 +790,17 @@ class Party:
         if media_id is None:
             _LOGGER.warning("Selskab: %s cannot speak Danish", engine)
             return
+        # 0.91.16: on Sonos the music pauses, the voice is played as a song at its volume, and the music comes back.
+        # A Sonos announcement is a clip the speaker fetches itself, and a long AI text is not made in time for it.
+        sonos = [p for p in speakers if self._platform(p) == "sonos"]
+        if sonos:
+            if self._break and not self._break.done():
+                _LOGGER.info("Selskab: a message is already being said")
+                return
+            self._break = self.hass.async_create_task(self._say_break(sonos, media_id, volume, vols or {}))
+            speakers = [p for p in speakers if p not in sonos]
+            if not speakers:
+                return
         # 0.91.15: each speaker at its own voice volume (vols), else the voice's one volume
         by: dict[int | None, list[str]] = {}
         for p in speakers:
@@ -796,6 +808,47 @@ class Party:
             by.setdefault(None if v is None else int(v), []).append(p)
         for vol_, ids in by.items():
             await self._say_on(ids, media_id, vol_)
+
+    def _platform(self, entity_id: str) -> str | None:
+        from homeassistant.helpers import entity_registry as er
+
+        entry = er.async_get(self.hass).async_get(entity_id)
+        return entry.platform if entry else None
+
+    def _coordinator(self, entity_id: str) -> str:
+        """The Sonos group's first speaker, which plays for the whole group."""
+        st = self.hass.states.get(entity_id)
+        members = (st.attributes.get("group_members") if st else None) or []
+        return members[0] if members and isinstance(members[0], str) else entity_id
+
+    async def _say_break(self, speakers: list[str], media_id: str, volume: int | None, vols: dict[str, int]) -> None:
+        """Pause, the voice at its volume, then the music as it was (Sonos snapshot and restore)."""
+        heads = list(dict.fromkeys(self._coordinator(p) for p in speakers))
+        keep = list(dict.fromkeys([*heads, *speakers]))
+        await self._call("sonos", "snapshot", {"entity_id": keep, "with_group": True})
+        try:
+            await self._call("media_player", "media_pause", {"entity_id": heads})
+            for p in speakers:
+                v = vols.get(p, volume)
+                if v is not None:
+                    await self._call("media_player", "volume_set", {"entity_id": p, "volume_level": int(v) / 100})
+            await self._call(
+                "media_player",
+                "play_media",
+                {"entity_id": heads, "media_content_id": media_id, "media_content_type": "music"},
+            )
+            lead = heads[0]
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(30):
+                    while (st := self.hass.states.get(lead)) is None or st.state != "playing":
+                        await asyncio.sleep(0.5)
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(300):
+                    while (st := self.hass.states.get(lead)) is not None and st.state == "playing":
+                        await asyncio.sleep(0.5)
+            await asyncio.sleep(0.5)
+        finally:
+            await self._call("sonos", "restore", {"entity_id": keep, "with_group": True})
 
     async def _say_on(self, speakers: list[str], media_id: str, volume: int | None) -> None:
         await self._call(

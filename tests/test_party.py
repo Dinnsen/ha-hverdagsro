@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, timedelta
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
@@ -633,3 +634,32 @@ async def test_a_spoken_message(
         assert speak.call_args.args == ("tts.stemme", "", "Far kommer snart", ["media_player.kokken"], 45, None)
         await ws.send_json({"id": 3, "type": "hverdagsro/say", "text": "Hej", "speakers": ["media_player.borte"]})
         assert not (await ws.receive_json())["success"]
+
+
+async def test_a_message_on_sonos_pauses_the_music(hass: HomeAssistant) -> None:
+    """0.91.16: on Sonos the music pauses, the voice plays at its volume, and the music comes back."""
+    hass.states.async_set("media_player.a", "playing", {"group_members": ["media_player.a", "media_player.b"]})
+    hass.states.async_set("media_player.b", "playing", {"group_members": ["media_player.a", "media_player.b"]})
+    p = party_mod.Party(hass, MagicMock())
+    calls: list[tuple[str, str, dict[str, Any]]] = []
+
+    async def call(domain: str, service: str, data: dict[str, Any], blocking: bool = True) -> None:
+        calls.append((domain, service, data))
+        if service == "play_media":
+            hass.states.async_set("media_player.a", "playing", {"group_members": ["media_player.a", "media_player.b"]})
+
+            async def done() -> None:
+                await asyncio.sleep(0.6)
+                hass.states.async_set("media_player.a", "paused", {})
+
+            hass.async_create_task(done())
+
+    with patch.object(party_mod.Party, "_call", call):
+        await p._say_break(["media_player.a", "media_player.b"], "media-source://tts/x", 45, {"media_player.b": 60})
+    names = [f"{d}.{s}" for d, s, _ in calls]
+    assert names[0] == "sonos.snapshot" and names[-1] == "sonos.restore"
+    assert "media_player.media_pause" in names
+    vols = {c[2]["entity_id"]: c[2]["volume_level"] for c in calls if c[1] == "volume_set"}
+    assert vols == {"media_player.a": 0.45, "media_player.b": 0.6}
+    play = next(c[2] for c in calls if c[1] == "play_media")
+    assert play["entity_id"] == ["media_player.a"] and "announce" not in play
