@@ -12,7 +12,7 @@
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { own } from "./hv-text.js";
-import { model, dishes, foodFor, imgUrl, SCN, SCENES, UI, dot, sayKind, countdown, wifiUrl, deskHtml } from "./hv-party.js";
+import { model, dishes, foodFor, imgUrl, SCN, SCENES, UI, dot, startT, sayKind, countdown, wifiUrl, deskHtml } from "./hv-party.js";
 import { kitchenQueue } from "./hv-music.js";
 
 /* The prototype's AI star (✦). */
@@ -42,7 +42,7 @@ function head(ctx, M) {
   const wifi = M.P.wifi ? wifiUrl(ctx, M.P.wifi) : "";
   const now = M.live
     ? `<div class="spp-now"><small>${esc(t("Nu · {t}", { t: dot(s?.t) }))}</small><b>${esc(s?.title || "")}</b><span>${esc(t("Scene: {s}", { s: t(sc.n) }))}</span></div><button class="ai-pill dark" data-act="py-say" data-k="${esc(sayKind(M, s))}">${AI}${esc(t("Præsentér"))}</button>`
-    : `<div class="spp-now"><small>${esc(t("Starter kl. {t}", { t: dot(M.steps[0]?.t) }))}</small><b>${esc(M.steps[0]?.title || "")}</b><span>${esc(t("Scene: {s}", { s: t(sc.n) }))}</span></div><button class="ai-pill dark" data-act="py-start" data-plan="${esc(M.p.id)}" data-blk="${esc(M.b.id)}">${svg("play")}${esc(t("Start nu"))}</button>`;
+    : `<div class="spp-now"><small>${esc(t("Starter kl. {t}", { t: dot(startT(M)) }))}</small><b>${esc(M.steps[0]?.title || "")}</b><span>${esc(t("Scene: {s}", { s: t(sc.n) }))}</span></div><button class="ai-pill dark" data-act="py-start" data-plan="${esc(M.p.id)}" data-blk="${esc(M.b.id)}">${svg("play")}${esc(t("Start nu"))}</button>`;
   return `<header class="spp-h">
   <div class="spp-ic">${svg(M.live ? sc.ic : M.k.ic)}</div>
   <div class="spp-tt"><small>${esc(M.live ? t("Selskab · siden {t}", { t: since }) : t("Selskab i dag"))}</small><h2>${esc(M.p.title || t(M.k.n))}</h2></div>

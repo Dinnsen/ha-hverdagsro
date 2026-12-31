@@ -210,6 +210,9 @@ export function model(ctx) {
   const scene = live ? ps.scene || step?.scene : null;
   return { p, b, P, iso, steps, idx, step, next: steps[idx + 1] || null, live, ps, scene, kind: P.kind, ny: P.kind === "nytar", k: KINDS[P.kind] || KINDS.egen };
 }
+/* 0.91.7: when the party starts. The server starts it at its start time (a step before the start is after midnight),
+   so the cards say that and not the first step's time. */
+export const startT = (M) => M?.P?.start || M?.steps?.[0]?.t;
 /* 0.91.5: an error in words. The websocket library rejects with a bare number when the connection is gone (1: cannot
    connect, 3: connection lost, as while Home Assistant restarts); that was shown as "Det lykkedes ikke: 3". */
 export function errText(ctx, e) {
@@ -392,7 +395,7 @@ function popSub(ctx) {
   const M = model(ctx);
   if (!M) return "";
   if (M.live && ctx.data?.party?.preview) return T(ctx, "Forhåndsvisning · {n}", { n: M.step?.title || "" });
-  return M.live ? T(ctx, "Nu: {n}", { n: M.step?.title || "" }) : T(ctx, "Starter kl. {t}", { t: dot(M.steps[0]?.t) });
+  return M.live ? T(ctx, "Nu: {n}", { n: M.step?.title || "" }) : T(ctx, "Starter kl. {t}", { t: dot(startT(M)) });
 }
 
 /* ---------------------------------------------------------------- actions */

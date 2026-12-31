@@ -5,7 +5,7 @@
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { withModule } from "./hv-text.js";
-import { SCN, KINDS, dot, dishes, imgUrl, sayKind } from "./hv-party.js";
+import { SCN, KINDS, dot, startT, dishes, imgUrl, sayKind } from "./hv-party.js";
 
 /* the party's own words win (its "Middag" is Dinner) also when the kitchen draws the card */
 const T = (ctx, s, v) => withModule("party", () => ctx.t(s, v));
@@ -86,7 +86,7 @@ export function small(ctx, M) {
     : `<span class="kkp-ic">${F.live ? sceneIc(F.sceneName, 26) : kindIc(M, 26)}</span>`;
   const foot = F.live && F.s
     ? `<small><i>${esc(dot(F.s.t))}</i> · <i>${esc(F.state)}</i></small><b class="${longCls(F.s.title)}">${esc(F.s.title)}</b>`
-    : `<small><i>${esc(T(ctx, "I dag"))}</i> · <i>${esc(dot(M.steps[0]?.t))}</i></small><b class="${longCls(F.name)}">${esc(F.name)}</b>`;
+    : `<small><i>${esc(T(ctx, "I dag"))}</i> · <i>${esc(dot(startT(M)))}</i></small><b class="${longCls(F.name)}">${esc(F.name)}</b>`;
   return `<span class="kkp-sm"><span class="kkp-eb">${ic("mark", 13)}${esc(T(ctx, "SELSKAB"))}</span>${pic}<span class="kkp-f">${foot}</span></span>`;
 }
 
@@ -101,7 +101,7 @@ export function big(ctx, M) {
     head = `<div class="kkp-h"><em>${esc(dot(s.t))}</em><div class="kkp-t"><small>${esc(F.state)}</small><b>${esc(s.title)}</b>${s.line ? `<span>${esc(s.line)}</span>` : ""}</div>${scChip}<button class="kkp-ai" data-act="py-say" data-k="${esc(sayKind(M, s))}">${ic("spark", 14)}${esc(T(ctx, "Præsentér"))}</button></div>`;
   } else {
     const first = M.steps[0];
-    head = `<div class="kkp-h"><em>${esc(dot(first?.t))}</em><div class="kkp-t"><small>${esc(T(ctx, "I dag"))}</small><b>${esc(F.name)}</b><span>${esc(M.P.auto ? T(ctx, "Starter af sig selv") : T(ctx, "Starter, når I trykker Start nu"))}</span></div>${scChip}${M.live ? "" : `<button class="kkp-ai" data-act="py-start" data-plan="${esc(M.p.id)}" data-blk="${esc(M.b.id)}">${ic("play", 14)}${esc(T(ctx, "Start nu"))}</button>`}</div>`;
+    head = `<div class="kkp-h"><em>${esc(dot(startT(M)))}</em><div class="kkp-t"><small>${esc(T(ctx, "I dag"))}</small><b>${esc(F.name)}</b><span>${esc(M.P.auto ? T(ctx, "Starter af sig selv") : T(ctx, "Starter, når I trykker Start nu"))}</span></div>${scChip}${M.live ? "" : `<button class="kkp-ai" data-act="py-start" data-plan="${esc(M.p.id)}" data-blk="${esc(M.b.id)}">${ic("play", 14)}${esc(T(ctx, "Start nu"))}</button>`}</div>`;
   }
   let mid;
   if (F.dl.length) {
@@ -134,7 +134,7 @@ export function line(ctx, M) {
   const F = facts(ctx, M);
   const t = F.live && F.s
     ? `<small><i>${esc(F.name)}</i> · ${esc(T(ctx, "siden"))} <i>${esc(F.since)}</i></small><b><i>${esc(F.s.title)}</i></b><span>${nextLine(ctx, F, false)}</span>`
-    : `<small><i>${esc(F.name)}</i> · ${esc(T(ctx, "i dag"))}</small><b><i>${esc(T(ctx, "Starter kl. {t}", { t: dot(M.steps[0]?.t) }))}</i></b><span>${esc(M.P.auto ? T(ctx, "Starter af sig selv") : T(ctx, "Starter, når I trykker Start nu"))}</span>`;
+    : `<small><i>${esc(F.name)}</i> · ${esc(T(ctx, "i dag"))}</small><b><i>${esc(T(ctx, "Starter kl. {t}", { t: dot(startT(M)) }))}</i></b><span>${esc(M.P.auto ? T(ctx, "Starter af sig selv") : T(ctx, "Starter, når I trykker Start nu"))}</span>`;
   return `<button class="kkp-l${M.ny ? " ny" : ""}" data-act="kk-focus" data-k="selskab" style="--c1:${F.S.c1};--c2:${F.S.c2}" aria-label="${esc(T(ctx, "Selskab: {n}", { n: F.s ? F.s.title : F.name }))}"><span class="kkp-li">${F.live ? sceneIc(F.sceneName, 24) : kindIc(M, 24)}</span><span class="kkp-lt">${t}</span>${F.live ? `<span class="kkp-lp"><i style="width:${F.prog.toFixed(1)}%"></i></span>` : ""}</button>`;
 }
 

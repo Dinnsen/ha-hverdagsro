@@ -9,7 +9,7 @@
    Markup and CSS are ported from the prototype (sx-, ph-party). The model and the actions are hv-party.js's. */
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
-import { SCN, UI, model, dishes, foodFor, imgUrl, dot, sayKind, speaking, deskHtml, errText } from "./hv-party.js";
+import { SCN, UI, model, dishes, foodFor, imgUrl, dot, startT, sayKind, speaking, deskHtml, errText } from "./hv-party.js";
 import { litRooms } from "./hv-party-scene.js";
 
 const T = (ctx, s, v) => ctx.t(s, v);
@@ -106,7 +106,7 @@ export function homeCard(ctx) {
   if (!M.live) {
     const first = M.steps[0];
     return `<section class="card s12 sx-card py-sx" style="--c1:${S.c1};--c2:${S.c2}" aria-label="${esc(t("Selskab"))}"><div class="sx-a">${top}
-  <div class="sx-nowln"><small>${esc(t("Starter kl. {t}", { t: dot(first?.t) }))}${M.P.auto ? ` · ${esc(t("af sig selv"))}` : ""}</small><b>${esc(first?.title || "")}</b>${first?.line ? `<span>${esc(first.line)}</span>` : ""}</div></div>
+  <div class="sx-nowln"><small>${esc(t("Starter kl. {t}", { t: dot(startT(M)) }))}${M.P.auto ? ` · ${esc(t("af sig selv"))}` : ""}</small><b>${esc(first?.title || "")}</b>${first?.line ? `<span>${esc(first.line)}</span>` : ""}</div></div>
   <div class="sx-b">${steps(ctx, M)}<div class="sx-acts"><button class="night" data-act="py-start" data-plan="${esc(M.p.id)}" data-blk="${esc(M.b.id)}">${svg("play")}${esc(t("Start nu"))}</button><button data-go="planer:${esc(M.p.id)}">${svg("note")}${esc(t("Planen"))}</button></div></div></section>`;
   }
   const s = M.step;
