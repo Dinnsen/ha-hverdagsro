@@ -99,17 +99,23 @@ const santaSvg = () => once("santa", () => {
 const witchSvg = () => once("witch", () => `<i class="hfx-glow"></i><svg viewBox="-60 -40 100 60" width="92" height="55" aria-hidden="true"><g class="hfx-sil"><g class="rim">${witch(0, 0, 1)}</g>${witch(0, 0, 1)}</g></svg>`);
 const batSvg = (k) => `<svg viewBox="-22 -10 44 18" width="${Math.round(46 * k)}" height="${Math.round(19 * k)}" aria-hidden="true"><g class="hfx-sil"><g class="rim">${bat(0, 0, 1)}</g>${bat(0, 0, 1)}</g></svg>`;
 const COLS = ["#FFD166", "#FF5D73", "#7DD3FC", "#B8F2A0", "#E9B8FF", "#FFFFFF"];
-function burst(x, y, d, ci, seed, n) {
-  const rb = rnd(seed), c = COLS[ci], c2 = COLS[(ci + 2) % COLS.length], R = 44 + rb() * 18;
+// 0.91.10: by day (New Year's Eve shows them all day) deeper colours that stand out against a light sky
+const COLS_DAY = ["#FF9F1C", "#FF2E63", "#1E7BFF", "#1FAE6B", "#A63CF0", "#FFB400"];
+function burst(x, y, d, ci, seed, n, day = false) {
+  const P = day ? COLS_DAY : COLS, rb = rnd(seed), c = P[ci], c2 = P[(ci + 2) % P.length], R = 44 + rb() * 18;
   let sp = "";
   for (let i = 0; i < n; i++) {
     // an outer shell and an inner one, a little uneven
     const inner = i % 4 === 0, a = (i / n) * 360 + rb() * 9, rr = R * (inner ? 0.45 + rb() * 0.15 : 0.85 + rb() * 0.25);
     sp += `<i style="--a:${a.toFixed(0)}deg;--r:${rr.toFixed(1)}px;--l:${(inner ? 6 : 8 + rb() * 6).toFixed(1)}px;color:${inner ? c2 : c}"></i>`;
   }
-  return `<div class="hfx-fw" style="left:${x}px;top:${y}px;animation-delay:${d}s"><b style="animation-delay:${d}s"></b><span style="animation-delay:${d}s">${sp}</span><em style="animation-delay:${d}s;background:radial-gradient(circle,${c}88,${c}00 70%)"></em></div>`;
+  return `<div class="hfx-fw${day ? " day" : ""}" style="left:${x}px;top:${y}px;animation-delay:${d}s"><b style="animation-delay:${d}s"></b><span style="animation-delay:${d}s">${sp}</span><em style="animation-delay:${d}s;background:radial-gradient(circle,${c}88,${c}00 70%)"></em></div>`;
 }
 
+const newYearsEve = () => {
+  const d = new Date();
+  return d.getMonth() === 11 && d.getDate() === 31;
+};
 export function skyDeco(key, { W, t, wide, dark }) {
   // the band of sky over the roof where the figures fly (t: the top of the house picture)
   // the free sky just over the roof, under the words and the weather (phone: 85 px, wide: 110 px)
@@ -130,11 +136,13 @@ export function skyDeco(key, { W, t, wide, dark }) {
   } else if (key === "sankthans") {
     if (night) back += moon();
     front += `<div class="hfx-witch slow" style="top:${Math.round(top + band * 0.08)}px;--w:${W}px"><div class="hfx-bob2">${witchSvg()}</div></div>`;
-  } else if (key === "nytaar" && dark > 0.4) {
+  } else if (key === "nytaar" && (dark > 0.4 || newYearsEve())) {
+    // 0.91.10: all day on New Year's Eve, else after dark
     // the bursts over the roof; on a wide screen over the house's half
     const list = [[0.22, 0.32, 0, 0], [0.72, 0.12, 1.1, 1], [0.48, 0.44, 2.2, 2], [0.86, 0.36, 3.0, 3], [0.1, 0.52, 3.8, 4]].slice(0, wide ? 5 : 3);
     const x0 = wide ? 0.45 : 0, xw = wide ? 0.55 : 1;
-    front += list.map(([x, y, d, ci], i) => burst(Math.round(W * (x0 + xw * x)), Math.round(top + band * y), d, ci, 3 + i, wide ? 44 : 36)).join("");
+    const day = dark <= 0.4;
+    front += list.map(([x, y, d, ci], i) => burst(Math.round(W * (x0 + xw * x)), Math.round(top + band * y), d, ci, 3 + i, wide ? 44 : 36, day)).join("");
   } else if (key === "fodselsdag") {
     front += [[0.12, 0, 0], [0.3, -4, 1], [0.62, -7, 2], [0.8, -2, 3], [0.46, -10, 4]].map(([x, d, i]) => `<div class="hfx-bal" style="left:${Math.round(W * x)}px;top:${Math.round(t + 40)}px;animation-delay:${d}s"><i class="b${i}"></i></div>`).join("");
   }
@@ -180,6 +188,10 @@ export const css = `
 /* 0.89.1: the sparks take the burst's delay too (they had none, so they burst out of step with the rocket and jumped up when the fall began again) */
 .hfx-fw span i { position: absolute; left: 0; top: -0.8px; width: 0; height: 0; transform: rotate(var(--a)); animation-delay: inherit; }
 .hfx-fw span i::before { content: ""; position: absolute; right: 0; top: 0; width: var(--l, 10px); height: 1.7px; border-radius: 2px; background: linear-gradient(90deg, rgba(255,255,255,0), currentColor 70%, #fff); box-shadow: 0 0 4px currentColor; opacity: 0; animation: hfxspark 4.6s cubic-bezier(.1,.75,.25,1) infinite; animation-delay: inherit; }
+/* 0.91.10: by day, thicker sparks with a faint dark edge so they show on a light sky, and a softer glow */
+.hfx-fw.day span i::before { height: 2.4px; box-shadow: 0 0 0 .6px rgba(20,16,40,.28), 0 0 3px currentColor; }
+.hfx-fw.day b { background: linear-gradient(#FFB400, rgba(255,150,0,0)); }
+.hfx-fw.day em { display: none; }
 .hfx-fw em { position: absolute; left: -70px; top: -70px; width: 140px; height: 140px; border-radius: 50%; opacity: 0; animation: hfxglow 4.6s ease-out infinite; }
 @keyframes hfxrocket { 0% { opacity: 0; transform: translateY(170px); } 4% { opacity: 1; } 22% { opacity: 1; transform: translateY(6px); } 24%,100% { opacity: 0; transform: translateY(0); } }
 @keyframes hfxspark { 0%,23% { opacity: 0; transform: translateX(0) scaleX(.2); } 25% { opacity: 1; } 58% { opacity: 1; transform: translateX(var(--r)) scaleX(1); } 80% { opacity: .55; transform: translateX(calc(var(--r) * 1.06)) scaleX(.5); } 88% { opacity: .9; } 92% { opacity: .2; } 96% { opacity: .7; } 100% { opacity: 0; transform: translateX(calc(var(--r) * 1.1)) scaleX(.2); } }
