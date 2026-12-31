@@ -1726,6 +1726,13 @@ const en = {
 
 /* For the quick sheet's field: the speakers (one per zone, no TVs, no cloud players), the chosen one, and playing a
    Spotify item on a speaker the way Udforsk does. */
+/* 0.91.9: every speaker on its own (not grouped), for a spoken message from the + sheet: no TV, no streaming
+   account, not a screen's own browser */
+export function ttsSpeakers(ctx) {
+  return players(ctx)
+    .filter((id) => !["tv", "cloud"].includes(kindOf(ctx, id)) && !ctx.unavailable(id) && ctx.platform(id) !== "fully_kiosk")
+    .map((id) => ({ id, name: ctx.name(id), area: ctx.area(id) }));
+}
 export function quickSpeakers(ctx) {
   const list = players(ctx).filter((id) => !["tv", "cloud"].includes(kindOf(ctx, id)) && !ctx.unavailable(id));
   return zones(ctx, list).map((z) => {

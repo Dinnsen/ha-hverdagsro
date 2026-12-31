@@ -578,3 +578,35 @@ async def test_party_mode_without_a_party(
     assert (await ws.receive_json())["result"]["party"] is False
     await ws.send_json({"id": 4, "type": "hverdagsro/party/set", "mode": "on", "scene": "Fest"})
     assert not (await ws.receive_json())["success"]
+
+
+async def test_a_spoken_message(
+    hass: HomeAssistant, init_integration: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    """0.91.9: the + sheet's "sig ..." says a message on the chosen speakers that answer, with the parties' voice."""
+    from unittest.mock import AsyncMock
+
+    hass.states.async_set("media_player.kokken", "idle")
+    hass.states.async_set("media_player.borte", "unavailable")
+    ws = await hass_ws_client(hass)
+    with patch.object(party_mod.Party, "_speak", new=AsyncMock()) as speak:
+        await ws.send_json(
+            {"id": 1, "type": "hverdagsro/say", "text": "Far kommer snart", "speakers": ["media_player.kokken"]}
+        )
+        msg = await ws.receive_json()
+        assert not msg["success"]  # no text-to-speech engine yet
+        hass.states.async_set("tts.stemme", "idle")
+        await ws.send_json(
+            {
+                "id": 2,
+                "type": "hverdagsro/say",
+                "text": " Far kommer snart ",
+                "speakers": ["media_player.kokken", "media_player.borte"],
+            }
+        )
+        msg = await ws.receive_json()
+        assert msg["success"], msg
+        assert msg["result"]["speakers"] == ["media_player.kokken"]
+        assert speak.call_args.args == ("tts.stemme", "", "Far kommer snart", ["media_player.kokken"])
+        await ws.send_json({"id": 3, "type": "hverdagsro/say", "text": "Hej", "speakers": ["media_player.borte"]})
+        assert not (await ws.receive_json())["success"]

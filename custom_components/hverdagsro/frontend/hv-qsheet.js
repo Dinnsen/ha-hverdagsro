@@ -22,7 +22,7 @@ import { svg } from "./hv-icons.js";
 import { carSheet, climateOf, evCars, evDomain, setCar, subscribeEvp } from "./hv-energy.js";
 import { mrPanel } from "./hv-middagsro.js";
 import { houseModel, roomLightItems } from "./hv-house.js";
-import { quickPick, quickPlay, quickSpeakers, quickZone } from "./hv-music.js";
+import { quickPick, quickPlay, quickSpeakers, quickZone, ttsSpeakers } from "./hv-music.js";
 import { rights } from "./hv-parent.js";
 import { cleanRooms, roomsFor } from "./hv-roomba.js";
 import { createRows } from "./hv-opret.js";
@@ -35,6 +35,7 @@ const S = {
   q: "", focus: false, rows: [], arm: null, armT: null, hold: 0, body: "", undo: null, toastT: null,
   mr: null, mrAt: 0, mrLoading: false, fresh: null,
   sp: { acc: undefined, q: "", hits: null, busy: false }, gr: { q: "", hits: null, busy: false },
+  say: { sel: null, key: "" },
 };
 
 /* ------------------------------------------------------------------ small helpers */
@@ -323,6 +324,9 @@ function results(ctx, raw, X) {
   const myRoom = kid ? allRooms.find((r) => r.kid === ctx.me?.id) || allRooms.find((r) => new RegExp(`(^|[^a-zæøå])${(ctx.me?.name || "-").split(" ")[0]}`, "i").test(r.name)) : null;
   const roomsOk = kid ? (R.light && !(R.kids_off || []).includes(ctx.me?.id) && myRoom ? [myRoom] : []) : allRooms;
   const room = roomsOk.find((r) => r.stems.some((st) => hitWord(p.w, st)));
+  // 0.91.9: a spoken message on chosen speakers: "sig aftensmaden er klar", "på gæstebadeværelset sig far kommer snart"
+  const say = kid ? null : sayRows(ctx, raw, p, room, allRooms);
+  if (say) return { rows: say, p, room };
   // Planlæggeren (0.68.0): "jul fløde 2", "julefrokost Mormor tager rejer" – a plan's or a day's name first.
   if (ctx.on("lists")) planRows(ctx, raw).forEach(add);
   // 0.69.0: shopping for a plan shows the shop's products too, and which day it goes on ("jul kartofler")
@@ -527,6 +531,60 @@ function devRows(ctx, d, p) {
   }
   return [];
 }
+/* "sig …" (or "meddel …"), at the start or after where: "i køkkenet sig …", "på alle sig …"; a room said after the
+   message ("sig maden er klar i køkkenet") chooses that room too. The speakers are chips; the choice is kept while the
+   message is written. */
+const SAY_RE = /^((?:(?:i|på|til|over)\s+\S+(?:\s+\S+)?\s+)?)(?:sig|meddel|annoncér|annoncer)\s+(.+)$/i;
+function sayRows(ctx, raw, p, room, allRooms) {
+  const m = String(raw || "").trim().match(SAY_RE);
+  if (!m) return null;
+  const spks = ttsSpeakers(ctx);
+  if (!spks.length) return [{ k: "saynone", icon: IC.vol, color: "rgba(255,255,255,.16)", title: "Ingen højttalere", sub: "Vælg højttalere under Musik", info: true, run: () => false }];
+  let text = m[2].trim();
+  // a room at the end of the message: "… i køkkenet"
+  const tail = text.match(/\s+(?:i|på)\s+(\S+(?:\s+\S+)?)$/i);
+  let where = room;
+  if (tail) {
+    const tw = N(tail[1]).split(" "), hit = allRooms.find((r) => r.stems.some((st) => hitWord(tw, st)));
+    if (hit) {
+      where = hit;
+      text = text.slice(0, tail.index).trim();
+    } else if (/^(alle|hele huset)$/i.test(tail[1])) text = text.slice(0, tail.index).trim();
+  }
+  if (!text) return null;
+  const all = /(^|\s)(på|i|over)\s+(alle|hele huset)(\s|$)/i.test(raw);
+  const key = `${where?.id || ""}|${all}`;
+  if (!S.say.sel || S.say.key !== key) {
+    S.say.key = key;
+    const inRoom = where ? spks.filter((z) => z.area && z.area === where.area) : [];
+    const zone = quickZone(ctx);
+    S.say.sel = new Set(all ? spks.map((z) => z.id) : inRoom.length ? inRoom.map((z) => z.id) : [spks.find((z) => z.id === zone)?.id || spks[0].id]);
+  }
+  const sel = spks.filter((z) => S.say.sel.has(z.id));
+  const names = sel.length > 2 ? `${sel.slice(0, 2).map((z) => z.name).join(", ")} og ${sel.length - 2} til` : sel.map((z) => z.name).join(" og ");
+  const run = async () => {
+    if (!sel.length) return false;
+    try {
+      await ctx.hass.callWS({ type: "hverdagsro/say", text, speakers: sel.map((z) => z.id) });
+      toastOnly(ctx, `Siges på ${names}`);
+      return true;
+    } catch (e) {
+      toastOnly(ctx, /no tts/.test(e?.message || "") ? "Home Assistant har ingen tekst-til-tale" : "Beskeden kunne ikke siges");
+      return false;
+    }
+  };
+  return [
+    { k: "say", icon: IC.vol, color: "#8B6CFF", title: `Sig “${cap(text)}”`, sub: sel.length ? names : "Vælg en højttaler", run },
+    {
+      k: "sayspk", icon: IC.vol, color: "rgba(255,255,255,.14)", title: "Sig det i", sub: `${sel.length} af ${spks.length} højttalere`, passive: true, run: () => false,
+      chips: [
+        { t: "Alle", on: sel.length === spks.length, run: () => ((S.say.sel = new Set(sel.length === spks.length ? [] : spks.map((z) => z.id))), false) },
+        ...spks.slice(0, 16).map((z) => ({ t: z.name, on: S.say.sel.has(z.id), run: () => (S.say.sel.has(z.id) ? S.say.sel.delete(z.id) : S.say.sel.add(z.id), false) })),
+      ],
+    },
+  ];
+}
+
 function musicRows(ctx, p, spk, spks, room) {
   const out = [];
   if (p.V.stop || p.has(/(^| )pause( |$)/)) {
@@ -715,6 +773,7 @@ function phrases(ctx, X) {
   X.devices.forEach((d) => out.push(d.ent.startsWith("vacuum.") ? `start ${N(d.name)}` : d.ent.startsWith("fan.") ? `sluk ${N(d.name)}` : `tænd ${N(d.name)}`));
   X.speakers.slice(0, 4).forEach((z) => out.push(`spil julemusik i ${N(z.name)}`));
   out.push("pause musikken", "næste nummer", "sluk alt lys", "slå alarmen til");
+  if (ctx.isParent) out.push("sig aftensmaden er klar", ...X.rooms.slice(0, 3).map((r) => `sig maden er klar i ${r.def.toLowerCase()}`));
   X.cars.forEach((c) => out.push(`lad ${N(c.name)} nu`, `klima i ${N(c.name)}`));
   X.routines.forEach((r) => r.id !== "alarm" && out.push(N(r.label)));
   return [...new Set(out)];
@@ -995,7 +1054,7 @@ export function qsClosed(el) {
     el._qsVV = null;
   }
   el.style.removeProperty("--kb");
-  Object.assign(S, { q: "", focus: false, arm: null });
+  Object.assign(S, { q: "", focus: false, arm: null, say: { sel: null, key: "" } });
 }
 
 export function qsInput(ctx, el, value, repaint) {

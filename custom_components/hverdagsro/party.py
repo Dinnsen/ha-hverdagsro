@@ -819,6 +819,19 @@ class Party:
         finally:
             await self.hass.async_add_executor_job(remove)
 
+    async def async_announce(self, text: str, speakers: list[str]) -> list[str]:
+        """0.91.9: say a message on the chosen speakers (the + sheet's "sig ..."), with the parties' voice."""
+        ai = (self.family.data.get("settings", {}).get("party") or {}).get("ai") or {}
+        engine = ai.get("tts") if ai.get("tts") and self.hass.states.get(ai["tts"]) else None
+        engine = engine or next(iter(sorted(self.hass.states.async_entity_ids("tts"))), None)
+        if not engine:
+            raise HomeAssistantError("no tts")
+        usable = [p for p in speakers if p.startswith("media_player.") and self._usable(p)]
+        if not usable:
+            raise HomeAssistantError("no speakers")
+        await self._speak(engine, ai.get("voice") or "", text, usable)
+        return usable
+
     async def async_hush(self) -> None:
         """Stop the speech: the speakers stop and take up the music again."""
         self.data["speak"] = None

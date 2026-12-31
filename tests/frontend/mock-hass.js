@@ -747,6 +747,7 @@ export function createMockHass({ user = "anna", setup = true, lang = "da", dark 
     }
     if (t === "hverdagsro/music/covers") return { covers: Object.fromEntries(msg.ids.map((id) => [id, "/tests/frontend/fx-tv-app.png"])) };
     if (t === "lovelace/resources") return [{ type: "module", url: "/tests/frontend/fx-icons.js?v=1" }];
+    if (t === "hverdagsro/say") return { speakers: msg.speakers };
     if (t === "hverdagsro/spotify/accounts") return { accounts: [{ id: "acc_anna", title: "Anna Hansen", name: "Anna", image: null }, { id: "acc_mads", title: "Mads", name: "Mads", image: null }] };
     if (t === "hverdagsro/spotify/browse") {
       const tr = (i) => ({ kind: "track", uri: `spotify:track:t${i}`, name: ["Solskin", "Regnvejr", "Godnat", "Sommerfugl", "Havet"][i % 5] + " " + i, sub: "Familiebåndet", album: "Hverdag", image: null, ms: 180000 + i * 1000 });
