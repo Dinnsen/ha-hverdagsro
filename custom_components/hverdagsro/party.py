@@ -752,10 +752,10 @@ class Party:
         }
         self._save()
         if engine and speakers:
-            await self._speak(engine, ai.get("voice") or "", text, speakers)
+            await self._speak(engine, ai.get("voice") or "", text, speakers, ai.get("vol", 45))
         return text
 
-    async def _speak(self, engine: str, voice: str, text: str, speakers: list[str]) -> None:
+    async def _speak(self, engine: str, voice: str, text: str, speakers: list[str], volume: int | None = None) -> None:
         from homeassistant.components.tts import generate_media_source_id
 
         options = {"voice": voice} if voice else None
@@ -774,7 +774,14 @@ class Party:
         await self._call(
             "media_player",
             "play_media",
-            {"entity_id": speakers, "media_content_id": media_id, "media_content_type": "music", "announce": True},
+            {
+                "entity_id": speakers,
+                "media_content_id": media_id,
+                "media_content_type": "music",
+                "announce": True,
+                # 0.91.14: the announcement's own volume (Sonos: 0-100), not the room's music volume
+                **({"extra": {"volume": int(volume)}} if volume is not None else {}),
+            },
             blocking=False,
         )
 
@@ -838,7 +845,7 @@ class Party:
         usable = [p for p in speakers if p.startswith("media_player.") and self._usable(p)]
         if not usable:
             raise HomeAssistantError("no speakers")
-        await self._speak(engine, ai.get("voice") or "", text, usable)
+        await self._speak(engine, ai.get("voice") or "", text, usable, ai.get("vol", 45))
         return usable
 
     async def async_hush(self) -> None:

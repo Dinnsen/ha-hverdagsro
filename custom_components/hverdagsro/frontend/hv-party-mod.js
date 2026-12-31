@@ -38,6 +38,7 @@ export default {
     "Tændt": "On",
     "Slukket": "Off",
     "Rør ikke": "Leave",
+    "Stemmens lydstyrke": "Voice volume",
     "Lydstyrke i {room}": "Volume in {room}",
     "Som lydstyrken er nu": "As the volume is now",
     "Højttalerne siger ikke deres lydstyrke": "The speakers do not tell their volume",

@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.91.14
+
+### Fixed
+- Præsentér and spoken messages are said at the voice's own volume (Planlægger › Selskab › AI › *Stemmens lydstyrke*, 45 % unless set). Before, a Sonos said them at the room's music volume, so they were hard to hear with the music low.
+
 ## 0.91.13
 
 ### Fixed
