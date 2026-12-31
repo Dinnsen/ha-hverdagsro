@@ -302,6 +302,38 @@ const OCC = `(async () => { ${READY} p._preview = 'halloween'; ${OPEN.replace(RE
   return 'the occasion: ' + root.querySelector('.kk-clock .kk-dchip')?.textContent;
 })()`;
 
+/* 0.91.9: the New Year's fireworks after dark, on the kitchen screen (its still sky) and on Hjem; by day only on New
+   Year's Eve (0.91.10; hv-husfront-sky.js, nytaar && (dark > 0.4 || newYearsEve())). Run with motion on: a device that
+   asks for less motion has no fireworks. */
+const NYFW = `(async () => { ${READY}
+  const sun = (el) => { p.hass.states['sun.sun'] = { ...p.hass.states['sun.sun'], attributes: { ...(p.hass.states['sun.sun']?.attributes || {}), elevation: el } }; };
+  sun(-20); p._preview = 'nytaar'; p._decorKey = ''; ${OPEN.replace(READY, '')}
+  await wait(800);
+  const fw = () => [...root.querySelectorAll('#kk-occ .hfx-fw')];
+  if (fw().length < 3) throw new Error('no New Year fireworks on the kitchen screen: ' + fw().length);
+  if (root.querySelector('#kk-occ').nextElementSibling?.className !== 'kk-house') throw new Error('the fireworks are not in the sky behind the house');
+  if (getComputedStyle(fw()[0]).display === 'none') throw new Error('the fireworks are hidden');
+  let lit = 0; for (let i = 0; i < 16 && !lit; i++) { await wait(300); lit = root.querySelectorAll('#kk-occ .hfx-fw span i').length && [...root.querySelectorAll('#kk-occ .hfx-fw span i')].filter((x) => +getComputedStyle(x, '::before').opacity > 0.3).length; }
+  if (!lit) throw new Error('the fireworks never burst');
+  const r = fw()[0].getBoundingClientRect(); if (r.left < 0 || r.left > innerWidth || r.top < 0 || r.top > innerHeight) throw new Error('the fireworks are off the screen');
+  if (fw()[0].classList.contains('day')) throw new Error('night fireworks drawn as by day');
+  sun(8); p.requestRender(true); await wait(900);
+  // 0.91.10: on New Year's Eve all day, in deeper colours; on another day none by day
+  const eve = new Date().getMonth() === 11 && new Date().getDate() === 31;
+  if (eve ? !(fw().length >= 3 && fw()[0].classList.contains('day')) : fw().length) throw new Error('fireworks by day: ' + fw().length);
+  p._preview = ''; p._decorKey = ''; p.requestRender(true);
+  return 'New Year fireworks on the kitchen screen: after dark, and by day only on New Years Eve';
+})()`;
+
+/* the same fireworks on Hjem's house top */
+const NYFWH = `(async () => { ${READY}
+  p.hass.states['sun.sun'] = { ...p.hass.states['sun.sun'], attributes: { ...(p.hass.states['sun.sun']?.attributes || {}), elevation: -20 } };
+  p._preview = 'nytaar'; p._decorKey = ''; p.requestRender(true); await wait(1500);
+  const hf = root.querySelectorAll('#hf-fall .hfx-fw').length;
+  if (hf < 3) throw new Error('no New Year fireworks on Hjem: ' + hf);
+  return 'New Year fireworks on Hjem: ' + hf;
+})()`;
+
 // 0.88.0: the dishwasher on the big card has Start nu (Eco), Start billigst (Eco) and Quick (Hurtig 45° now)
 const DISH = `(async () => { ${OPEN}
   root.querySelector('[data-act=kk-focus][data-k=appl]').click(); await wait(900);
@@ -421,6 +453,8 @@ export const runs = [
   ["--mock", "appl", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", COFFEE],
   ["--mock", "appl", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", ABTN],
   ["--mock", "husfront", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", OCC],
+  ["--mock", "husfront", "--user", "tablet", "--motion", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", NYFW],
+  ["--mock", "husfront", "--view", "hjem", "--motion", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", NYFWH],
   ["--width", "1280", "--height", "800", "--wait", "1500", "--eval", PIN],
   ["--mock", "middagsro", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", FULLPOP],
   ["--user", "tablet", "--width", "1280", "--height", "800", "--wait", "1500", "--eval", GUARD],

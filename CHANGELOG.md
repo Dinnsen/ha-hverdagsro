@@ -2,6 +2,11 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.91.10
+
+### Changed
+- New Year's fireworks over the house (Hjem and Køkkenskærmen) show all day on New Year's Eve, not only after dark. By day the sparks have deeper colours and a faint edge, so they stand out against a light sky. On other days of the occasion they still start when it gets dark.
+
 ## 0.91.9
 
 ### Added

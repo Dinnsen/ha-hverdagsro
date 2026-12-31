@@ -1,6 +1,9 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-31 (0.91.9).
+Last updated: 2026-12-31 (0.91.10).
+
+## 0.91.10
+- `skyDeco` (hv-husfront-sky.js): nytaar bursts when `dark > 0.4 || newYearsEve()`; by day `burst(..., day)` uses `COLS_DAY` and `.hfx-fw.day`. Smoke `NYFW`/`NYFWH` in smoke-kk.mjs.
 
 ## 0.91.9
 - Quick sheet "sig …": `sayRows` in hv-qsheet.js (`SAY_RE`, chips in `S.say.sel`, reset in qsClosed), speakers from `ttsSpeakers` (hv-music.js, single players). Backend `hverdagsro/say` → `Party.async_announce` (settings.party.ai tts/voice, else the first tts entity) → `_speak` (announce).
