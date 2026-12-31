@@ -339,19 +339,18 @@ export const css = `
 .cd5-u.s b{color:#FFD66B}
 .cd5-bar{position:relative;width:100%;height:4px;border-radius:2px;background:rgba(255,255,255,.14);overflow:hidden}
 .cd5-bar i{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,#FFD66B,#FF8FD8)}
-.cd5-glow{position:absolute;inset:-40%;background:conic-gradient(from 0deg,transparent 0 70%,rgba(255,214,107,.35) 80%,transparent 90%);opacity:.7}
+.cd5-glow{position:absolute;inset:0;background:radial-gradient(120% 90% at 50% 0,rgba(255,214,107,.22),transparent 60%);opacity:.7}
 .cd5-sp{position:absolute;inset:0;pointer-events:none}
-.cd5-sp i{position:absolute;width:4px;height:4px;border-radius:50%;background:#FFE6A8;box-shadow:0 0 8px 2px rgba(255,214,107,.8);opacity:0}
+.cd5-sp i{position:absolute;width:4px;height:4px;border-radius:50%;background:#FFE6A8;box-shadow:0 0 6px 1px rgba(255,214,107,.7);opacity:0}
+.cd5-sp i:nth-child(n+4){display:none}
 .cd5-sp i:nth-child(1){left:8%;top:30%}.cd5-sp i:nth-child(2){left:92%;top:24%}.cd5-sp i:nth-child(3){left:16%;top:82%}
 .cd5-sp i:nth-child(4){left:84%;top:80%}.cd5-sp i:nth-child(5){left:50%;top:8%}.cd5-sp i:nth-child(6){left:66%;top:92%}
 .kk-cd5.near{top:70px;transform:translateX(-50%) scale(var(--cd5-k,1.35));box-shadow:inset 0 0 0 1.5px rgba(255,214,107,.7),0 0 60px rgba(255,190,80,.35),0 18px 40px rgba(0,0,0,.4)}
 @media (prefers-reduced-motion: no-preference){
-  .cd5-glow{animation:cd5Spin 6s linear infinite}
   .cd5-u.s b{animation:cd5Tick 1s ease-out infinite}
-  .cd5-sp i{animation:cd5Tw 2.4s ease-in-out infinite}
+  .cd5-sp i{animation:cd5Tw 4.8s ease-in-out infinite}
   .cd5-sp i:nth-child(2){animation-delay:-.6s}.cd5-sp i:nth-child(3){animation-delay:-1.1s}.cd5-sp i:nth-child(4){animation-delay:-1.7s}.cd5-sp i:nth-child(5){animation-delay:-.3s}.cd5-sp i:nth-child(6){animation-delay:-1.4s}
-  .kk-cd5.near .cd5-glow{animation-duration:2.5s;opacity:1}
-  .kk-cd5.near .cd5-u b{animation:cd5Tick 1s ease-out infinite}
+  .kk-cd5.near .cd5-glow{opacity:.9}
   .sx-ov.t0 .n{animation:sxBeat 1s ease-out both}
   .sx-ov.t1 .n{animation:sxBeat2 1s ease-out both}
 }
@@ -359,17 +358,16 @@ export const css = `
 /* a tablet's 1280 px: the near pill stays clear of the weather's hours on the right */
 @media (max-width: 1440px){ .kk-cd5{--cd5-k:1.1;top:0;padding:10px 22px 12px} .kk-cd5.near{top:70px} }
 @media (max-width: 900px){ .kk-cd5{--cd5-k:1} .kk-cd5.near{top:4px} }
-@keyframes cd5Spin{to{transform:rotate(360deg)}}
-@keyframes cd5Tick{0%{transform:scale(1.08);text-shadow:0 0 26px rgba(255,214,107,.9)}35%{transform:scale(1)}100%{transform:scale(1)}}
+@keyframes cd5Tick{0%{transform:scale(1.05)}35%{transform:scale(1)}100%{transform:scale(1)}}
 @keyframes cd5Tw{0%,100%{opacity:0;transform:scale(.4)}50%{opacity:1;transform:scale(1)}}
 /* the last minute and Godt nytår over the house (no filter on the big text: its glow is a text-shadow) */
 .sx-ov{position:absolute;inset:0 0 40% 0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#fff;z-index:3;pointer-events:none}
-.sx-ov .n{font-family:var(--font-display, inherit);font-weight:900;font-size:300px;line-height:.85;letter-spacing:-10px;color:#FFF4D6;font-variant-numeric:tabular-nums;text-shadow:0 0 60px rgba(242,176,30,.75),0 0 140px rgba(255,79,216,.35)}
+.sx-ov .n{font-family:var(--font-display, inherit);font-weight:900;font-size:300px;line-height:.85;letter-spacing:-10px;color:#FFF4D6;font-variant-numeric:tabular-nums;text-shadow:0 0 36px rgba(242,176,30,.6);will-change:transform,opacity;contain:layout paint}
 .sx-ov .l{font-size:30px;font-weight:800;letter-spacing:.04em;margin-top:12px;color:#FFE6A8;text-shadow:0 2px 16px rgba(0,0,0,.45)}
 .sx-ov .g{font-family:var(--font-display, inherit);font-weight:900;font-size:120px;line-height:.9;letter-spacing:-4px;color:#FFF4D6;text-shadow:0 0 50px rgba(242,176,30,.7)}
 .sx-ov .y{font-family:var(--font-display, inherit);font-weight:900;font-size:200px;line-height:.9;letter-spacing:-8px;color:#F6C445;text-shadow:0 2px 0 #C98A0A,0 0 30px rgba(242,176,30,.55)}
-@keyframes sxBeat{0%{transform:scale(1.12);opacity:.6}25%{transform:scale(1);opacity:1}100%{transform:scale(.98);opacity:.92}}
-@keyframes sxBeat2{0%{transform:scale(1.12);opacity:.6}25%{transform:scale(1);opacity:1}100%{transform:scale(.98);opacity:.92}}
+@keyframes sxBeat{0%{transform:scale(1.05);opacity:.75}30%{transform:scale(1);opacity:1}100%{transform:scale(1);opacity:1}}
+@keyframes sxBeat2{0%{transform:scale(1.05);opacity:.75}30%{transform:scale(1);opacity:1}100%{transform:scale(1);opacity:1}}
 @media (max-width: 700px){ .sx-ov .n{font-size:180px;letter-spacing:-6px} .sx-ov .g{font-size:72px} .sx-ov .y{font-size:120px} }
 /* the line under the date (the clock's column) */
 .kk-clock .kkp-l { all: unset; box-sizing: border-box; position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 4px 12px; align-items: center; width: 340px; max-width: 100%; margin-top: 16px; padding: 12px 14px 12px 12px; border-radius: 20px; text-align: left; color: #F3F1FA; cursor: pointer; pointer-events: auto; text-shadow: none; font-family: var(--font-body, inherit); background: linear-gradient(135deg, color-mix(in srgb, var(--c1) 70%, rgba(20,16,40,.6)), color-mix(in srgb, var(--c2) 55%, rgba(20,16,40,.6))); box-shadow: 0 14px 34px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.18); transition: opacity .3s; }

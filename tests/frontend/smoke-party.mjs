@@ -238,6 +238,17 @@ const SETTINGS = `(async () => { ${READY} ${SEED(false)}
   const tried = calls.slice(w0).find((c) => c.type === 'hverdagsro/party/try')?.look?.[wid];
   if (!tried || !(tried.hs || tried.k)) throw new Error('the wheel did not set the lamp: ' + JSON.stringify(tried));
   if (tried.hs && Math.abs(tried.hs[0] - 90) > 6) throw new Error('the wheel gave the wrong colour: ' + JSON.stringify(tried));
+  // 0.91.11: each lamp Tændt, Slukket or Rør ikke (left out of the scene)
+  const st = (v) => S().querySelector('[data-act=ps-lst][data-id="' + wid + '"][data-v=' + v + ']');
+  if (!st('on') || !st('off') || !st('skip')) throw new Error('no Tændt/Slukket/Rør ikke for the lamp');
+  st('skip').click(); await wait(300);
+  if (!st('skip').classList.contains('on')) throw new Error('Rør ikke is not chosen');
+  const k0 = calls.length; S().querySelector('[data-act=ps-try]').click(); await wait(400);
+  if (wid in (calls.slice(k0).find((c) => c.type === 'hverdagsro/party/try')?.look || {})) throw new Error('Rør ikke still sends the lamp');
+  st('off').click(); await wait(300);
+  const k1 = calls.length; S().querySelector('[data-act=ps-try]').click(); await wait(400);
+  if (calls.slice(k1).find((c) => c.type === 'hverdagsro/party/try')?.look?.[wid]?.on !== false) throw new Error('Slukket does not turn the lamp off');
+  const sr = S().querySelector('.ps-st').getBoundingClientRect(); if (sr.right > innerWidth + 1) throw new Error('the three choices stick out');
   S().querySelector('[data-act=ps-from][data-v=off]').click(); await wait(300);
   const b0 = calls.length; S().querySelector('[data-act=ps-try]').click(); await wait(400);
   if (!calls.slice(b0).some((c) => c.type === 'hverdagsro/party/try')) throw new Error('Prøv på lamperne did not send');
