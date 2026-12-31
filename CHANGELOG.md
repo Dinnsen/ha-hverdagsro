@@ -2,6 +2,12 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.91.15
+
+### Added
+- *Styr selv* in the party popup: the party stays on its step until you choose the next one (*Næste: …*), and says nothing by itself. Præsentér is pressed by hand.
+- The voice's volume can be set per speaker when it speaks in more than one room (Planlægger › Selskab › AI). An announcement does not change the music's volume.
+
 ## 0.91.14
 
 ### Fixed

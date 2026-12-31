@@ -35,6 +35,13 @@ const cdText = (left) => {
 };
 
 /* ------------------------------------------------------------------ the parts */
+/* 0.91.15: Styr selv (the party stays on its step and says nothing by itself) and, when held, Næste punkt */
+function holdBtns(ctx, M) {
+  const t = ctx.t, held = !!M.ps?.hold, nx = M.steps[M.idx + 1];
+  return `<button class="ai-pill dark spp-hold${held ? " on" : ""}" data-act="py-hold" aria-pressed="${held}">${svg(held ? "pause" : "play")}${esc(t(held ? "Styrer selv" : "Styr selv"))}</button>${
+    held && nx ? `<button class="ai-pill dark" data-act="py-step" data-id="${esc(nx.id)}">${svg("next")}${esc(t("Næste: {n}", { n: nx.title }))}</button>` : ""
+  }`;
+}
 function head(ctx, M) {
   const t = ctx.t, s = M.step, sc = scn(M.live ? M.scene || s?.scene : M.steps[0]?.scene);
   const since = dot(M.P.start || M.steps[0]?.t);
@@ -42,7 +49,7 @@ function head(ctx, M) {
   const cd0 = countdown(M), cd = cd0 && cd0.left > 60e3 ? cd0 : null;
   const wifi = M.P.wifi ? wifiUrl(ctx, M.P.wifi) : "";
   const now = M.live
-    ? `<div class="spp-now"><small>${esc(t("Nu · {t}", { t: dot(s?.t) }))}</small><b>${esc(s?.title || "")}</b><span>${esc(t("Scene: {s}", { s: t(sc.n) }))}</span></div><button class="ai-pill dark" data-act="py-say" data-k="${esc(sayKind(M, s))}">${AI}${esc(t("Præsentér"))}</button>`
+    ? `<div class="spp-now"><small>${esc(t("Nu · {t}", { t: dot(s?.t) }))}</small><b>${esc(s?.title || "")}</b><span>${esc(t("Scene: {s}", { s: t(sc.n) }))}</span></div><button class="ai-pill dark" data-act="py-say" data-k="${esc(sayKind(M, s))}">${AI}${esc(t("Præsentér"))}</button>${holdBtns(ctx, M)}`
     : `<div class="spp-now"><small>${esc(t("Starter kl. {t}", { t: dot(startT(M)) }))}</small><b>${esc(M.steps[0]?.title || "")}</b><span>${esc(t("Scene: {s}", { s: t(sc.n) }))}</span></div><button class="ai-pill dark" data-act="py-start" data-plan="${esc(M.p.id)}" data-blk="${esc(M.b.id)}">${svg("play")}${esc(t("Start nu"))}</button>`;
   return `<header class="spp-h">
   <div class="spp-ic">${svg(M.live ? sc.ic : M.k.ic)}</div>
@@ -281,6 +288,8 @@ export const css = `
 .spp .spp-tt { min-width: 0; }
 .spp .spp-tt small, .spp .spp-now small, .spp .spp-cd small { display: block; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #C8C2E6; }
 .spp .spp-tt h2 { margin: 0; font-family: var(--font-display, inherit); font-size: 34px; font-weight: 800; letter-spacing: -1px; line-height: 1; color: #F3F1FA; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spp .spp-hold.on { background: #FFD66B; color: #1B1530; }
+.spp .spp-h .ai-pill { flex: none; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .spp .spp-now { margin-left: 18px; padding-left: 18px; border-left: 1px solid rgba(255,255,255,.14); min-width: 0; }
 .spp .spp-now b { display: block; font-size: 13px; font-weight: 700; line-height: 27px; color: #C8C2E6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .spp .spp-now span { font-size: 13px; color: #C8C2E6; font-weight: 700; }
@@ -444,6 +453,9 @@ export const css = `
 
 /* ------------------------------------------------------------------ texts */
 export const en = {
+  "Styr selv": "Control it myself",
+  "Styrer selv": "Controlling it myself",
+  "Næste: {n}": "Next: {n}",
   Menu: "Menu",
   Menuen: "The menu",
   "Selskab · siden {t}": "Party · since {t}",

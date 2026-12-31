@@ -337,6 +337,10 @@ async def test_the_party_uses_the_settings(
     await family.party.async_begin("nyt", "s1")
     await hass.async_block_till_done()
     assert family.party.data["mode"] == "auto"
+    # 0.91.15: Styr selv keeps the step now, also when its time has passed
+    await family.party.async_set(hold=True)
+    assert family.party.data["hold"] and family.party.data["manual"] == family.party.state()["step"]
+    await family.party.async_set(hold=False)
     applied = [c for c in played if c["service"] == "apply"]
     assert applied and applied[0]["entities"]["light.stue"] == {
         "state": "on",
@@ -625,7 +629,7 @@ async def test_a_spoken_message(
         msg = await ws.receive_json()
         assert msg["success"], msg
         assert msg["result"]["speakers"] == ["media_player.kokken"]
-        # 0.91.14: the voice's own volume goes with it (45 % unless set)
-        assert speak.call_args.args == ("tts.stemme", "", "Far kommer snart", ["media_player.kokken"], 45)
+        # 0.91.14: the voice's own volume goes with it (45 % unless set); 0.91.15: and per speaker (none set)
+        assert speak.call_args.args == ("tts.stemme", "", "Far kommer snart", ["media_player.kokken"], 45, None)
         await ws.send_json({"id": 3, "type": "hverdagsro/say", "text": "Hej", "speakers": ["media_player.borte"]})
         assert not (await ws.receive_json())["success"]
