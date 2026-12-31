@@ -35,7 +35,9 @@ function facts(ctx, M) {
   const sceneName = live ? M.scene || s?.scene || "Hygge" : M.steps[0]?.scene || "Hygge";
   const S = scn(sceneName);
   const next = live ? M.next : M.steps[0] || null;
-  const mins = next ? Math.max(0, (next.at - now) / 60000) : 0;
+  // 0.91.8: before the start, the time left to the party's own start (15.30), not to its first step (16.00)
+  const begin = !live && next && M.iso && startT(M) ? new Date(`${M.iso}T${startT(M)}:00`).getTime() : null;
+  const mins = next ? Math.max(0, ((begin != null && begin <= next.at.getTime() ? begin : next.at) - now) / 60000) : 0;
   const nextIn = !next ? "" : mins >= 60 ? T(ctx, "om {h} t {m} min", { h: Math.floor(mins / 60), m: Math.floor(mins % 60) }) : mins >= 1 ? T(ctx, "om {m} min", { m: Math.floor(mins) }) : T(ctx, "om lidt");
   const prog = live && s && next ? Math.max(0, Math.min(100, ((now - s.at) / Math.max(1, next.at - s.at)) * 100)) : live ? 100 : 0;
   const dl = live && s ? dishes(M, s) : [];
@@ -99,15 +101,20 @@ export function big(ctx, M) {
   let head;
   if (F.live && s) {
     head = `<div class="kkp-h"><em>${esc(dot(s.t))}</em><div class="kkp-t"><small>${esc(F.state)}</small><b>${esc(s.title)}</b>${s.line ? `<span>${esc(s.line)}</span>` : ""}</div>${scChip}<button class="kkp-ai" data-act="py-say" data-k="${esc(sayKind(M, s))}">${ic("spark", 14)}${esc(T(ctx, "Præsentér"))}</button></div>`;
+  } else if (M.steps[0]) {
+    // before the start: the first step as a running step shows it (its time, title and line), with when it starts
+    const first = M.steps[0], when = T(ctx, "Starter kl. {t}", { t: dot(startT(M)) });
+    const how = M.P.auto ? T(ctx, "Starter af sig selv") : T(ctx, "Starter, når I trykker Start nu");
+    head = `<div class="kkp-h"><em>${esc(dot(first.t))}</em><div class="kkp-t"><small title="${esc(how)}">${esc(when)}</small><b>${esc(first.title)}</b><span>${esc(first.line || how)}</span></div>${scChip}${M.live ? "" : `<button class="kkp-ai" data-act="py-start" data-plan="${esc(M.p.id)}" data-blk="${esc(M.b.id)}">${ic("play", 14)}${esc(T(ctx, "Start nu"))}</button>`}</div>`;
   } else {
-    const first = M.steps[0];
     head = `<div class="kkp-h"><em>${esc(dot(startT(M)))}</em><div class="kkp-t"><small>${esc(T(ctx, "I dag"))}</small><b>${esc(F.name)}</b><span>${esc(M.P.auto ? T(ctx, "Starter af sig selv") : T(ctx, "Starter, når I trykker Start nu"))}</span></div>${scChip}${M.live ? "" : `<button class="kkp-ai" data-act="py-start" data-plan="${esc(M.p.id)}" data-blk="${esc(M.b.id)}">${ic("play", 14)}${esc(T(ctx, "Start nu"))}</button>`}</div>`;
   }
   let mid;
   const SC = stepCd(M);
+  const fd = F.dl.length ? F.dl : !F.live && M.steps[0] ? dishes(M, M.steps[0]) : [];
   if (SC) mid = stepCdHtml(ctx, M, SC, "scd-kk");
-  else if (F.dl.length) {
-    mid = `<h4>${esc(T(ctx, "Serveres nu"))}</h4><div class="kkp-d">${F.dl
+  else if (fd.length) {
+    mid = `<h4>${esc(T(ctx, F.live ? "Serveres nu" : "Serveres"))}</h4><div class="kkp-d">${fd
       .map((d) => `<div class="kkp-dish"><span class="kkp-di"><img src="${esc(imgUrl(ctx, d))}" alt=""></span><span class="kkp-dt"><small>${esc(T(ctx, d.course))}</small><b>${esc(d.name)}</b></span><button class="kkp-aib" data-act="py-say" data-k="ret" data-dish="${esc(d.id)}" aria-label="${esc(T(ctx, "Præsentér {n}", { n: d.name }))}">${ic("spark", 14)}</button></div>`)
       .join("")}</div>`;
   } else {
@@ -148,6 +155,7 @@ export const en = {
   "i dag": "today",
   "siden": "since",
   "Serveres nu": "Served now",
+  "Serveres": "Served",
   "Næste {i}": "Next {i}",
   "Starter {i}": "Starts {i}",
   "om {h} t {m} min": "in {h} h {m} min",
@@ -201,11 +209,13 @@ export const css = `
 .kkp-sc { flex: none; font-size: 11.5px; font-weight: 800; line-height: 17px; padding: 4px 9px; border-radius: 9px; color: #fff; background: linear-gradient(135deg, var(--a), var(--b)); box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); }
 .kkp-big .kkp-ai { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 0; border-radius: 11px; font: 400 15px var(--font-body, inherit); color: #16132B; background: linear-gradient(135deg, #FFE7A8, #FFB3E6); cursor: pointer; }
 .kkp-b h4 { flex: none; margin: 0; font-size: 11px; font-weight: 900; line-height: 16px; letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.75); }
-.kkp-d { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; overflow: hidden; }
-.kkp-dish { position: relative; min-height: 0; display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; background: rgba(0,0,0,.22); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
-.kkp-di { display: block; flex: 1; min-height: 0; background: #F3EEE6; overflow: hidden; }
-.kkp-di img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.kkp-dt { flex: none; display: flex; flex-direction: column; gap: 1px; padding: 8px 10px 10px; min-width: 0; }
+.kkp-d { flex: 1; min-height: 0; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr)); justify-items: stretch; gap: 10px; overflow: hidden; }
+.kkp-dish { position: relative; box-sizing: border-box; width: 100%; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; background: rgba(0,0,0,.22); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+/* the picture fills its block from the block's own box (absolute), so a big photo never widens the dish or pushes it off
+   centre (WebKit sizes a percentage-wide picture by its own width); the picture and the caption share the dish's width */
+.kkp-di { position: relative; display: block; flex: 1; width: 100%; min-width: 0; min-height: 0; background: #F3EEE6; overflow: hidden; }
+.kkp-di img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; }
+.kkp-dt { flex: none; box-sizing: border-box; width: 100%; display: flex; flex-direction: column; gap: 1px; padding: 8px 10px 10px; min-width: 0; }
 .kkp-dt small { font-size: 10.5px; font-weight: 900; line-height: 15px; letter-spacing: .06em; text-transform: uppercase; color: #FFD66B; }
 .kkp-dt b { font-size: 14px; font-weight: 800; line-height: 1.2; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kkp-big .kkp-aib { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 11px; display: grid; place-items: center; cursor: pointer; color: #fff; background: rgba(22,19,43,.7); box-shadow: inset 0 0 0 1px rgba(255,255,255,.28); }
