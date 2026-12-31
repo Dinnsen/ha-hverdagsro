@@ -1139,8 +1139,10 @@ function paintHouse(ctx) {
     }
   }
   el.classList.toggle("live", live);
-  el.classList.toggle("rain", !live && S.kind === "rain");
-  el.classList.toggle("snow", !live && S.kind === "snow");
+  // 0.91.8: a still sky (one picture a minute) keeps the moving rain and snow over it; only the sky stands still
+  const drops = !live || kitchenStill();
+  el.classList.toggle("rain", drops && S.kind === "rain");
+  el.classList.toggle("snow", drops && S.kind === "snow");
   const deco = el.querySelector("#kk-deco");
   if (deco._h !== P.deco) {
     deco._h = P.deco;

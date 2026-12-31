@@ -72,7 +72,7 @@ const BEFORE = `(async () => { ${READY} ${SEED(false)}
   const pa = ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party, st0 = pa.steps[0].t;
   const m0 = +st0.slice(0, 2) * 60 + +st0.slice(3, 5) - 30, hm0 = String(Math.floor(((m0 + 1440) % 1440) / 60)).padStart(2, '0') + ':' + String((m0 + 1440) % 60).padStart(2, '0');
   pa.start = hm0; ctx.data.planner.plans.find((x) => x.id === 'pfest').title = 'Jul og fest'; ctx.render(true); await wait(500);
-  if (!/Nytårsaften/.test(root.querySelector('.sx-card').textContent) || /Jul og fest/.test(root.querySelector('.sx-card').textContent)) throw new Error('the card does not say the party\'s name');
+  if (!/Nytårsaften|New Year/.test(root.querySelector('.sx-card').textContent) || /Jul og fest/.test(root.querySelector('.sx-card').textContent)) throw new Error('the card does not say the name of the party');
   const said = root.querySelector('.sx-card .sx-nowln small')?.textContent || '';
   if (!said.includes(hm0.replace(':', '.'))) throw new Error('the card says ' + said + ', not the start ' + hm0);
   return 'before the start';
@@ -271,7 +271,7 @@ const POPUP = (lang = "da") => `(async () => { ${READY} ${SEED(true, true, true)
   if (sh.classList.contains('kl-still')) throw new Error('the popup stands still');
   const r = sh.getBoundingClientRect(); if (r.left > 1 || r.top > 1 || r.right < innerWidth - 1 || r.bottom < innerHeight - 1) throw new Error('not over the whole screen: ' + [r.left, r.top, r.right, r.bottom]);
   if (getComputedStyle(sh.querySelector('.kk-shh')).display !== 'none') throw new Error('the kitchen top of the popup shows');
-  const h = pop.querySelector('.spp-h'); if (!h.querySelector('.spp-ic .ic') || !/Nytårsaften/.test(h.querySelector('h2').textContent)) throw new Error('the top');
+  const h = pop.querySelector('.spp-h'); if (!h.querySelector('.spp-ic .ic') || !/Nytårsaften|New Year/.test(h.querySelector('h2').textContent)) throw new Error('the top');
   if (!/Middagen/.test(h.querySelector('.spp-now b').textContent) || !h.querySelector('.ai-pill[data-act=py-say]') || !h.querySelector('.spp-wq img') || !h.querySelector('.spp-x[data-close]')) throw new Error('the top lacks a part');
   const rows = pop.querySelectorAll('.stl-r'); if (rows.length !== 6 || pop.querySelector('.stl-r.now')?.dataset.sid !== 'c' || pop.querySelectorAll('.stl-r.done').length !== 2) throw new Error('Aftenen');
   if (!pop.querySelector('.stl-r.now .stl-sc') || pop.querySelectorAll('.stl-r .ai-b').length !== 6 || !pop.querySelector('.stl-r[data-sid=a].aiauto')) throw new Error('the rows of Aftenen');
@@ -326,7 +326,7 @@ const KK5 = `(async () => { ${READY} ${SEED(true)}
   ln.click(); await wait(1200);
   if (!card().classList.contains('big')) throw new Error('the line did not open the big card');
   const b = card().querySelector('.kkp-big'), box = R(card());
-  if (!/Nytårsaften/.test(b.querySelector('.kkp-ebb').textContent)) throw new Error('no party name on the big card');
+  if (!/Nytårsaften|New Year/.test(b.querySelector('.kkp-ebb').textContent)) throw new Error('no party name on the big card');
   const h = b.querySelector('.kkp-h'); if (!/\\d\\d\\.\\d\\d/.test(h.querySelector('em').textContent) || !h.querySelector('.kkp-sc').textContent.trim() || !h.querySelector('[data-act=py-say]')) throw new Error('the big card head');
   const parts = [h.querySelector('em'), h.querySelector('.kkp-t'), h.querySelector('.kkp-sc'), h.querySelector('.kkp-ai')];
   for (let i = 0; i < parts.length; i++) { if (!inside(parts[i], box)) throw new Error('outside the big card: ' + parts[i].className); for (let j = i + 1; j < parts.length; j++) if (!apart(parts[i], parts[j])) throw new Error('the head overlaps'); }

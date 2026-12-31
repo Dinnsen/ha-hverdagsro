@@ -114,7 +114,8 @@ export function headerSky(canvas, ctx, horizon, front = false, still = false) {
     }
     Object.assign(HEAD, { sky, hz: horizon });
   }
-  const w = weatherOf(ctx), sig = JSON.stringify(w);
+  // 0.91.8: a still sky draws no rain or snow (frozen streaks); the screen's own moving drops go over it
+  const w0 = weatherOf(ctx), w = still && WET.has(w0.cond) ? { ...w0, cond: "cloudy" } : w0, sig = JSON.stringify(w);
   if (sig !== HEAD.wsig) {
     HEAD.wsig = sig;
     HEAD.sky.set(w);
