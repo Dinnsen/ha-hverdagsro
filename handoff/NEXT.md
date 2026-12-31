@@ -1,6 +1,9 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-31 (0.91.15).
+Last updated: 2026-12-31 (0.91.16).
+
+## 0.91.16
+- `Party._say_break` (Sonos speakers in `_speak`): `sonos.snapshot` (with_group) → pause the group heads → `volume_set` per speaker → `play_media` of the TTS (not announce) on the heads → wait while playing (≤ 300 s) → `sonos.restore`. One at a time (`self._break`). Non-Sonos speakers still get an announcement.
 
 ## 0.91.15
 - Party `hold` (party/set `hold`): `_index` keeps the manual step even after its time, `_apply` skips ✦ steps. Popup `holdBtns` (act `py-hold`, Næste). `settings.party.ai.vols` (per speaker) → `_speak` groups speakers by volume, `_say_on` per group.
