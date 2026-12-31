@@ -310,7 +310,7 @@ export function builderHtml(ctx, scene, draft, open, from) {
           const l = draft[id] || { on: false, bri: 50, c: "2700" }, inLook = !!draft[id];
           const swatches = !dims(ctx, id) || !hasWhite(ctx, id) ? "" : `<div class="ps-cols">${WHITES.map((c) => `<button class="ps-c${l.c === c && !l.hs && !l.k ? " on" : ""}" data-act="ps-lc" data-id="${esc(id)}" data-c="${c}" style="--c:${COLS[c].hex}" aria-label="${esc(t(COLS[c].n))}" aria-pressed="${l.c === c && !l.hs && !l.k}"></button>`).join("")}${hasColour(ctx, id) ? `<i></i>${COLOURS.map((c) => `<button class="ps-c${l.c === c && !l.hs && !l.k ? " on" : ""}" data-act="ps-lc" data-id="${esc(id)}" data-c="${c}" style="--c:${COLS[c].hex}" aria-label="${esc(t(COLS[c].n))}" aria-pressed="${l.c === c && !l.hs && !l.k}"></button>`).join("")}` : ""}</div>`;
           const custom = l.hs || l.k ? `<i class="ps-dot" style="--hc:${lightCss(lampLight(l))}"></i>` : "";
-          return `<div class="ps-lp${inLook && l.on ? "" : " dim"}"><b>${custom}${esc(ctx.name(id).replace(new RegExp(`^${r.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*`, "i"), "") || ctx.name(id))}</b><button class="pp-tg ps-ltg" data-act="ps-lon" data-id="${esc(id)}" aria-pressed="${inLook && l.on}"><i class="pp-tog${inLook && l.on ? " on" : ""}"></i></button>
+          return `<div class="ps-lp${inLook && l.on ? "" : " dim"}${inLook ? "" : " skip"}"><b>${custom}${esc(ctx.name(id).replace(new RegExp(`^${r.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*`, "i"), "") || ctx.name(id))}</b><span class="ps-st" role="group" aria-label="${esc(ctx.name(id))}">${[["on", "Tændt"], ["off", "Slukket"], ["skip", "Rør ikke"]].map(([v, n]) => { const cur = !inLook ? "skip" : l.on ? "on" : "off"; return `<button class="ps-stb${cur === v ? " on" : ""}" data-act="ps-lst" data-id="${esc(id)}" data-v="${v}" aria-pressed="${cur === v}">${esc(t(n))}</button>`; }).join("")}</span>
             ${dims(ctx, id) ? `<label class="ps-bri">${svg("sun")}<input type="range" min="1" max="100" value="${l.bri}" data-in="ps-bri" data-id="${esc(id)}" style="--c:${COLS[l.c]?.hex}" aria-label="${esc(t("Lysstyrke"))}"><b class="num">${l.bri} %</b></label>` : ""}${swatches}</div>`;
         })
         .join("")}${r.lamps.some((id) => draft[id]) ? `<button class="ps-skip" data-act="ps-room-skip" data-room="${esc(r.key)}">${esc(t("Rør ikke {room}", { room: r.name }))}</button>` : ""}</div>`;
@@ -336,6 +336,9 @@ export const css = `
 .ps-rmb { display: grid; grid-template-columns: 34px minmax(0,1fr); gap: 12px; align-items: center; padding: 10px 0 10px 12px; border: 0; background: none; color: var(--ink); text-align: left; font: inherit; cursor: pointer; min-width: 0; }
 .ps-rmb b { font-size: 15px; } .ps-rmb small { display: block; color: var(--muted); font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ps-rtg, .ps-ltg { width: auto; padding: 0 12px; border-top: 0 !important; }
+.ps-st { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--surface-2, rgba(127,127,127,.14)); justify-self: end; }
+.ps-stb { border: 0; background: none; padding: 5px 9px; border-radius: 999px; font: 700 12px var(--font-body, inherit); color: var(--muted, inherit); cursor: pointer; white-space: nowrap; }
+.ps-stb.on { background: var(--surface, #fff); color: var(--ink, inherit); box-shadow: 0 1px 3px rgba(0,0,0,.18); }
 .ps-sw { width: 34px; height: 34px; border-radius: 50%; background: var(--c); position: relative; }
 .ps-sw.lit::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; background: radial-gradient(circle, var(--c) 0, transparent 70%); opacity: .55; }
 .ps-sw.off { background: transparent; box-shadow: inset 0 0 0 2px var(--line); }

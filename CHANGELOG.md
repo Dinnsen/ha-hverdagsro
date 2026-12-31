@@ -2,6 +2,14 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.91.11
+
+### Added
+- In a party's light scene (Planlægger › Selskab), each lamp can be set to Tændt, Slukket or Rør ikke. A lamp set to Rør ikke is left as it is when the scene starts.
+
+### Fixed
+- Starting a party resets party mode to follow the party's scenes. Before, party mode stayed on if the Party button on Musik had been left on, and disco lights started with the party.
+
 ## 0.91.10
 
 ### Changed

@@ -332,8 +332,11 @@ async def test_the_party_uses_the_settings(
     settings["party"] = {"music": ["media_player.kokken"], "scenes": {"Hygge": built, "Middag": built, "Nytar": built}}
     await family.async_save_section("settings", settings)
     await family.party.async_end(sleep=False)
+    # 0.91.11: party mode left on from the Party button is reset when a party begins
+    family.party.data["mode"] = "on"
     await family.party.async_begin("nyt", "s1")
     await hass.async_block_till_done()
+    assert family.party.data["mode"] == "auto"
     applied = [c for c in played if c["service"] == "apply"]
     assert applied and applied[0]["entities"]["light.stue"] == {
         "state": "on",

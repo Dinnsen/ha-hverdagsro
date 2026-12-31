@@ -660,6 +660,14 @@ export const acts = {
     SH.from = null;
     paintSheet(ctx);
   },
+  // 0.91.11: each lamp tændt, slukket or rør ikke (not in the look: the scene leaves it as it is)
+  "ps-lst": (el, ev, ctx) => {
+    const id = el.dataset.id, l = SH.look[id], v = el.dataset.v;
+    if (v === "skip") delete SH.look[id];
+    else SH.look[id] = { ...(l || {}), bri: l?.bri || 60, c: l?.c || shown(ctx, id, "2700"), on: v === "on" };
+    SH.from = null;
+    paintSheet(ctx);
+  },
   "ps-lc": (el, ev, ctx) => {
     const id = el.dataset.id;
     SH.look[id] = { bri: SH.look[id]?.bri || 60, on: true, c: el.dataset.c };

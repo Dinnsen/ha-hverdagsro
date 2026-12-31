@@ -571,6 +571,8 @@ class Party:
             speak=None,
             playing=None,
             preview=preview,
+            # 0.91.11: a party begins with party mode following its scenes, not left on from the Party button
+            mode="auto",
         )
         if preview is None:
             d["started"][f"{plan_id}:{block_id}:{day.isoformat()}"] = self._now().date().isoformat()
