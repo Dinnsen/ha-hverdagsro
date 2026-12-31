@@ -9,7 +9,7 @@
    Markup and CSS are ported from the prototype (sx-, ph-party). The model and the actions are hv-party.js's. */
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
-import { SCN, UI, model, dishes, foodFor, imgUrl, dot, startT, partyName, sayKind, speaking, deskHtml, errText, stepCd, stepCdHtml } from "./hv-party.js";
+import { SCN, UI, model, dishes, foodFor, imgUrl, dot, startT, partyName, sayKind, speaking, deskHtml, errText } from "./hv-party.js";
 import { litRooms } from "./hv-party-scene.js";
 
 const T = (ctx, s, v) => ctx.t(s, v);
@@ -121,7 +121,7 @@ export function homeCard(ctx) {
   const godnat = gnOn
     ? `<div class="py-gn sx-gn"><span>${svg("moon")}</span><div><b>${esc(t("Godnat-tjek"))}</b><small>${esc(t("Musikken stopper, og selskabet slutter"))}</small></div><button class="py-btn" data-act="py-stop" data-sleep="1">${esc(t("Godnat"))}</button><button class="py-btn ghost" ${M.ps.godnat ? 'data-act="py-gnno"' : `data-act="py-notyet" data-id="${esc(s.id)}"`}>${esc(t("Ikke endnu"))}</button></div>`
     : "";
-  return `<section class="card s12 sx-card py-sx${M.ny ? " ny5" : ""}" style="--c1:${S.c1};--c2:${S.c2}" aria-label="${esc(t("Selskab"))}"><div class="sx-a">${top}${now}${stepCdHtml(ctx, M, stepCd(M), "scd-ph")}${speaking(ctx)}${scenes}</div>
+  return `<section class="card s12 sx-card py-sx${M.ny ? " ny5" : ""}" style="--c1:${S.c1};--c2:${S.c2}" aria-label="${esc(t("Selskab"))}"><div class="sx-a">${top}${now}${speaking(ctx)}${scenes}</div>
   <div class="sx-b">${godnat}${steps(ctx, M)}${selPanel(ctx, M)}${playing(ctx, M)}
   <div class="sx-acts"><button data-act="py-stop">${SV.stop}${esc(t("Stop"))}</button><button class="night" data-act="py-godnat">${SV.moon}${esc(t("Godnat"))}</button></div></div></section>`;
 }

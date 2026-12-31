@@ -11,7 +11,6 @@
    CSS prefix py-. Everything is generic: the family's own words live in its plans. */
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
-import { withModule } from "./hv-text.js";
 import { plateUri, plateFor } from "./hv-party-art.js";
 import { IMAGES, loadImage } from "./hv-plan-blocks.js";
 import { openPop } from "./hv-party-pop.js";
@@ -242,12 +241,25 @@ export function foodFor(M, step) {
 export const isOn = (ctx) => !!model(ctx)?.live;
 export const partyMode = (ctx) => !!(ctx.data?.party?.active && ctx.data.party.party);
 
-/* The New Year's countdown: to midnight after the party's day, shown from three hours before. */
+/* The New Year's countdown (prototype 5): the time left to midnight after the party's day, while the party runs.
+   to = the real time at which the party's midnight comes, start = the party's start, both in real milliseconds. In the
+   preview midnight is hours away, so the party's clock is the previewed step's planned time plus the time since this
+   screen first showed that step: previewing Nedtælling (23.59) counts the last minute, Godt nytår (00.00) is midnight. */
+const NYM = { key: "", at: 0 };
 export function countdown(M) {
-  if (!M?.ny || !M.iso) return null;
-  const to = new Date(dayDate(M.iso).getTime() + 864e5), left = to - Date.now();
-  if (left <= 0 || left > 3 * 3600e3) return null;
-  return { to, left, year: to.getFullYear() };
+  if (!M?.live || !M.ny || !M.iso) return null;
+  const d0 = dayDate(M.iso).getTime(), mid = d0 + 864e5;
+  let off = 0; // the party's time = real time + off
+  if (M.ps?.preview && M.step) {
+    const key = `${M.b.id}|${M.step.id}`;
+    if (NYM.key !== key) Object.assign(NYM, { key, at: Date.now() });
+    off = M.step.at.getTime() - NYM.at;
+  } else NYM.key = "";
+  const first = M.steps[0]?.at.getTime() ?? mid - 6 * 3600e3;
+  let s0 = d0 + toMin(startT(M)) * 60000;
+  if (s0 > first) s0 = first;
+  const to = mid - off, left = to - Date.now();
+  return { to: new Date(to), start: s0 - off, left, year: new Date(mid).getFullYear(), pv: !!off };
 }
 
 /* ---------------------------------------------------------------- UI state (per screen) */
@@ -323,108 +335,6 @@ export function nyFx(n = 14) {
     .join("");
   return `<div class="py-ny" aria-hidden="true"><div class="py-stars">${h}</div>${bursts}</div>`;
 }
-export function countdownHtml(ctx, M, cls = "") {
-  const cd = countdown(M);
-  if (!cd) return "";
-  const near = cd.left <= 600e3, last = cd.left <= 60e3;
-  const s = Math.floor(cd.left / 1000);
-  const parts = [[Math.floor(s / 3600), "timer"], [Math.floor(s / 60) % 60, "min"], [s % 60, "sek"]];
-  const eve = Math.max(0, Math.min(100, (1 - cd.left / (3 * 3600e3)) * 100));
-  return `<div class="py-cd ${cls}${near ? " near" : ""}${last ? " last" : ""}" data-py-cd="${cd.to.getTime()}" role="timer"><small>${esc(T(ctx, "Til {y}", { y: cd.year }))}</small>
-    ${last ? `<b class="py-cdbig num" data-u="s">${s}</b>` : `<div class="py-cdt">${parts.map(([v, u], i) => (i === 0 && !v ? "" : `<span><b class="num" data-u="${u}">${pad(v)}</b><em>${esc(T(ctx, u))}</em></span>`)).join("")}</div>`}
-    <i class="py-cdbar"><i style="width:${eve.toFixed(1)}%"></i></i><span class="py-spk"><i></i><i></i><i></i></span></div>`;
-}
-
-/* ---------------------------------------------------------------- the countdown step (0.91.8)
-   The step that counts down (New Year's "Nedtælling" at 23.59): a step with that word in its title, or at New Year the
-   short step right before midnight. While it is the step now, the cards show a big countdown to the next step (to
-   midnight); the last ten seconds one number at a time, at 0 "Godt nytår". In the preview midnight is hours away, so
-   the countdown runs the step's own length in the plan (23.59 → 00.00 = 60 s) from when the preview reached it. */
-export function isCdStep(M, s) {
-  if (!M || !s) return false;
-  const t = String(s.title || "").toLowerCase();
-  if (t.includes("nedtælling") || t.includes("countdown")) return true;
-  if (!M.ny || !M.iso) return false;
-  const n = M.steps[M.steps.indexOf(s) + 1], mid = dayDate(M.iso).getTime() + 864e5;
-  return !!n && n.at.getTime() === mid && mid - s.at.getTime() <= 5 * 60e3;
-}
-/* when the preview reached the countdown step (panel_state does not say), kept per step on this screen */
-const CDM = { key: "", at: 0 };
-export function stepCd(M) {
-  const s = M?.live ? M.step : null;
-  if (!s || !isCdStep(M, s)) return null;
-  const n = M.next, pv = !!M.ps?.preview, mid = M.ny && M.iso ? dayDate(M.iso).getTime() + 864e5 : 0;
-  let to;
-  if (pv) {
-    const key = `${M.b.id}|${s.id}`;
-    if (CDM.key !== key) Object.assign(CDM, { key, at: Date.now() });
-    const len = n ? n.at - s.at : 60e3;
-    to = CDM.at + Math.max(10e3, Math.min(30 * 60e3, len));
-  } else {
-    CDM.key = "";
-    to = n ? n.at.getTime() : mid || s.at.getTime() + 60e3;
-  }
-  const year = mid ? new Date(mid).getFullYear() : 0;
-  return { to, pv, year, next: n, end: M.ny ? "Godt nytår" : n?.title || "" };
-}
-const scdState = (to, now = Date.now()) => {
-  const s = Math.ceil((to - now) / 1000);
-  if (s <= 0) return { st: "done", v: "" };
-  if (s <= 10) return { st: "last", v: String(s) };
-  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
-  return { st: "", v: h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${pad(m)}:${pad(s % 60)}` };
-};
-/* the countdown (cls: scd-kk the kitchen's big card, scd-pop the popup, scd-ph the phone's card) */
-export function stepCdHtml(ctx, M, C, cls = "") {
-  if (!C) return "";
-  const T = (c, x, v) => withModule("party", () => c.t(x, v));
-  const end = C.end ? T(ctx, C.end) : "", S0 = scdState(C.to);
-  // the kitchen's card says the next step on its bottom line already: there only the year (or the next step's name)
-  const nx = C.next ? (cls === "scd-kk" ? C.next.title : `${dot(C.next.t)} · ${C.next.title}`) : "";
-  const sub = (cls === "scd-kk" && C.year ? [T(ctx, "til {y}", { y: C.year })] : [C.year ? T(ctx, "til {y}", { y: C.year }) : "", nx]).filter(Boolean).join(" · ");
-  scdTick(ctx.root);
-  return `<div class="py-scd ${cls}${C.pv ? " pv" : ""}${S0.st ? ` ${S0.st}` : ""}${S0.st === "last" ? " t0" : ""}" data-py-scd="${C.to}" data-end="${esc(end)}" role="timer">
-    <small class="py-scd-e">${esc(T(ctx, "Nedtælling"))}${C.pv ? ` · ${esc(T(ctx, "Forhåndsvisning"))}` : ""}</small>
-    <b class="py-scd-v num">${esc(S0.st === "done" ? end : S0.v)}</b>${sub ? `<span class="py-scd-u">${esc(sub)}</span>` : ""}</div>`;
-}
-/* one wake a second, at the second's turn of the first countdown; only text and two classes change */
-const SCD = { roots: new Set(), t: 0 };
-function scdTick(root) {
-  if (root) SCD.roots.add(root);
-  if (SCD.t) return;
-  const step = () => {
-    SCD.t = 0;
-    const now = Date.now();
-    let first = 0;
-    for (const r of SCD.roots) {
-      const els = r.isConnected === false ? [] : r.querySelectorAll("[data-py-scd]");
-      if (!els.length) {
-        SCD.roots.delete(r);
-        continue;
-      }
-      for (const el of els) {
-        const to = +el.dataset.pyScd, S1 = scdState(to, now), b = el.querySelector(".py-scd-v");
-        const v = S1.st === "done" ? el.dataset.end || "" : S1.v;
-        if (b && b.textContent !== v) {
-          b.textContent = v;
-          if (S1.st === "last") {
-            const a = el.classList.contains("t0");
-            el.classList.toggle("t0", !a);
-            el.classList.toggle("t1", a);
-          }
-        }
-        el.classList.toggle("last", S1.st === "last");
-        el.classList.toggle("done", S1.st === "done");
-        if (S1.st !== "done" && !first) first = to;
-      }
-    }
-    if (!SCD.roots.size) return;
-    const ms = first ? ((((first - now) % 1000) + 1000) % 1000) + 15 : 1000;
-    SCD.t = setTimeout(step, ms);
-  };
-  SCD.t = setTimeout(step, 1000 - (Date.now() % 1000) + 15);
-}
-
 /* ---------------------------------------------------------------- the DJ desk (hv-party-dj.js) */
 const deskPlayer = (ctx, M, fallback) => {
   const ids = (M?.P.music || []).filter((id) => ctx.hass?.states[id]);
@@ -447,9 +357,14 @@ export function kitchenLine(ctx) {
   const M = model(ctx);
   return M ? KK.line(ctx, M) : "";
 }
+/* the New Year's countdown at the top of the kitchen screen, and its big number over the house in the last minute */
 export function kitchenTop(ctx) {
   const M = model(ctx);
-  return M ? countdownHtml(ctx, M, "kk") : "";
+  return M ? KK.top(ctx, M) : "";
+}
+export function kitchenOver(ctx) {
+  const M = model(ctx);
+  return M ? KK.over(ctx, M) : "";
 }
 /* The house's light while the party runs: lasers and the disco ball in party mode, stars and fireworks at New Year. */
 export function houseFxKey(ctx) {
@@ -594,23 +509,3 @@ export const inputs = {
   },
 };
 
-/* The countdown's numbers change every second without drawing the page again. */
-let CDT = null;
-export function startTicker(root) {
-  if (CDT) return;
-  CDT = setInterval(() => {
-    for (const el of root.querySelectorAll("[data-py-cd]")) {
-      const left = Math.max(0, +el.dataset.pyCd - Date.now()), s = Math.floor(left / 1000);
-      const set = (u, v) => {
-        const b = el.querySelector(`[data-u="${u}"]`);
-        if (b && b.textContent !== v) b.textContent = v;
-      };
-      if (el.classList.contains("last")) set("s", String(s));
-      else {
-        set("timer", pad(Math.floor(s / 3600)));
-        set("min", pad(Math.floor(s / 60) % 60));
-        set("sek", pad(s % 60));
-      }
-    }
-  }, 1000);
-}

@@ -85,25 +85,6 @@ export const css = `
 .py-ny > b s { transform: rotate(var(--r)) translateY(calc(var(--k, 0) * -46px)); animation: pyRay 7.4s ease-out infinite; animation-delay: inherit; }
 @keyframes pyBurst { 0%, 4% { opacity: 0; } 6% { opacity: 1; } 22% { opacity: 1; } 32%, 100% { opacity: 0; } }
 @keyframes pyRay { 0%, 5% { transform: rotate(var(--r)) translateY(0) scale(.4); } 26% { transform: rotate(var(--r)) translateY(-46px) scale(1); } 32%, 100% { transform: rotate(var(--r)) translateY(-52px) scale(.3); } }
-/* the countdown */
-.py-cd { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 18px 12px; border-radius: 22px; background: linear-gradient(160deg, rgba(31,42,107,.92), rgba(107,74,14,.9)); color: #fff; box-shadow: inset 0 0 0 1.5px rgba(255,214,107,.55), 0 0 40px rgba(255,190,80,.22); position: relative; overflow: hidden; }
-.py-cd small { font-size: 11px; font-weight: 900; letter-spacing: .22em; text-transform: uppercase; color: #FFE6A8; }
-.py-cdt { display: flex; gap: 8px; }
-.py-cdt span { display: flex; flex-direction: column; align-items: center; min-width: 54px; padding: 6px 4px 4px; border-radius: 12px; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 1px rgba(255,214,107,.28); }
-.py-cdt b { font-family: var(--font-display, inherit); font-size: 30px; font-weight: 800; line-height: 1; }
-.py-cdt em { font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; opacity: .8; }
-.py-cdbig { font-family: var(--font-display, inherit); font-size: 88px; font-weight: 800; line-height: 1; color: #FFE6A8; text-shadow: 0 0 30px rgba(255,190,80,.6); animation: pyPop 1s ease-out infinite; }
-@keyframes pyPop { from { transform: scale(1.15); } to { transform: scale(1); } }
-.py-cdbar { display: block; width: 100%; height: 4px; border-radius: 2px; background: rgba(255,255,255,.2); overflow: hidden; }
-.py-cdbar i { display: block; height: 100%; background: linear-gradient(90deg, #FFD66B, #FF8FD8); }
-.py-spk i { position: absolute; width: 4px; height: 4px; border-radius: 50%; background: #FFE6A8; animation: pyTw 2.4s ease-in-out infinite; }
-.py-spk i:nth-child(1) { left: 10%; top: 20%; } .py-spk i:nth-child(2) { right: 12%; top: 30%; animation-delay: .8s; } .py-spk i:nth-child(3) { left: 50%; bottom: 14%; animation-delay: 1.6s; }
-.py-cd.sm { padding: 6px 10px 8px; border-radius: 16px; gap: 4px; flex: none; }
-.py-cd.sm .py-cdt span { min-width: 38px; padding: 4px 2px 3px; }
-.py-cd.sm .py-cdt b { font-size: 20px; }
-.py-cd.sm .py-cdbig { font-size: 40px; }
-.py-hd .py-cd.sm { margin-left: auto; }
-@media (max-width: 520px) { .py-hd { flex-wrap: wrap; } .py-hd .py-cd.sm { margin-left: 0; width: 100%; } }
 /* ------------------------------------------------ the DJ desk */
 .py-desk { --deck: #15141B; color: #F2F0FA; }
 .py-desk.page, .py-desk.card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 22px; background: linear-gradient(180deg, #1B1A22, #0E0E13); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07), inset 0 1px 0 rgba(255,255,255,.08), 0 18px 38px rgba(0,0,0,.4); }
@@ -187,9 +168,6 @@ export const css = `
 .py-klp { grid-column: 1 / -1; display: block; height: 4px; border-radius: 2px; margin-top: 6px; background: rgba(255,255,255,.2); overflow: hidden; }
 .py-klp i { display: block; height: 100%; background: #fff; }
 .py-kl.ny .py-klp i { background: linear-gradient(90deg, #FFD66B, #FF8FD8); }
-.py-cd.kk { position: absolute; left: 50%; top: 6px; transform: translateX(-50%); z-index: 2; transition: transform .6s, top .6s; }
-.py-cd.kk.near { top: 60px; transform: translateX(-50%) scale(1.3); }
-.py-cd.kk.last { top: 120px; transform: translateX(-50%) scale(1.2); }
 /* the house's light: behind the cards (kk-ui is above) */
 .py-kfx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
 .kk:has(.py-kfx.party, .py-kfx.ny) .kk-ui { position: absolute; z-index: 2; }
@@ -207,35 +185,7 @@ export const css = `
 @keyframes pyFacets { to { background-position: -32px 0; } }
 .py-spots i { position: absolute; left: 0; width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle, var(--c), transparent 70%); opacity: .7; animation: pySpot 9s linear infinite; }
 @keyframes pySpot { from { transform: translateX(105vw); } to { transform: translateX(-10vw); } }
-/* the countdown step (0.91.8): big tabular digits in the card's own colours; the last ten seconds one number at a
-   time with a gentle scale (two keyframes taken in turn, so only a class changes), at 0 the year's greeting */
-.py-scd { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; padding: 12px 14px; border-radius: 18px; background: rgba(0,0,0,.22); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); color: #fff; text-align: center; overflow: hidden; }
-.py-scd-e { font-size: 11px; font-weight: 900; line-height: 16px; letter-spacing: .1em; text-transform: uppercase; color: rgba(255,255,255,.75); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.py-scd-v { display: block; font-family: var(--font-display, inherit); font-size: 44px; font-weight: 800; line-height: 1.05; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: #FFE6A8; white-space: nowrap; }
-.py-scd-u { font-size: 13px; font-weight: 700; line-height: 18px; color: rgba(255,255,255,.82); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.py-scd.last .py-scd-v { font-size: 1.7em; }
-.py-scd.last.t0 .py-scd-v { animation: pyScdA .9s ease-out both; }
-.py-scd.last.t1 .py-scd-v { animation: pyScdB .9s ease-out both; }
-.py-scd.done .py-scd-v { white-space: normal; font-size: 34px; letter-spacing: -.01em; }
-.py-scd.done .py-scd-u { visibility: hidden; }
-.py-scd.done .py-scd-e { display: none; }
-@keyframes pyScdA { from { transform: scale(1.35); opacity: .35; } 40% { opacity: 1; } to { transform: scale(1); opacity: 1; } }
-@keyframes pyScdB { from { transform: scale(1.35); opacity: .35; } 40% { opacity: 1; } to { transform: scale(1); opacity: 1; } }
-/* the kitchen's big card: the countdown fills the body between the head and the line at the bottom */
-.kkp-b > .py-scd.scd-kk { flex: 1; min-height: 0; gap: 6px; background: rgba(0,0,0,.2); }
-.py-scd.scd-kk { padding: 8px 12px; gap: 2px; }
-.py-scd.scd-kk:not(.pv) .py-scd-e { display: none; }
-.py-scd.scd-kk .py-scd-e { font-size: 12px; letter-spacing: .14em; }
-.py-scd.scd-kk .py-scd-v { font-size: clamp(48px, min(9vw, 13vh), 128px); color: #fff; text-shadow: 0 4px 24px color-mix(in srgb, var(--c1, #FFD66B) 55%, transparent); }
-.py-scd.scd-kk.last .py-scd-v { font-size: clamp(64px, min(13vw, 17vh), 170px); line-height: .9; }
-.py-scd.scd-kk.done .py-scd-v { font-size: clamp(34px, min(5vw, 8vh), 72px); line-height: 1.05; }
-.py-scd.scd-kk .py-scd-u { font-size: 16px; }
-/* the popup's step box and the phone's card */
-.py-scd.scd-pop { margin-top: 12px; }
-.py-scd.scd-pop .py-scd-v { font-size: 64px; }
-.py-scd.scd-ph { margin-top: 12px; }
-.py-scd.scd-ph .py-scd-v { font-size: 52px; }
-@media (prefers-reduced-motion: reduce) { .py-spots { display: none; } .py-ny > b, .py-lasers i, .py-bg i, .py-spots i, .py-jog.spin .py-plat, .py-vu.on b, .py-cdbig, .py-scd-v { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .py-spots { display: none; } .py-ny > b, .py-lasers i, .py-bg i, .py-spots i, .py-jog.spin .py-plat, .py-vu.on b { animation: none !important; } }
 /* the popup */
 .py-pop { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 16px; color: #F3F1FA; position: relative; }
 .py-pl, .py-pr { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
