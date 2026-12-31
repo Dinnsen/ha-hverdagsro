@@ -1006,6 +1006,7 @@ function html(ctx) {
       <div class="kk-b${lt && c.letBig ? " kl-bigf" : ""}" ${big ? "" : 'aria-hidden="true"'}>${big ? (lt && c.letBig ? c.letBig() : typeof c.big === "function" ? c.big() : c.big) : ""}</div></div>`;
   }).join("");
   const tip = fo < 0 ? t("Tryk på et kort · swipe for flere") : t("Swipe til næste · tryk på huset for at gøre det lille igen");
+  partyAwake(!!ctx.data?.party?.active);
   return `<button class="kk-bg" data-act="kk-unfocus" aria-label="${esc(t("Gør kortet lille"))}" tabindex="-1"></button>
     ${Party.kitchenOver(ctx)}<div class="kk-top">${topHtml(ctx)}</div>
     <div class="kk-tip">${esc(tip)}</div>
@@ -1376,6 +1377,40 @@ setInterval(() => {
     open(K.ctx);
   }
 }, 5000);
+
+/* 0.91.13: the kitchen screen stays on while a party runs (as in cooking mode): the browser's wake lock, and Fully
+   Kiosk Browser asked every 30 s to keep the screen on and the screensaver off. */
+const PA = { on: false, lock: null, poke: null };
+function partyAwake(on) {
+  if (on === PA.on) return;
+  PA.on = on;
+  clearInterval(PA.poke);
+  PA.poke = null;
+  try {
+    PA.lock?.release?.();
+  } catch (e) {
+    /* gone */
+  }
+  PA.lock = null;
+  if (!on) return;
+  const keep = () => {
+    try {
+      window.fully?.turnScreenOn?.();
+      window.fully?.stopScreensaver?.();
+    } catch (e) {
+      /* not Fully */
+    }
+    if (!PA.lock && document.visibilityState === "visible")
+      navigator.wakeLock?.request?.("screen").then((l) => {
+        if (PA.on) PA.lock = l;
+        else l.release?.();
+        l.addEventListener?.("release", () => PA.lock === l && (PA.lock = null));
+      }, () => {});
+  };
+  keep();
+  PA.poke = setInterval(keep, 30e3);
+}
+export const partyAwakeState = () => PA.on;
 
 /* ------------------------------------------------------------------ cooking mode */
 const cook = own("kokken", (ctx) => {

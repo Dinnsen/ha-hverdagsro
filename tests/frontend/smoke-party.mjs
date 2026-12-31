@@ -372,6 +372,21 @@ const KK5 = `(async () => { ${READY} ${SEED(true)}
 /* Køkkenskærmen before the start: the big card shows the first step (its time, title and line) and the food it serves
    ("Serveres", not "Serveres nu"), with Start nu; the dish picture and its caption are centred in the card, the same
    width, inside the card's padding. */
+/* 0.91.13: the kitchen screen keeps the screen on while a party runs (Fully Kiosk is asked), and stops after it. */
+const KKAWAKE = `(async () => { ${READY}
+  let on = 0; window.fully = { turnScreenOn: () => on++, stopScreensaver: () => {}, getDeviceId: () => 'tab-x' };
+  ${SEED(false)}
+  p.setAttribute('screen', 'koekken'); p._kkStarted = false; p.requestRender(true); await wait(1400);
+  ${SEED(false)} ctx.render(true); await wait(600);
+  if (on) throw new Error('the screen was kept on without a party');
+  ${SEED(true)} ctx.render(true); await wait(800);
+  if (!on) throw new Error('the screen is not kept on during the party');
+  const n = on; ctx.data.party = { active: false }; ctx.render(true); await wait(800);
+  if (on !== n) throw new Error('still asked after the party');
+  delete window.fully;
+  return 'the kitchen screen stays on during a party';
+})()`;
+
 const KKBEFORE = `(async () => { ${READY} ${SEED(false)}
   const seedFirst = async () => { const pa = ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party; pa.steps[0].courses = ['Forret']; ctx.render(true); await wait(400); };
   await seedFirst();
@@ -471,6 +486,7 @@ export const runs = [
   ["--view", "hjem", "--width", "1440", "--height", "900", "--eval", HOME(false)],
   ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", KK5],
   ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", KKBEFORE],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", KKAWAKE],
   ["--view", "hjem", "--width", "1366", "--height", "768", "--user", "tablet", "--lang", "en", "--eval", KK5],
   ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", CDNY("far")],
   ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", CDNY("near")],
