@@ -5,6 +5,9 @@ Last updated: 2026-12-31 (0.91.8).
 ## 0.91.8
 - Kitchen sky: localStorage `hv-kk-live` "0" off, "s" still (default, also when missing), "1" moving. `headerSky(..., front, still)` mounts Cielo with `quality: "still", stillQ: "cinema", auto: false`; Cielo's `stillQ` is the engine quality of the still picture (a snapshot averages eight jittered passes). Mine indstillinger has *Bevæger sig på Køkkenskærmen* (`sky-kkm`).
 - `partyName(T, ctx, M)` in hv-party.js: the kind's name, the plan's title only for kind "egen".
+- Countdown step: `isCdStep`/`stepCd`/`stepCdHtml` in hv-party.js (title "nedtælling"/"countdown", or at New Year a step ≤ 5 min right before a step at midnight). Preview has no step timestamp, so `CDM` remembers when this screen first drew the step; `scdTick` updates once a second. Open: Hjem card's small pill still counts to real midnight in preview.
+- Kitchen big card before the start: first step's head and dishes (`fd` in `big`). Popup menu strip: `menuStrip`/`menuBig`, act `spp-menu`, `UI.menu`.
+- Kitchen still sky: Cielo draws no rain/snow (weather cond → cloudy), the kitchen's CSS drops (`.kk.rain/.snow .kk-fx`) go over it.
 
 ## 0.91.7
 - `startT(M)` in hv-party.js = the party's start (`P.start`), else the first step. Every "Starter kl." on the cards uses it; the server (party.py `_due`) starts at min(start, first step), and step times before the start are after midnight, so the start is the earliest.
