@@ -1504,6 +1504,21 @@ def party_look(value: Any) -> dict[str, Any] | None:
     return out
 
 
+def party_vols(value: Any) -> dict[str, int] | None:
+    """A scene's volume per speaker: {media_player: 0-100}."""
+    if value in (None, "", {}):
+        return None
+    if not isinstance(value, dict) or len(value) > 20:
+        raise vol.Invalid("expected speakers")
+    out: dict[str, int] = {}
+    for key, v in value.items():
+        eid = cv.entity_id(key)
+        if not eid.startswith("media_player."):
+            raise vol.Invalid("expected a speaker")
+        out[eid] = vol.All(vol.Coerce(int), vol.Range(min=0, max=100))(v)
+    return out
+
+
 PARTY_SCENE = vol.Schema(
     {
         vol.Optional("look", default=None): party_look,
@@ -1514,6 +1529,8 @@ PARTY_SCENE = vol.Schema(
         vol.Optional("name", default=""): text(120),
         vol.Optional("account", default=""): vol.Any(None, text(80)),
         vol.Optional("vol", default=None): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0, max=100))),
+        # 0.91.12: the volume per speaker (room); a speaker not in it gets vol, or is left as it is
+        vol.Optional("vols", default=None): party_vols,
     }
 )
 

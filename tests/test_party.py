@@ -345,6 +345,16 @@ async def test_the_party_uses_the_settings(
     }
     assert not any(c["service"] == "turn_on" for c in played)
     assert any(c["service"] == "volume_set" and c["entity_id"] == ["media_player.kokken"] for c in played)
+    # 0.91.12: a volume per speaker goes before the scene's one volume
+    played.clear()
+    built = {**built, "vols": {"media_player.kokken": 7}}
+    settings["party"] = {"music": ["media_player.kokken"], "scenes": {"Hygge": built, "Middag": built, "Nytar": built}}
+    await family.async_save_section("settings", settings)
+    await family.party.async_end(sleep=False)
+    await family.party.async_begin("nyt", "s1")
+    await hass.async_block_till_done()
+    sets = [c for c in played if c["service"] == "volume_set"]
+    assert sets and all(c["volume_level"] == 0.07 for c in sets)
     ws = await hass_ws_client(hass)
     await ws.send_json({"id": 1, "type": "hverdagsro/party/wifi"})
     msg = await ws.receive_json()
@@ -366,6 +376,11 @@ def test_built_scene() -> None:
     )
     look = clean["party"]["scenes"]["Fest"]["look"]
     assert look["light.a"] == {"on": True, "bri": 80, "c": "pink"} and look["light.b"]["on"] is False
+    vols = validate_section("settings", {"party": {"scenes": {"Fest": {"vols": {"media_player.a": 8}}}}})
+    assert vols["party"]["scenes"]["Fest"]["vols"] == {"media_player.a": 8}
+    for badv in ({"light.a": 8}, {"media_player.a": 101}):
+        with pytest.raises(vol.Invalid):
+            validate_section("settings", {"party": {"scenes": {"Fest": {"vols": badv}}}})
     for bad in ({"switch.x": {}}, {"light.a": {"c": "lilla2"}}, {"light.a": {"bri": 0}}):
         with pytest.raises(vol.Invalid):
             validate_section("settings", {"party": {"scenes": {"Fest": {"look": bad}}}})

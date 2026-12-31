@@ -1,6 +1,9 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-31 (0.91.11).
+Last updated: 2026-12-31 (0.91.12).
+
+## 0.91.12
+- Party scenes have `vols` {media_player: 0-100} (validation `party_vols`), used before `vol` in `Party.async_scene` (volume_set grouped by value). Scene sheet: `volsHtml` (a slider per speaker in `C.music`, input `ps-vol`, act `ps-volnow`), `volText` for the summaries.
 
 ## 0.91.11
 - Scene builder (hv-party-scene.js `builderHtml`): each lamp has `.ps-st` with Tændt/Slukket/Rør ikke (act `ps-lst` in hv-party-plan.js; Rør ikke = the lamp is not in the look). `Party.async_begin` sets `mode="auto"`. Smoke in smoke-party.mjs (SETTINGS run), pytest in test_party.py.
