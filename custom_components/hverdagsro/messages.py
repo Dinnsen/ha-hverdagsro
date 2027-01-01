@@ -1373,7 +1373,8 @@ class Notifier:
             for event in listed if isinstance(listed, list) else []:
                 if not isinstance(event, dict):
                     continue
-                start = dt_util.parse_datetime(str(event.get("start") or ""))
+                raw = str(event.get("start") or "")
+                start = dt_util.parse_datetime(raw) if "T" in raw or " " in raw else None
                 if start is not None:  # all-day events have only a date
                     events.append((dt_util.as_local(start), str(event.get("summary") or "")))
         if not events:
@@ -1664,11 +1665,16 @@ LIVE_KEYS = ("progress", "progress_max", "chronometer", "when", "when_relative")
 
 def _appliance_icon(appliance: dict[str, Any]) -> str:
     return {
+        "dish": "mdi:dishwasher",
         "dishwasher": "mdi:dishwasher",
         "washer": "mdi:washing-machine",
         "dryer": "mdi:tumble-dryer",
         "oven": "mdi:stove",
         "vacuum": "mdi:robot-vacuum",
+        "coffee": "mdi:coffee-maker",
+        "airfryer": "mdi:pot-steam",
+        "mower": "mdi:robot-mower",
+        "charger": "mdi:ev-station",
     }.get(str(appliance.get("kind") or ""), "mdi:washing-machine")
 
 
