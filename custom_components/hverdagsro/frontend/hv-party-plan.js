@@ -107,7 +107,7 @@ export function partyPlanHtml(ctx, p, b, edit) {
   const tone = TONES.find(([v]) => v === A.tone)?.[1] || "Hjertelig", len = LENGTHS.find(([v]) => v === A.len)?.[1] || "Mellem";
   const meta = `<div class="pp-meta"><label class="pp-mt">${svg("clock")}<input type="time" value="${esc(P.start)}" data-in="pp-f" data-f="start" aria-label="${esc(t("Start"))}"${ro}></label>
     ${edit ? chip(P.auto, "pp-tog", 'data-f="auto"', esc(t("Starter af sig selv"))) : P.auto ? `<span class="pp-mt on">${esc(t("Starter af sig selv"))}</span>` : ""}
-    ${ctx.isParent ? `<button class="pp-mt" data-act="pp-set">✦ ${esc(t("AI: {a} · {b}", { a: t(tone), b: t(len) }))}</button>` : `<span class="pp-mt">✦ ${esc(t("AI: {a} · {b}", { a: t(tone), b: t(len) }))}</span>`}</div>`;
+    ${ctx.isParent ? `<button class="pp-mt" data-act="pp-set">✦ ${esc(t("AI: {a} · {b}", { a: t(tone), b: t(len) }))}</button>` : `<span class="pp-mt">✦ ${esc(t("AI: {a} · {b}", { a: t(tone), b: t(len) }))}</span>`}</div>${endRow(ctx, P, edit)}`;
   // Tidsplan
   const row = (s) => {
     const sc = SCN[s.scene] || SCN.Hygge;
@@ -133,6 +133,22 @@ export function partyPlanHtml(ctx, p, b, edit) {
     ? `<button class="pp-set" data-act="pp-set">${svg("gear")}<span><b>${esc(t("Scener, højttalere, lys og AI"))}</b><small>${esc(t("Fælles for alle selskaber · Planlægger › Selskab"))}</small></span>${svg("chev")}</button>`
     : "";
   return `<div class="pp" data-pblk="${esc(b.id)}" data-plan="${esc(p.id)}">${head}${here ? pvBar(ctx, P, st, edit) : ""}${meta}${tid}${menu}${set}</div>`;
+}
+
+/* 0.92.0: when the party ends (party.end): tail = 3 hours after the last step (the default), quiet = when the music has
+   been turned off, time = at t. */
+const hmOf = (m) => `${String(Math.floor((((m % 1440) + 1440) % 1440) / 60)).padStart(2, "0")}:${String(((m % 60) + 60) % 60).padStart(2, "0")}`;
+function endDefault(P) {
+  const last = ordered(P).at(-1);
+  return last ? hmOf(Math.round((mins(last.t) + 180) / 60) * 60) : "01:00";
+}
+function endRow(ctx, P, edit) {
+  const t = (s, v) => T(ctx, s, v), E = P.end || { mode: "tail" }, mode = ["time", "quiet"].includes(E.mode) ? E.mode : "tail";
+  if (!edit) return mode === "tail" ? "" : `<div class="pp-meta pp-endr"><span class="pp-mt on">${svg("moon")}${esc(mode === "time" ? t("Slutter kl. {t}", { t: dot(E.t) }) : t("Slutter, når musikken er slukket"))}</span></div>`;
+  const time = mode === "time"
+    ? `<label class="pp-mt on pp-endt">${esc(t("Kl."))}<input type="time" step="60" value="${esc(E.t || endDefault(P))}" data-in="pp-endt" aria-label="${esc(t("Slutter kl."))}"></label>`
+    : chip(false, "pp-end", 'data-v="time"', esc(t("Kl. …")));
+  return `<div class="pp-meta pp-endr"><span class="pp-ek">${esc(t("Slutter"))}</span>${chip(mode === "tail", "pp-end", 'data-v="tail"', esc(t("3 timer efter sidste punkt")))}${chip(mode === "quiet", "pp-end", 'data-v="quiet"', esc(t("Når musikken er slukket")))}${time}</div>`;
 }
 
 /* Forhåndsvisning (0.89.0): the party runs now, step by step by hand, on the lamps, speakers and screens. */
@@ -258,6 +274,7 @@ function cur(ctx) {
   const own = seed(ctx)?.b.party;
   const base = own || { scenes: {}, music: where(ctx, "stue"), lights: [], ai: { tone: "hjertelig", len: "mellem", tts: null, voice: "", task: null, where: "stue", speakers: where(ctx, "stue") }, wifi: null };
   return {
+    ...c, // 0.92.0: what else is set (night) is kept
     scenes: { ...(base.scenes || {}), ...(c.scenes || {}) },
     music: "music" in c ? c.music : base.music || [],
     lights: "lights" in c ? c.lights : base.lights || [],
@@ -266,13 +283,15 @@ function cur(ctx) {
     white_off: c.white_off !== false,
   };
 }
+let SAVING = null;
 function setC(ctx, fn, { sheet = true } = {}) {
   const next = JSON.parse(JSON.stringify(cur(ctx)));
   fn(next);
-  ctx.save("settings", { ...ctx.data.settings, party: next }).then(() => ctx.render(true));
+  SAVING = Promise.resolve(ctx.save("settings", { ...ctx.data.settings, party: next })).then(() => ctx.render(true));
   ctx.render(true);
   if (sheet) paintSheet(ctx);
 }
+const nightOf = (C) => ({ on: false, at: "23:00", less: 25, ...(C?.night || {}) });
 function voicesFor(ctx, engine) {
   if (!engine) return [];
   return (
@@ -310,10 +329,15 @@ export function partySettingsHtml(ctx) {
   const sp = speakers(ctx);
   const rooms = lampRooms(ctx);
   const lit = new Set(C.lights);
-  const lamps = `<section class="pp-card"><h3>${esc(t("Højttalere og lys"))}${q("Musikken spiller på højttalerne. Partylyset bruger lamperne, mens party mode er tændt.")}</h3>
+  // 0.92.0: Dæmp om natten: after the time (until 06.00) the scenes' volumes and the voice are this much lower
+  const N = nightOf(C);
+  const night = `${tog(N.on, "ps-night", "", esc(t("Dæmp om natten")), esc(N.on ? t("Fra kl. {t} til kl. 6", { t: dot(N.at) }) : t("Fra")))}${
+    N.on ? `<div class="pp-night"><label class="pp-mt">${svg("clock")}<input type="time" step="60" value="${esc(N.at)}" data-in="ps-night" data-f="at" aria-label="${esc(t("Fra kl."))}"></label><label class="pp-nless">${svg("moon")}<input type="range" min="0" max="80" step="5" value="${N.less}" data-in="ps-night" data-f="less" aria-label="${esc(t("Hvor meget lavere"))}"><b class="num">${esc(t("{n} % lavere", { n: N.less }))}</b></label></div>` : ""
+  }`;
+  const lamps = `<section class="pp-card"><h3>${esc(t("Højttalere og lys"))}${q("Musikken spiller på højttalerne. Partylyset bruger lamperne, mens party mode er tændt. Dæmp om natten: fra klokkeslættet og til kl. 6 er scenernes lydstyrke og stemmen så mange procent lavere.")}</h3>
     <div class="pp-k">${esc(t("Musikken spiller i"))}</div><div class="pp-chips">${sp.map((id) => chip(C.music.includes(id), "ps-music", `data-id="${esc(id)}"`, esc(ctx.name(id)))).join("") || `<small class="pp-none">${esc(t("Ingen højttalere"))}</small>`}</div>
     <div class="pp-k">${esc(t("Partylyset bruger"))}</div><div class="pp-chips">${rooms.map(([room, ids]) => chip(ids.every((x) => lit.has(x)), "ps-room", `data-room="${esc(room)}"`, `${ids.some((x) => isCol(ctx, x)) ? '<i class="pp-col"></i>' : ""}${esc(room)}`)).join("") || `<small class="pp-none">${esc(t("Ingen lamper"))}</small>`}</div>
-    ${tog(C.white_off, "ps-white", "", esc(t("Kun lamper med farver")), esc(t("Hvide lamper slukkes i Beat")))}</section>`;
+    ${tog(C.white_off, "ps-white", "", esc(t("Kun lamper med farver")), esc(t("Hvide lamper slukkes i Beat")))}${night}</section>`;
   const A = C.ai || {};
   const ttsList = ctx.entities("tts");
   const eng = A.tts || ttsList.find((x) => /cloud/.test(x)) || ttsList[0] || "";
@@ -323,7 +347,7 @@ export function partySettingsHtml(ctx) {
     <div class="pp-k">${esc(t("Længde"))}</div><div class="pp-chips">${LENGTHS.map(([v, n, d]) => chip(A.len === v, "ps-ai", `data-f="len" data-v="${v}" title="${esc(t(d))}"`, esc(t(n)))).join("")}</div>
     <div class="pp-k">${esc(t("Stemme"))}</div><div class="pp-sel"><select data-in="ps-ai" data-f="tts" aria-label="${esc(t("Stemme"))}">${ttsList.map((id) => `<option value="${esc(id)}"${id === eng ? " selected" : ""}>${esc(ctx.name(id))}</option>`).join("") || `<option value="">${esc(t("Ingen tekst-til-tale"))}</option>`}</select>${vs.length ? `<select data-in="ps-ai" data-f="voice" aria-label="${esc(t("Stemme"))}"><option value="">${esc(t("Standardstemme"))}</option>${vs.map((v) => `<option value="${esc(v.id)}"${A.voice === v.id ? " selected" : ""}>${esc(v.name)}</option>`).join("")}</select>` : ""}</div>
     <div class="pp-k">${esc(t("Siges i"))}</div><div class="pp-chips">${sp.map((id) => chip((A.speakers || []).includes(id), "ps-aisp", `data-id="${esc(id)}"`, esc(ctx.name(id)))).join("") || `<small class="pp-none">${esc(t("Ingen højttalere"))}</small>`}</div>
-    ${(A.speakers || []).length ? "" : `<small class="pp-none">${esc(t("Ingen valgt: siges hvor musikken spiller"))}</small>`}<div class="pp-k">${esc(t("Stemmens lydstyrke"))}</div>${(A.speakers || []).length > 1 ? (A.speakers || []).map((id) => { const v = A.vols?.[id] ?? A.vol ?? 45; return `<label class="pp-vol ps-vr"><span>${esc(ctx.name(id))}</span><input type="range" min="0" max="100" value="${v}" data-in="ps-aivol" data-id="${esc(id)}" aria-label="${esc(t("Lydstyrke i {room}", { room: ctx.name(id) }))}"><b class="num">${v}</b></label>`; }).join("") : `<label class="pp-vol">${svg("speaker")}<input type="range" min="0" max="100" value="${A.vol ?? 45}" data-in="ps-aivol" aria-label="${esc(t("Stemmens lydstyrke"))}"><b class="num">${A.vol ?? 45}</b></label>`}<button class="pp-hear" data-act="ps-hear">${svg("play")}${esc(t("Hør den"))}</button></section>`;
+    ${(A.speakers || []).length ? "" : `<small class="pp-none">${esc(t("Ingen valgt: siges hvor musikken spiller"))}</small>`}<div class="pp-k">${esc(t("Stemmens lydstyrke"))}</div>${(A.speakers || []).length > 1 ? (A.speakers || []).map((id) => { const v = A.vols?.[id] ?? A.vol ?? 45; return `<label class="pp-vol ps-vr"><span>${esc(ctx.name(id))}</span><input type="range" min="0" max="100" value="${v}" data-in="ps-aivol" data-id="${esc(id)}" aria-label="${esc(t("Lydstyrke i {room}", { room: ctx.name(id) }))}"><b class="num">${v}</b></label>`; }).join("") : `<label class="pp-vol">${svg("speaker")}<input type="range" min="0" max="100" value="${A.vol ?? 45}" data-in="ps-aivol" aria-label="${esc(t("Stemmens lydstyrke"))}"><b class="num">${A.vol ?? 45}</b></label>`}<div class="pp-hears"><button class="pp-hear" data-act="ps-hear">${svg("play")}${esc(t("Hør den"))}</button><button class="pp-hear alt" data-act="ps-voicetest">${svg("speaker")}${esc(t("Prøv stemmen"))}</button></div></section>`;
   const files = ctx.load("pp-wifi-files", () => ctx.ws("party/wifi").then((r) => r?.files || []).catch(() => []), 600e3) || [];
   const src = wifiUrl(ctx, C.wifi);
   const local = String(C.wifi || "").startsWith("/local/");
@@ -764,6 +788,26 @@ export const acts = {
       ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: errText(ctx, e) }));
     }
   },
+  /* 0.92.0: Prøv stemmen: a short sentence on the voice's speakers at the voice's volumes (and the night's) */
+  "ps-voicetest": async (el, ev, ctx) => {
+    if (PP.vtBusy) return;
+    PP.vtBusy = true;
+    try {
+      await L.flush(ctx);
+      await SAVING?.catch(() => null);
+      await ctx.ws("party/voicetest");
+    } catch (e) {
+      ctx.toast(T(ctx, "Det lykkedes ikke: {e}", { e: errText(ctx, e) }));
+    } finally {
+      PP.vtBusy = false;
+    }
+  },
+  "ps-night": (el, ev, ctx) => setC(ctx, (C) => (C.night = { ...nightOf(C), on: !nightOf(C).on }), { sheet: false }),
+  /* 0.92.0: when the party ends: 3 hours after its last step (tail), when the music has been off (quiet), at a time */
+  "pp-end": (el, ev, ctx) => {
+    const [pid, bid] = at(el);
+    save(ctx, pid, bid, (P) => (P.end = el.dataset.v === "time" ? { mode: "time", t: P.end?.t || endDefault(P) } : { mode: el.dataset.v }));
+  },
   "ps-wifi": (el, ev, ctx) => setC(ctx, (C) => (C.wifi = el.dataset.v || null)),
   "ps-wifiup": (el, ev, ctx) => {
     pick(ctx, "image/*", async (f) => {
@@ -839,6 +883,20 @@ export const inputs = {
     }
     const name = el.closest("[data-scn]").dataset.scn;
     setC(ctx, (C) => (C.scenes[name] = { ...(C.scenes[name] || {}), [el.dataset.f]: el.dataset.f === "vol" ? +el.value : el.value || null }), { sheet: false });
+  },
+  "ps-night": (el, ev, ctx) => {
+    const f = el.dataset.f;
+    if (f === "less") {
+      const b = el.parentElement.querySelector("b");
+      if (b) b.textContent = T(ctx, "{n} % lavere", { n: el.value });
+    }
+    if (ev.type !== "change" || (f === "at" && !el.value)) return;
+    setC(ctx, (C) => (C.night = { ...nightOf(C), [f]: f === "less" ? +el.value : el.value }), { sheet: false });
+  },
+  "pp-endt": (el, ev, ctx) => {
+    if (ev.type !== "change" || !el.value) return;
+    const [pid, bid] = at(el);
+    save(ctx, pid, bid, (P) => (P.end = { mode: "time", t: el.value }));
   },
   "ps-aivol": (el, ev, ctx) => {
     el.nextElementSibling.textContent = el.value;

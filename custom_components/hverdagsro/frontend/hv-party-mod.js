@@ -7,8 +7,9 @@ import { css as popCss, acts as popActs, inputs as popInputs, en as popEn } from
 import { acts as phoneActs, css as phoneCss, en as phoneEn } from "./hv-party-phone.js";
 import { css as kkCss, en as kkEn } from "./hv-party-kk.js";
 import { css as djCss, inputs as djInputs, en as djEn } from "./hv-party-dj.js";
+import { css as logCss, en as logEn } from "./hv-party-log.js";
 
-const css = baseCss + sceneCss + popCss + phoneCss + kkCss + djCss;
+const css = baseCss + sceneCss + popCss + phoneCss + kkCss + djCss + logCss;
 
 export default {
   id: "party",
@@ -20,6 +21,7 @@ export default {
     ...phoneEn,
     ...kkEn,
     ...djEn,
+    ...logEn,
     "Appetizer": "Appetizer",
     "Mellemret": "Intermediate course",
     "Kaffe og kage": "Coffee and cake",
@@ -138,6 +140,19 @@ export default {
     "Ingen tekst-til-tale": "No text-to-speech",
     "Intet spiller": "Nothing playing",
     "Kl. {t}": "At {t}",
+    "Dæmp om natten": "Lower at night",
+    "Fra kl. {t} til kl. 6": "From {t} to 6 am",
+    "Fra kl.": "From",
+    "Hvor meget lavere": "How much lower",
+    "{n} % lavere": "{n} % lower",
+    "Musikken spiller på højttalerne. Partylyset bruger lamperne, mens party mode er tændt. Dæmp om natten: fra klokkeslættet og til kl. 6 er scenernes lydstyrke og stemmen så mange procent lavere.": "The music plays on the speakers. The party light uses the lamps while party mode is on. Lower at night: from the time until 6 am the scenes' volume and the voice are this many percent lower.",
+    "Slutter": "Ends",
+    "Slutter kl. {t}": "Ends at {t}",
+    "Slutter kl.": "Ends at",
+    "Slutter, når musikken er slukket": "Ends when the music is off",
+    "Når musikken er slukket": "When the music is off",
+    "Kl.": "At",
+    "Kl. …": "At …",
     "Kort beskrivelse": "Short description",
     "Lamper": "Lamps",
     "Lav menuen med AI": "Make the menu with AI",

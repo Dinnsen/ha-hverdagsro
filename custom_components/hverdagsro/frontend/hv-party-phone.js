@@ -9,7 +9,7 @@
    Markup and CSS are ported from the prototype (sx-, ph-party). The model and the actions are hv-party.js's. */
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
-import { SCN, UI, model, dishes, foodFor, imgUrl, dot, startT, partyName, sayKind, speaking, deskHtml, errText } from "./hv-party.js";
+import { SCN, UI, model, dishes, foodFor, imgUrl, dot, startT, partyName, sayKind, speaking, waitingT, deskHtml, errText } from "./hv-party.js";
 import { litRooms } from "./hv-party-scene.js";
 
 const T = (ctx, s, v) => ctx.t(s, v);
@@ -109,9 +109,10 @@ export function homeCard(ctx) {
   <div class="sx-nowln"><small>${esc(t("Starter kl. {t}", { t: dot(startT(M)) }))}${M.P.auto ? ` · ${esc(t("af sig selv"))}` : ""}</small><b>${esc(first?.title || "")}</b>${first?.line ? `<span>${esc(first.line)}</span>` : ""}</div></div>
   <div class="sx-b">${steps(ctx, M)}<div class="sx-acts"><button class="night" data-act="py-start" data-plan="${esc(M.p.id)}" data-blk="${esc(M.b.id)}">${svg("play")}${esc(t("Start nu"))}</button><button data-go="planer:${esc(M.p.id)}">${svg("note")}${esc(t("Planen"))}</button></div></div></section>`;
   }
-  const s = M.step;
+  // 0.92.0: started, but the first step starts later
+  const wt = waitingT(M), s = wt ? M.steps[0] : M.step;
   const now = s
-    ? `<div class="sx-nowln"><small>${esc(t("Nu"))} · ${esc(dot(s.t))}</small><b>${esc(s.title)}</b><button class="ai-pill" ${sayAttrs(M, s)}>${AI_SVG}${esc(t("Præsentér"))}</button>${s.line ? `<span>${esc(s.line)}</span>` : ""}
+    ? `<div class="sx-nowln"><small>${wt ? esc(t("Første punkt kl. {t}", { t: wt })) : `${esc(t("Nu"))} · ${esc(dot(s.t))}`}</small><b>${esc(s.title)}</b><button class="ai-pill" ${sayAttrs(M, s)}>${AI_SVG}${esc(t("Præsentér"))}</button>${s.line ? `<span>${esc(s.line)}</span>` : ""}
     ${M.ps.manual ? `<button class="sx-follow" data-act="py-step" data-id="">${esc(t("Følg tidsplanen igen"))}</button>` : ""}</div>`
     : "";
   const info = sceneInfo(ctx, M);
@@ -222,6 +223,7 @@ export const acts = {
 export const inputs = {};
 
 export const en = {
+  "Første punkt kl. {t}": "First step at {t}",
   "Stearinlys i vinduerne": "Candles in the windows",
   "Stearinlys": "Candles",
   "Diskokugle og lasere": "Disco ball and lasers",
