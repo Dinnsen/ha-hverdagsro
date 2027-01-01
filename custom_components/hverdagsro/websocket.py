@@ -1295,6 +1295,72 @@ async def ws_party_voicetest(
     connection.send_result(msg["id"], {"speakers": used})
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hverdagsro/msgs/act",
+        vol.Required("msg"): vol.All(str, vol.Length(max=20)),
+        vol.Required("i"): vol.All(int, vol.Range(min=0, max=5)),
+    }
+)
+@websocket_api.async_response
+@_with_family
+async def ws_msgs_act(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """0.93.0: a button on a house message pressed on the kitchen screen (or any panel)."""
+    done = await family.notifier.async_act(msg["msg"], msg["i"], family.member_for_user(connection.user))
+    connection.send_result(msg["id"], {"done": done})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "hverdagsro/msgs/test", vol.Required("member"): vol.All(str, vol.Length(max=40))}
+)
+@websocket_api.async_response
+@_with_family
+async def ws_msgs_test(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """0.93.0: Prøv: a test message to a member's phone (through the quiet hours)."""
+    member = family.require_member(msg["member"])
+    me = family.member_for_user(connection.user)
+    if not family.can_manage(connection.user) and (me is None or me["id"] != member["id"]):
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_allowed")
+    connection.send_result(msg["id"], family.notifier.post("test", to=[member]))
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "hverdagsro/msgs/try", vol.Required("kind"): vol.In(("night", "morning"))}
+)
+@websocket_api.async_response
+@_with_family
+async def ws_msgs_try(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """0.93.0: send the evening or the morning message now (to see it), to the one who asks."""
+    _require_manager(connection, family)
+    me = family.member_for_user(connection.user)
+    if msg["kind"] == "night":
+        result = family.notifier.night_check()
+    else:
+        sent = family.notifier.data["day"].get("morning") or []
+        family.notifier.data["day"]["morning"] = [x for x in sent if me is not None and x != me["id"]]
+        result = await family.notifier.async_morning(me)
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "hverdagsro/msgs/clearlog"})
+@websocket_api.async_response
+@_with_family
+async def ws_msgs_clearlog(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """0.93.0: empty Beskedloggen."""
+    _require_manager(connection, family)
+    family.notifier.data["log"] = []
+    family.changed()
+    connection.send_result(msg["id"], {})
+
+
 @websocket_api.websocket_command({vol.Required("type"): "hverdagsro/party/hush"})
 @websocket_api.async_response
 @_with_family
@@ -1429,6 +1495,10 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_party_say,
         ws_party_hush,
         ws_party_voicetest,
+        ws_msgs_act,
+        ws_msgs_test,
+        ws_msgs_try,
+        ws_msgs_clearlog,
         ws_say,
         ws_party_wifi,
         ws_party_try,

@@ -307,6 +307,32 @@ WASTE = vol.Schema(
     }
 )
 
+MSG_SETTINGS = vol.Schema(
+    {
+        vol.Optional("night", default={}): {
+            vol.Optional("on", default=True): cv.boolean,
+            vol.Optional("at", default="auto"): vol.Any("auto", hhmm),
+            vol.Optional("script", default=None): optional_entity,
+        },
+        vol.Optional("morning", default={}): {vol.Optional("on", default=True): cv.boolean},
+        vol.Optional("openings", default=[]): entity_list,
+        vol.Optional("cars", default=[]): vol.All(
+            cv.ensure_list,
+            [
+                {
+                    vol.Required("entity"): cv.entity_id,
+                    vol.Optional("name", default=""): text(20),
+                    vol.Optional("min", default=50): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
+                }
+            ],
+            vol.Length(max=6),
+        ),
+        vol.Optional("speakers", default=[]): entity_list,
+        vol.Optional("cap", default=3): vol.All(vol.Coerce(int), vol.Range(min=0, max=10)),
+        vol.Optional("escalate", default=True): cv.boolean,
+    }
+)
+
 SETTINGS = vol.Schema(
     {
         vol.Optional("weather", default=None): optional_entity,
@@ -330,6 +356,8 @@ SETTINGS = vol.Schema(
         vol.Optional("party", default={}): lambda v: _party_settings(v),
         # Fejlsøgning af berøring: panels send a description of each gesture to the log (hv-debug.js).
         vol.Optional("debug_touch", default=False): cv.boolean,
+        # Beskedcentralen (0.93.0): the evening message, the morning message, doors and windows, cars, speakers.
+        vol.Optional("msg", default={}): MSG_SETTINGS,
         # EV Planner's house and the family's cars in the header (when EV Planner is installed); no house: Hverdagsro's own.
         vol.Optional("scene", default={}): {
             vol.Optional("house", default=None): vol.Any(None, text(20, 1)),

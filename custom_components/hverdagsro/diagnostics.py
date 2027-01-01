@@ -86,4 +86,11 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Hverdag
         },
         "learned_programs": sum(len(programs) for programs in data.get("appl_learn", {}).values()),
         "days_with_completions": len(data["completions"]),
+        # Beskedcentralen (0.93.0): how many, of which kinds, never the texts.
+        "messages": {
+            "open": sorted(m.get("kind", "") for m in (data.get("msgs") or {}).get("open", {}).values()),
+            "pending": len((data.get("msgs") or {}).get("pending", {})),
+            "held": sum(len(v) for v in (data.get("msgs") or {}).get("held", {}).values()),
+            "log": [{k: e.get(k) for k in ("at", "k", "st")} for e in (data.get("msgs") or {}).get("log", [])[-30:]],
+        },
     }

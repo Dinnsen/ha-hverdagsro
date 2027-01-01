@@ -50,3 +50,107 @@ add_plan:
       required: true
       selector:
         object:
+send:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: hverdagsro
+    kind:
+      required: true
+      example: garage_left
+      default: custom
+      selector:
+        select:
+          translation_key: msg_kind
+          options:
+            - custom
+            - morning
+            - night
+            - openings
+            - filter
+            - waste
+            - garage_left
+            - last_left
+            - alarm_armed
+            - alarm_night
+            - alarm_triggered
+            - door_away
+            - camera
+            - garage_nobody
+    to:
+      example: home
+      selector:
+        text:
+          multiple: true
+    title:
+      example: Garagen står åben
+      selector:
+        text:
+    message:
+      example: Du kørte kl. 8.12.
+      selector:
+        text:
+    level:
+      selector:
+        select:
+          translation_key: msg_level
+          options:
+            - passive
+            - active
+            - time-sensitive
+            - critical
+    tag:
+      example: garage
+      selector:
+        text:
+    icon:
+      example: mdi:garage-open-variant
+      selector:
+        icon:
+    color:
+      example: "#F08A3A"
+      selector:
+        text:
+    image:
+      selector:
+        text:
+    camera:
+      selector:
+        entity:
+          domain: camera
+    data:
+      example: '{"covers": ["cover.garage"], "car": "Model 3", "at": "08:12"}'
+      selector:
+        object:
+    actions:
+      selector:
+        object:
+    delay:
+      selector:
+        number:
+          min: 0
+          max: 1440
+          unit_of_measurement: min
+          mode: box
+    escalate:
+      selector:
+        number:
+          min: 1
+          max: 240
+          unit_of_measurement: min
+          mode: box
+    until:
+      selector:
+        object:
+clear:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: hverdagsro
+    tag:
+      required: true
+      example: garage
+      selector:
+        text:

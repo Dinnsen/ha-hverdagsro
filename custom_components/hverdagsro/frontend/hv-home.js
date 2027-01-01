@@ -38,9 +38,24 @@ const MSGS = {
     ["mission", "En mission er klaret", "flag-checkered", "#6E4AFF", "Når det sker", "Missioner", "Ida har klaret Red seng", "07:20"],
     ["goal", "Et mål er nået", "trophy", "#F2B01E", "Når det sker", "Et mål er nået", "Ida har point nok til LEGO", "16:40"],
     ["pickup", "Hvem henter i dag", "car-child-seat", "#3B6BF5", "Kl. 07 og 30 min før", "Hent og bring i dag", "Du bringer Ida kl. 07:45", "07:00"],
-    ["waste", "Skrald skal stilles ud", "delete", "#2E9E55", "Kl. 19 dagen før", "Skrald", "Restaffald bliver tømt i morgen. Husk at stille den ud.", "19:00"],
+    ["waste", "Skrald skal stilles ud", "delete", "#2E9E55", "Kl. 19 dagen før, til den der er hjemme", "Skrald i morgen", "Restaffald tømmes i morgen. Stil den ud.", "19:00"],
     ["appliance", "Kør billigst – når et apparat skal startes", "bell", "#F08A3A", "Når strømmen er billigst", "Kør billigst", "Start opvaskemaskinen nu (Eco 50°)", "02:15"],
     ["plan", "Delte planer", "notebook-edit", "#8C6CFF", "Når der deles og ændres", "Sommerferie", "Mads tilføjede Is og Badetøj", "10:20"],
+    // 0.93.0: the house (Beskedcentralen); the last field: goes through the quiet hours by itself
+    ["morning", "God morgen", "white-balance-sunny", "#F2B01E", "Når du tager telefonen af opladeren", "God morgen", "Let skyet, 4–9° · Kl. 9.00 Tandlæge", "06:45", true],
+    ["night", "Huset til natten", "weather-night", "#5B5BD6", "Før I går i seng, hvis noget er åbent", "Huset til natten", "Åbent: Terrassedør. Alarmen er fra.", "22:40", true],
+    ["openings", "Står åben", "window-open-variant", "#F08A3A", "Efter 30 minutter", "Står åben", "Terrassedør (35 min) og Vindue Elmer.", "15:10"],
+    ["appliance_run", "Et apparat kører", "washing-machine", "#1C7A4F", "Mens det kører, på låseskærmen", "Opvaskemaskine", "Eco 50° · færdig kl. 14.20", "12:40"],
+    ["appliance_done", "Et apparat er færdigt", "check-circle", "#1C7A4F", "Når det er færdigt", "Opvaskemaskine er færdig", "Kan tømmes.", "14:20"],
+    ["filter", "Filterskift", "air-filter", "#11A39A", "Højst én gang om ugen", "Filterskift", "Filteret skal skiftes om 9 dage.", "10:00"],
+    ["last_left", "Huset er tomt", "home-export-outline", "#3B6BF5", "Når den sidste går", "Huset er tomt", "Du gik sidst, og alarmen er fra.", "08:05", true],
+    ["garage_left", "Garagen står åben", "garage-open-variant", "#F08A3A", "Når du kører fra den", "Garagen står åben", "Model 3 kørte kl. 8.12.", "08:14", true],
+    ["alarm_armed", "En anden slog alarmen til", "shield-lock", "#2E9E55", "Når det sker", "Alarmen er slået til", "Katrine slog den til (ude) kl. 8.20.", "08:20"],
+    ["alarm_night", "Alarmen står stadig på nat", "shield-moon", "#5B5BD6", "Om morgenen, hvis den ikke er slået fra", "Alarmen står på nat", "Der er bevægelse i køkken, og alarmen står stadig på nat.", "06:40", true],
+    ["door_away", "En dør åbnes, og ingen er hjemme", "door-open", "#D9473B", "Med det samme", "Hoveddør åbnet", "Ingen er hjemme, og alarmen er fra.", "13:05", true],
+    ["camera", "Kameraet ser en person", "cctv", "#D9473B", "Når alarmen er slået til (ude)", "Baghave: person", "En person går langs husets bagside.", "02:14", true],
+    ["garage_nobody", "Garagen åbnes, og ingen er hjemme", "garage-alert", "#D9473B", "Med det samme", "Garagen blev åbnet", "Ingen er hjemme. Alarmen er slået til igen.", "11:30", true],
+    ["alarm_triggered", "Alarmen går", "shield-alert", "#D9473B", "Altid, også på lydløs", "Alarmen går!", "Terrassedør kl. 3.12.", "03:12", true],
   ],
   kid: [
     ["points", "Mine point", "star", "#6E4AFF", "Når det sker", "Dine point", "+10 point · du har 110", "17:05"],
@@ -50,7 +65,7 @@ const MSGS = {
 };
 const MSG_ICONS = ["home-heart", "cart", "flag-checkered", "trophy", "star", "car-child-seat", "delete", "message-text", "bell", "calendar", "heart", "weather-night"];
 const MSG_COLOURS = ["#6E4AFF", "#11A39A", "#3B6BF5", "#E4568C", "#D9473B", "#F08A3A", "#F2B01E", "#2E9E55", "#7A8594"];
-const MSG_SVG = { "home-heart": "home", cart: "cart", "flag-checkered": "tasks", trophy: "gift", star: "star", "car-child-seat": "pickup", delete: "trash", "message-text": "pin", bell: "bell", calendar: "cal", heart: "heart", "weather-night": "moon" };
+const MSG_SVG = { "home-heart": "home", cart: "cart", "flag-checkered": "tasks", trophy: "gift", star: "star", "car-child-seat": "pickup", delete: "trash", "message-text": "pin", bell: "bell", calendar: "cal", heart: "heart", "weather-night": "moon", "white-balance-sunny": "sun", "window-open-variant": "window", "washing-machine": "washer", "check-circle": "check", "air-filter": "air", "home-export-outline": "homeout", "garage-open-variant": "garage", "shield-lock": "shield", "shield-moon": "moon", "door-open": "door", cctv: "camera", "garage-alert": "garage", "shield-alert": "shieldf" };
 let MSG_OPEN = null;
 const toMin = (t) => { const [h, m] = String(t || "0:0").replace(".", ":").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
 function inQuiet(q, t) {
@@ -61,7 +76,7 @@ function inQuiet(q, t) {
 /* A card per message and a phone with one example of each, in the order they come; quiet hours and what comes after. */
 function msgCentre(ctx, p, kid) {
   const kinds = kid ? MSGS.kid : MSGS.parent, off = p.msg_off || [], rules = p.msg_rules || {}, q = p.quiet || {};
-  const rule = (k) => { const d = kinds.find((x) => x[0] === k); return { icon: (rules[k]?.icon || `mdi:${d[2]}`).slice(4), color: rules[k]?.color || d[3], through: Boolean(rules[k]?.through) }; };
+  const rule = (k) => { const d = kinds.find((x) => x[0] === k); return { icon: (rules[k]?.icon || `mdi:${d[2]}`).slice(4), color: rules[k]?.color || d[3], through: rules[k]?.through ?? Boolean(d[8]) }; };
   const ic = (name) => svg(MSG_SVG[name] || "bell");
   const on = kinds.filter(([k]) => !off.includes(k)).map((d) => ({ d, r: rule(d[0]) }));
   const ord = (t) => (toMin(t) - 15 * 60 + 1440) % 1440;
@@ -70,7 +85,7 @@ function msgCentre(ctx, p, kid) {
   const digest = (q.after || "digest") === "digest";
   const note = (title, body, time, r, cls = "", k = "") => `<button class="mc-note${cls}" style="--c:${r.color}" data-act="home-mcopen" data-id="${k}"><span class="mc-ic">${ic(r.icon)}</span><span class="mc-t"><b>${esc(title)}</b><i>${time}</i></span><span class="mc-m">${esc(body)}</span></button>`;
   const phone = `<div class="mc-phone"><div class="mc-clock">${esc(q.on ? (q.to || "07:00").replace(":", ".") : "17.30")}</div>${on.length ? "" : `<p class="mc-empty">${esc(ctx.t("Ingen beskeder er slået til."))}</p>`}
-    ${on.filter((m) => !(digest && heldK.has(m.d[0]))).map(({ d, r }) => note(ctx.t(d[5]), ctx.t(d[6]), d[7], r, `${heldK.has(d[0]) ? " held" : ""}${MSG_OPEN === d[0] ? " sel" : ""}`, d[0])).join("")}
+    ${on.filter((m) => !(digest && heldK.has(m.d[0]))).slice(0, 8).map(({ d, r }) => note(ctx.t(d[5]), ctx.t(d[6]), d[7], r, `${heldK.has(d[0]) ? " held" : ""}${MSG_OPEN === d[0] ? " sel" : ""}`, d[0])).join("")}
     ${held.length && digest ? `<span class="mc-when">${esc(ctx.t("Efter stille timer"))}</span>${note(ctx.t("Mens du sov"), held.map(({ d }) => `${ctx.t(d[5])}: ${ctx.t(d[6])}`).join(" · "), (q.to || "07:00"), { color: "#5B5BD6", icon: "weather-night" })}` : ""}</div>`;
   const card = ([k, name, , , when, title, body]) => {
     const r = rule(k), isOn = !off.includes(k), open = MSG_OPEN === k;
@@ -1040,6 +1055,7 @@ function pMe(ctx) {
   <section class="card s12"><div class="card-head"><h2>${esc(ctx.t("Beskeder til mig"))}</h2>${kid ? `<span class="meta">${svg("lock")}${esc(ctx.t("Far eller mor bestemmer"))}</span>` : ""}</div><div${kid && !ctx.data.can_manage ? ' inert class="kid-lock"' : ""}>
     ${p.notify ? "" : `<p class="t-sub" style="margin:-4px 0 10px">${esc(ctx.t("Vælg din telefon under Familieindstillinger › Familien for at få beskeder."))}</p>`}
     ${msgCentre(ctx, p, kid)}
+    ${kid ? "" : `<button class="btn soft sm" data-go="indstillinger:beskeder" style="margin-top:12px">${svg("list")}${esc(ctx.t("Husets beskeder og log"))}</button>`}
     ${kid ? `<div class="card-head" style="margin:18px 0 8px"><h2>${esc(ctx.t("Min PIN"))}</h2></div><p class="t-sub">${svg("lock")} ${esc(ctx.t("Din PIN skiftes af far eller mor."))}</p>` : ""}</div>
     <button class="btn soft" data-act="home-who" style="margin-top:16px">${svg("users")}${esc(ctx.t("Skift bruger"))}</button></section>${skinPicker(ctx, p)}${homeScreenCard(ctx)}</div>`;
 }
@@ -1781,6 +1797,57 @@ const en = {
   "Ida har point nok til LEGO": "Ida has points enough for LEGO",
   "Du bringer Ida kl. 07:45": "You bring Ida at 07:45",
   "Restaffald bliver tømt i morgen. Husk at stille den ud.": "Residual waste is collected tomorrow. Remember to put it out.",
+  "Restaffald tømmes i morgen. Stil den ud.": "Residual waste is collected tomorrow. Put it out.",
+  "Skrald i morgen": "Bins tomorrow",
+  "Kl. 19 dagen før, til den der er hjemme": "At 19:00 the day before, to whoever is home",
+  "Husets beskeder og log": "The house's messages and log",
+  "Når du tager telefonen af opladeren": "When you take your phone off the charger",
+  "Let skyet, 4–9° · Kl. 9.00 Tandlæge": "Partly cloudy, 4–9° · 9.00 Dentist",
+  "Huset til natten": "The house for the night",
+  "Før I går i seng, hvis noget er åbent": "Before you go to bed, if something is open",
+  "Åbent: Terrassedør. Alarmen er fra.": "Open: Terrace door. The alarm is off.",
+  "Står åben": "Left open",
+  "Efter 30 minutter": "After 30 minutes",
+  "Terrassedør (35 min) og Vindue Elmer.": "Terrace door (35 min) and Window Elmer.",
+  "Et apparat kører": "An appliance is running",
+  "Mens det kører, på låseskærmen": "While it runs, on the lock screen",
+  "Opvaskemaskine": "Dishwasher",
+  "Eco 50° · færdig kl. 14.20": "Eco 50° · done at 14.20",
+  "Et apparat er færdigt": "An appliance is done",
+  "Når det er færdigt": "When it is done",
+  "Opvaskemaskine er færdig": "The dishwasher is done",
+  "Kan tømmes.": "Ready to empty.",
+  "Filterskift": "Filter change",
+  "Højst én gang om ugen": "At most once a week",
+  "Filteret skal skiftes om 9 dage.": "The filter is due in 9 days.",
+  "Huset er tomt": "The house is empty",
+  "Når den sidste går": "When the last one leaves",
+  "Du gik sidst, og alarmen er fra.": "You left last, and the alarm is off.",
+  "Garagen står åben": "The garage is open",
+  "Når du kører fra den": "When you drive away",
+  "Model 3 kørte kl. 8.12.": "Model 3 left at 8.12.",
+  "En anden slog alarmen til": "Someone else armed the alarm",
+  "Alarmen er slået til": "The alarm is on",
+  "Katrine slog den til (ude) kl. 8.20.": "Katrine armed it (away) at 8.20.",
+  "Alarmen står stadig på nat": "The alarm is still on night",
+  "Om morgenen, hvis den ikke er slået fra": "In the morning, if it was not turned off",
+  "Alarmen står på nat": "The alarm is on night",
+  "Der er bevægelse i køkken, og alarmen står stadig på nat.": "There is motion in the kitchen, and the alarm is still on night.",
+  "En dør åbnes, og ingen er hjemme": "A door opens, and nobody is home",
+  "Med det samme": "At once",
+  "Hoveddør åbnet": "Front door opened",
+  "Ingen er hjemme, og alarmen er fra.": "Nobody is home, and the alarm is off.",
+  "Kameraet ser en person": "The camera sees someone",
+  "Når alarmen er slået til (ude)": "When the alarm is on (away)",
+  "Baghave: person": "Back garden: person",
+  "En person går langs husets bagside.": "Someone walks along the back of the house.",
+  "Garagen åbnes, og ingen er hjemme": "The garage opens, and nobody is home",
+  "Garagen blev åbnet": "The garage was opened",
+  "Ingen er hjemme. Alarmen er slået til igen.": "Nobody is home. The alarm is on again.",
+  "Alarmen går": "The alarm is going off",
+  "Altid, også på lydløs": "Always, even on silent",
+  "Alarmen går!": "The alarm is going off!",
+  "Terrassedør kl. 3.12.": "Terrace door at 3.12.",
   "+10 point · du har 110": "+10 points · you have 110",
   "Husk regntøj": "Remember rain clothes",
   "Ingen beskeder er slået til.": "No messages are on.",

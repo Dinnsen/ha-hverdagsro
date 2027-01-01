@@ -5,6 +5,8 @@ line-length = 120
 [tool.ruff.lint]
 select = ["B", "C4", "E", "F", "I", "PIE", "RUF", "SIM", "UP", "W"]
 ignore = ["E501"]
+# Danish texts write time spans and ranges with an en dash (8–12°).
+allowed-confusables = ["–"]
 
 [tool.ruff.lint.isort]
 force-sort-within-sections = true

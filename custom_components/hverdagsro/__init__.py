@@ -8,7 +8,7 @@ from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from . import maptiles, planfiles
+from . import maptiles, msgicon, planfiles
 from .const import DOMAIN, PLATFORMS, STORAGE_KEY, STORAGE_VERSION
 from .family import Family, HverdagsroConfigEntry
 from .looks import Looks
@@ -32,6 +32,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_register_views(hass)
     planfiles.async_register_views(hass)
     maptiles.async_register_views(hass)
+    msgicon.async_register_views(hass)
     return True
 
 
@@ -44,6 +45,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HverdagsroConfigEntry) -
     family.notifier.async_start()
     family.planner = Planner(hass, family, family.notifier)
     family.planner.async_start()
+    family.notifier.retrack()
     family.party = Party(hass, family)
     family.party.async_start()
     family.looks = Looks(hass, family)

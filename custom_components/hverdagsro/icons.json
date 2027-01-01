@@ -28,6 +28,12 @@
     },
     "add_plan": {
       "service": "mdi:notebook-plus"
+    },
+    "send": {
+      "service": "mdi:message-badge"
+    },
+    "clear": {
+      "service": "mdi:message-off"
     }
   }
 }

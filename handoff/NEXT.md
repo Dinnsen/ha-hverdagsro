@@ -1,6 +1,16 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2027-01-01 (0.92.0).
+Last updated: 2027-01-01 (0.93.0).
+
+## 0.93.0
+- Beskedcentralen (from the notification review, Docs "Notifikationer i huset – analyse og oplæg"). messages.py `Notifier` is now the engine: `post(kind, to, data, …)` → `_prepare` (names, open ones now, who) → cool/again/camera-only-when-away → `_make` → delay (`pending`) or `_dispatch` (targets: parents/home/awake/away/list; quiet hours → `held`, daily cap (passive + `cap`) → `later` at 20:00, `until_home` → `home` until a person arrives) → `_deliver`/`_payload` (iOS: notification_icon(+_color), icon_url, push.interruption-level, url, entity_id, live_update; Android: color, clickAction, channel, priority). Phones from the mobile_app config entries (`_phones`, os_name, battery_state sensor).
+- `data.msgs` (family data, not a section): open (by tag), pending, held, later, home, log (≤ 300), count, done, cool, learn, day. Panel: `msgs` = `Notifier.state(full)` (house messages for the kitchen; log/learned only for parents).
+- Buttons: `HV_<msg id>_<i>` → `async_act` (dismiss, done (+again days), snooze, close, alarm, lights, script, service, swap, take); URI and raw event ids pass through. ws `msgs/act` for the kitchen screen. `until` {entity, state, not} is followed (`_retrack`) and clears on every phone.
+- Catalogue msgkinds.py (KINDS, texts, EN, renderers, TITLE_MAX/BODY_MAX). msgicon.py: PNG state icons at /api/hverdagsro/msgicon/<kind>[-n]-<hex>.png (no sign-in).
+- Learns bed (charger on 20–03) and wake (off 04–11) per member → evening time (`_night_due`, 20 min before the first bedtime, 20:30–23:30, default 21:00) and the morning message on wake (once a day). Settings `settings.msg` (validation MSG_SETTINGS).
+- Services `hverdagsro.send` (response optional) and `hverdagsro.clear`. ws `msgs/test`, `msgs/try`, `msgs/clearlog`.
+- Frontend: hv-beskeder.js (Familieindstillinger › Beskeder, Beskedlog, kitchen card `cBesked`), kinds on Mig (hv-home MSGS with a 9th field: through by default), `?hv=<view>` deep links. Tests: tests/test_msgs_093.py, tests/frontend/smoke-besked.mjs.
+- His HA: automations rewritten to call hverdagsro.send (see the log in the chat of 2027-01-01).
 
 ## 0.92.0
 - Built from the review of New Year's Eve 2026 (party log in the chat: TV volume cut at midnight, music not back after the 23:59 pause, Stop restarting the playlist, 15 s silence before the voice, Styr selv left on, the empty "Selskabet er slut" popup).

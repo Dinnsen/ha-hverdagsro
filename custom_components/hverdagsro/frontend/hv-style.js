@@ -1638,6 +1638,7 @@ main { padding-block: 22px 40px; }
 .set-wrap[data-t="qa"] > [data-st="qa"] { display: block; }
 .set-wrap[data-t="alarm"] > [data-st="alarm"] { display: block; }
 .set-wrap[data-t="ret"] > [data-st="ret"] { display: block; }
+.set-wrap[data-t="beskeder"] > [data-st="beskeder"] { display: block; }
 .set-wrap > [data-st][hidden] { display: none !important; }
 /* Ønskeskyen */
 .os-acc { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }

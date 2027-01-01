@@ -89,6 +89,8 @@ def default_data() -> dict[str, Any]:
         "planner": {"plans": [], "products": {}},
         # Selskab (0.86.0): the party running now (party.py DEFAULT); {} = none.
         "party": {},
+        # Beskedcentralen (0.93.0): open, waiting and held messages, the log and what was learned (messages.py).
+        "msgs": {},
     }
 
 
@@ -799,6 +801,9 @@ class Family:
             "model3d_undo": bool(self.data["model3d_undo"]),
             "planner": self.hub.visible(user),
             "party": self.party.state() if hasattr(self, "party") else {"active": False},
+            "msgs": self.notifier.state(self.can_manage(user))
+            if hasattr(self, "notifier")
+            else {"house": [], "log": []},
             "points": self.data["points"],
             "game": self.data["game"],
             "gamecfg": self.gamecfg(),
