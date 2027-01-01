@@ -211,6 +211,118 @@
           "description": "The plan's data."
         }
       }
+    },
+    "send": {
+      "name": "Send a message",
+      "description": "Sends a message through Hverdagsro's message centre: who, when, level, icon and buttons follow the kind.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hverdagsro",
+          "description": "Only needed if there is more than one."
+        },
+        "kind": {
+          "name": "Kind",
+          "description": "What happened. The kind decides who gets it, when, the level, the icon and the buttons."
+        },
+        "to": {
+          "name": "To",
+          "description": "Members (name, id or person), or parents, home, awake, away or all. Empty: the kind decides."
+        },
+        "title": {
+          "name": "Title",
+          "description": "Only for your own message, or to replace the kind's title."
+        },
+        "message": {
+          "name": "Message",
+          "description": "Only for your own message, or to replace the kind's text."
+        },
+        "level": {
+          "name": "Level",
+          "description": "passive (silent), active, time-sensitive (breaks Focus) or critical (breaks mute)."
+        },
+        "tag": {
+          "name": "Tag",
+          "description": "The matter's name: a new message with the same tag replaces the old one."
+        },
+        "icon": {
+          "name": "Icon",
+          "description": "The sender's icon on the phone."
+        },
+        "color": {
+          "name": "Colour",
+          "description": "The icon's colour, like #F08A3A."
+        },
+        "image": {
+          "name": "Picture",
+          "description": "A picture to show, like /api/camera_proxy/camera.front or /media/local/x.jpg."
+        },
+        "camera": {
+          "name": "Camera",
+          "description": "The camera to show in the message."
+        },
+        "data": {
+          "name": "Facts",
+          "description": "What happened, for the kind's text and buttons: covers, sensors, names, panel, code, lights, car, who, at, text, days …"
+        },
+        "actions": {
+          "name": "Buttons",
+          "description": "Up to three: title, do (dismiss, done, snooze, close, alarm, lights, script, service, url, event) and its fields."
+        },
+        "delay": {
+          "name": "Wait",
+          "description": "Minutes to wait first; the message is not sent if the matter is over by then."
+        },
+        "escalate": {
+          "name": "Escalate",
+          "description": "Minutes before the other parents (and then the speakers) get it, if nobody answers."
+        },
+        "until": {
+          "name": "Until",
+          "description": "When the matter is over: entity and state (with not). The message is then cleared on every phone."
+        }
+      }
+    },
+    "clear": {
+      "name": "Clear a message",
+      "description": "Clears a message from every phone it was sent to.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hverdagsro",
+          "description": "Only needed if there is more than one."
+        },
+        "tag": {
+          "name": "Tag",
+          "description": "The matter's name: a new message with the same tag replaces the old one."
+        }
+      }
+    }
+  },
+  "selector": {
+    "msg_kind": {
+      "options": {
+        "custom": "Own message",
+        "morning": "Good morning",
+        "night": "The house for the night",
+        "openings": "Left open",
+        "filter": "Filter change",
+        "waste": "Bins tomorrow",
+        "garage_left": "Garage open when leaving",
+        "last_left": "Last one left",
+        "alarm_armed": "Alarm armed",
+        "alarm_night": "Alarm still on night",
+        "alarm_triggered": "Alarm triggered",
+        "door_away": "Door opened, nobody home",
+        "camera": "Camera: person",
+        "garage_nobody": "Garage opened, nobody home"
+      }
+    },
+    "msg_level": {
+      "options": {
+        "passive": "Passive (silent)",
+        "active": "Active",
+        "time-sensitive": "Time-sensitive",
+        "critical": "Critical"
+      }
     }
   }
 }

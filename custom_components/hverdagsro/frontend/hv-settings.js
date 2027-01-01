@@ -3,6 +3,7 @@
    when the parent goes on, so it can be resumed. "indstillinger" holds the same editors as tabs. */
 import { addDays, esc, oskyTo, slug, startOfDay } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
+import { settingsHtml as msgSettings } from "./hv-beskeder.js";
 import { occasions, activeDecor, dayNumber, wedName, WED, BIG } from "./hv-decor.js";
 import { carPreview, evBodies, evHouses, evInstalled, houseName, housePreview, loadEv, paintHouses } from "./hv-evhouse.js";
 import * as House from "./hv-house.js";
@@ -103,6 +104,7 @@ const TABS = [
   ["pynt", "Pynt", "decor"],
   ["qa", "Quick actions", "quick"],
   ["alarm", "Alarm", "alarm"],
+  ["beskeder", "Beskeder", null],
   ["ret", "Rettigheder", null],
   ["spil", "Spillet", null],
   ["familie", "Familien", null],
@@ -1240,6 +1242,7 @@ function renderSettings(ctx) {
       <p class="t-sub" style="margin:-6px 0 12px">${esc(ctx.t("Vælg dagene. Tilpas giver dage før og efter og viser pynten."))}</p>${decorEditor(ctx)}</section>`;
   else if (TAB === "qa") body = qaSection(ctx);
   else if (TAB === "alarm") body = alarmSection(ctx);
+  else if (TAB === "beskeder") body = msgSettings(ctx);
   else if (TAB === "ret") body = rightsSection(ctx);
   else if (TAB === "spil") body = gameSection(ctx);
   else if (TAB === "familie") {

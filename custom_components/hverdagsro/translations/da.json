@@ -211,6 +211,118 @@
           "description": "Planens data."
         }
       }
+    },
+    "send": {
+      "name": "Send en besked",
+      "description": "Sender en besked gennem Hverdagsros beskedcentral: modtager, tidspunkt, niveau, ikon og knapper følger slagsen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hverdagsro",
+          "description": "Kun nødvendig, hvis der er mere end én."
+        },
+        "kind": {
+          "name": "Slags",
+          "description": "Hvad der er sket. Slagsen bestemmer modtager, tidspunkt, niveau, ikon og knapper."
+        },
+        "to": {
+          "name": "Til",
+          "description": "Medlemmer (navn, id eller person), eller parents, home, awake, away eller all. Tom: slagsen bestemmer."
+        },
+        "title": {
+          "name": "Titel",
+          "description": "Kun til din egen besked, eller for at erstatte slagsens titel."
+        },
+        "message": {
+          "name": "Besked",
+          "description": "Kun til din egen besked, eller for at erstatte slagsens tekst."
+        },
+        "level": {
+          "name": "Niveau",
+          "description": "passive (lydløs), active, time-sensitive (bryder Fokus) eller critical (bryder lydløs)."
+        },
+        "tag": {
+          "name": "Tag",
+          "description": "Sagens navn: en ny besked med samme tag erstatter den gamle."
+        },
+        "icon": {
+          "name": "Ikon",
+          "description": "Afsenderens ikon på telefonen."
+        },
+        "color": {
+          "name": "Farve",
+          "description": "Ikonets farve, fx #F08A3A."
+        },
+        "image": {
+          "name": "Billede",
+          "description": "Et billede, fx /api/camera_proxy/camera.front eller /media/local/x.jpg."
+        },
+        "camera": {
+          "name": "Kamera",
+          "description": "Kameraet, der vises i beskeden."
+        },
+        "data": {
+          "name": "Fakta",
+          "description": "Hvad der er sket, til slagsens tekst og knapper: covers, sensors, names, panel, code, lights, car, who, at, text, days …"
+        },
+        "actions": {
+          "name": "Knapper",
+          "description": "Op til tre: title, do (dismiss, done, snooze, close, alarm, lights, script, service, url, event) og deres felter."
+        },
+        "delay": {
+          "name": "Vent",
+          "description": "Minutter der ventes først; beskeden sendes ikke, hvis sagen er løst inden da."
+        },
+        "escalate": {
+          "name": "Eskalér",
+          "description": "Minutter før de andre forældre (og så højttalerne) får den, hvis ingen svarer."
+        },
+        "until": {
+          "name": "Indtil",
+          "description": "Hvornår sagen er løst: entity og state (med not). Så ryddes beskeden på alle telefoner."
+        }
+      }
+    },
+    "clear": {
+      "name": "Ryd en besked",
+      "description": "Rydder en besked fra alle telefoner, den blev sendt til.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hverdagsro",
+          "description": "Kun nødvendig, hvis der er mere end én."
+        },
+        "tag": {
+          "name": "Tag",
+          "description": "Sagens navn: en ny besked med samme tag erstatter den gamle."
+        }
+      }
+    }
+  },
+  "selector": {
+    "msg_kind": {
+      "options": {
+        "custom": "Egen besked",
+        "morning": "God morgen",
+        "night": "Huset til natten",
+        "openings": "Står åben",
+        "filter": "Filterskift",
+        "waste": "Skrald i morgen",
+        "garage_left": "Garage åben ved afgang",
+        "last_left": "Sidste person gik",
+        "alarm_armed": "Alarmen slået til",
+        "alarm_night": "Alarmen står på nat",
+        "alarm_triggered": "Alarmen går",
+        "door_away": "Dør åbnet, ingen hjemme",
+        "camera": "Kamera: person",
+        "garage_nobody": "Garage åbnet, ingen hjemme"
+      }
+    },
+    "msg_level": {
+      "options": {
+        "passive": "Passiv (lydløs)",
+        "active": "Aktiv",
+        "time-sensitive": "Tidsfølsom",
+        "critical": "Kritisk"
+      }
     }
   }
 }

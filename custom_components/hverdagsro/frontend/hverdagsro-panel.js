@@ -47,6 +47,7 @@ import r5app from "./hv-r5-app.js";
 import appboard from "./hv-appboard.js";
 import party from "./hv-party-mod.js";
 import kokken, * as Kk from "./hv-kokken.js";
+import beskeder from "./hv-beskeder.js";
 import apphouse from "./hv-apphouse.js";
 // 0.38.0: 3D-hus (the family's own 3D file of the house)
 import m3, { resetTurns } from "./hv-m3.js";
@@ -63,7 +64,7 @@ import husbyg, * as Husbyg from "./hv-husbyg.js";
 
 /* The version this code was loaded as (its folder in the panel's url, see panel.py). */
 const LOADED = (String(import.meta.url).match(/\/([0-9][^/]*)\/hverdagsro-panel\.js/) || [])[1] || "";
-const MODULES = [home, lists, deck, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse, m3, m3import, m3edit, m3house, husbyg, rumkort, forside, himmel, roomba, opret, rplus, plans, party, kokken];
+const MODULES = [home, lists, deck, music, appliances, security, house, rooms, settings, energy, quick, kids, play, roomkit, cheap, room5, r5nu, r5lys, r5lyd, r5tryg, r5ting, r5rest, r5dag, hjemrum, husbillede, husfront, r5luft, klima, elpris, r5app, appboard, apphouse, m3, m3import, m3edit, m3house, husbyg, rumkort, forside, himmel, roomba, opret, rplus, plans, party, kokken, beskeder];
 
 /* The tabs, in order. [view, label, icon, module flag (or null), who] */
 const PARENT_TABS = [
@@ -349,6 +350,13 @@ class HverdagsroPanel extends HTMLElement {
         start = sessionStorage.getItem("hverdagsro-view");
       } catch (e) {
         /* private mode */
+      }
+      // 0.93.0: a message's link opens its page (/hverdagsro?hv=sikkerhed)
+      try {
+        const hv = new URLSearchParams(location.search).get("hv");
+        if (hv && /^[a-z0-9:_-]{1,40}$/.test(hv)) start = hv;
+      } catch (e) {
+        /* no location */
       }
       const [v, ...rest] = String(start || this._homeView()).split(":");
       ctx.view = v;

@@ -36,13 +36,14 @@ import { quickSpeakers, quickZone, areaSpeakers, cover } from "./hv-music.js";
 import { deck } from "./hv-deck.js";
 import { dishArt } from "./hv-dish.js";
 import { dinnerOn, mealsFor } from "./hv-lists.js";
+import { kitchenCard } from "./hv-beskeder.js";
 import * as Party from "./hv-party.js";
 import { KINDS as AB_KINDS, applButtons, applPress, css as abCss, en as abEn } from "./hv-applbtns.js";
 import { faces, fullActs, fullInputs, fullCss, paintEv, fullPaint, musicTick, openMusic, openCars, openMeals, plate, mealDays } from "./hv-kokken-fuld.js";
 import { openCarsLet, openSikLet, sikLeft, openRoomsLet, openApplLet, openShopLet, applLite, lApplList, roomsBig, roomsLite, letPaint, popWide, letActs, letInputs, letCss, lf, lBars, lAppl, lDeck, lDish, lCars, lShield, lRooms, lWx, lBins } from "./hv-kokken-let.js";
 
 const SM = 132, BIG = 440, GAP = 10, BH = 360, IDLE = 120e3;
-const C = { selskab: "#FF6FA8", strom: "#F5C84B", appl: "#62B6FF", musik: "#FFA15C", biler: "#4ADE80", mad: "#FF7A6B", rut: "#9C8CFF", sik: "#4ADE80", rum: "#F5C84B", kal: "#F98BC4", vejr: "#62B6FF", ur: "#FFA15C", affald: "#4ADE80" };
+const C = { besked: "#FF8A65", selskab: "#FF6FA8", strom: "#F5C84B", appl: "#62B6FF", musik: "#FFA15C", biler: "#4ADE80", mad: "#FF7A6B", rut: "#9C8CFF", sik: "#4ADE80", rum: "#F5C84B", kal: "#F98BC4", vejr: "#62B6FF", ur: "#FFA15C", affald: "#4ADE80" };
 const K = { ctx: null, open: false, full: false, focus: null, pg: 0, el: null, timer: null, last: 0, away: false, x: null, swiped: 0, wake: null, ring: null };
 const pad = (n) => String(n).padStart(2, "0");
 const BAD = new Set(["unknown", "unavailable", "", undefined, null]);
@@ -924,7 +925,11 @@ function cAffald(ctx) {
   };
 }
 
-const MAKERS = [cSelskab, cStrom, cAppl, cMusik, cBiler, cMad, cRut, cSik, cRum, cKal, cVejr, cUr, cAffald];
+/* 0.93.0: the house's open messages (Beskedcentralen), first when there are any. */
+function cBesked(ctx) {
+  return kitchenCard(ctx, K.full ? null : lf, lShield);
+}
+const MAKERS = [cBesked, cSelskab, cStrom, cAppl, cMusik, cBiler, cMad, cRut, cSik, cRum, cKal, cVejr, cUr, cAffald];
 /* 0.78.0: Let (a slow tablet) shows fewer cards: no Næste, Kalender or Køkkenur. */
 const LET_OFF = new Set([cRut, cKal, cUr]);
 function cards(ctx) {

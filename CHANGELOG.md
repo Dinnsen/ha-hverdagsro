@@ -2,6 +2,31 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.93.0
+
+### Added
+- *Beskedcentralen*: every message the house sends goes through Hverdagsro, which decides who gets it, when, how important it is, its icon and its buttons. A source only says what happened.
+- The action `hverdagsro.send` (kind + facts) for automations, with 14 kinds: morning, night, openings, filter, waste, garage left open, last one left, alarm armed, alarm still on night, alarm triggered, door opened with nobody home, camera, garage opened with nobody home and your own message. `hverdagsro.clear` clears a message on every phone.
+- Short messages by design: a title of about 30 characters, one sentence of about 90, lists of three and "and 2 more". A test keeps every kind within that.
+- Buttons that do the work: close the garage, disarm or arm the alarm (with Face ID), run a script, turn on the lights, snooze, mark as done (Stillet ud, Skiftet, Tømt), swap a pick-up with the other parent.
+- A message is cleared on every phone when the matter is over (the garage closes, the alarm is armed, the doors are shut), when a button is pressed, or with `hverdagsro.clear`.
+- Icons that show the state on the phone: a bin in the waste's colour, an open garage.
+- Live Activities for appliances while they run (with the time left) and for doors and windows left open (with the time since).
+- *Huset til natten*: before bedtime, only when something is open or the alarm is off, to whoever is awake. The time is learned from when you put your phone on the charger.
+- *God morgen*: when you take your phone off the charger, the weather and only what is different today (the first appointment, the bins, a car low on battery).
+- A daily limit of three messages that are only good to know; the rest come together at 20:00.
+- Escalation: a time-sensitive message nobody answers within 10 minutes goes to the other parent and then to the speakers at home.
+- The waste and the filter wait for someone to come home.
+- Familieindstillinger › Beskeder: the evening and morning messages, the limit, escalation, doors and windows, cars, speakers, a test message to each phone, and the message log.
+- The kitchen screen shows the house's open messages with their buttons.
+- A message's link opens its page in Hverdagsro.
+
+### Changed
+- iPhones get the message's own icon instead of Home Assistant's logo (no group, `notification_icon_color`) and the right interruption level. Android gets its own channels and priority.
+- What is held in the quiet hours comes as one short message when they end or when the phone leaves the charger; messages that are too old or already solved are dropped.
+- The camera only sends a message when the alarm is on away; otherwise it is only logged.
+- The waste reminder goes to whoever is home: "Restaffald tømmes i morgen. Stil den ud."
+
 ## 0.92.0
 
 ### Added

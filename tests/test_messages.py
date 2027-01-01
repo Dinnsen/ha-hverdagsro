@@ -90,7 +90,7 @@ async def test_pickups_in_the_morning_and_waste_in_the_evening(
     freezer.tick(timedelta(hours=11, minutes=46))  # Tuesday 19:01
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
-    assert [c.data["message"] for c in calls] == ["Restaffald bliver tømt i morgen. Husk at stille den ud."]
+    assert [c.data["message"] for c in calls] == ["Restaffald tømmes i morgen. Stil den ud."]
 
 
 async def test_a_week_with_its_own_pickups(
