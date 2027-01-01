@@ -238,7 +238,10 @@ def short(text: str, most: int) -> str:
     text = " ".join(str(text or "").split())
     if len(text) <= most:
         return text
-    cut = text[: most - 1].rsplit(" ", 1)[0].rstrip(",.;:–-")
+    cut = text[: most - 1]
+    if text[most - 1] != " " and " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    cut = cut.rstrip(",.;:–- ")
     return f"{cut}…"
 
 
@@ -306,7 +309,7 @@ def _openings_body(t: Texts, d: dict[str, Any]) -> str:
 def _filter_body(t: Texts, d: dict[str, Any]) -> str:
     days = d.get("days")
     try:
-        days = round(float(days))
+        days = round(float(str(days)))
     except (TypeError, ValueError):
         days = 0
     return t("Filteret skal skiftes om {d} dage.", d=days) if days > 0 else t("Filteret skal skiftes nu.")

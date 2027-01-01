@@ -106,7 +106,8 @@ class Notifier:
 
     @property
     def held(self) -> dict[str, list[dict[str, Any]]]:
-        return self.data["held"]
+        held: dict[str, list[dict[str, Any]]] = self.data["held"]
+        return held
 
     @callback
     def async_start(self) -> None:
@@ -143,9 +144,8 @@ class Notifier:
 
     @property
     def t(self) -> K.Texts:
+        # Danish, as the messages have always been, unless the family chose English
         lang = (self.family.data.get("settings") or {}).get("language", "auto")
-        if lang == "auto":
-            lang = "da" if str(self.hass.config.language or "da").startswith("da") else "en"
         return K.Texts(english=lang == "en")
 
     @property
@@ -782,7 +782,8 @@ class Notifier:
         for bucket in ("open", "pending"):
             for msg in self.data[bucket].values():
                 if msg.get("id") == msg_id:
-                    return msg
+                    found: dict[str, Any] = msg
+                    return found
         return None
 
     async def async_act(self, msg_id: str, index: int, by: dict[str, Any] | None = None) -> bool:
@@ -865,7 +866,13 @@ class Notifier:
         self, kind: str, title: str, message: str, to: list[str], status: str, by: str | None = None, level: str = ""
     ) -> None:
         log = self.data["log"]
-        entry = {"at": dt_util.utcnow().isoformat(), "k": kind, "t": title, "m": message[:160], "st": status}
+        entry: dict[str, Any] = {
+            "at": dt_util.utcnow().isoformat(),
+            "k": kind,
+            "t": title,
+            "m": message[:160],
+            "st": status,
+        }
         if to:
             entry["to"] = to
         if by:
@@ -1084,7 +1091,7 @@ class Notifier:
 
     def _alarm_away(self) -> bool:
         panel = self._alarm()
-        return bool(panel) and _state(self.hass, panel) == "armed_away"
+        return bool(panel) and _state(self.hass, str(panel)) == "armed_away"
 
     def _name(self, entity_id: str, names: dict[str, str] | None = None) -> str:
         if names and entity_id in names:
@@ -1154,7 +1161,8 @@ class Notifier:
             return None
         # bedtimes after midnight count as late evening
         shifted = [v + 1440 if key == "sleep" and v < 12 * 60 else v for v in values]
-        return round(median(shifted)) % 1440
+        mid: float = median(shifted)
+        return round(mid) % 1440
 
     def _night_due(self, local: datetime) -> datetime | None:
         night = self.cfg.get("night") or {}
@@ -1164,8 +1172,8 @@ class Notifier:
         if at != "auto":
             minutes = _minutes(at)
         else:
-            beds = [self.learned(m["id"], "sleep") for m in self.family.members if m["role"] == ROLE_PARENT]
-            beds = [b + (1440 if b < 12 * 60 else 0) for b in beds if b is not None]
+            learned = [self.learned(m["id"], "sleep") for m in self.family.members if m["role"] == ROLE_PARENT]
+            beds = [b + (1440 if b < 12 * 60 else 0) for b in learned if b is not None]
             # twenty minutes before the first of you usually goes to bed; 21:00 until Hverdagsro knows
             minutes = max(20 * 60 + 30, min(23 * 60 + 30, min(beds) - 20)) if beds else 21 * 60
         return local.replace(hour=(minutes // 60) % 24, minute=minutes % 60, second=0, microsecond=0)
@@ -1189,7 +1197,7 @@ class Notifier:
     def night_check(self) -> dict[str, Any]:
         """The evening message: only when something is open or the alarm is off."""
         panel = self._alarm()
-        alarm_off = bool(panel) and _state(self.hass, panel) == "disarmed"
+        alarm_off = bool(panel) and _state(self.hass, str(panel)) == "disarmed"
         rows = self._open_now(self.openings())
         lights = sum(
             1 for s in self.hass.states.async_all("light") if s.state == "on" and not s.attributes.get("entity_id")
@@ -1252,7 +1260,8 @@ class Notifier:
             slept = day.get("slept") or {}
             day.clear()
             day.update({"date": iso, "morning": [], "night": False, "slept_prev": slept})
-        return day
+        today: dict[str, Any] = day
+        return today
 
     # ------------------------------------------------------------------ the morning
 
@@ -1339,7 +1348,9 @@ class Notifier:
         result = await self.hass.services.async_call(
             "weather", "get_forecasts", {"entity_id": weather, "type": kind}, blocking=True, return_response=True
         )
-        return list(((result or {}).get(weather) or {}).get("forecast") or [])
+        found: Any = (result or {}).get(weather) or {}
+        forecast = found.get("forecast") if isinstance(found, dict) else None
+        return list(forecast) if isinstance(forecast, list) else []
 
     async def _first_event(self, member: dict[str, Any], local: datetime) -> str | None:
         calendars = [c for c in [member.get("calendar")] if c]
@@ -1358,7 +1369,10 @@ class Notifier:
             return None
         events = []
         for found in (result or {}).values():
-            for event in found.get("events") or []:
+            listed: Any = found.get("events") if isinstance(found, dict) else None
+            for event in listed if isinstance(listed, list) else []:
+                if not isinstance(event, dict):
+                    continue
                 start = dt_util.parse_datetime(str(event.get("start") or ""))
                 if start is not None:  # all-day events have only a date
                     events.append((dt_util.as_local(start), str(event.get("summary") or "")))
