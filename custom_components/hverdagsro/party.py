@@ -51,6 +51,18 @@ UNDO = timedelta(seconds=60)
 # A party is over this long after its last step, if nobody stopped it.
 TAIL = timedelta(hours=3)
 AI_TIMEOUT = 25
+# 0.92.0: the speech is made before the music stops (at most this long), a speech that failed shows this long, the
+# party with "Når musikken er slukket" ends when no music has played this long after its last step, and the evening's
+# log keeps this many lines
+PREP_TIMEOUT = 60
+FAIL_SHOW = timedelta(seconds=20)
+QUIET = timedelta(minutes=20)
+LOG_MAX = 300
+# 0.92.0: a speaker that plays from the TV (a Sonos soundbar's TV input) is left alone
+TV_SOURCES = ("tv", "tv audio", "hdmi", "hdmi arc", "hdmi earc", "optical", "spdif")
+TV_CONTENT = ("x-sonos-htastream:",)
+# the night: from the chosen time until this (minutes after midnight)
+NIGHT_UNTIL = 6 * 60
 # Forhåndsvisning (0.89.0): the lamps as they were before it, and how long it may stand still before it ends by itself
 PREVIEW_SNAP = "hverdagsro_party_preview"
 PREVIEW_IDLE = timedelta(minutes=30)
@@ -88,6 +100,14 @@ DEFAULT: dict[str, Any] = {
     "preview": None,
     # 0.91.15: Styr selv: the party stays on its step until the next is chosen by hand, and says nothing by itself
     "hold": False,
+    # 0.92.0: the evening's log, the volumes Selskab set last and what the family changed since (so it is kept), and
+    # since when no music has played (the end "Når musikken er slukket")
+    "log": [],
+    "vset": {},
+    "vadj": {},
+    "quiet": None,
+    # 0.92.0: the party started by itself at its start, before its first step: the first step waits for its time
+    "wait": False,
 }
 
 
@@ -277,6 +297,12 @@ class Party:
         self._last_say: tuple[str, str | None] | None = None
         self._now: Callable[[], datetime] = dt_util.now
         self._break: asyncio.Task[None] | None = None
+        # 0.92.0: Stop during a speech ends it, and the music comes back where it was
+        self._hush = asyncio.Event()
+        # 0.92.0: speeches made before they are said: (plan, block, step, kind) -> text
+        self._ready: dict[tuple[str, str, str, str], str] = {}
+        self._premaking: asyncio.Task[None] | None = None
+        self._who: str | None = None
 
     # -------------------------------------------------------------------------------- state
     @property
@@ -288,6 +314,46 @@ class Party:
 
     def _save(self) -> None:
         self.family.changed()
+
+    def _log(self, kind: str, who: str | None = None, **params: Any) -> None:
+        """0.92.0: a line in the evening's log (what Selskab did, and what was pressed and by whom). A preview is not
+        logged."""
+        d = self.data
+        if d.get("preview"):
+            return
+        entry: dict[str, Any] = {"at": self._now().isoformat(timespec="seconds"), "k": kind, **params}
+        if who:
+            entry["who"] = who
+        log = d.setdefault("log", [])
+        log.append(entry)
+        del log[:-LOG_MAX]
+        self._save()
+
+    def _central(self) -> dict[str, Any]:
+        return self.family.data.get("settings", {}).get("party") or {}
+
+    def _on_tv(self, entity_id: str) -> bool:
+        """0.92.0: the speaker plays from the TV now (a soundbar's TV input): Selskab leaves it alone."""
+        st = self.hass.states.get(entity_id)
+        if st is None or st.state != "playing":
+            return False
+        source = str(st.attributes.get("source") or "").strip().lower()
+        content = str(st.attributes.get("media_content_id") or "").lower()
+        return source in TV_SOURCES or content.startswith(TV_CONTENT)
+
+    def _night(self) -> float:
+        """0.92.0: Dæmp om natten: the share of the volume after the chosen time (1 when it does not apply)."""
+        night = self._central().get("night") or {}
+        if not night.get("on"):
+            return 1.0
+        try:
+            at = _minutes(str(night.get("at") or "23:00"))
+        except ValueError:
+            return 1.0
+        now = self._now()
+        m = now.hour * 60 + now.minute
+        late = (m >= at or m < NIGHT_UNTIL) if at >= 12 * 60 else at <= m < NIGHT_UNTIL
+        return 1 - int(night.get("less", 25)) / 100 if late else 1.0
 
     def _find(self, plan_id: str | None, block_id: str | None) -> tuple[dict[str, Any], dict[str, Any], date] | None:
         for plan in self.family.data["planner"]["plans"]:
@@ -333,6 +399,15 @@ class Party:
             self.data["manual"] = None
         return by_time
 
+    def _waiting(self, times: list[tuple[datetime, dict[str, Any]]]) -> datetime | None:
+        """0.92.0: a party that started by itself before its first step: the first step begins at its own time (Start
+        nu begins it at once)."""
+        d = self.data
+        if not times or not d.get("wait") or d.get("preview") or d.get("manual") or d.get("applied"):
+            return None
+        first = times[0][0]
+        return first if self._now() < first else None
+
     def current(self) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], str] | None:
         """The running party's plan, block, step and scene (the step's, or one chosen by hand)."""
         if not self.data["active"]:
@@ -352,6 +427,11 @@ class Party:
             return True
         if mode == "off":
             return False
+        if not self.data["active"]:
+            return False
+        sched = self._schedule()
+        if sched and self._waiting(sched[2]):
+            return False
         cur = self.current()
         return bool(cur and cur[3] in PARTY_SCENES_ON)
 
@@ -362,6 +442,8 @@ class Party:
         speak = d.get("speak")
         if speak and speak.get("until") and speak["until"] < self._now().isoformat():
             speak = None
+        sched = self._schedule() if d["active"] else None
+        waiting = self._waiting(sched[2]) if sched else None
         return {
             "active": bool(d["active"] and cur),
             "plan": d["plan"],
@@ -377,6 +459,8 @@ class Party:
             "godnat": bool(d.get("godnat")),
             "speak": speak,
             "ended": d.get("ended"),
+            "waiting": waiting.isoformat() if waiting else None,
+            "log": list(d.get("log") or []),
             "preview": (
                 {"music": pv.get("music", True), "ai": pv.get("ai", True), "light": pv.get("light", True)}
                 if (pv := d.get("preview"))
@@ -433,7 +517,7 @@ class Party:
         if not d["active"]:
             due = self._due()
             if due:
-                await self.async_begin(due[0]["id"], due[1]["id"])
+                await self.async_begin(due[0]["id"], due[1]["id"], auto=True)
             return
         sched = self._schedule()
         if not sched or not sched[2]:
@@ -444,8 +528,14 @@ class Party:
         if pv and self._now() - datetime.fromisoformat(pv["at"]) > PREVIEW_IDLE:
             await self.async_end(sleep=True)
             return
-        if not pv and self._now() > times[-1][0] + TAIL:
-            await self.async_end(sleep=False)
+        if not pv:
+            why = self._over(block, times)
+            if why:
+                await self.async_end(sleep=False, why=why)
+                return
+        if self._waiting(times):
+            # 0.92.0: the first step begins at its own time, not when the party starts
+            await self._sync_light()
             return
         i = self._index(times)
         step = times[i][1]
@@ -454,8 +544,41 @@ class Party:
             d["applied"] = step["id"]
             d["override"] = None
             self._save()
+            hand = bool(d.get("manual")) and d["manual"] == step["id"]
+            self._log("step", self._who if hand else None, n=step.get("title") or "", hand=hand)
             await self._apply(block, step, previous)
+            self._premake(block, times, i)
         await self._sync_light()
+
+    def _over(self, block: dict[str, Any], times: list[tuple[datetime, dict[str, Any]]]) -> str | None:
+        """0.92.0: whether the party is over now: 3 hours after its last step, at its own end time, or when no music
+        has played for a while after its last step (Slutter)."""
+        now, last = self._now(), times[-1][0]
+        end = block["party"].get("end") or {}
+        mode = end.get("mode") or "tail"
+        if mode == "time" and end.get("t"):
+            at = step_times(times[0][0].date(), block["party"]["start"], [{"t": end["t"]}])[0][0]
+            if at > times[0][0] and now >= at:
+                return "time"
+        if now > last + TAIL:
+            return "tail"
+        if mode == "quiet" and now >= last:
+            players = [p for p in block["party"].get("music") or [] if self._usable(p)]
+            playing = any(
+                (st := self.hass.states.get(p)) is not None and st.state == "playing" and not self._on_tv(p)
+                for p in players
+            )
+            d = self.data
+            if playing or not players:
+                if d.get("quiet"):
+                    d["quiet"] = None
+                    self._save()
+            elif not d.get("quiet"):
+                d["quiet"] = now.isoformat()
+                self._save()
+            elif now - datetime.fromisoformat(d["quiet"]) >= QUIET:
+                return "quiet"
+        return None
 
     async def _apply(self, block: dict[str, Any], step: dict[str, Any], previous: dict[str, Any] | None) -> None:
         party = block["party"]
@@ -464,7 +587,9 @@ class Party:
         light = pv.get("light", True)
         if step.get("pause"):
             if music:
-                await self._call("media_player", "media_pause", {"entity_id": party.get("music") or []})
+                ids = [p for p in party.get("music") or [] if self._usable(p) and not self._on_tv(p)]
+                await self._call("media_player", "media_pause", {"entity_id": ids})
+                self._log("pause")
         elif previous is None or previous.get("pause") or previous.get("scene") != step.get("scene"):
             await self.apply_scene(party, step.get("scene", "Hygge"), with_music=music, with_light=light)
         if step.get("say") and pv and not pv.get("ai", True):
@@ -491,21 +616,26 @@ class Party:
             await self.async_look(cfg["look"])
         elif cfg.get("scene"):
             await self._call("scene", "turn_on", {"entity_id": cfg["scene"]})
-        players = [p for p in party.get("music") or [] if self._usable(p)]
+        usable = [p for p in party.get("music") or [] if self._usable(p)]
+        # 0.92.0: a speaker that plays from the TV is left alone (no playlist, no volume)
+        tv = [p for p in usable if self._on_tv(p)]
+        players = [p for p in usable if p not in tv]
+        if with_music and tv:
+            self._log("tv", ids=tv)
         if not players or not with_music:
             return
         playing = self.data.get("playing") or {}
         lead = self.hass.states.get(players[0])
-        going = bool(
-            cfg.get("uri")
-            and playing.get("uri") == cfg["uri"]
-            and playing.get("leader") == players[0]
-            and lead
-            and lead.state in PLAYING_STATES
-        )
+        # 0.92.0: the playlist goes on where it is, also after a pause and when the first speaker went to the TV
+        going = bool(cfg.get("uri") and playing.get("uri") == cfg["uri"] and lead and lead.state in PLAYING_STATES)
         if going:
-            if lead and lead.state != "playing":
+            members = set((lead.attributes.get("group_members") if lead else None) or [players[0]])
+            if len(players) > 1 and not set(players) <= members:
+                await self._call("media_player", "join", {"entity_id": players[0], "group_members": players[1:]})
+            stopped = [p for p in players if (st := self.hass.states.get(p)) is None or st.state != "playing"]
+            if stopped:
                 await self._call("media_player", "media_play", {"entity_id": players})
+                self._log("resume_music")
         elif cfg.get("uri"):
             from .music import music
 
@@ -518,19 +648,43 @@ class Party:
                     await music(self.hass).play(account, leader, cfg["uri"], "stop")
                     self.data["playing"] = {"uri": cfg["uri"], "leader": leader}
                     self._save()
+                    self._log("play", n=cfg.get("name") or "")
                 except (HomeAssistantError, TimeoutError) as err:
                     _LOGGER.warning("Selskab: the playlist could not start: %s", err)
         else:
             await self._call("media_player", "media_play", {"entity_id": players})
-        # 0.91.12: each speaker at its own volume (vols), else the scene's one volume (vol), else as it is
+        await self._volumes(cfg, players)
+
+    async def _volumes(self, cfg: dict[str, Any], players: list[str]) -> None:
+        """Each speaker at the scene's volume (0.91.12: its own, vols, else the scene's one, vol, else as it is).
+        0.92.0: lower at night (Dæmp om natten), and what the family turned up or down since Selskab set it last is
+        kept for the rest of the evening."""
+        d = self.data
         vols = cfg.get("vols") or {}
+        night = self._night()
+        vset: dict[str, int] = d.setdefault("vset", {})
+        vadj: dict[str, int] = d.setdefault("vadj", {})
+        speaking = bool(self._break and not self._break.done())
         by: dict[int, list[str]] = {}
         for p in players:
             v = vols.get(p, cfg.get("vol"))
-            if v is not None:
-                by.setdefault(int(v), []).append(p)
+            if v is None:
+                continue
+            st = self.hass.states.get(p)
+            level = st.attributes.get("volume_level") if st else None
+            if p in vset and isinstance(level, (int, float)) and not speaking:
+                now = round(float(level) * 100)
+                if abs(now - vset[p]) >= 2:
+                    vadj[p] = vadj.get(p, 0) + now - vset[p]
+            want = max(0, min(100, round(int(v) * night) + vadj.get(p, 0)))
+            vset[p] = want
+            by.setdefault(want, []).append(p)
+        if not by:
+            return
+        self._save()
         for v, ids in by.items():
             await self._call("media_player", "volume_set", {"entity_id": ids, "volume_level": v / 100})
+        self._log("vol", v={p: v for v, ids in by.items() for p in ids})
 
     async def async_look(self, look: dict[str, Any]) -> None:
         """A built scene on the lamps now (a scene, and Prøv på lamperne)."""
@@ -557,7 +711,15 @@ class Party:
             _LOGGER.warning("Selskab: %s.%s failed: %s", domain, service, err)
 
     # -------------------------------------------------------------------------------- from the screens
-    async def async_begin(self, plan_id: str, block_id: str, preview: dict[str, Any] | None = None) -> None:
+    async def async_begin(
+        self,
+        plan_id: str,
+        block_id: str,
+        preview: dict[str, Any] | None = None,
+        who: str | None = None,
+        auto: bool = False,
+    ) -> None:
+        self._who = who
         found = self._find(plan_id, block_id)
         if not found:
             raise HomeAssistantError("no such party")
@@ -586,13 +748,25 @@ class Party:
             preview=preview,
             # 0.91.11: a party begins with party mode following its scenes, not left on from the Party button
             mode="auto",
+            # 0.92.0: and without Styr selv or the party light left from the last party
+            hold=False,
+            light=DEFAULT["light"],
+            vset={},
+            vadj={},
+            quiet=None,
+            wait=auto and preview is None,
         )
+        self._ready.clear()
+        d.pop("before", None)
         if preview is None:
+            d["log"] = []
+            self._log("start", self._who)
             d["started"][f"{plan_id}:{block_id}:{day.isoformat()}"] = self._now().date().isoformat()
             # only the last 20 starts are remembered
             d["started"] = dict(list(d["started"].items())[-20:])
         self._save()
         await self._step()
+        self._who = None
 
     def _party_lamps(self, party: dict[str, Any]) -> list[str]:
         """Every lamp the party's scenes and party light can change."""
@@ -635,10 +809,11 @@ class Party:
             d["said"] = []
             await self.async_set(step=step)
 
-    async def async_end(self, sleep: bool) -> None:
+    async def async_end(self, sleep: bool, why: str | None = None, who: str | None = None) -> None:
         d = self.data
         if not d["active"]:
             return
+        self._log("end", who, why=why or ("sleep" if sleep else "hand"))
         players: list[str] = []
         found = self._find(d["plan"], d["block"])
         if found:
@@ -648,6 +823,11 @@ class Party:
             active=False, ended=None if preview else self._now().isoformat(), godnat=False, speak=None, preview=None
         )
         d["playing"] = None
+        # 0.92.0: Styr selv and Party do not stay on after the party (they would be on at the next one); Fortryd
+        # takes them back
+        d["before"] = {k: d.get(k) for k in ("hold", "manual", "mode", "light")}
+        d.update(hold=False, manual=None, mode="auto", light=DEFAULT["light"], quiet=None)
+        self._ready.clear()
         self._save()
         await self._stop_light()
         if preview and self.hass.states.get(f"scene.{PREVIEW_SNAP}"):
@@ -655,22 +835,23 @@ class Party:
         if sleep or (preview and preview.get("music", True)):
             await self._call("media_player", "media_pause", {"entity_id": players})
 
-    async def async_resume(self) -> bool:
+    async def async_resume(self, who: str | None = None) -> bool:
         """Take an ended party back (Fortryd), shortly after it ended."""
         d = self.data
         if d["active"] or not d.get("ended") or not self._find(d["plan"], d["block"]):
             return False
         if self._now() - datetime.fromisoformat(d["ended"]) > UNDO:
             return False
-        d.update(active=True, ended=None)
-        self._save()
+        d.update(active=True, ended=None, **(d.pop("before", None) or {}))
+        self._log("resume", who)
         await self._sync_light()
         return True
 
-    async def async_set(self, **changes: Any) -> None:
+    async def async_set(self, who: str | None = None, **changes: Any) -> None:
         """A step or scene chosen by hand, party mode, the party light, the Godnat check."""
         d = self.data
         cur = self.current()
+        self._who = who
         if "step" in changes:
             d["manual"] = changes["step"] or None
             d["override"] = None
@@ -689,6 +870,18 @@ class Party:
         if "mode" in changes and "light" not in changes and not was and self.party_on():
             d["light"] = "fra"
         self._save()
+        if d["active"]:
+            if "hold" in changes:
+                self._log("hold", who, on=d["hold"])
+                sched = self._schedule()
+                if d["hold"] and sched and cur:
+                    self._premake(cur[1], sched[2], self._index(sched[2]))
+            if "scene" in changes and cur:
+                self._log("scene", who, n=changes["scene"])
+            if "mode" in changes:
+                self._log("mode", who, v=changes["mode"])
+            if "light" in changes:
+                self._log("light", who, v=changes["light"])
         if "scene" in changes and cur:
             pv = d.get("preview") or {}
             await self.apply_scene(
@@ -699,6 +892,7 @@ class Party:
             )
         if "step" in changes:
             await self._step()
+        self._who = None
         await self._sync_light()
 
     # -------------------------------------------------------------------------------- the AI
@@ -741,8 +935,11 @@ class Party:
         again: bool = False,
         plan_id: str | None = None,
         block_id: str | None = None,
+        who: str | None = None,
     ) -> str:
-        """Say it now on the party's speakers (or a plan's, from Planlægger's Hør den)."""
+        """Say it now on the party's speakers (or a plan's, from Planlægger's Hør den).
+        0.92.0: the screens see it being made (prep), being said (say) or why it could not be said (fail); the speech
+        is made before the music stops, and a speaker that plays from the TV is left alone."""
         found = self._find(plan_id or self.data["plan"], block_id or self.data["block"])
         if not found:
             raise HomeAssistantError("no such party")
@@ -750,21 +947,131 @@ class Party:
         self._again = self._again + 1 if again else 0
         if again and self._last_say:
             kind, dish_id = self._last_say
+        cur = self.current() if not plan_id else None
+        step = cur[2] if cur and cur[1]["id"] == block["id"] else None
+        menu = block["party"].get("menu") or []
+        if dish_id is None and step is not None and kind == "ret":
+            dishes = dishes_for(step, menu)
+            dish_id = dishes[0]["id"] if dishes else None
         self._last_say = (kind, dish_id)
-        text = await self.text_for(plan, block, kind, dish_id, self._again)
         ai = block["party"].get("ai") or {}
-        speakers = [p for p in (ai.get("speakers") or block["party"].get("music") or []) if self._usable(p)]
-        engine = ai.get("tts") or next(iter(sorted(self.hass.states.async_entity_ids("tts"))), None)
-        seconds = min(90, 2 + len(text.split()) / 2.4)
+        voice = ai.get("voice") or ""
+        if self._break and not self._break.done():
+            self._fail("busy", who, voice)
+            return ""
         self.data["speak"] = {
-            "text": text,
-            "who": ai.get("voice") or "",
-            "until": (self._now() + timedelta(seconds=seconds)).isoformat(),
+            "text": "",
+            "who": voice,
+            "phase": "prep",
+            "until": (self._now() + timedelta(seconds=PREP_TIMEOUT + AI_TIMEOUT)).isoformat(),
         }
         self._save()
-        if engine and speakers:
-            await self._speak(engine, ai.get("voice") or "", text, speakers, ai.get("vol", 45), ai.get("vols"))
+        key = (plan["id"], block["id"], step["id"] if step else "", kind)
+        text = None if again else self._ready.pop(key, None)
+        if text is None:
+            text = await self.text_for(plan, block, kind, dish_id, self._again)
+        asked = [p for p in (ai.get("speakers") or block["party"].get("music") or []) if self._usable(p)]
+        speakers = [p for p in asked if not self._on_tv(p)]
+        engine = ai.get("tts") or next(iter(sorted(self.hass.states.async_entity_ids("tts"))), None)
+        if not engine:
+            self._fail("tts", who, voice, text)
+            return text
+        if not speakers:
+            if asked:
+                self._log("tv", ids=asked)
+            self._fail("tv" if asked else "speakers", who, voice, text)
+            return text
+        night = self._night()
+        volume = None if ai.get("vol") is None else round(int(ai["vol"]) * night)
+        vols = {p: round(int(v) * night) for p, v in (ai.get("vols") or {}).items()} or None
+        seconds = min(90, 2 + len(text.split()) / 2.4)
+
+        def ready() -> None:
+            self.data["speak"] = {
+                "text": text,
+                "who": voice,
+                "phase": "say",
+                "until": (self._now() + timedelta(seconds=seconds + 3)).isoformat(),
+            }
+            self._log("say", who, n=kind, v={p: (vols or {}).get(p, volume) for p in speakers})
+
+        why = await self._speak(engine, voice, text, speakers, volume, vols, ready=ready)
+        if why:
+            self._fail(why, who, voice, text)
         return text
+
+    def _fail(self, why: str, who: str | None, voice: str, text: str = "") -> None:
+        """0.92.0: the speech could not be said: the screens say why for a little while."""
+        self.data["speak"] = {
+            "text": text,
+            "who": voice,
+            "phase": "fail",
+            "why": why,
+            "until": (self._now() + FAIL_SHOW).isoformat(),
+        }
+        self._log("sayfail", who, why=why)
+
+    def _premake(self, block: dict[str, Any], times: list[tuple[datetime, dict[str, Any]]], i: int) -> None:
+        """0.92.0: the next speeches are made while the party goes on (the step now, when Styr selv waits for
+        Præsentér, and the next step with ✦), so Præsentér only has to play them."""
+        if self.data.get("preview") or (self._premaking and not self._premaking.done()):
+            return
+        party = block["party"]
+        menu = party.get("menu") or []
+        want = []
+        for j in (i, i + 1):
+            if j < len(times) and times[j][1].get("say") and times[j][1]["id"] not in self.data["said"]:
+                want.append(times[j][1])
+        if not want:
+            return
+        plan_id, block_id = self.data["plan"], self.data["block"]
+
+        async def make() -> None:
+            found = self._find(plan_id, block_id)
+            if not found:
+                return
+            plan, blk, _day = found
+            ai = blk["party"].get("ai") or {}
+            engine = ai.get("tts") or next(iter(sorted(self.hass.states.async_entity_ids("tts"))), None)
+            for step in want:
+                kind = kind_for(step, menu)
+                key = (plan_id, block_id, step["id"], kind)
+                if key in self._ready:
+                    continue
+                dishes = dishes_for(step, menu)
+                text = await self.text_for(plan, blk, kind, dishes[0]["id"] if dishes else None)
+                self._ready[key] = text
+                media_id = self._media_id(engine, ai.get("voice") or "", text) if engine else None
+                if media_id:
+                    await self._prepare(media_id)
+
+        self._premaking = self.hass.async_create_background_task(make(), "hverdagsro party speech")
+
+    def _media_id(self, engine: str, voice: str, text: str) -> str | None:
+        from homeassistant.components.tts import generate_media_source_id
+
+        options = {"voice": voice} if voice else None
+        for language in ("da-DK", "da", None):
+            try:
+                return generate_media_source_id(self.hass, text, engine, language=language, options=options, cache=True)
+            except HomeAssistantError as err:
+                _LOGGER.debug("Selskab: %s cannot speak %s: %s", engine, language, err)
+        return None
+
+    async def _prepare(self, media_id: str) -> bool:
+        """0.92.0: the speech is made now (and kept), before the music stops, so the speaker can play it at once."""
+        from homeassistant.components import tts
+
+        get = getattr(tts, "async_get_media_source_audio", None)
+        if get is None:
+            return True
+        try:
+            async with asyncio.timeout(PREP_TIMEOUT):
+                await get(self.hass, media_id)
+        except (HomeAssistantError, TimeoutError, ValueError, KeyError) as err:
+            _LOGGER.warning("Selskab: the speech could not be made: %s", err)
+            return False
+        return True
 
     async def _speak(
         self,
@@ -774,33 +1081,29 @@ class Party:
         speakers: list[str],
         volume: int | None = None,
         vols: dict[str, int] | None = None,
-    ) -> None:
-        from homeassistant.components.tts import generate_media_source_id
-
-        options = {"voice": voice} if voice else None
-        media_id = None
-        for language in ("da-DK", "da", None):
-            try:
-                media_id = generate_media_source_id(
-                    self.hass, text, engine, language=language, options=options, cache=True
-                )
-                break
-            except HomeAssistantError as err:
-                _LOGGER.debug("Selskab: %s cannot speak %s: %s", engine, language, err)
+        ready: Callable[[], None] | None = None,
+    ) -> str | None:
+        """Say the text on the speakers; None when it is being said, else why not (audio, busy)."""
+        media_id = self._media_id(engine, voice, text)
         if media_id is None:
             _LOGGER.warning("Selskab: %s cannot speak Danish", engine)
-            return
+            return "audio"
         # 0.91.16: on Sonos the music pauses, the voice is played as a song at its volume, and the music comes back.
         # A Sonos announcement is a clip the speaker fetches itself, and a long AI text is not made in time for it.
         sonos = [p for p in speakers if self._platform(p) == "sonos"]
+        if sonos and self._break and not self._break.done():
+            _LOGGER.info("Selskab: a message is already being said")
+            return "busy"
+        if not await self._prepare(media_id):
+            return "audio"
+        if ready:
+            ready()
         if sonos:
-            if self._break and not self._break.done():
-                _LOGGER.info("Selskab: a message is already being said")
-                return
-            self._break = self.hass.async_create_task(self._say_break(sonos, media_id, volume, vols or {}))
+            self._hush = asyncio.Event()
+            self._break = self.hass.async_create_task(self._say_break(sonos, media_id, volume, vols or {}, text))
             speakers = [p for p in speakers if p not in sonos]
             if not speakers:
-                return
+                return None
         # 0.91.15: each speaker at its own voice volume (vols), else the voice's one volume
         by: dict[int | None, list[str]] = {}
         for p in speakers:
@@ -808,6 +1111,7 @@ class Party:
             by.setdefault(None if v is None else int(v), []).append(p)
         for vol_, ids in by.items():
             await self._say_on(ids, media_id, vol_)
+        return None
 
     def _platform(self, entity_id: str) -> str | None:
         from homeassistant.helpers import entity_registry as er
@@ -821,10 +1125,23 @@ class Party:
         members = (st.attributes.get("group_members") if st else None) or []
         return members[0] if members and isinstance(members[0], str) else entity_id
 
-    async def _say_break(self, speakers: list[str], media_id: str, volume: int | None, vols: dict[str, int]) -> None:
-        """Pause, the voice at its volume, then the music as it was (Sonos snapshot and restore)."""
+    async def _wait(self, seconds: float, until: Callable[[], bool]) -> None:
+        """Wait until the test holds, Stop is pressed, or the time is up."""
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(seconds):
+                while not until() and not self._hush.is_set():
+                    await asyncio.sleep(0.5)
+
+    async def _say_break(
+        self, speakers: list[str], media_id: str, volume: int | None, vols: dict[str, int], text: str = ""
+    ) -> None:
+        """Pause, the voice at its volume, then the music as it was (Sonos snapshot and restore).
+        0.92.0: Stop ends the voice and the music comes back where it was; music that does not come back after the
+        restore is started again."""
         heads = list(dict.fromkeys(self._coordinator(p) for p in speakers))
         keep = list(dict.fromkeys([*heads, *speakers]))
+        lead = heads[0]
+        was = [h for h in heads if (st := self.hass.states.get(h)) is not None and st.state == "playing"]
         await self._call("sonos", "snapshot", {"entity_id": keep, "with_group": True})
         try:
             await self._call("media_player", "media_pause", {"entity_id": heads})
@@ -837,18 +1154,28 @@ class Party:
                 "play_media",
                 {"entity_id": heads, "media_content_id": media_id, "media_content_type": "music"},
             )
-            lead = heads[0]
-            with contextlib.suppress(TimeoutError):
-                async with asyncio.timeout(30):
-                    while (st := self.hass.states.get(lead)) is None or st.state != "playing":
-                        await asyncio.sleep(0.5)
-            with contextlib.suppress(TimeoutError):
-                async with asyncio.timeout(300):
-                    while (st := self.hass.states.get(lead)) is not None and st.state == "playing":
-                        await asyncio.sleep(0.5)
-            await asyncio.sleep(0.5)
+
+            def state() -> str | None:
+                st = self.hass.states.get(lead)
+                return st.state if st else None
+
+            await self._wait(30, lambda: state() == "playing")
+            await self._wait(300, lambda: state() != "playing")
+            if not self._hush.is_set():
+                await asyncio.sleep(0.5)
         finally:
             await self._call("sonos", "restore", {"entity_id": keep, "with_group": True})
+            sp = self.data.get("speak") or {}
+            if sp.get("phase") == "say" and sp.get("text") == text:
+                self.data["speak"] = None
+                self._save()
+            if not self._hush.is_set():
+                self._log("said")
+        if was:
+            await asyncio.sleep(2)
+            gone = [h for h in was if (st := self.hass.states.get(h)) is None or st.state != "playing"]
+            if gone:
+                await self._call("media_player", "media_play", {"entity_id": gone})
 
     async def _say_on(self, speakers: list[str], media_id: str, volume: int | None) -> None:
         await self._call(
@@ -928,21 +1255,50 @@ class Party:
         await self._speak(engine, ai.get("voice") or "", text, usable, ai.get("vol", 45), ai.get("vols"))
         return usable
 
-    async def async_hush(self) -> None:
-        """Stop the speech: the speakers stop and take up the music again."""
+    async def async_voicetest(self, who: str | None = None) -> list[str]:
+        """0.92.0: Prøv stemmen: a short sentence on the voice's speakers at the voice's volume (and the night's)."""
+        c = self._central()
+        ai = c.get("ai") or {}
+        engine = ai.get("tts") if ai.get("tts") and self.hass.states.get(ai["tts"]) else None
+        engine = engine or next(iter(sorted(self.hass.states.async_entity_ids("tts"))), None)
+        if not engine:
+            raise HomeAssistantError("no tts")
+        speakers = [p for p in (ai.get("speakers") or c.get("music") or []) if self._usable(p) and not self._on_tv(p)]
+        if not speakers:
+            raise HomeAssistantError("no speakers")
+        night = self._night()
+        volume = round(int(ai.get("vol", 45)) * night)
+        vols = {p: round(int(v) * night) for p, v in (ai.get("vols") or {}).items()} or None
+        why = await self._speak(engine, ai.get("voice") or "", "Sådan lyder stemmen i aften.", speakers, volume, vols)
+        if why:
+            raise HomeAssistantError(f"the voice could not be said: {why}")
+        if self.data["active"]:
+            self._log("say", who, n="test", v={p: (vols or {}).get(p, volume) for p in speakers})
+        return speakers
+
+    async def async_hush(self, who: str | None = None) -> None:
+        """Stop the speech. 0.92.0: on Sonos the voice ends and the music comes back where it was (it is not started
+        from the beginning again); other speakers stop the announcement."""
         self.data["speak"] = None
         self._save()
+        if self.data["active"]:
+            self._log("hush", who)
+        if self._break and not self._break.done():
+            self._hush.set()
+            return
         found = self._find(self.data["plan"], self.data["block"])
         if not found:
             return
         party = found[1]["party"]
-        speakers = [p for p in ((party.get("ai") or {}).get("speakers") or party.get("music") or []) if self._usable(p)]
+        asked = (party.get("ai") or {}).get("speakers") or party.get("music") or []
+        speakers = [p for p in asked if self._usable(p) and not self._on_tv(p) and self._platform(p) != "sonos"]
+        if not speakers:
+            return
         await self._call("media_player", "media_stop", {"entity_id": speakers})
         cur = self.current()
         if cur and not cur[2].get("pause"):
-            await self._call(
-                "media_player", "media_play", {"entity_id": [p for p in party.get("music") or [] if self._usable(p)]}
-            )
+            music = [p for p in party.get("music") or [] if p in speakers]
+            await self._call("media_player", "media_play", {"entity_id": music})
 
     # -------------------------------------------------------------------------------- the party light
     def _lamps(self) -> list[str]:

@@ -18,7 +18,7 @@ import { svg } from "./hv-icons.js";
 import { position, mmss } from "./hv-deck.js";
 import { mediaPic } from "./hv-rooms.js";
 import { kitchenQueue } from "./hv-music.js";
-import { model, LIGHTS, SCN, dot } from "./hv-party.js";
+import { model, LIGHTS, SCN, dot, speakNow } from "./hv-party.js";
 
 const MIX = 4500; // ms the two decks spin together when the song changes
 const SPIN = 1800; // ms per turn of the platter
@@ -179,8 +179,10 @@ function lightsHtml(ctx, ps, cls) {
   return LIGHTS.map(([k, n], i) => `<button class="djm-lb m${i}${ps.light === k ? " on" : ""}" data-act="py-light" data-v="${k}" aria-pressed="${ps.light === k}"><i></i>${esc(T(ctx, n))}</button>`).join("");
 }
 function mixLabel(ctx, D, play, ps) {
-  const sp = ps.speak;
-  if (sp && (!sp.until || new Date(sp.until) > Date.now())) return T(ctx, "Musikken er skruet ned: {n} taler", { n: sp.who || "AI" });
+  // 0.92.0: the speech is being made (prep), being said (say); one that could not be said changes nothing here
+  const sp = speakNow(ctx);
+  if (sp?.phase === "prep") return T(ctx, "Laver talen …");
+  if (sp?.phase === "say") return T(ctx, "Musikken er skruet ned: {n} taler", { n: sp.who || "AI" });
   if (!play && !mixing(D)) return T(ctx, "På pause");
   if (mixing(D)) return T(ctx, "Mixer over til {t}", { t: D.cur?.t || "" });
   return T(ctx, "Mixer automatisk til næste nummer");
@@ -373,6 +375,7 @@ export const en = {
   "Pause eller afspil": "Pause or play",
   "Start nummeret forfra": "Start the song again",
   "Musikken er skruet ned: {n} taler": "The music is turned down: {n} is speaking",
+  "Laver talen …": "Making the speech …",
   "På pause": "Paused",
   "Mixer over til {t}": "Mixing over to {t}",
   "Mixer automatisk til næste nummer": "Mixes to the next song by itself",

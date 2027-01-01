@@ -483,6 +483,141 @@ const CDNY = (mode) => `(async () => { ${READY} ${SEED(true)}
   return 'Godt nytår over the house';
 })()`;
 
+/* 0.92.0: a log of the evening (party.log), a few entries of each sort */
+const LOG = `[
+  { at: new Date(Date.now() - 130 * 60000).toISOString(), k: 'start' },
+  { at: new Date(Date.now() - 125 * 60000).toISOString(), k: 'scene', n: 'Hygge' },
+  { at: new Date(Date.now() - 124 * 60000).toISOString(), k: 'play', n: 'Aftenlister' },
+  { at: new Date(Date.now() - 123 * 60000).toISOString(), k: 'vol', v: { 'media_player.stue': 8 } },
+  { at: new Date(Date.now() - 60 * 60000).toISOString(), k: 'tv', ids: ['media_player.stue'] },
+  { at: new Date(Date.now() - 20 * 60000).toISOString(), k: 'say', n: 'velkomst', v: { 'media_player.stue': 32 } },
+  { at: new Date(Date.now() - 19 * 60000).toISOString(), k: 'sayfail', why: 'tv' },
+  { at: new Date(Date.now() - 12 * 60000).toISOString(), k: 'hold', on: true, who: 'Voksen' },
+  { at: new Date(Date.now() - 10 * 60000).toISOString(), k: 'step', n: 'Middagen', hand: true, who: 'Voksen' },
+  { at: new Date(Date.now() - 9 * 60000).toISOString(), k: 'mode', v: 'on' },
+  { at: new Date(Date.now() - 8 * 60000).toISOString(), k: 'light', v: 'puls' },
+  { at: new Date(Date.now() - 7 * 60000).toISOString(), k: 'weird' }
+]`;
+const KKOPEN = `p.setAttribute('screen', 'koekken'); p._kkStarted = false; p.requestRender(true); await wait(1400);
+  ${SEED(true, true)} await wait(300);
+  root.querySelector('.kk-c[data-kk=selskab] .kk-hit').click(); await wait(1000);
+  root.querySelector('.kk-c[data-kk=selskab] .kk-open').click(); await wait(1200);
+  if (!root.querySelector('.spp')) throw new Error('no Selskab popup');`;
+
+/* 0.92.0: the speech's phases: prep (Laver talen … with Stop), fail (why, Luk that closes it here), in the popup, on
+   the desk's label and on Hjem's card; and party.waiting: "Første punkt kl. …" with the first step. */
+const SPEECH = (where) => `(async () => { ${READY} ${SEED(true, true)}
+  const sp = (o) => { ctx.data.party = { ...ctx.data.party, speak: { who: '', until: new Date(Date.now() + 20000).toISOString(), ...o } }; ctx.render(true); };
+  const pop = '${where}' === 'pop';
+  if (pop) { ${KKOPEN} }
+  const Q = (s) => root.querySelector(s);
+  const B = pop ? '.spp .ais' : '.sx-card .py-speak';
+  sp({ phase: 'prep', text: '' }); await wait(600);
+  let b = Q(B); if (!b || !b.classList.contains('prep') || !/Laver talen|Making the speech/.test(b.textContent)) throw new Error('no prep banner: ' + (b && b.outerHTML.slice(0, 200)));
+  if (!b.querySelector('[data-act=py-hush]') || b.querySelector('[data-act=py-again]')) throw new Error('prep: Stop without Ny tekst');
+  if (pop && !/Laver talen|Making the speech/.test(Q('.spp [data-dj-ft]')?.textContent || '')) throw new Error('the desk does not say the speech is being made: ' + Q('.spp [data-dj-ft]')?.textContent);
+  sp({ phase: 'say', text: 'Skål for aftenen.' }); await wait(500);
+  b = Q(B); if (!b || b.classList.contains('prep') || !/Skål for aftenen/.test(b.textContent) || !b.querySelector('[data-act=py-again]')) throw new Error('say');
+  sp({ phase: 'fail', text: '', why: 'tv' }); await wait(500);
+  b = Q(B); if (!b || !b.classList.contains('fail') || !/Talen kunne ikke siges|could not be said/.test(b.textContent) || !/TV/.test(b.textContent)) throw new Error('no fail banner: ' + (b && b.textContent));
+  if (b.querySelector('[data-act=py-again]')) throw new Error('fail has Ny tekst');
+  if (pop && /skruet ned|turned down/.test(Q('.spp [data-dj-ft]')?.textContent || '')) throw new Error('the desk still says someone speaks');
+  const r = b.getBoundingClientRect(); if (r.right > innerWidth + 1 || r.left < -1) throw new Error('the banner sticks out');
+  b.querySelector('[data-act=py-spx]').click(); await wait(400);
+  if (Q(B)) throw new Error('Luk did not close the fail banner');
+  // waiting for the first step
+  const w = new Date(Date.now() + 25 * 60000), hm = String(w.getHours()).padStart(2, '0') + '.' + String(w.getMinutes()).padStart(2, '0');
+  ctx.data.party = { ...ctx.data.party, speak: null, step: null, waiting: w.toISOString() }; ctx.render(true); await wait(600);
+  const line = pop ? Q('.spp .spp-now') : Q('.sx-card .sx-nowln');
+  if (!line || !line.querySelector('small').textContent.includes(hm) || !/Første punkt|First step/.test(line.textContent) || !/Velkomst/.test(line.querySelector('b').textContent)) throw new Error('the waiting line: ' + (line && line.textContent));
+  return 'speech phases and waiting (' + '${where}' + ')';
+})()`;
+
+/* 0.92.0: Aftenens log in the popup: a small button under the scenes, a list newest first with who, and back. */
+const LOGPOP = `(async () => { ${READY} ${SEED(true, true)} ${KKOPEN}
+  ctx.data.party = { ...ctx.data.party, log: ${LOG} }; ctx.render(true); await wait(500);
+  const btn = root.querySelector('.spp .spp-right .spp-logb'); if (!btn) throw new Error('no Aftenens log button');
+  btn.click(); await wait(500);
+  const rows = [...root.querySelectorAll('.spp .spl .spl-r')]; if (rows.length !== 11) throw new Error('the log rows: ' + rows.length);
+  if (!/Partylys|Party light/.test(rows[0].textContent) || !/startede|started/.test(rows.at(-1).textContent)) throw new Error('not newest first: ' + rows[0].textContent);
+  const st = rows.find((r) => r.classList.contains('k-step')); if (!/valgt i hånden|chosen by hand/.test(st.textContent) || !/Voksen/.test(st.querySelector('small')?.textContent || '')) throw new Error('the step line: ' + st.textContent);
+  if (!rows.some((r) => /Stue/.test(r.textContent) && /32 %/.test(r.textContent))) throw new Error('the say volumes');
+  if (!rows.some((r) => r.classList.contains('k-tv') && /TV/.test(r.textContent))) throw new Error('the TV line');
+  if (!/^\\d\\d\\.\\d\\d$/.test(rows[0].querySelector('time').textContent)) throw new Error('the time: ' + rows[0].querySelector('time').textContent);
+  for (const r of rows) { const b = r.getBoundingClientRect(); if (b.right > innerWidth + 1) throw new Error('a row sticks out'); }
+  root.querySelector('.spp .spl-bk').click(); await wait(500);
+  if (root.querySelector('.spp .spl') || !root.querySelector('.spp .spp-left .stl')) throw new Error('back did not go back');
+  return 'Aftenens log: ' + rows.length + ' rows';
+})()`;
+
+/* 0.92.0: the party ends while the popup is open: Tak for i aften, when, Fortryd within the minute, Aftenens log and
+   Luk; it closes by itself (the wait shortened here), and the kitchen does not open it again. */
+const ENDED = `(async () => { ${READY} ${SEED(true, true)} ${KKOPEN}
+  const P = await import('/custom_components/hverdagsro/frontend/hv-party-pop.js');
+  const endIt = (ago) => { ctx.data.party = { active: false, plan: 'pfest', block: 'bp', ended: new Date(Date.now() - ago).toISOString(), log: [...${LOG}, { at: new Date().toISOString(), k: 'end', why: 'sleep', who: 'Voksen' }] }; ctx.render(true); };
+  endIt(2000); await wait(700);
+  const e = () => root.querySelector('.spp.spp-end');
+  if (!e() || !/Tak for i aften|Thank you for tonight/.test(e().textContent)) throw new Error('no end view');
+  if (!/\\d\\d\\.\\d\\d/.test(e().querySelector('.spe-t')?.textContent || '') || !/Godnat|Good night/.test(e().querySelector('.spe-t').textContent)) throw new Error('when it ended: ' + e().querySelector('.spe-t')?.textContent);
+  if (!e().querySelector('[data-act=py-resume]') || !e().querySelector('[data-close]')) throw new Error('no Fortryd or Luk');
+  const c0 = calls.length; e().querySelector('[data-act=py-resume]').click(); await wait(400);
+  if (!calls.slice(c0).some((c) => c.type === 'hverdagsro/party/resume')) throw new Error('Fortryd did not send');
+  // the log in the end view
+  e().querySelector('[data-act=spp-log]').click(); await wait(400);
+  if (!root.querySelector('.spp.spp-end .spl .spl-r.k-end')) throw new Error('the log in the end view');
+  root.querySelector('.spp .spl-bk').click(); await wait(400);
+  // after the minute: no Fortryd
+  endIt(70000); await wait(1400);
+  if (!e() || e().querySelector('[data-act=py-resume]')) throw new Error('Fortryd after the minute');
+  const r = e().querySelector('.spe').getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth + 1) throw new Error('the end view sticks out');
+  P._setEndWait(1500); await wait(2600);
+  if (root.querySelector('.spp')) throw new Error('the end view did not close by itself');
+  ctx.render(true); await wait(1500);
+  if (root.querySelector('.spp, .sheet.spp-sheet')) throw new Error('the kitchen opened it again');
+  P._setEndWait(60000);
+  return 'end view: Tak for i aften, Fortryd, log, closes by itself';
+})()`;
+
+/* 0.92.0: Planlægger › Selskab: Prøv stemmen, Dæmp om natten; the block's Slutter. */
+const SET92 = `(async () => { ${READY} ${SEED(false)}
+  ctx.go('plan:pfest/d1'); await wait(1000);
+  // the block: Slutter
+  const endC = (v) => root.querySelector('.pn-party .pp-endr [data-act=pp-end][data-v=' + v + ']');
+  if (!endC('tail') || endC('tail').getAttribute('aria-pressed') !== 'true' || !endC('quiet') || !endC('time')) throw new Error('no Slutter row');
+  const PA = () => ctx.data.planner.plans.find((x) => x.id === 'pfest').blocks[0].party;
+  endC('quiet').click(); await wait(500);
+  if (PA().end?.mode !== 'quiet' || endC('quiet').getAttribute('aria-pressed') !== 'true') throw new Error('quiet was not saved: ' + JSON.stringify(PA().end));
+  endC('time').click(); await wait(500);
+  if (PA().end?.mode !== 'time' || !/^\\d\\d:\\d\\d$/.test(PA().end.t || '')) throw new Error('time was not saved: ' + JSON.stringify(PA().end));
+  const ti = root.querySelector('.pn-party .pp-endr [data-in=pp-endt]'); if (!ti) throw new Error('no time for the end');
+  ti.value = '01:30'; ti.dispatchEvent(new Event('change', { bubbles: true })); await wait(500);
+  if (PA().end.t !== '01:30') throw new Error('the end time was not saved: ' + JSON.stringify(PA().end));
+  { const r = root.querySelector('.pn-party .pp-endr').getBoundingClientRect(), b = root.querySelector('.pn-party .pp').getBoundingClientRect(); if (r.right > b.right + 1) throw new Error('the Slutter row sticks out'); }
+  root.querySelector('.pn-party [data-act=pp-set]').click(); await wait(900);
+  const page = () => root.querySelector('.pp-setp');
+  // Prøv stemmen
+  const vt = page().querySelector('[data-act=ps-voicetest]'); if (!vt || !vt.parentElement.querySelector('[data-act=ps-hear]')) throw new Error('no Prøv stemmen next to Hør den');
+  vt.click(); await wait(500);
+  if (!calls.some((c) => c.type === 'hverdagsro/party/voicetest')) throw new Error('Prøv stemmen did not send');
+  // Dæmp om natten
+  page().querySelector('[data-act=ps-ai][data-f=tone][data-v=formel]').click(); await wait(400);
+  if (page().querySelector('[data-in=ps-night]')) throw new Error('night fields while off');
+  page().querySelector('[data-act=ps-night]').click(); await wait(500);
+  let N = ctx.data.settings.party.night; if (!N?.on || N.at !== '23:00' || N.less !== 25) throw new Error('night on: ' + JSON.stringify(N));
+  const at = page().querySelector('[data-in=ps-night][data-f=at]'); at.value = '22:30'; at.dispatchEvent(new Event('change', { bubbles: true })); await wait(500);
+  const ls = page().querySelector('[data-in=ps-night][data-f=less]'); ls.value = '40'; ls.dispatchEvent(new Event('input', { bubbles: true }));
+  if (!/40/.test(ls.parentElement.textContent)) throw new Error('the slider label');
+  ls.dispatchEvent(new Event('change', { bubbles: true })); await wait(500);
+  N = ctx.data.settings.party.night; if (N.at !== '22:30' || N.less !== 40 || !N.on) throw new Error('night: ' + JSON.stringify(N));
+  if (ctx.data.settings.party.ai?.tone !== 'formel') throw new Error('the tone was lost');
+  // another setting keeps the night
+  page().querySelector('[data-act=ps-white]').click(); await wait(500);
+  if (ctx.data.settings.party.night?.less !== 40) throw new Error('the night was lost by another setting');
+  const w = page().getBoundingClientRect(); if (w.right > innerWidth + 1) throw new Error('the page sticks out');
+  for (const el of page().querySelectorAll('.pp-night > *, .pp-hears > *')) if (el.getBoundingClientRect().right > w.right + 1) throw new Error('sticks out: ' + el.className);
+  return 'Prøv stemmen, Dæmp om natten, Slutter';
+})()`;
+
 const phone = ["--narrow", "--width", "390", "--height", "844"];
 export const runs = [
   ["--view", "hjem", ...phone, "--eval", HOME(true)],
@@ -510,4 +645,13 @@ export const runs = [
   ["--view", "planer", ...phone, "--eval", SETTINGS],
   ["--view", "planer", "--width", "1280", "--dark", "--eval", SETTINGS],
   ["--view", "planer", "--width", "1280", "--eval", STARTERS],
+  ["--view", "hjem", ...phone, "--eval", SPEECH("home")],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", SPEECH("pop")],
+  ["--view", "hjem", ...phone, "--user", "tablet", "--lang", "en", "--eval", SPEECH("pop")],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", LOGPOP],
+  ["--view", "hjem", ...phone, "--user", "tablet", "--eval", LOGPOP],
+  ["--view", "hjem", "--width", "1280", "--height", "800", "--user", "tablet", "--eval", ENDED],
+  ["--view", "hjem", ...phone, "--user", "tablet", "--lang", "en", "--eval", ENDED],
+  ["--view", "planer", "--width", "1280", "--eval", SET92],
+  ["--view", "planer", ...phone, "--dark", "--eval", SET92],
 ];

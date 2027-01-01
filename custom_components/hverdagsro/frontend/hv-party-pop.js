@@ -12,7 +12,8 @@
 import { esc } from "./hv-core.js";
 import { svg } from "./hv-icons.js";
 import { own } from "./hv-text.js";
-import { model, dishes, foodFor, imgUrl, SCN, SCENES, UI, dot, startT, partyName, sayKind, countdown, wifiUrl, deskHtml } from "./hv-party.js";
+import { model, dishes, foodFor, imgUrl, SCN, SCENES, UI, dot, startT, partyName, sayKind, countdown, wifiUrl, deskHtml, speakNow, waitingT } from "./hv-party.js";
+import { logHtml, hasLog, hhmm } from "./hv-party-log.js";
 import { kitchenQueue } from "./hv-music.js";
 
 /* The prototype's AI star (✦). */
@@ -43,13 +44,15 @@ function holdBtns(ctx, M) {
   }`;
 }
 function head(ctx, M) {
-  const t = ctx.t, s = M.step, sc = scn(M.live ? M.scene || s?.scene : M.steps[0]?.scene);
+  // 0.92.0: started, but waiting for the first step
+  const wt = waitingT(M);
+  const t = ctx.t, s = wt ? M.steps[0] : M.step, sc = scn(M.live ? M.scene || s?.scene : M.steps[0]?.scene);
   const since = dot(M.P.start || M.steps[0]?.t);
   // the prototype's pp-cd: the time to midnight while more than a minute is left (the kitchen shows the last minute)
   const cd0 = countdown(M), cd = cd0 && cd0.left > 60e3 ? cd0 : null;
   const wifi = M.P.wifi ? wifiUrl(ctx, M.P.wifi) : "";
   const now = M.live
-    ? `<div class="spp-now"><small>${esc(t("Nu · {t}", { t: dot(s?.t) }))}</small><b>${esc(s?.title || "")}</b><span>${esc(t("Scene: {s}", { s: t(sc.n) }))}</span></div><button class="ai-pill dark" data-act="py-say" data-k="${esc(sayKind(M, s))}">${AI}${esc(t("Præsentér"))}</button>${holdBtns(ctx, M)}`
+    ? `<div class="spp-now"><small>${esc(wt ? t("Første punkt kl. {t}", { t: wt }) : t("Nu · {t}", { t: dot(s?.t) }))}</small><b>${esc(s?.title || "")}</b><span>${esc(t("Scene: {s}", { s: t(sc.n) }))}</span></div><button class="ai-pill dark" data-act="py-say" data-k="${esc(sayKind(M, s))}">${AI}${esc(t("Præsentér"))}</button>${holdBtns(ctx, M)}`
     : `<div class="spp-now"><small>${esc(t("Starter kl. {t}", { t: dot(startT(M)) }))}</small><b>${esc(M.steps[0]?.title || "")}</b><span>${esc(t("Scene: {s}", { s: t(sc.n) }))}</span></div><button class="ai-pill dark" data-act="py-start" data-plan="${esc(M.p.id)}" data-blk="${esc(M.b.id)}">${svg("play")}${esc(t("Start nu"))}</button>`;
   return `<header class="spp-h">
   <div class="spp-ic">${svg(M.live ? sc.ic : M.k.ic)}</div>
@@ -144,18 +147,72 @@ function scenes(ctx, M) {
   return `<div class="spp-scenes"><span class="spp-sl">${esc(t("Scene"))}</span>${sceneKeys(M).map((k) => `<button class="spp-sc${M.scene === k ? " on" : ""}" style="${scStyle(k)}" aria-pressed="${M.scene === k}" data-act="py-scene" data-v="${k}"><span class="ic">${svg(SCN[k].ic)}</span>${esc(t(SCN[k].n))}</button>`).join("")}</div>`;
 }
 
-/* What the AI says now: the banner over the bottom of the page. */
+/* What the AI says now: the banner over the bottom of the page. 0.92.0: while the speech is being made (prep) it says
+   so with Stop; a speech that could not be said says why, with Luk. */
 function speaking(ctx) {
-  const sp = ctx.data?.party?.speak;
-  if (!sp?.text || (sp.until && new Date(sp.until) < new Date())) return "";
-  return `<div class="ais" role="status"><span class="ais-w"><i></i><i></i><i></i><i></i><i></i></span><span class="ais-t"><b>${esc(sp.who || ctx.t("Præsentér"))}</b><small>${esc(sp.text)}</small></span><button class="ais-again" data-act="py-again">${esc(ctx.t("Ny tekst"))}</button><button data-act="py-hush">${esc(ctx.t("Stop"))}</button></div>`;
+  const sp = speakNow(ctx);
+  if (!sp) return "";
+  const t = ctx.t, w = `<span class="ais-w"><i></i><i></i><i></i><i></i><i></i></span>`;
+  if (sp.phase === "prep") return `<div class="ais prep" role="status">${w}<span class="ais-t"><b>${esc(sp.who || t("Præsentér"))}</b><small>${esc(t("Laver talen …"))}</small></span><button data-act="py-hush">${esc(t("Stop"))}</button></div>`;
+  if (sp.phase === "fail") return `<div class="ais fail" role="status"><span class="ais-x">${svg("mute")}</span><span class="ais-t"><b>${esc(t("Talen kunne ikke siges"))}</b>${sp.whyText ? `<small>${esc(t(sp.whyText))}</small>` : ""}</span><button data-act="py-spx">${esc(t("Luk"))}</button></div>`;
+  return `<div class="ais" role="status">${w}<span class="ais-t"><b>${esc(sp.who || t("Præsentér"))}</b><small>${esc(sp.text)}</small></span><button class="ais-again" data-act="py-again">${esc(t("Ny tekst"))}</button><button data-act="py-hush">${esc(t("Stop"))}</button></div>`;
+}
+
+/* 0.92.0: Aftenens log (hv-party-log.js), a small button under the scenes */
+const logBtn = (ctx) => (hasLog(ctx.data?.party?.log) ? `<div class="spp-lg"><button class="spp-logb" data-act="spp-log" data-v="1">${svg("list")}${esc(ctx.t("Aftenens log"))}</button></div>` : "");
+
+/* 0.92.0: the party has ended while the popup is open: Tak for i aften, when it ended, Fortryd for a minute,
+   Aftenens log and Luk. The popup closes by itself a minute after it first shows this (with the log open, a minute
+   after the last touch). */
+let END_WAIT = 60000;
+export const _setEndWait = (ms) => (END_WAIT = ms);
+const END = { at: 0, last: 0, t: 0, s: null, ctx: null, undo: false };
+function endReset() {
+  clearInterval(END.t);
+  Object.assign(END, { at: 0, last: 0, t: 0 });
+}
+function endTick() {
+  const s = END.s, ctx = END.ctx;
+  if (!s?.el?.isConnected || !ctx || model(ctx)) return endReset();
+  if (Date.now() >= END.last + END_WAIT) {
+    endReset();
+    UI.log = false;
+    return s.close();
+  }
+  if (undoOn(ctx) !== END.undo) ctx.render(true); // Fortryd goes away after the minute
+}
+const undoOn = (ctx) => {
+  const e = ctx.data?.party?.ended ? new Date(ctx.data.party.ended).getTime() : NaN;
+  return !isNaN(e) && Date.now() - e < 60000;
+};
+function ended(ctx) {
+  const t = ctx.t, ps = ctx.data?.party || {}, log = ps.log;
+  if (!END.at) {
+    END.at = END.last = Date.now();
+    UI.log = UI.menu = UI.wifi = false; // the end view first, the log from there
+    clearInterval(END.t);
+    END.t = setInterval(endTick, 1000);
+  }
+  END.ctx = ctx;
+  if (UI.log) return `<div class="spp spp-end on-log">${logHtml(ctx, log)}</div>`;
+  const at = ps.ended ? new Date(ps.ended) : null;
+  const why = [...(Array.isArray(log) ? log : [])].reverse().find((e) => e.k === "end")?.why;
+  const WHY = { tail: "3 timer efter sidste punkt", time: "på sluttidspunktet", quiet: "musikken var slukket", hand: "i hånden", sleep: "Godnat" };
+  const when = at && !isNaN(at) ? [t("Sluttede kl. {t}", { t: hhmm(ps.ended) }), WHY[why] ? t(WHY[why]) : ""].filter(Boolean).join(" · ") : "";
+  const undo = (END.undo = undoOn(ctx));
+  return `<div class="spp spp-end"><div class="spe">
+  <span class="spe-ic">${svg("moon")}</span>
+  <h2>${esc(t("Tak for i aften"))}</h2>${when ? `<p class="spe-t">${esc(when)}</p>` : ""}
+  <div class="spe-b">${undo ? `<button class="spe-undo" data-act="py-resume">${svg("undo")}${esc(t("Fortryd"))}</button>` : ""}${hasLog(log) ? `<button data-act="spp-log" data-v="1">${svg("list")}${esc(t("Aftenens log"))}</button>` : ""}<button data-close>${esc(t("Luk"))}</button></div>
+</div></div>`;
 }
 
 /* ------------------------------------------------------------------ the page */
 let LAST = "";
 function body(ctx) {
   const M = model(ctx);
-  if (!M) return `<div class="spp"><header class="spp-h"><div class="spp-tt"><h2>${esc(ctx.t("Selskabet er slut"))}</h2></div><button class="spp-x" data-close aria-label="${esc(ctx.t("Luk"))}">${svg("x")}</button></header></div>`;
+  if (!M) return ended(ctx);
+  if (END.at) endReset(); // taken back (Fortryd)
   const sel = M.steps.find((s) => s.id === UI.sel) || M.step || M.steps[0];
   const sc = M.live ? scn(M.scene || M.step?.scene) : { c1: M.k.c1, c2: M.k.c2 };
   const id = player(ctx, M);
@@ -169,9 +226,9 @@ function body(ctx) {
   tickCd(ctx);
   return `<div class="spp${M.ny ? " ny" : ""}${M.live ? "" : " pre"}" style="--c1:${sc.c1};--c2:${sc.c2}">
 ${head(ctx, M)}
-<div class="spp-body">
+<div class="spp-body${UI.log ? " on-log" : ""}">${UI.log ? logHtml(ctx, ctx.data?.party?.log) : `
 <div class="spp-left">${evening(ctx, M, sel)}${chosen(ctx, M, sel)}</div>
-<div class="spp-right">${M.live ? `<div class="spp-dj">${deskHtml(ctx, id, "pop")}</div>` : ""}${playlist(ctx, M)}${M.live ? scenes(ctx, M) : ""}</div>
+<div class="spp-right">${M.live ? `<div class="spp-dj">${deskHtml(ctx, id, "pop")}</div>` : ""}${playlist(ctx, M)}${M.live ? scenes(ctx, M) : ""}${logBtn(ctx)}</div>`}
 </div>${qr}${menuBig(ctx, M)}${speaking(ctx)}</div>`;
 }
 export const popBody = (ctx) => own("party", body)(ctx);
@@ -205,18 +262,34 @@ function tickCd(ctx) {
 export function openPop(ctx, POP, title, sub) {
   UI.sel = null;
   UI.wifi = false;
+  UI.log = false;
+  endReset();
   Q.q = "";
   Q.hits = [];
   LAST = "";
   const s = POP(ctx, "selskab", "party", "#8B6CFF", title, sub, popBody);
   s?.el?.classList.remove("kl-still");
   s?.el?.classList.add("spp-sheet");
+  END.s = s;
+  END.ctx = ctx;
+  // 0.92.0: a touch in the log of the end view keeps the popup open another minute
+  const touch = () => {
+    if (END.at && UI.log) END.last = Date.now();
+  };
+  for (const ev of ["pointerdown", "wheel", "keydown", "touchstart"]) s?.el?.addEventListener(ev, touch, { passive: true });
   return s;
 }
 
 /* ------------------------------------------------------------------ actions */
 let searchT = 0;
 export const acts = {
+  /* 0.92.0: Aftenens log in the popup (data-v 1 opens, 0 goes back) */
+  "spp-log": (el, ev, ctx) => {
+    UI.log = el.dataset.v === "1";
+    if (UI.log) UI.menu = UI.wifi = false;
+    if (END.at) END.last = Date.now();
+    ctx.render(true);
+  },
   "spp-menu": (el, ev, ctx) => {
     UI.menu = !UI.menu;
     if (UI.menu) UI.wifi = false;
@@ -424,6 +497,26 @@ export const css = `
 .spp .ais-t small { display: block; font-size: 12px; color: #D8D0FF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .spp .ais button { height: 38px; padding: 0 14px; border: 0; border-radius: 12px; font: 400 16px var(--font-body, inherit); color: #16132B; background: #fff; flex: none; }
 .spp .ais .ais-again { background: rgba(255,255,255,.14); color: #fff; }
+/* 0.92.0: the speech being made and one that could not be said; Aftenens log; the end view */
+.spp .ais.prep .ais-w i { animation-duration: 1.1s; opacity: .7; }
+.spp .ais.fail { background: linear-gradient(135deg, #3E1E3E, #5A2440); }
+.spp .ais-x { flex: none; width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; background: rgba(255,255,255,.14); color: #FFC9C9; }
+.spp .ais-x .ic { width: 15px; height: 15px; }
+.spp .spp-lg { flex: none; display: flex; justify-content: flex-end; }
+.spp .spp-logb { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 0; border-radius: 11px; background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); color: #C8C2E6; font: 700 14px var(--font-body, inherit); }
+.spp .spp-logb .ic { width: 15px; height: 15px; }
+.spp .spp-body.on-log { display: flex; flex-direction: column; }
+.spp.spp-end { align-items: center; justify-content: center; }
+.spp.spp-end.on-log { align-items: stretch; justify-content: flex-start; }
+.spp .spe { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 560px; text-align: center; }
+.spp .spe-ic { width: 72px; height: 72px; border-radius: 22px; display: grid; place-items: center; color: #FFE6A8; background: linear-gradient(150deg, #8B6CFF, #1F2A6B); box-shadow: 0 12px 30px rgba(110,74,255,.35), inset 0 0 0 1px rgba(255,255,255,.25); }
+.spp .spe-ic .ic { width: 32px; height: 32px; }
+.spp .spe h2 { margin: 10px 0 0; font-family: var(--font-display, inherit); font-size: 40px; font-weight: 800; letter-spacing: -1px; line-height: 1.05; color: #F3F1FA; }
+.spp .spe-t { margin: 0; font-size: 15px; font-weight: 700; color: #C8C2E6; }
+.spp .spe-b { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 18px; }
+.spp .spe-b button { display: inline-flex; align-items: center; gap: 7px; height: 48px; padding: 0 18px; border: 0; border-radius: 15px; background: rgba(255,255,255,.12); color: #fff; font: 700 16px var(--font-body, inherit); }
+.spp .spe-b button .ic { width: 17px; height: 17px; }
+.spp .spe-b .spe-undo { background: #fff; color: #16132B; }
 /* a narrow screen (a phone or a small tablet as the kitchen screen): the columns stack and the page scrolls */
 @media (max-width: 900px) {
   .spp { padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px)); overflow-y: auto; }
@@ -447,12 +540,27 @@ export const css = `
   .spp .spp-sl { flex: 1 1 100%; padding: 2px 6px 0; }
   .spp .spp-sc { flex: 1 1 30%; height: 46px; }
   .spp .spp-big { left: 50%; right: auto; top: 80px; transform: translateX(-50%); }
+  .spp.spp-end:not(.on-log) { justify-content: center; }
+  .spp .spe h2 { font-size: 30px; }
+  .spp .spl-r { grid-template-columns: 42px 24px minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .spp .stl-r.now .stl-dot, .spp .ais-w i { animation: none !important; } }
 `;
 
 /* ------------------------------------------------------------------ texts */
 export const en = {
+  "Første punkt kl. {t}": "First step at {t}",
+  "Laver talen …": "Making the speech …",
+  "Talen kunne ikke siges": "The speech could not be said",
+  "Ingen tekst-til-tale": "No text-to-speech",
+  "Ingen højttalere": "No speakers",
+  "Højttalerne spiller TV": "The speakers are playing TV",
+  "Stemmen kunne ikke laves": "The voice could not be made",
+  "En anden tale siges lige nu": "Another speech is being said right now",
+  Luk: "Close",
+  "Tak for i aften": "Thank you for tonight",
+  "Sluttede kl. {t}": "Ended at {t}",
+  Fortryd: "Undo",
   "Styr selv": "Control it myself",
   "Styrer selv": "Controlling it myself",
   "Næste: {n}": "Next: {n}",

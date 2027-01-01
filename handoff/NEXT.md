@@ -1,6 +1,12 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2026-12-31 (0.91.16).
+Last updated: 2027-01-01 (0.92.0).
+
+## 0.92.0
+- Built from the review of New Year's Eve 2026 (party log in the chat: TV volume cut at midnight, music not back after the 23:59 pause, Stop restarting the playlist, 15 s silence before the voice, Styr selv left on, the empty "Selskabet er slut" popup).
+- party.py: `_log` (data.party.log, ≤ 300, reset at a real begin, not in previews; `who` from ws `_who(connection)`), `_on_tv` (state playing and source TV/HDMI… or `x-sonos-htastream:`) used in `apply_scene`, pause steps, `async_say`, hush, voicetest; `_volumes` (night factor `_night()` from settings.party.night, own changes kept via data.party `vset`/`vadj`); `going` no longer needs the same leader, re-joins the group and plays every stopped speaker; `_waiting` (only `wait`, set when `_due` begins the party); `_over` (block party `end` {mode tail|time|quiet, t}; quiet = no non-TV music 20 min after the last step); begin/end reset hold/mode/light (`before` kept for Fortryd).
+- Speech: `async_say` sets `speak.phase` prep → say (via `ready()` from `_speak`) or fail with `why` (tts, speakers, tv, audio, busy). `_speak` returns None or why; `_prepare` makes the TTS first (`tts.async_get_media_source_audio`, 60 s). `_premake` makes the text (and audio) for the step now (when held) and the next ✦ step into `_ready` keyed (plan, block, step, kind). `_say_break` waits on `_hush`; Stop sets it (no media_stop on Sonos), restore, then media_play for heads that were playing and did not come back.
+- ws: `party/voicetest`. Validation: `_party_end`, `_party_night`. Tests: tests/test_party_092.py.
 
 ## 0.91.16
 - `Party._say_break` (Sonos speakers in `_speak`): `sonos.snapshot` (with_group) → pause the group heads → `volume_set` per speaker → `play_media` of the TTS (not announce) on the heads → wait while playing (≤ 300 s) → `sonos.restore`. One at a time (`self._break`). Non-Sonos speakers still get an announcement.

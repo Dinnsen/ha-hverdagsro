@@ -132,8 +132,12 @@ async def test_the_evening(
     await family.async_save_section("planner", {"plans": [_plan("2026-12-31")]})
     spoken: list[str] = []
 
-    async def speak(_self: Any, _engine: str, _voice: str, text: str, _speakers: list[str], *_rest: Any) -> None:
+    async def speak(
+        _self: Any, _engine: str, _voice: str, text: str, _speakers: list[str], *_rest: Any, ready: Any = None
+    ) -> None:
         spoken.append(text)
+        if ready:
+            ready()
 
     with patch.object(party_mod.Party, "_speak", speak):
         # Before the start nothing happens.
@@ -657,7 +661,9 @@ async def test_a_message_on_sonos_pauses_the_music(hass: HomeAssistant) -> None:
     with patch.object(party_mod.Party, "_call", call):
         await p._say_break(["media_player.a", "media_player.b"], "media-source://tts/x", 45, {"media_player.b": 60})
     names = [f"{d}.{s}" for d, s, _ in calls]
-    assert names[0] == "sonos.snapshot" and names[-1] == "sonos.restore"
+    assert names[0] == "sonos.snapshot" and "sonos.restore" in names
+    # 0.92.0: the music did not come back after the restore (here it stays paused), so it is started again
+    assert names[-1] == "media_player.media_play" and names.index("sonos.restore") < len(names) - 1
     assert "media_player.media_pause" in names
     vols = {c[2]["entity_id"]: c[2]["volume_level"] for c in calls if c[1] == "volume_set"}
     assert vols == {"media_player.a": 0.45, "media_player.b": 0.6}

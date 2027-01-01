@@ -263,7 +263,7 @@ export function countdown(M) {
 }
 
 /* ---------------------------------------------------------------- UI state (per screen) */
-export const UI = { sel: null, notYet: null, q: "", hits: [], hitsQ: "", undoUntil: 0, wifi: false };
+export const UI = { sel: null, notYet: null, q: "", hits: [], hitsQ: "", undoUntil: 0, wifi: false, spx: "", log: false };
 const selStep = (M) => M.steps.find((s) => s.id === UI.sel) || M.step || M.steps[0];
 const stateOf = (M, s) => {
   const i = M.steps.indexOf(s);
@@ -320,11 +320,33 @@ export function sayKind(M, s) {
   if (s?.check) return "tak";
   return "plan";
 }
-/* What the AI says now (the banner on every screen). */
-export function speaking(ctx) {
+/* What the AI says now (the banner on every screen). 0.92.0: speak has a phase: "prep" (the speech is being made,
+   the text may be empty), "say" (being said; a speak without phase) and "fail" (it could not be said, why says why;
+   it stays about 20 s, and a screen can close it by itself). */
+export const SPEAK_WHY = { tts: "Ingen tekst-til-tale", speakers: "Ingen højttalere", tv: "Højttalerne spiller TV", audio: "Stemmen kunne ikke laves", busy: "En anden tale siges lige nu" };
+const spKey = (sp) => `${sp.until || ""}|${sp.why || ""}`;
+export function speakNow(ctx) {
   const sp = ctx.data?.party?.speak;
-  if (!sp?.text || (sp.until && new Date(sp.until) < new Date())) return "";
+  if (!sp || (sp.until && new Date(sp.until) < new Date())) return null;
+  const phase = ["prep", "fail"].includes(sp.phase) ? sp.phase : "say";
+  if (phase === "say" && !sp.text) return null;
+  if (phase === "fail" && UI.spx === spKey(sp)) return null;
+  return { ...sp, phase, whyText: SPEAK_WHY[sp.why] || "" };
+}
+export function speaking(ctx) {
+  const sp = speakNow(ctx);
+  if (!sp) return "";
+  if (sp.phase === "prep")
+    return `<div class="py-speak prep" role="status"><span class="py-mic">${svg("mic")}<i></i><i></i><i></i></span><p>${esc(T(ctx, "Laver talen …"))}</p><div class="py-spb"><button data-act="py-hush">${svg("x")}${esc(T(ctx, "Stop"))}</button></div></div>`;
+  if (sp.phase === "fail")
+    return `<div class="py-speak fail" role="status"><span class="py-mic">${svg("mute")}</span><p><b>${esc(T(ctx, "Talen kunne ikke siges"))}</b>${sp.whyText ? ` ${esc(T(ctx, sp.whyText))}` : ""}</p><div class="py-spb"><button data-act="py-spx">${svg("x")}${esc(T(ctx, "Luk"))}</button></div></div>`;
   return `<div class="py-speak" role="status"><span class="py-mic">${svg("mic")}<i></i><i></i><i></i></span><p>${esc(sp.text)}</p><div class="py-spb"><button data-act="py-again">${svg("repeat")}${esc(T(ctx, "Ny tekst"))}</button><button data-act="py-hush">${svg("x")}${esc(T(ctx, "Stop"))}</button></div></div>`;
+}
+/* 0.92.0: the party has started, but its first step starts later (party.waiting, an ISO time): "Første punkt kl. …" */
+export function waitingT(M) {
+  const w = M?.live && M.ps?.waiting ? new Date(M.ps.waiting) : null;
+  if (!w || isNaN(w)) return "";
+  return `${pad(w.getHours())}.${pad(w.getMinutes())}`;
 }
 /* Stars and slow fireworks for New Year (CSS only, a few elements, no filters). */
 export function nyFx(n = 14) {
@@ -465,6 +487,14 @@ export const acts = {
   },
   "py-again": (el, ev, ctx) => call(ctx, "say", { again: true }),
   "py-hush": (el, ev, ctx) => call(ctx, "hush"),
+  /* 0.92.0: a speech that could not be said is closed on this screen */
+  "py-spx": (el, ev, ctx) => {
+    const sp = ctx.data?.party?.speak;
+    if (sp) UI.spx = spKey(sp);
+    ctx.render(true);
+  },
+  /* 0.92.0: Fortryd in the popup's end view */
+  "py-resume": (el, ev, ctx) => call(ctx, "resume"),
   "py-open": (el, ev, ctx) => openPopup(ctx),
   "py-wifi": (el, ev, ctx) => {
     UI.wifi = !UI.wifi;

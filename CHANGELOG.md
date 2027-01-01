@@ -2,6 +2,25 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.92.0
+
+### Added
+- *Aftenens log* in the party popup: what Selskab did and what was pressed (Styr selv, Party, Næste, Stop, Præsentér), by whom and when. It stays after the party until the next one starts.
+- *Prøv stemmen* (Planlægger › Selskab › AI) says a short sentence at the voice's volume, so you hear the level before the guests come.
+- *Dæmp om natten* (Planlægger › Selskab › Højttalere og lys): after a time you choose (until 06:00) the music and the voice are a share lower.
+- A party's own end (*Slutter*): 3 hours after the last step (as before), at a time, or when the music has been off for 20 minutes after the last step.
+
+### Changed
+- The speech is made before the music stops, so there is no silence while it is made. The next speech is made in advance while the party goes on.
+- The screens show the speech while it is made (*Laver talen …*), while it is said, and why it could not be said.
+- Stop on a speech only ends the speech: the music goes on where it was, it is not started from the first song again. Music that does not come back by itself is started again.
+- Selskab leaves a speaker alone while it plays from the TV: no playlist, no volume, no pause and no speech there.
+- Volumes you change during a party are kept by the next steps.
+- After a step that paused the music, the next step starts the music again in every room.
+- The first step begins at its own time when the party starts by itself before it (*Start nu* still begins it at once).
+- *Styr selv* and Party are switched off when a party starts and ends (Fortryd takes them back).
+- When the party has ended, the popup shows *Tak for i aften* (with Fortryd for a minute and the log) and closes by itself after a minute.
+
 ## 0.91.16
 
 ### Fixed

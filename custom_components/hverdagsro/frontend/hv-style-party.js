@@ -69,6 +69,12 @@ export const css = `
 .py-mic i:nth-child(3) { animation-delay: .6s; } .py-mic i:nth-child(4) { animation-delay: 1.2s; }
 @keyframes pyRing { from { transform: scale(.9); opacity: .9; } to { transform: scale(1.35); opacity: 0; } }
 .py-spb { grid-column: 2; display: flex; gap: 6px; }
+/* 0.92.0: the speech being made, and a speech that could not be said */
+.py-speak p b { font-weight: 800; }
+.py-speak.fail p b { display: block; }
+.py-speak.prep p { opacity: .85; }
+.py-speak.fail { box-shadow: inset 0 0 0 1px rgba(255,170,170,.45); }
+.py-speak.fail .py-mic { background: rgba(255,255,255,.14); color: #FFC9C9; }
 .py-spb button { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 11px; border: 0; border-radius: 10px; background: rgba(255,255,255,.14); color: #fff; font: 800 12.5px var(--font-body, inherit); cursor: pointer; }
 .py-spb .ic { width: 14px; height: 14px; }
 .py-toast { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; border-radius: 16px; background: #1B1530; color: #fff; font: 700 14px var(--font-body, inherit); box-shadow: 0 14px 34px rgba(0,0,0,.35); }
@@ -343,6 +349,20 @@ button.pp-dc { cursor: pointer; }
 .pp-hear .ic { width: 14px; height: 14px; }
 .pp-card > .pp-hear { align-self: flex-start; margin-top: 10px; }
 .pp-card > .pp-none { display: block; margin-top: 6px; }
+/* 0.92.0: Hør den and Prøv stemmen; Dæmp om natten; when the party ends */
+.pp-hears { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.pp-hear.alt { background: var(--surface-2); color: var(--ink); }
+.pp-night { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 0 0 6px; }
+.pp-night .pp-mt { cursor: default; }
+.pp-nless { flex: 1 1 200px; max-width: 420px; min-width: 0; display: grid; grid-template-columns: 16px minmax(0,1fr) auto; gap: 8px; align-items: center; }
+.pp-nless .ic { width: 15px; height: 15px; color: var(--muted); }
+.pp-nless input { width: 100%; accent-color: var(--violet, #6E4AFF); }
+.pp-nless b { font-size: 13px; font-weight: 800; white-space: nowrap; }
+.pp-endr { align-items: center; padding-top: 6px; }
+.pp-ek { font-size: 11.5px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-right: 2px; }
+.pp-endt { cursor: default; gap: 4px; }
+.pp-endt input { color: inherit; }
+.pp-night .pp-mt input, .pp-endt input { width: 5.6em; }
 /* Forhåndsvisning (0.89.0) */
 .pn-party .pp { overflow: clip; }
 .pp-gos { grid-row: 1 / span 2; grid-column: 3; display: inline-flex; gap: 6px; }

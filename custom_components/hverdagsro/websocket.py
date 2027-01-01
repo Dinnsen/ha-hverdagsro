@@ -1142,6 +1142,11 @@ def _party_plan(connection: websocket_api.ActiveConnection, family: Family, plan
         raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_allowed")
 
 
+def _who(connection: websocket_api.ActiveConnection) -> str | None:
+    """0.92.0: who pressed it, for the party's log."""
+    return (connection.user.name or None) if connection.user else None
+
+
 def _running(connection: websocket_api.ActiveConnection, family: Family) -> None:
     if not family.party.data["active"] and not family.party.data.get("ended"):
         raise HomeAssistantError("no party")
@@ -1158,7 +1163,7 @@ async def ws_party_start(
 ) -> None:
     """Start a party now (from the screens or Planlægger)."""
     _party_plan(connection, family, msg["plan"])
-    await family.party.async_begin(msg["plan"], msg["block"])
+    await family.party.async_begin(msg["plan"], msg["block"], who=_who(connection))
     connection.send_result(msg["id"], family.party.state())
 
 
@@ -1194,7 +1199,7 @@ async def ws_party_stop(
 ) -> None:
     """End the party (Godnat: and pause the music)."""
     _running(connection, family)
-    await family.party.async_end(msg["sleep"])
+    await family.party.async_end(msg["sleep"], who=_who(connection))
     connection.send_result(msg["id"], family.party.state())
 
 
@@ -1206,7 +1211,7 @@ async def ws_party_resume(
 ) -> None:
     """Fortryd: take a party that just ended back."""
     _running(connection, family)
-    ok = await family.party.async_resume()
+    ok = await family.party.async_resume(_who(connection))
     connection.send_result(msg["id"], {"ok": ok, **family.party.state()})
 
 
@@ -1232,7 +1237,7 @@ async def ws_party_set(
     if set(msg) - {"id", "type", "mode", "light"} or (family.party.data["active"] or family.party.data.get("ended")):
         _running(connection, family)
     changes = {k: msg[k] for k in ("step", "scene", "mode", "light", "godnat", "hold") if k in msg}
-    await family.party.async_set(**changes)
+    await family.party.async_set(who=_who(connection), **changes)
     connection.send_result(msg["id"], family.party.state())
 
 
@@ -1256,7 +1261,9 @@ async def ws_party_say(
         _party_plan(connection, family, msg["plan"])
     else:
         _running(connection, family)
-    text = await family.party.async_say(msg["kind"], msg.get("dish"), msg["again"], msg.get("plan"), msg.get("block"))
+    text = await family.party.async_say(
+        msg["kind"], msg.get("dish"), msg["again"], msg.get("plan"), msg.get("block"), who=_who(connection)
+    )
     connection.send_result(msg["id"], {"text": text})
 
 
@@ -1277,6 +1284,17 @@ async def ws_say(
     connection.send_result(msg["id"], {"speakers": used})
 
 
+@websocket_api.websocket_command({vol.Required("type"): "hverdagsro/party/voicetest"})
+@websocket_api.async_response
+@_with_family
+async def ws_party_voicetest(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], family: Family
+) -> None:
+    """0.92.0: Prøv stemmen (Planlægger > Selskab): a short sentence at the voice's volume."""
+    used = await family.party.async_voicetest(_who(connection))
+    connection.send_result(msg["id"], {"speakers": used})
+
+
 @websocket_api.websocket_command({vol.Required("type"): "hverdagsro/party/hush"})
 @websocket_api.async_response
 @_with_family
@@ -1285,7 +1303,7 @@ async def ws_party_hush(
 ) -> None:
     """Stop the AI's speech (the banner's Stop)."""
     _running(connection, family)
-    await family.party.async_hush()
+    await family.party.async_hush(_who(connection))
     connection.send_result(msg["id"], family.party.state())
 
 
@@ -1410,6 +1428,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_party_set,
         ws_party_say,
         ws_party_hush,
+        ws_party_voicetest,
         ws_say,
         ws_party_wifi,
         ws_party_try,
