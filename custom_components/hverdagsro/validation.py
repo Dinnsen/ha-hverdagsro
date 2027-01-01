@@ -1539,6 +1539,31 @@ PARTY_SCENE = vol.Schema(
 )
 
 
+def _party_end(value: Any) -> dict[str, Any] | None:
+    """0.92.0: when the party ends: 3 hours after its last step (tail, the default), at a time, or when no music has
+    played for a while after the last step (quiet)."""
+    if not isinstance(value, dict):
+        return None
+    mode = vol.In(("tail", "time", "quiet"))(value.get("mode") or "tail")
+    if mode == "tail":
+        return None
+    if mode == "time":
+        at = hhmm(value.get("t"))
+        return {"mode": "time", "t": at} if at else None
+    return {"mode": "quiet"}
+
+
+def _party_night(value: Any) -> dict[str, Any] | None:
+    """0.92.0: Dæmp om natten: after a time (until 06:00) the music and the voice are this many percent lower."""
+    if not isinstance(value, dict):
+        return None
+    return {
+        "on": bool(value.get("on")),
+        "at": hhmm(value.get("at")) or "23:00",
+        "less": vol.All(vol.Coerce(int), vol.Range(min=0, max=80))(25 if value.get("less") is None else value["less"]),
+    }
+
+
 def _party(value: Any) -> dict[str, Any] | None:
     """Selskab (0.86.0): a party on the block's day. Its steps, scenes (a light scene and a playlist each), menu, the
     AI that presents it, the speakers and lamps, and the guests' wifi picture."""
@@ -1568,6 +1593,7 @@ def _party(value: Any) -> dict[str, Any] | None:
         "music": entity_list(value.get("music") or []),
         "lights": entity_list(value.get("lights") or []),
         "wifi": _party_wifi(value.get("wifi")),
+        **({"end": end} if (end := _party_end(value.get("end"))) else {}),
     }
 
 
@@ -1589,6 +1615,8 @@ def _party_settings(value: Any) -> dict[str, Any]:
         out["wifi"] = _party_wifi(value.get("wifi"))
     if "white_off" in value:
         out["white_off"] = bool(value.get("white_off"))
+    if isinstance(value.get("night"), dict):
+        out["night"] = _party_night(value["night"])
     return out
 
 

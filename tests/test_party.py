@@ -132,8 +132,12 @@ async def test_the_evening(
     await family.async_save_section("planner", {"plans": [_plan("2026-12-31")]})
     spoken: list[str] = []
 
-    async def speak(_self: Any, _engine: str, _voice: str, text: str, _speakers: list[str], *_rest: Any) -> None:
+    async def speak(
+        _self: Any, _engine: str, _voice: str, text: str, _speakers: list[str], *_rest: Any, ready: Any = None
+    ) -> None:
         spoken.append(text)
+        if ready:
+            ready()
 
     with patch.object(party_mod.Party, "_speak", speak):
         # Before the start nothing happens.
