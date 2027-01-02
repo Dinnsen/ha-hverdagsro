@@ -392,3 +392,57 @@ async def test_the_websocket_and_the_icons(
     assert resp.status == 200
     resp = await client.get("/api/hverdagsro/msgicon/evil.png")
     assert resp.status == 404
+
+
+async def test_only_machines_with_a_program_get_a_card(
+    hass: HomeAssistant, init_integration: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    calls = await _phones(hass, init_integration)
+    family = init_integration.runtime_data
+    hc = MockConfigEntry(domain="home_connect")
+    hc.add_to_hass(hass)
+    registry = er.async_get(hass)
+    machines = {"vask": "washer", "plade": "hob", "kaffe": "coffee", "ovn": "oven"}
+    for key in machines:
+        device = dr.async_get(hass).async_get_or_create(
+            config_entry_id=hc.entry_id, identifiers={("home_connect", key)}
+        )
+        for sensor in ("operation_state", "program_progress"):
+            registry.async_get_or_create(
+                "sensor",
+                "home_connect",
+                f"{key}-{sensor}",
+                device_id=device.id,
+                config_entry=hc,
+                suggested_object_id=f"{key}_{sensor}",
+                translation_key=sensor,
+            )
+        hass.states.async_set(f"sensor.{key}_operation_state", "ready")
+    appliances = [
+        {"id": k, "entity": f"sensor.{k}_operation_state", "name": k.title(), "kind": v} for k, v in machines.items()
+    ]
+    await family.async_save_section("appliances", appliances)
+    await hass.async_block_till_done()
+    hass.states.async_set("sensor.vask_program_progress", "5")
+    for key in machines:
+        hass.states.async_set(f"sensor.{key}_operation_state", "run")
+    await hass.async_block_till_done()
+    # the hob, the coffee machine and an oven without a timer get nothing
+    (run,) = _sent(calls)
+    assert run.data["title"] == "Vask"
+    assert run.data["data"]["progress"] == 5 and "when" not in run.data["data"]
+    # progress follows silently
+    hass.states.async_set("sensor.vask_program_progress", "40")
+    freezer.tick(timedelta(minutes=6))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert _sent(calls)[-1].data["data"]["progress"] == 40
+    assert _sent(calls)[-1].data["data"]["push"] == {"interruption-level": "passive"}
+    # stopped mid-program: the card goes
+    hass.states.async_set("sensor.vask_operation_state", "inactive")
+    await hass.async_block_till_done()
+    assert "appl-vask" not in family.notifier.data["open"]
+    for key in ("plade", "kaffe", "ovn"):
+        hass.states.async_set(f"sensor.{key}_operation_state", "finished")
+    await hass.async_block_till_done()
+    assert all("færdig" not in (c.data.get("title") or "") for c in _sent(calls))

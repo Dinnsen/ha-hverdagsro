@@ -66,6 +66,7 @@ EN: dict[str, str] = {
     "Kører": "Running",
     "{name} er færdig": "{name} is done",
     "Kan tømmes.": "Ready to empty.",
+    "Programmet er slut.": "The programme has ended.",
     "Tømt": "Emptied",
     "{who} delte planen med dig": "{who} shared the plan with you",
     "God morgen": "Good morning",
@@ -447,7 +448,7 @@ KINDS: dict[str, dict[str, Any]] = {
         "stale": 12 * 60,
         "house": True,
         "title": lambda t, d: t("{name} er færdig", name=short(d.get("name") or "", 18)),
-        "body": _const("Kan tømmes."),
+        "body": lambda t, d: t("Kan tømmes.") if d.get("empty", True) else t("Programmet er slut."),
         "actions": [{"t": "Tømt", "do": "done"}],
     },
     "plan": {

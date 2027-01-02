@@ -477,6 +477,8 @@ class Notifier:
             )
         if kind == "camera" and not facts.get("lights"):
             out = [a for a in out if a["do"] != "lights"]
+        if kind == "appliance_done" and facts.get("empty") is False:
+            out = [{"t": "OK", "do": "dismiss"}]
         if kind == "filter" and facts.get("order"):
             out.append({"t": "Bestil", "do": "url", "uri": str(facts["order"])})
         return out[:3]
@@ -1047,6 +1049,7 @@ class Notifier:
         if self._live_at is None or now - self._live_at >= REFRESH_LIVE:
             self._live_at = now
             self._refresh_openings()
+            self._refresh_appliances()
 
     @callback
     def _escalate(self, msg: dict[str, Any]) -> None:
@@ -1401,36 +1404,76 @@ class Notifier:
         appliance = next((a for a in self.family.data.get("appliances") or [] if a["id"] == appliance_id), None)
         if appliance is None:
             return
+        kind = str(appliance.get("kind") or "")
+        # only machines that run a program to its end are worth a card: not a hob, a coffee machine or a hood
+        if kind not in CYCLE_KINDS and kind not in TIMED_KINDS:
+            return
         value, before = value.lower(), before.lower()
         name = appliance.get("name") or self._name(appliance["entity"])
         tag = f"appl-{appliance_id}"
         home = [m["id"] for m in self.family.members if m["role"] == ROLE_PARENT and self._is_home(m)]
         if value == "run" and before != "run":
             end, progress = self._appliance_end(appliance)
-            live = {"progress": progress or 0, "progress_max": 100}
-            if end is not None:
-                live.update({"chronometer": True, "when": int(end.timestamp()), "when_relative": False})
-            program = self._appliance_program(appliance)
+            if kind in TIMED_KINDS and end is None:
+                return  # an oven without a timer: nobody needs a card for it
             self.post(
                 "appliance_run",
                 to=home or None,
                 tag=tag,
                 title=K.short(name, 30),
-                data={"end": end.isoformat() if end else None, "program": program, "name": name},
+                data={
+                    "end": end.isoformat() if end else None,
+                    "program": self._appliance_program(appliance),
+                    "name": name,
+                },
                 icon=_appliance_icon(appliance),
-                live=live,
+                live=_appliance_live(end, progress),
             )
         elif value == "finished" and before in ("run", "pause", "actionrequired"):
+            had_card = tag in self.data["open"]
             self.clear(tag, "færdig")
+            if kind not in CYCLE_KINDS and not had_card:
+                return
             self.post(
                 "appliance_done",
                 to=home or None,
                 tag=f"{tag}-done",
-                data={"name": name},
+                data={"name": name, "empty": kind in CYCLE_KINDS},
                 icon=_appliance_icon(appliance),
             )
         elif value in ("ready", "inactive", "off") and before == "finished":
             self.clear(f"{tag}-done", "tømt")
+        elif value not in ("run", "pause", "delayedstart", "actionrequired") and tag in self.data["open"]:
+            self.clear(tag, "stoppet")  # switched off or cancelled mid-program
+
+    def _refresh_appliances(self) -> None:
+        """Running machines: time left and progress, silently every five minutes."""
+        for appliance in self.family.data.get("appliances") or []:
+            tag = f"appl-{appliance['id']}"
+            msg = self.data["open"].get(tag)
+            if msg is None or msg.get("kind") != "appliance_run":
+                continue
+            op = next((e for e, a in self._appl.items() if a == appliance["id"]), None)
+            if op and str(_state(self.hass, op) or "").lower() not in (
+                "run",
+                "pause",
+                "delayedstart",
+                "actionrequired",
+            ):
+                self.clear(tag, "stoppet")
+                continue
+            end, progress = self._appliance_end(appliance)
+            live = _appliance_live(end, progress)
+            facts = msg.get("facts") or {}
+            facts["end"] = end.isoformat() if end else None
+            body = K.body_of("appliance_run", self.t, facts)
+            if live == msg.get("live") and body == msg.get("message"):
+                continue
+            msg["live"], msg["message"] = live, body
+            for member_id in list(msg.get("sent") or {}):
+                member = self.family.member(member_id)
+                if member is not None:
+                    self._deliver(member, msg, silent=True)
 
     def _appliance_end(self, appliance: dict[str, Any]) -> tuple[datetime | None, int | None]:
         planner = self.family.planner
@@ -1647,6 +1690,9 @@ FACT_KEYS = (
     "named",
     "to",
     "not",
+    "end",
+    "program",
+    "name",
 )
 # Integrations of appliances whose door sensors are not the house's doors (same list in hv-beskeder.js).
 APPLIANCE_PLATFORMS = (
@@ -1661,6 +1707,19 @@ APPLIANCE_PLATFORMS = (
     "smartthinq_sensors",
 )
 LIVE_KEYS = ("progress", "progress_max", "chronometer", "when", "when_relative")
+# machines that run a program and are emptied afterwards
+CYCLE_KINDS = ("washer", "dryer", "dish", "dishwasher", "washerdryer")
+# machines that are only worth a card when they have a timer
+TIMED_KINDS = ("oven",)
+
+
+def _appliance_live(end: datetime | None, progress: int | None) -> dict[str, Any]:
+    live: dict[str, Any] = {}
+    if progress is not None:
+        live.update({"progress": max(0, min(100, progress)), "progress_max": 100})
+    if end is not None:
+        live.update({"chronometer": True, "when": int(end.timestamp()), "when_relative": False})
+    return live or {"chronometer": False}
 
 
 def _appliance_icon(appliance: dict[str, Any]) -> str:
@@ -1669,6 +1728,7 @@ def _appliance_icon(appliance: dict[str, Any]) -> str:
         "dishwasher": "mdi:dishwasher",
         "washer": "mdi:washing-machine",
         "dryer": "mdi:tumble-dryer",
+        "washerdryer": "mdi:washing-machine",
         "oven": "mdi:stove",
         "vacuum": "mdi:robot-vacuum",
         "coffee": "mdi:coffee-maker",
