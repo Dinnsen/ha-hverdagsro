@@ -1,6 +1,9 @@
 # Hverdagsro — handoff (status and next steps)
 
-Last updated: 2027-01-01 (0.93.0).
+Last updated: 2027-01-02 (0.93.1).
+
+## 0.93.1
+- Machine cards: only `CYCLE_KINDS` (washer, dryer, dish, washerdryer) and `TIMED_KINDS` (oven, only with a finish time) get `appliance_run`/`appliance_done`. `_refresh_appliances` (with the openings every 5 min) updates progress/time left silently and clears a card when the machine left run without finishing. `_appliance_live` leaves progress out when there is no progress sensor.
 
 ## 0.93.0
 - Beskedcentralen (from the notification review, Docs "Notifikationer i huset – analyse og oplæg"). messages.py `Notifier` is now the engine: `post(kind, to, data, …)` → `_prepare` (names, open ones now, who) → cool/again/camera-only-when-away → `_make` → delay (`pending`) or `_dispatch` (targets: parents/home/awake/away/list; quiet hours → `held`, daily cap (passive + `cap`) → `later` at 20:00, `until_home` → `home` until a person arrives) → `_deliver`/`_payload` (iOS: notification_icon(+_color), icon_url, push.interruption-level, url, entity_id, live_update; Android: color, clickAction, channel, priority). Phones from the mobile_app config entries (`_phones`, os_name, battery_state sensor).

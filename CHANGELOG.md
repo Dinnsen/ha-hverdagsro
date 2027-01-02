@@ -2,6 +2,12 @@
 
 All notable changes to Hverdagsro. The version is the one in `custom_components/hverdagsro/pack.json`.
 
+## 0.93.1
+
+### Fixed
+- Messages: only machines that run a program to its end (washing machine, dryer, dishwasher, and an oven with a timer) get a live card on the lock screen. A hob, a coffee machine or a hood no longer gets one, and the coffee machine no longer says "done" after every cup.
+- Messages: a machine's card now follows its progress and time left silently every five minutes, shows no progress bar when the machine doesn't report one, and goes away when the machine is switched off mid-program.
+
 ## 0.93.0
 
 ### Added
